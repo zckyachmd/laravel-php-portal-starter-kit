@@ -12,17 +12,19 @@ Build a neutral developer console. Use [Vercel in Refero Styles](https://styles.
 
 ## Theming contract
 
-One stylesheet, `web/src/theme.css`, owns the editable theme values. Keep layout rules, reset, and component CSS separate. This document explains roles; it is not a second place to maintain numeric color values.
+One stylesheet, `web/src/styles/theme.css`, owns the editable theme values. Keep layout rules, reset, and component CSS separate. This document explains roles; it is not a second place to maintain numeric color values.
 
-| Role | Tokens or pattern |
-| --- | --- |
-| Surfaces and text | `--background`, `--foreground`, `--card`, `--card-foreground`, `--popover`, `--popover-foreground`, `--muted`, `--muted-foreground` |
-| Actions and selection | `--primary`, `--primary-foreground`, `--secondary`, `--secondary-foreground`, `--accent`, `--accent-foreground` |
-| Boundaries and focus | `--border`, `--input`, `--ring`, `--sidebar` and corresponding sidebar roles |
-| Status | `--destructive` with a readable foreground; independent semantic success and warning tokens when used |
-| Foundations | Font families, base radius, and intentional density values |
+| Role                  | Tokens or pattern                                                                                                                    |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Surfaces and text     | `--background`, `--foreground`, `--card`, `--card-foreground`, `--popover`, `--popover-foreground`, `--muted`, `--muted-foreground`  |
+| Actions and selection | `--primary`, `--primary-foreground`, `--secondary`, `--secondary-foreground`, `--accent`, `--accent-foreground`                      |
+| Boundaries and focus  | `--border`, `--input`, `--ring`, `--sidebar` and corresponding sidebar roles                                                         |
+| Status                | shadcn `--destructive`, plus `--portal-status-success` and `--portal-status-warning` mapped to the `success` and `warning` utilities |
+| Foundations           | shadcn `--radius`; portal font family, control height, and gutter tokens under `--portal-*`                                          |
 
-Keep a neutral default and light/dark modes. A new brand preset overrides the theme variables, not component source. Consume semantics through shadcn/Tailwind utilities (for example, `bg-background`, `text-foreground`, and `border-border`); do not hardcode theme hex values in product components. Check foreground/background pairings and focus in each mode before shipping.
+Keep shadcn token names stable; use kebab-case `--portal-*` for project-owned CSS variables. Map those roles in `web/src/styles/index.css`; put theme values in `web/src/styles/theme.css`. Keep a neutral default and light/dark modes. A new brand preset overrides the theme variables, not component source. Consume semantics through shadcn/Tailwind utilities (for example, `bg-background`, `text-foreground`, and `border-border`); do not hardcode theme hex values in product components. Check foreground/background pairings and focus in each mode before shipping.
+
+Prefer utility classes and shared components. If a feature genuinely needs its own stylesheet, colocate it with that feature and consume the shared tokens; keep global resets and token values in `web/src/styles/`.
 
 ## FigCraft workflow and progress
 
