@@ -1,0 +1,183 @@
+<?php
+
+namespace App\Auth;
+
+use App\Models\User;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Laravel\Passkeys\Passkey;
+
+final class PortalSession
+{
+    public const ENTRY_PERMISSION = 'admin.console.enter';
+
+    public function user(): ?User
+    {
+        $user = Auth::guard('web')->user();
+
+        return $user instanceof User ? $user : null;
+    }
+
+    public function mfaRequired(): bool
+    {
+        return config('portal.mfa_required', true) !== false;
+    }
+
+    public function hasConfirmedFactor(User $user): bool
+    {
+        return filled($user->two_factor_secret) && $user->two_factor_confirmed_at !== null;
+    }
+
+    public function recordFactorProof(Request $request, User $user): void
+    {
+        $request->session()->put('portal.factor_proof', $this->factorFingerprint($user));
+    }
+
+    public function recordPasskeyProof(Request $request, Passkey $passkey): void
+    {
+        $request->session()->put('portal.passkey_proof', (string) $passkey->id);
+    }
+
+    public function validPasskeyProof(Request $request, User $user): bool
+    {
+        $id = $request->session()->get('portal.passkey_proof');
+
+        return config('portal.passkeys_enabled') === true && is_string($id)
+            && $user->passkeys()->whereKey($id)->exists();
+    }
+
+    private function factorFingerprint(User $user): string
+    {
+        return hash_hmac('sha256', (string) $user->two_factor_secret, (string) config('app.key'));
+    }
+
+    public function credentialFingerprint(User $user): string
+    {
+        $credentials = $user->getKey().'|'.$user->email.'|'.$user->getAuthPassword();
+        if ((int) $user->auth_security_version > 0) {
+            $credentials .= '|security:'.(int) $user->auth_security_version;
+        }
+
+        return hash_hmac('sha256', $credentials, (string) config('app.key'));
+    }
+
+    public function recordCredentialProof(Request $request, User $user): void
+    {
+        $request->session()->put('portal.credential_proof', $this->credentialFingerprint($user));
+    }
+
+    public function recordCurrentCredentialProof(Request $request): void
+    {
+        if ($user = $this->user()) {
+            $this->recordCredentialProof($request, $user);
+        }
+    }
+
+    public function invalidateUnprovedFactorSession(Request $request): void
+    {
+        $user = $this->user();
+        if (! $user) {
+            return;
+        }
+
+        $credential = $request->session()->get('portal.credential_proof');
+        $proof = $request->session()->get('portal.factor_proof');
+        if (! is_string($credential) || ! hash_equals($this->credentialFingerprint($user), $credential)
+            || ($request->session()->has('portal.passkey_proof') && ! $this->validPasskeyProof($request, $user))
+            || ($this->hasConfirmedFactor($user) && ! $this->validPasskeyProof($request, $user)
+                && (! is_string($proof) || ! hash_equals($this->factorFingerprint($user), $proof)))) {
+            // A changed credential or factor in another session must never
+            // turn this older browser into an authenticated session.
+            Auth::guard('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+        }
+    }
+
+    public function beginChallenge(Request $request): void
+    {
+        $id = $request->session()->get('login.id');
+        $user = is_int($id) || is_string($id) ? User::find($id) : null;
+        if (! $user) {
+            $this->clearChallenge($request);
+
+            return;
+        }
+        $request->session()->put('portal.challenge_at', now()->timestamp);
+        $request->session()->put('portal.challenge_credential', $this->credentialFingerprint($user));
+        $request->session()->regenerate();
+    }
+
+    public function challengedUser(Request $request): ?User
+    {
+        $id = $request->session()->get('login.id');
+        $started = $request->session()->get('portal.challenge_at');
+        if (! is_int($id) && ! is_string($id)) {
+            return null;
+        }
+        if (! is_int($started) || now()->timestamp - $started >= (int) config('portal.challenge_timeout')) {
+            $this->clearChallenge($request);
+
+            return null;
+        }
+
+        $user = User::find($id);
+        if (! $user || ! $this->hasConfirmedFactor($user)
+            || ! is_string($request->session()->get('portal.challenge_credential'))
+            || ! hash_equals($this->credentialFingerprint($user), $request->session()->get('portal.challenge_credential'))) {
+            $this->clearChallenge($request);
+
+            return null;
+        }
+
+        return $user;
+    }
+
+    public function clearChallenge(Request $request): void
+    {
+        $request->session()->forget(['login.id', 'login.remember', 'portal.challenge_at', 'portal.challenge_credential']);
+    }
+
+    /** @return list<string> */
+    public function grantedCapabilities(User $user): array
+    {
+        return $user->getAllPermissions()->pluck('name')->unique()->sort()->values()->all();
+    }
+
+    public function state(Request $request): string
+    {
+        $this->invalidateUnprovedFactorSession($request);
+        $user = $this->user();
+        if (! $user) {
+            return $this->challengedUser($request) ? 'two_factor_challenge' : 'guest';
+        }
+        if (! $user->hasVerifiedEmail()) {
+            return 'verification_required';
+        }
+        $passkeyProof = $this->validPasskeyProof($request, $user);
+        $hasPasskeys = $user->hasPasskeysEnabled();
+        if ($hasPasskeys && ! $this->hasConfirmedFactor($user) && ! $passkeyProof) {
+            return 'passkey_challenge_required';
+        }
+        if ($this->mfaRequired() && ! $this->hasConfirmedFactor($user) && ! $passkeyProof) {
+            return 'mfa_enrollment_required';
+        }
+        if ($request->session()->get('portal.recovery_pending') === $user->getKey()
+            && ! ($request->session()->get('portal.account_enrollment') === $user->getKey() && $passkeyProof)) {
+            return 'mfa_recovery_required';
+        }
+        if (! in_array(self::ENTRY_PERMISSION, $this->grantedCapabilities($user), true)) {
+            return 'access_required';
+        }
+
+        return 'authenticated';
+    }
+
+    /** @return list<string> */
+    public function capabilities(Request $request): array
+    {
+        $user = $this->user();
+
+        return $user && $this->state($request) === 'authenticated' ? $this->grantedCapabilities($user) : [];
+    }
+}

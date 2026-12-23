@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useRef, useState, useSyncExternalStore } from 'react'
 import { Check, ChevronsUpDown, Plus, Search, X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -24,6 +24,14 @@ import {
   CommandItem,
   CommandList,
 } from '@/components/ui/command'
+import {
+  Sheet,
+  SheetTrigger,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetDescription,
+} from '@/components/ui/sheet'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import {
   filterSelectOptions,
@@ -83,6 +91,12 @@ function OptionText({ option }: { option: SelectOption }) {
 }
 
 /** Shared searchable single selection. The category is presentation-only. */
+function subscribeSmallPicker(callback: () => void) {
+  const query = window.matchMedia('(max-width: 639px)')
+  query.addEventListener('change', callback)
+  return () => query.removeEventListener('change', callback)
+}
+
 export function SearchableOptionSelect({
   label,
   value,
@@ -90,6 +104,17 @@ export function SearchableOptionSelect({
   onChange,
   disabled = false,
   filterCategories = false,
+  allowClear = true,
+  responsiveSheet = false,
+  messages = {
+    select: 'Select an option',
+    search: 'Search options…',
+    clear: 'Clear',
+    clearSearch: 'Clear search',
+    current: 'Current selection',
+    empty: 'No matching options.',
+    count: (count) => count + (count === 1 ? ' option' : ' options'),
+  },
 }: {
   label: string
   value: string
@@ -97,7 +122,24 @@ export function SearchableOptionSelect({
   onChange: (value: string) => void
   disabled?: boolean
   filterCategories?: boolean
+  allowClear?: boolean
+  responsiveSheet?: boolean
+  messages?: {
+    select: string
+    search: string
+    clear: string
+    clearSearch: string
+    current: string
+    empty: string
+    count: (count: number) => string
+  }
 }) {
+  const small = useSyncExternalStore(
+    subscribeSmallPicker,
+    () => window.matchMedia('(max-width: 639px)').matches,
+    () => false,
+  )
+  const mobile = responsiveSheet && small
   const id = useId()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -117,132 +159,162 @@ export function SearchableOptionSelect({
       setCategory(undefined)
     }
   }
+  const triggerButton = (
+    <Button
+      type="button"
+      ref={trigger}
+      id={id}
+      aria-label={
+        label + (selected ? ': ' + selected.label : ': ' + messages.select)
+      }
+      disabled={disabled}
+      variant="ghost"
+      className="min-w-0 flex-1 justify-between rounded-lg px-3 hover:bg-transparent"
+    >
+      <span className={cn('truncate', !selected && 'text-muted-foreground')}>
+        {selected?.label ?? messages.select}
+      </span>
+      <ChevronsUpDown className="size-4 text-muted-foreground" />
+    </Button>
+  )
+  const clearButton = (
+    <>
+      {allowClear && !!value && !disabled && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="portal-input-affordance mr-1"
+          aria-label={messages.clear + ' ' + label}
+          onClick={() => {
+            onChange('')
+            trigger.current?.focus()
+          }}
+        >
+          <X />
+        </Button>
+      )}
+    </>
+  )
+  const picker = (
+    <>
+      <Command label={messages.search} shouldFilter={false}>
+        <div className="flex min-w-0 items-center gap-1 rounded-md border border-input px-2">
+          <CommandInput
+            ref={search}
+            value={query}
+            onValueChange={setQuery}
+            placeholder={messages.search}
+            aria-label={messages.search}
+            className="min-h-(--portal-control-height-sm) py-0"
+          />
+          {!!query && (
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              aria-label={messages.clearSearch + ' ' + label}
+              onClick={() => {
+                setQuery('')
+                search.current?.focus()
+              }}
+            >
+              <X />
+            </Button>
+          )}
+        </div>
+        <CategoryFilter
+          label={label}
+          categories={categories}
+          category={effectiveCategory}
+          onChange={setCategory}
+        />
+        <CommandList
+          className={mobile ? 'max-h-[48dvh] mt-1' : 'max-h-56 mt-1'}
+        >
+          {visible.map((option) => (
+            <CommandItem
+              key={option.value}
+              value={option.value}
+              disabled={option.disabled}
+              className="portal-option-row gap-2 px-2"
+              onSelect={() => {
+                onChange(option.value)
+                changeOpen(false)
+              }}
+            >
+              <OptionText option={option} />
+              {option.value === value && (
+                <>
+                  <Check className="text-primary" />
+                  <span className="sr-only">{messages.current}</span>
+                </>
+              )}
+            </CommandItem>
+          ))}
+          {!visible.length && (
+            <p
+              role="status"
+              className="text-center p-4 text-sm text-muted-foreground"
+            >
+              {messages.empty}
+            </p>
+          )}
+        </CommandList>
+      </Command>
+      <span
+        className="border-t pt-2 mt-1 text-xs text-muted-foreground"
+        aria-live="polite"
+      >
+        {messages.count(visible.length)}
+      </span>
+    </>
+  )
   return (
     <div className="space-y-2 min-w-0">
       <Label htmlFor={id}>{label}</Label>
-      <Popover open={open && !disabled} onOpenChange={changeOpen}>
-        <PopoverAnchor asChild>
+      {mobile ? (
+        <Sheet open={open && !disabled} onOpenChange={changeOpen}>
           <div className="flex min-w-0 items-center rounded-lg border border-input bg-card">
-            <PopoverTrigger asChild>
-              <Button
-                type="button"
-                ref={trigger}
-                id={id}
-                aria-label={
-                  label + (selected ? ': ' + selected.label : ': select option')
-                }
-                disabled={disabled}
-                variant="ghost"
-                className="min-w-0 flex-1 justify-between rounded-lg px-3 hover:bg-transparent"
-              >
-                <span
-                  className={cn(
-                    'truncate',
-                    !selected && 'text-muted-foreground',
-                  )}
-                >
-                  {selected?.label ?? 'Select an option'}
-                </span>
-                <ChevronsUpDown className="size-4 text-muted-foreground" />
-              </Button>
-            </PopoverTrigger>
-            {!!value && !disabled && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className="portal-input-affordance mr-1"
-                aria-label={'Clear ' + label}
-                onClick={() => {
-                  onChange('')
-                  trigger.current?.focus()
-                }}
-              >
-                <X />
-              </Button>
-            )}
+            <SheetTrigger asChild>{triggerButton}</SheetTrigger>
+            {clearButton}
           </div>
-        </PopoverAnchor>
-        <PopoverContent
-          align="start"
-          sideOffset={6}
-          collisionPadding={12}
-          className="portal-select-options portal-option-search-popover w-[var(--radix-popover-trigger-width)] min-w-0 max-w-[calc(100vw-24px)] gap-0 p-2"
-          onOpenAutoFocus={(event) => {
-            if (window.matchMedia('(pointer: coarse)').matches)
-              event.preventDefault()
-          }}
-        >
-          <Command label={'Search ' + label} shouldFilter={false}>
-            <div className="flex min-w-0 items-center gap-1 rounded-md border border-input px-2">
-              <CommandInput
-                ref={search}
-                value={query}
-                onValueChange={setQuery}
-                placeholder="Search options…"
-                aria-label={'Search ' + label}
-                className="min-h-(--portal-control-height-sm) py-0"
-              />
-              {!!query && (
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={'Clear search ' + label}
-                  onClick={() => {
-                    setQuery('')
-                    search.current?.focus()
-                  }}
-                >
-                  <X />
-                </Button>
-              )}
-            </div>
-            <CategoryFilter
-              label={label}
-              categories={categories}
-              category={effectiveCategory}
-              onChange={setCategory}
-            />
-            <CommandList className="max-h-56 mt-1">
-              {visible.map((option) => (
-                <CommandItem
-                  key={option.value}
-                  value={option.value}
-                  disabled={option.disabled}
-                  className="portal-option-row gap-2 px-2"
-                  onSelect={() => {
-                    onChange(option.value)
-                    changeOpen(false)
-                  }}
-                >
-                  <OptionText option={option} />
-                  {option.value === value && (
-                    <>
-                      <Check className="text-primary" />
-                      <span className="sr-only">Current selection</span>
-                    </>
-                  )}
-                </CommandItem>
-              ))}
-              {!visible.length && (
-                <p
-                  role="status"
-                  className="text-center p-4 text-sm text-muted-foreground"
-                >
-                  No matching options.
-                </p>
-              )}
-            </CommandList>
-          </Command>
-          <span
-            className="border-t pt-2 mt-1 text-xs text-muted-foreground"
-            aria-live="polite"
+          <SheetContent
+            side="bottom"
+            className="rounded-t-2xl gap-3 max-h-[82dvh] p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
+            onOpenAutoFocus={(event) => event.preventDefault()}
           >
-            {visible.length} {visible.length === 1 ? 'option' : 'options'}
-          </span>
-        </PopoverContent>
-      </Popover>
+            <SheetHeader className="p-0">
+              <SheetTitle>{label}</SheetTitle>
+              <SheetDescription className="sr-only">
+                {messages.select}
+              </SheetDescription>
+            </SheetHeader>
+            {picker}
+          </SheetContent>
+        </Sheet>
+      ) : (
+        <Popover open={open && !disabled} onOpenChange={changeOpen}>
+          <PopoverAnchor asChild>
+            <div className="flex min-w-0 items-center rounded-lg border border-input bg-card">
+              <PopoverTrigger asChild>{triggerButton}</PopoverTrigger>
+              {clearButton}
+            </div>
+          </PopoverAnchor>
+          <PopoverContent
+            align="start"
+            sideOffset={6}
+            collisionPadding={12}
+            className="portal-select-options portal-option-search-popover w-[var(--radix-popover-trigger-width)] min-w-0 max-w-[calc(100vw-24px)] gap-0 p-2"
+            onOpenAutoFocus={(event) => {
+              if (window.matchMedia('(pointer: coarse)').matches)
+                event.preventDefault()
+            }}
+          >
+            {picker}
+          </PopoverContent>
+        </Popover>
+      )}
     </div>
   )
 }

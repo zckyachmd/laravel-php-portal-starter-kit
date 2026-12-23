@@ -4,15 +4,15 @@
 
 | Boundary | Stack and responsibility |
 | --- | --- |
-| `api/` | Laravel application and Composer lockfile. Owns routes, data, security policies, and server behavior. The scaffold’s Laravel welcome route is not the product UI; Laravel’s native `/up` remains separate from the versioned contract. |
+| `api/` | Laravel application and Composer lockfile. Owns routes, data, security policies, and server behavior. No Laravel welcome UI is exposed; Laravel’s native `/up` remains separate from the versioned contract. |
 | `web/` | Independent React + TypeScript client, Vite, TanStack Router, TanStack Query, and a local npm lockfile. The web entry point is a SPA; shadcn/ui is the shared primitive system. |
 | Repository root | Shared development and design rules plus `contracts/openapi/v1.yaml`. No root JS workspace manager or shared runtime package is necessary for one SPA and one PHP API. |
 
-Either application may be built and verified independently. API dependency installation and HTTP serving are PHP/Composer-only; Node/npm belongs to the Web SPA. Laravel’s retained welcome-page assets are optional scaffold, not an API build step. Do not add cross-directory runtime imports, an implicit dependency on the other app's build output, Inertia, or server-side rendering.
+Either application may be built and verified independently. API dependency installation and HTTP serving are PHP/Composer-only; Node/npm belongs to the Web SPA. Any retained Laravel-generated tooling is not a product UI or an API build step. Do not add cross-directory runtime imports, an implicit dependency on the other app's build output, Inertia, or server-side rendering.
 
 ## Product API standard
 
-- Register new product endpoints under `/api/v1` in `api/routes/api.php`, using the stateless API route group. Keep public web routes out of the API router.
+- Register new product endpoints under `/api/v1`. Public health remains stateless; browser auth and session-authorized endpoints use Laravel’s native cookie, session and CSRF middleware in an explicit `api.session` group. All versioned route declarations are registered through `routes/api.php`; health remains stateless while the auth and account route files are mounted under that group. Fortify retains the stateful `web` guard, not HTML routes. Keep UI routes out of the API router; framework CSRF initialization at `/sanctum/csrf-cookie` and native operational `/up` are infrastructure exceptions. See the [Phase 02 transport design](PHASE-02-AUTHENTICATION.md).
 - Route ownership and orchestration live in Laravel. Validate input and enforce policies at the server boundary; serialize explicitly rather than returning arbitrary model attributes. Success, validation, authorization, and failure responses must be intentional and covered by tests.
 - Keep users, roles, workspaces, and protected mutations server-authoritative. Client-side route guards and hidden buttons improve UX only. Recheck effective permissions on direct requests; do not share cached responses across users or team contexts.
 - Treat [the shared OpenAPI 3.1 contract](../contracts/openapi/v1.yaml) as the integration source of truth. Implement the route in Laravel and regenerate web types with every contract change. Verify the server response against the same document; do not add a second contract or hand-maintained payload type.
@@ -44,7 +44,7 @@ Either application may be built and verified independently. API dependency insta
 
 Features can import shared components and infrastructure, not another feature's internals. Cross-feature consumers use the feature's public entry point, such as `src/features/health/index.ts`. Shared components and infrastructure must not import app or feature modules. Let the router or a small public feature entry point compose features. Do not pre-create empty folders or a barrel for every directory.
 
-`src/styles/index.css` is the global CSS entry; `src/styles/theme.css` owns brand and mode values. Keep theme overrides as specified in [DESIGN.md](../web/DESIGN.md#theming-contract). Scoped shell, motion and date-picker styles own behavior-specific geometry; all semantic tokens stay centralized. Design approval drives product UI, not backend contracts or permissions. `src/features/preview/pages/` is a development-only gallery of synthetic data to verify shared behavior; `src/features/starter/pages/` contains the real minimal application shell and entry (not a simulated authenticated admin shell). Preview is not a real module, authorization policy, or production fixture; production output must not contain its routes, navigation, or executable gallery. See [Phase 01](PHASE-01-FOUNDATION.md).
+`src/styles/index.css` is the global CSS entry; `src/styles/theme.css` owns brand and mode values. Keep theme overrides as specified in [DESIGN.md](../web/DESIGN.md#theming-contract). Scoped shell, motion and date-picker styles own behavior-specific geometry; all semantic tokens stay centralized. Design approval drives product UI, not backend contracts or permissions. `src/features/preview/pages/` is a development-only gallery of synthetic data to verify shared behavior; `src/features/auth/` owns the real identity/restricted-state resolver, sign-in, verification and factor workflows. `src/features/access/` owns the effective entry capability query and denied/access-required page; `src/features/dashboard/` owns the real protected console entry; `src/features/health/` owns independent public liveness and its bounded layout. The app route boundary owns unmatched-document UI (`src/app/not-found-page.tsx`). Real features never live in a starter umbrella. Shared cross-feature use is via public feature entry points. Preview is not a real module, authorization policy, or production fixture; production output must not contain its routes, navigation, or executable gallery. See [Phase 01](PHASE-01-FOUNDATION.md).
 
 ### Web state ownership
 
@@ -52,7 +52,7 @@ Choose the smallest owner that matches how the state is used. Do not mirror the 
 
 | State | Owner |
 | --- | --- |
-| API data and mutations | TanStack Query. Invalidate or update the relevant query after mutation. For future authenticated flows, include account/workspace in keys where applicable and cancel/remove private queries when identity changes. No authentication flow is implemented by this convention. |
+| API data and mutations | TanStack Query. Invalidate or update the relevant query after mutation. For future authenticated flows, include account/workspace in keys where applicable and cancel/remove private queries when identity changes. The Auth Session query is the source of identity and restricted/full-access state; remove other private queries and revalidate identity on logout, expiration, or scope/permission changes. |
 | Bookmarkable UI state | TanStack Router search params for shareable tabs, filters, sort, and pagination. Validate/default them at the route boundary. Never put secrets or private form inputs in the URL. |
 | Transient UI and drafts | React local state or `useReducer` in the closest feature/component that needs it. |
 | Shared client-only UI configuration | Existing app providers/React Context when values truly cross unrelated component trees, such as the active theme. Do not use Context to duplicate the server cache. |
@@ -71,11 +71,13 @@ Package compatibility review (23 Dec 2026, upstream evidence, **not lockfile val
 
 ### URL route ownership (foundation)
 
-The application and preview use distinct route groups in `web/src/app/router.tsx`. TanStack Router is the authority for path, validated category/state query, reload, history and fallback. No local page-name state drives navigation. Actual features receive only real application routes; authenticated admin, account, settings, users, roles and teams are not implemented yet.
+The application and preview use distinct route groups in `web/src/app/router.tsx`. TanStack Router is the authority for path, validated category/state query, reload, history and fallback. No local page-name state drives navigation. Actual features receive only real application routes; The current route inventory below incorporates the Phase 02 real session-authorized slice. See [Phase 02](PHASE-02-AUTHENTICATION.md) for state and acceptance evidence. Account, settings, users, roles and teams remain separate milestones.
 
 | Boundary | Canonical URL | Meaning |
 | --- | --- | --- |
-| Application, all builds | `/` | Starter entry and actual API liveness indicator, no synthetic account or administrative module. Dev build alone offers an explicit preview entry. |
+| Application, all builds | `/` | Resolves real server session state and replaces to its authorized next destination. |
+| Application, all builds | `/login`, `/two-factor-challenge`, `/verify-email`, `/mfa-enrollment`, `/mfa-recovery` | Actual password, challenge, verification or enrollment/recovery step; server state determines allowed path. |
+| Application, all builds | `/access-required`, `/dashboard` | Actual denied/no-entry state or protected console entry and API capability check; neither contains fabricated admin modules. |
 | Application, all builds | `/health` | Real versioned API liveness sample, refresh, exact decoded response, unavailable/checking/available states. Not database readiness or authorization. |
 | Dev-only | `/preview` | Synthetic overview and shared preview shell. |
 | Dev-only | `/preview/components?section=all\|forms\|overlays\|feedback\|tables\|shell` | Components quick categories; all interactive specimens retained. Shell section includes team/rail/notifications and reduced-motion preview settings. |
@@ -86,3 +88,8 @@ The application and preview use distinct route groups in `web/src/app/router.tsx
 | All builds | unmatched path | Actual Page not found UI and safe return to application. |
 
 The preview router branch is registered only when `import.meta.env.DEV` is true. Production chunks are lazy split by real route; a post-build test verifies the real routes/API markers and absence of preview routes, fixture markers and executable chunks. The development static SPA server and Vite's built preview serve `index.html` with HTTP 200 for unmatched document paths; the client route resolves Page not found, not a server HTTP 404. Production gateway/HTTP status policy is a separate deployment decision. Never describe a fallback HTML response as a successful JSON API call.
+
+
+### Phase 02 account route ownership
+
+The authenticated route tree resolves the same API-authoritative session/access boundary before rendering the common PortalShell. Account owns `/account/profile`, explicit `/account/profile/edit`, `/account/preferences`, `/account/security`, and conditional authenticated enrollment at `/account/security/totp`, `/account/security/passkeys/add`. The shell lists only real Dashboard, My Account and independent liveness navigation; no later admin-module fixtures. Auth owns guest registration/recovery, sign-in, required MFA/verification, passkey challenge and signed email state; Access owns the no-entitlement boundary. Signed pending email link uses the explicitly versioned authenticated account API route and fixed relative result redirect; the old verified address remains active until exact transactional promotion. No app feature under a generic starter folder. Development-only `/preview` remains excluded from production artifact. See the Phase 02 log for actual evidence and pending deployment/native device review.

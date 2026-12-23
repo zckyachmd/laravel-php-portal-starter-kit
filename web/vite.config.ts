@@ -2,6 +2,7 @@ import { fileURLToPath, URL } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
+import { portalBase } from './src/lib/portal-prefix.ts'
 
 function getApiProxyTarget(value: string) {
   const url = new URL(value)
@@ -21,22 +22,31 @@ function getApiProxyTarget(value: string) {
 
 // https://vite.dev/config/
 export default defineConfig(({ command, mode, isPreview }) => {
+  const env = loadEnv(mode, process.cwd(), [
+    'API_PROXY_TARGET',
+    'PORTAL_URL_PREFIX',
+  ])
   const config = {
+    base: portalBase(env.PORTAL_URL_PREFIX ?? ''),
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
     },
   }
 
-  if (command !== 'serve' || isPreview) return config
+  if (command !== 'serve') return config
 
-  const env = loadEnv(mode, process.cwd(), 'API_PROXY_TARGET')
   const target = getApiProxyTarget(
     env.API_PROXY_TARGET || 'http://127.0.0.1:8000',
   )
 
+  const proxy = {
+    '^/api(?:/|$)': { target, changeOrigin: true },
+    '^/sanctum/csrf-cookie$': { target, changeOrigin: true },
+  }
+
   return {
     ...config,
-    server: { proxy: { '^/api(?:/|$)': { target, changeOrigin: true } } },
+    ...(isPreview ? { preview: { proxy } } : { server: { proxy } }),
   }
 })

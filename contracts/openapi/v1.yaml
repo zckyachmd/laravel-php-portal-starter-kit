@@ -12,7 +12,7 @@ paths:
       description: Verifies the application can serve requests. Does not check database or dependency readiness.
       security: []
       responses:
-        '200':
+        "200":
           description: The application is alive.
           headers:
             Cache-Control:
@@ -20,7 +20,7 @@ paths:
               required: true
               schema:
                 type: string
-                pattern: '^(no-store(, *private)?|private, *no-store)$'
+                pattern: "^(no-store(, *private)?|private, *no-store)$"
           content:
             application/json:
               schema:
@@ -32,3 +32,1627 @@ paths:
                   status:
                     type: string
                     const: ok
+  /sanctum/csrf-cookie:
+    get:
+      operationId: initializeCsrf
+      summary: Initialize the first-party browser CSRF cookie
+      description: Framework-owned session and XSRF cookie initialization. Not a product API or bearer token operation.
+      security: []
+      responses:
+        "204":
+          description: Cookies initialized; no response body.
+          headers:
+            X-Portal-Url-Prefix:
+              $ref: "#/components/headers/PortalUrlPrefix"
+  /api/v1/auth/session:
+    get:
+      operationId: getAuthSession
+      summary: Resolve current browser authentication and access state
+      description: Always resolve current session (including guest and pending challenge) from the server. Restricted states never contain capabilities or privileged data.
+      security: []
+      responses:
+        "200":
+          description: Current authorization state, including guest.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Portal-Url-Prefix:
+              $ref: "#/components/headers/PortalUrlPrefix"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSession"
+  /api/v1/auth/options:
+    get:
+      operationId: getAuthOptions
+      summary: Discover available public registration
+      security: []
+      responses:
+        "200":
+          description: Public feature availability, never authorization.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Portal-Url-Prefix:
+              $ref: "#/components/headers/PortalUrlPrefix"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthOptions"
+  /api/v1/auth/register:
+    post:
+      operationId: registerAccount
+      summary: Register an account when public registration is explicitly enabled
+      description: No roles, permissions or memberships are assigned by registration. Refetch the restricted session to proceed with email verification. Public registration defaults disabled.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterInput"
+      responses:
+        "201":
+          description: Account created with restricted authenticated session. Refetch session.
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/auth/forgot-password:
+    post:
+      operationId: requestPasswordReset
+      summary: Request password recovery
+      description: Same generic success for any syntactically valid email, including an unknown account or broker resend cooldown. Acknowledgement does not prove delivery. Route abuse limits apply uniformly.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ForgotPasswordInput"
+      responses:
+        "202":
+          description: Request acknowledged without disclosing whether an account exists.
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/auth/reset-password:
+    post:
+      operationId: resetPassword
+      summary: Consume a password recovery token
+      description: Token is limited recovery authorization, not authentication. Rotate password and invalidate old sessions and pending challenges; keep confirmed MFA, require fresh sign-in. Do not persist or log token/password.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResetPasswordInput"
+      responses:
+        "204":
+          description: Password reset; token consumed. No authenticated session is issued.
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/auth/login:
+    post:
+      operationId: login
+      summary: Begin password sign-in
+      description: Fortify validates credentials, rotates session on successful authentication, or records a pending two-factor challenge. Refetch auth session; the two_factor flag is not an access grant.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginInput"
+      responses:
+        "200":
+          description: Credentials accepted for the next authentication step; refetch authoritative session.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResult"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/auth/two-factor-challenge:
+    post:
+      operationId: completeTwoFactorChallenge
+      summary: Complete the pending password plus TOTP or recovery-code sign-in
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TwoFactorChallengeInput"
+      responses:
+        "204":
+          description: Challenge accepted; refetch session before entering a destination.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/auth/cancel-challenge:
+    post:
+      operationId: cancelTwoFactorChallenge
+      summary: Cancel a pending guest MFA challenge
+      description: Clear the pending challenge and invalidate its session; never transform it into authenticated access.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "204":
+          description: Pending challenge cleared; refetch session.
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      summary: End the current authenticated browser session
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "204":
+          description: Session invalidated; CSRF token regenerated.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+  /api/v1/auth/email/verification-notification:
+    post:
+      operationId: resendVerification
+      summary: Request verification mail for the current authenticated user
+      description: Mail submission is not proof of delivery. Already verified is a safe no-op.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "202":
+          description: Verification notification accepted.
+        "204":
+          description: Already verified.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/auth/email/verify/{id}/{hash}:
+    get:
+      operationId: verifyEmail
+      summary: Verify the intended authenticated account with a signed expiring link
+      description: Validate matching user, hash, expiry and signature; user returns to the frontend verification gate and refetches the authoritative session. An unsigned or mismatched link never verifies a different account.
+      security:
+        - sessionCookie: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: hash
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: expires
+          required: true
+          schema:
+            type: integer
+        - in: query
+          name: signature
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Verified; JSON client refetches session.
+        "302":
+          description: Browser redirect to safe frontend verification or sign-in path, without private information.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/auth/user/confirm-password:
+    post:
+      operationId: confirmPassword
+      summary: Confirm the current user's password before factor setup
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordConfirmationInput"
+      responses:
+        "201":
+          description: Fresh proof recorded for the current session.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/auth/user/two-factor-authentication:
+    post:
+      operationId: enableTwoFactor
+      summary: Prepare TOTP enrollment with fresh password proof
+      description: Only the verified, eligible current user with no confirmed TOTP may initialize enrollment. Preparation alone grants no access.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "200":
+          description: Enrollment prepared; no secret returned by this operation.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "423":
+          $ref: "#/components/responses/PasswordProofRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    delete:
+      operationId: disableTwoFactor
+      summary: Disable confirmed TOTP with another eligible passkey
+      description: Requires full authorized account access and fresh proof. Cannot remove the last eligible factor or disable while recovery setup remains pending. Revokes other sessions; retains current only when backed by an actual verified passkey, otherwise signs out.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "204":
+          description: Confirmed TOTP removed; refetch current session before navigation.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "423":
+          $ref: "#/components/responses/PasswordProofRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/auth/user/two-factor-qr-code:
+    get:
+      operationId: getTwoFactorQrCode
+      summary: Retrieve the pending TOTP QR code for the current user
+      description: Requires verified current identity, pending enrollment, and fresh password proof. Keep the SVG and otpauth URL confidential.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Pending enrollment QR representation.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Portal-Url-Prefix:
+              $ref: "#/components/headers/PortalUrlPrefix"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TwoFactorQrCode"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "423":
+          $ref: "#/components/responses/PasswordProofRequired"
+  /api/v1/auth/user/two-factor-secret-key:
+    get:
+      operationId: getTwoFactorSecretKey
+      summary: Retrieve the manual setup key for pending TOTP enrollment
+      description: Requires the same authorized pending-enrollment state and proof as the QR code. Never include the secret in logs or persisted web state.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Pending enrollment manual setup key.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Portal-Url-Prefix:
+              $ref: "#/components/headers/PortalUrlPrefix"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TwoFactorSecretKey"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "423":
+          $ref: "#/components/responses/PasswordProofRequired"
+  /api/v1/auth/user/confirmed-two-factor-authentication:
+    post:
+      operationId: confirmTwoFactor
+      summary: Prove TOTP possession and complete factor enrollment
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TwoFactorConfirmationInput"
+      responses:
+        "200":
+          description: Factor confirmed; current enrollment session awaits recovery-code issuance and acknowledgement. First entry remains restricted; an already authorized account remains in account security. Refetch session; no role is implicitly assigned.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "423":
+          $ref: "#/components/responses/PasswordProofRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/auth/user/two-factor-recovery-codes:
+    get:
+      operationId: getTwoFactorRecoveryCodes
+      summary: Retrieve recovery codes for the verified current user after factor confirmation
+      description: Requires current authenticated identity, confirmed factor in the same current enrollment session and fresh password proof. Records issuance in that enrollment session. Codes are confidential; never persist in browser caches/local storage or log them. Rotation is a separate explicit mutation.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Current user's recovery codes.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Portal-Url-Prefix:
+              $ref: "#/components/headers/PortalUrlPrefix"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TwoFactorRecoveryCodes"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "423":
+          $ref: "#/components/responses/PasswordProofRequired"
+    post:
+      operationId: regenerateTwoFactorRecoveryCodes
+      summary: Rotate recovery codes for the current confirmed authenticator
+      description: Requires full access, confirmed TOTP and fresh proof; old codes become invalid atomically. Pending enrollment must be acknowledged first. Show new codes once in ephemeral UI and clear proof.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "200":
+          description: New recovery codes.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Portal-Url-Prefix:
+              $ref: "#/components/headers/PortalUrlPrefix"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TwoFactorRecoveryCodes"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "423":
+          $ref: "#/components/responses/PasswordProofRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/auth/user/two-factor-recovery-codes/acknowledge:
+    post:
+      operationId: acknowledgeRecoveryCodes
+      summary: Acknowledge recovery-code issuance in the current enrollment session
+      description: Requires confirmed enrollment in this session, issued recovery codes and fresh password confirmation. Clear pending acknowledgement; refetch session to resolve the next authorized state. No role is assigned by acknowledgement.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "204":
+          description: Recovery issuance acknowledged; resolve current session again.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "423":
+          $ref: "#/components/responses/PasswordProofRequired"
+  /api/v1/access:
+    get:
+      operationId: getPortalAccess
+      summary: Verify current application-console capability
+      description: Authenticated, verified, MFA-complete when required and explicitly granted admin.console.enter. The starter's initial app-scope guard grants no team or module permission.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Effective app-scope capabilities for this protected slice.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Portal-Url-Prefix:
+              $ref: "#/components/headers/PortalUrlPrefix"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalAccess"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/account/profile:
+    get:
+      operationId: getAccountProfile
+      summary: Read the current authenticated user's profile
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Current user profile and pending-email status only.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountProfile"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    patch:
+      operationId: updateAccountProfile
+      summary: Update the current user's profile
+      description: A new email remains pending until an exact signed, expiring verification link is successfully verified by the same authenticated user. Requires fresh proof; current verified address/sign-in remains active. Name-only change does not require fresh proof.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccountProfileInput"
+      responses:
+        "200":
+          description: Updated own profile including any pending email; current address remains unchanged pending confirmation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountProfile"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "423":
+          $ref: "#/components/responses/PasswordProofRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/account/email/resend:
+    post:
+      operationId: resendPendingAccountEmail
+      summary: Reissue the current pending email verification request
+      description: Requires fresh proof and an existing pending request; rotate the exact signed proof and expiry, queue notification only, do not change current verified sign-in.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "204":
+          description: Verification notification queued; refetch profile. Not delivery proof.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "423":
+          $ref: "#/components/responses/PasswordProofRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/account/email/pending:
+    delete:
+      operationId: cancelPendingAccountEmail
+      summary: Cancel the current pending email change
+      description: Fresh proof and current pending request required; invalidate its signed link without changing the verified sign-in address.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "204":
+          description: Pending email cleared; refetch profile.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "423":
+          $ref: "#/components/responses/PasswordProofRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/account/email/verify/{id}/{hash}:
+    get:
+      operationId: verifyPendingAccountEmail
+      summary: Verify the exact pending email and atomically promote it
+      description: Requires the same authenticated verified account and an unexpired signed relative URL bound to the exact pending request. Recheck uniqueness transactionally, replace sign-in email only after verification, revoke other sessions and outstanding reset tokens, retain verified current session. HTML navigation uses fixed safe redirect; no external destination.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: hash
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: expires
+          in: query
+          required: true
+          schema:
+            type: integer
+        - name: signature
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Verified and promoted; refetch session and profile.
+        "302":
+          description: Safe browser destination for verified, invalid, or guest link.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/account/password:
+    patch:
+      operationId: changeAccountPassword
+      summary: Change current account password
+      description: Requires full access and correct current password. Rotate password and remember token, revoke other sessions/reset tokens and pending proof, preserve current verified MFA session.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccountPasswordInput"
+      responses:
+        "204":
+          description: Password updated, current verified session retained.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/account/preferences:
+    get:
+      operationId: getAccountPreferences
+      summary: Read persistent preferences for the current user
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Current user locale, timezone and appearance.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountPreferences"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    patch:
+      operationId: updateAccountPreferences
+      summary: Persist validated personal preferences
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccountPreferences"
+      responses:
+        "200":
+          description: Saved effective preferences.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountPreferences"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+  /api/v1/account/security:
+    get:
+      operationId: getAccountSecurity
+      summary: Read confirmed account security methods
+      description: Actual password, TOTP enrollment and current-session recovery acknowledgement facts. Passkey metadata uses its own endpoint.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Current account security facts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountSecurity"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/account/sessions:
+    get:
+      operationId: listAccountSessions
+      summary: List only current user's active browser sessions
+      description: Session targets are opaque per-account references, never real session identifiers or cookie values. Requires database session storage.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Own active sessions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountSessions"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/account/sessions/{id}:
+    delete:
+      operationId: revokeAccountSession
+      summary: Revoke one other active browser session of the current user
+      description: Fresh password proof required. Current session uses the normal logout workflow. Never revoke another user's session.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Selected own session revoked.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "423":
+          $ref: "#/components/responses/PasswordProofRequired"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/auth/passkeys/login/options:
+    get:
+      operationId: getPasskeyLoginOptions
+      summary: Initialize a guest passkey assertion
+      description: Requires enabled policy and guest state, stores short-lived session-bound assertion challenge with user verification required.
+      security: []
+      responses:
+        "200":
+          description: Verified operation result; refetch authoritative state when applicable.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Portal-Url-Prefix:
+              $ref: "#/components/headers/PortalUrlPrefix"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasskeyOptions"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/auth/passkeys/login:
+    post:
+      operationId: verifyPasskeyLogin
+      summary: Authenticate using an eligible passkey assertion
+      description: Single-use challenge and actual verified credential; no remember or implicit permission assignment. The server refetches authoritative state.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasskeyVerificationInput"
+      responses:
+        "200":
+          description: Verified operation result; refetch authoritative state when applicable.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Portal-Url-Prefix:
+              $ref: "#/components/headers/PortalUrlPrefix"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasskeyRedirect"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/auth/passkeys/confirm/options:
+    get:
+      operationId: getPasskeyConfirmationOptions
+      summary: Initialize current-account passkey confirmation
+      description: Requires the actual current verified user with an enrolled eligible passkey, not credential existence alone.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Verified operation result; refetch authoritative state when applicable.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Portal-Url-Prefix:
+              $ref: "#/components/headers/PortalUrlPrefix"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasskeyOptions"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/auth/passkeys/confirm:
+    post:
+      operationId: verifyPasskeyConfirmation
+      summary: Confirm current account with actual passkey assertion
+      description: Completes the restricted existing-passkey challenge or refreshes current method proof for sensitive account operation. Never verifies a different account.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasskeyVerificationInput"
+      responses:
+        "200":
+          description: Verified operation result; refetch authoritative state when applicable.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Portal-Url-Prefix:
+              $ref: "#/components/headers/PortalUrlPrefix"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasskeyRedirect"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/auth/user/passkeys/options:
+    get:
+      operationId: getPasskeyRegistrationOptions
+      summary: Initialize new passkey creation options
+      description: Verified user, eligible initial enrollment or full authenticated account, fresh proof and enabled policy. Existing password-only session cannot replace an established factor.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Verified operation result; refetch authoritative state when applicable.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Portal-Url-Prefix:
+              $ref: "#/components/headers/PortalUrlPrefix"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasskeyOptions"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "423":
+          $ref: "#/components/responses/PasswordProofRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/auth/user/passkeys:
+    post:
+      operationId: registerPasskey
+      summary: Persist a verified new passkey
+      description: Single-use session-bound attestation, user verification required. No credential payload returned after operation; refetch server session.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasskeyRegistrationInput"
+      responses:
+        "200":
+          description: Verified operation result; refetch authoritative state when applicable.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Portal-Url-Prefix:
+              $ref: "#/components/headers/PortalUrlPrefix"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasskeyRegistered"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "423":
+          $ref: "#/components/responses/PasswordProofRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/account/passkeys:
+    get:
+      operationId: listAccountPasskeys
+      summary: List own enrolled passkey metadata
+      description: Full authorized account only; never exposes credential material.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Verified operation result; refetch authoritative state when applicable.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Portal-Url-Prefix:
+              $ref: "#/components/headers/PortalUrlPrefix"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountPasskeys"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/account/passkeys/{id}:
+    delete:
+      operationId: deleteAccountPasskey
+      summary: Delete the selected owned passkey
+      description: Full authorized account with fresh proof. Enforce last eligible factor guard and revoke actual affected session assurance; never delete another account credential.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Verified operation result; refetch authoritative state when applicable.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Portal-Url-Prefix:
+              $ref: "#/components/headers/PortalUrlPrefix"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasskeyDeleted"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "423":
+          $ref: "#/components/responses/PasswordProofRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: portal_session
+      description: Default Laravel HttpOnly encrypted first-party session cookie. Deployment may configure the name; never read or create this cookie in JavaScript.
+  parameters:
+    CsrfHeader:
+      name: X-XSRF-TOKEN
+      in: header
+      required: true
+      schema:
+        type: string
+      description: URL-decoded current XSRF-TOKEN cookie from the first-party browser. Never store or log this value.
+  headers:
+    PortalUrlPrefix:
+      description: Canonical SPA deployment prefix; / means origin root. Does not change API or CSRF paths.
+      required: true
+      schema:
+        type: string
+        pattern: "^/(?:[a-z0-9][a-z0-9_-]*(?:/[a-z0-9][a-z0-9_-]*)*)?$"
+    NoStore:
+      required: true
+      description: Sensitive session or credential state is not cacheable.
+      schema:
+        type: string
+        pattern: "^(no-store(, *private)?|private, *no-store)$"
+  responses:
+    Unauthenticated:
+      description: No authenticated user or pending challenge is no longer valid.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/AuthError"
+    Forbidden:
+      description: Current request or effective access is denied.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/AuthError"
+    NotFound:
+      description: Required enrollment artifact not found.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/AuthError"
+    Conflict:
+      description: Current enrollment or session state does not permit the operation.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/AuthError"
+    CsrfExpired:
+      description: CSRF/session expired or missing; refresh session deliberately, never replay a protected mutation automatically.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/AuthError"
+    Invalid:
+      description: Validation or credentials/challenge rejected without exposing other users.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/AuthError"
+    PasswordProofRequired:
+      description: Fresh password confirmation required.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/AuthError"
+    RateLimited:
+      description: Request throttled; respect Retry-After if present.
+      headers:
+        Retry-After:
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/AuthError"
+    ServiceUnavailable:
+      description: A required secure recovery/session service is unavailable; fail closed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/AuthError"
+  schemas:
+    AuthState:
+      type: string
+      enum:
+        - guest
+        - two_factor_challenge
+        - verification_required
+        - mfa_enrollment_required
+        - passkey_challenge_required
+        - mfa_recovery_required
+        - access_required
+        - authenticated
+    AuthIdentity:
+      type: object
+      additionalProperties: false
+      required: [id, name, username, email, email_verified]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        username:
+          type: string
+          minLength: 3
+          maxLength: 32
+          pattern: "^[a-z0-9][a-z0-9._-]{2,31}$"
+          description: Unique lowercase username; input is normalized to lowercase.
+        email:
+          type: string
+          format: email
+        email_verified:
+          type: boolean
+    AuthSession:
+      type: object
+      additionalProperties: false
+      required: [state, user, capabilities, mfa_required]
+      properties:
+        state:
+          $ref: "#/components/schemas/AuthState"
+        user:
+          anyOf:
+            - $ref: "#/components/schemas/AuthIdentity"
+            - type: "null"
+        capabilities:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+        mfa_required:
+          type: boolean
+      description: Guest/pending challenge identity is null. Restricted states have no capabilities. Authenticated state requires effective server grants.
+    AuthOptions:
+      type: object
+      additionalProperties: false
+      required: [registration_enabled, passkeys_enabled]
+      properties:
+        registration_enabled:
+          type: boolean
+        passkeys_enabled:
+          type: boolean
+    RegisterInput:
+      type: object
+      additionalProperties: false
+      required: [name, username, email, password, password_confirmation]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        username:
+          type: string
+          minLength: 3
+          maxLength: 32
+          pattern: "^[a-z0-9][a-z0-9._-]{2,31}$"
+          description: Unique lowercase username; input is normalized to lowercase.
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+          minLength: 12
+          description: Maximum 72 UTF-8 bytes for current bcrypt-compatible policy.
+        password_confirmation:
+          type: string
+          format: password
+    ForgotPasswordInput:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+    ResetPasswordInput:
+      type: object
+      additionalProperties: false
+      required: [email, token, password, password_confirmation]
+      properties:
+        email:
+          type: string
+          format: email
+        token:
+          type: string
+        password:
+          type: string
+          format: password
+          minLength: 12
+          description: Maximum 72 UTF-8 bytes for current bcrypt-compatible policy.
+        password_confirmation:
+          type: string
+          format: password
+    LoginInput:
+      type: object
+      additionalProperties: false
+      required: [identifier, password]
+      properties:
+        identifier:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Case-insensitive email address or username.
+        password:
+          type: string
+          format: password
+    LoginResult:
+      type: object
+      additionalProperties: false
+      required: [two_factor]
+      properties:
+        two_factor:
+          type: boolean
+    TwoFactorChallengeInput:
+      type: object
+      additionalProperties: false
+      oneOf:
+        - required: [code]
+          not:
+            required: [recovery_code]
+        - required: [recovery_code]
+          not:
+            required: [code]
+      properties:
+        code:
+          type: string
+        recovery_code:
+          type: string
+    PasswordConfirmationInput:
+      type: object
+      additionalProperties: false
+      required: [password]
+      properties:
+        password:
+          type: string
+          format: password
+    TwoFactorConfirmationInput:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code:
+          type: string
+    TwoFactorQrCode:
+      type: object
+      additionalProperties: false
+      required: [svg, url]
+      properties:
+        svg:
+          type: string
+        url:
+          type: string
+    TwoFactorSecretKey:
+      type: object
+      additionalProperties: false
+      required: [secretKey]
+      properties:
+        secretKey:
+          type: string
+    TwoFactorRecoveryCodes:
+      type: array
+      items:
+        type: string
+    PortalAccess:
+      type: object
+      additionalProperties: false
+      required: [capabilities]
+      properties:
+        capabilities:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+    AccountProfile:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          name,
+          username,
+          email,
+          email_verified,
+          pending_email,
+          pending_email_expires_at,
+          profile_updated_at,
+        ]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        username:
+          type: string
+          minLength: 3
+          maxLength: 32
+          pattern: "^[a-z0-9][a-z0-9._-]{2,31}$"
+          description: Unique lowercase username; input is normalized to lowercase.
+        email:
+          type: string
+          format: email
+        email_verified:
+          type: boolean
+        pending_email:
+          type: [string, "null"]
+          format: email
+        pending_email_expires_at:
+          type: [string, "null"]
+          format: date-time
+        profile_updated_at:
+          type: [string, "null"]
+          format: date-time
+          description: Last actual profile-specific name, username or verified email change; null when not recorded.
+    AccountProfileInput:
+      type: object
+      additionalProperties: false
+      required: [name, username, email]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        username:
+          type: string
+          minLength: 3
+          maxLength: 32
+          pattern: "^[a-z0-9][a-z0-9._-]{2,31}$"
+          description: Unique lowercase username; input is normalized to lowercase.
+        email:
+          type: string
+          format: email
+    AccountPasswordInput:
+      type: object
+      additionalProperties: false
+      required: [current_password, password, password_confirmation]
+      properties:
+        current_password:
+          type: string
+          format: password
+        password:
+          type: string
+          format: password
+          minLength: 12
+          description: New password distinct from current; maximum 72 UTF-8 bytes.
+        password_confirmation:
+          type: string
+          format: password
+    AccountPreferences:
+      type: object
+      additionalProperties: false
+      required: [locale, timezone, appearance]
+      properties:
+        locale:
+          type: string
+          enum: [en, id]
+        timezone:
+          type: string
+          description: Valid IANA timezone identifier; default Asia/Jakarta.
+        appearance:
+          type: string
+          enum: [system, light, dark]
+    AccountSecurity:
+      type: object
+      additionalProperties: false
+      required: [totp_enabled, password_enabled, totp_recovery_pending]
+      properties:
+        totp_enabled:
+          type: boolean
+        password_enabled:
+          type: boolean
+        totp_recovery_pending:
+          type: boolean
+          description: Recovery issuance pending for this current authenticated account enrollment only.
+    AccountSession:
+      type: object
+      additionalProperties: false
+      required: [id, current, device, ip_address, last_active_at]
+      properties:
+        id:
+          type: string
+          description: Opaque user-bound reference; never raw session ID.
+        current:
+          type: boolean
+        device:
+          type: string
+        ip_address:
+          type: [string, "null"]
+        last_active_at:
+          type: string
+          format: date-time
+    AccountSessions:
+      type: object
+      additionalProperties: false
+      required: [sessions]
+      properties:
+        sessions:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccountSession"
+    PasskeyOptions:
+      type: object
+      required: [options]
+      additionalProperties: false
+      properties:
+        options:
+          type: object
+          description: Native WebAuthn browser options generated by the installed official Laravel Passkeys library.
+          additionalProperties: true
+    WebAuthnCredential:
+      type: object
+      required: [id, rawId, type, response]
+      additionalProperties: true
+      properties:
+        id:
+          type: string
+        rawId:
+          type: string
+        type:
+          type: string
+          const: public-key
+        response:
+          type: object
+          additionalProperties: true
+    PasskeyVerificationInput:
+      type: object
+      required: [credential]
+      properties:
+        credential:
+          $ref: "#/components/schemas/WebAuthnCredential"
+        remember:
+          type: boolean
+          const: false
+    PasskeyRegistrationInput:
+      type: object
+      required: [name, credential]
+      properties:
+        name:
+          type: string
+          maxLength: 255
+        credential:
+          $ref: "#/components/schemas/WebAuthnCredential"
+    PasskeyRedirect:
+      type: object
+      required: [redirect]
+      properties:
+        redirect:
+          type: string
+          const: /
+      description: Fixed compatibility response for official client; frontend ignores redirect and refetches session.
+    PasskeyRegistered:
+      type: object
+      required: [status, id, name]
+      properties:
+        status:
+          type: string
+          const: passkey-registered
+        id:
+          type: string
+        name:
+          type: string
+    AccountPasskey:
+      type: object
+      required: [id, name, created_at, last_used_at]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: [string, "null"]
+          format: date-time
+    AccountPasskeys:
+      type: object
+      required: [passkeys]
+      properties:
+        passkeys:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccountPasskey"
+    PasskeyDeleted:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: passkey-deleted
+    AuthError:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string

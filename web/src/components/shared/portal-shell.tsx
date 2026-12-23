@@ -14,6 +14,7 @@ import {
   Check,
   type LucideIcon,
 } from 'lucide-react'
+import type { ThemeMode } from '@/lib/theme-context'
 import { useTheme } from '@/lib/theme-context'
 import { revealAppearance } from '@/lib/appearance-transition'
 import { PortalCommand } from './portal-command'
@@ -72,6 +73,8 @@ interface PortalShellProps {
   groups: readonly PortalNavGroup[]
   active: string
   breadcrumbRoot?: string
+  breadcrumbLabel?: string
+  commandGroups?: readonly PortalNavGroup[]
   sidebarCollapsed?: boolean
   onSidebarCollapsedChange?: (collapsed: boolean) => void
   onNavigate: (id: string) => void
@@ -80,13 +83,17 @@ interface PortalShellProps {
     options: readonly PortalWorkspace[]
     onChange: (id: string) => void
   }
-  guide: { label: string; onOpen: () => void; active: boolean }
+  guide?: { label: string; onOpen: () => void; active: boolean }
   account: {
     name: string
     initials: string
     actions: ReadonlyArray<{ label: string; onSelect: () => void }>
   }
-  notices: readonly PortalNotice[]
+  notices?: readonly PortalNotice[]
+  translate?: (en: string, id: string) => string
+  topbarControls?: ReactNode
+  onAppearanceChange?: (theme: ThemeMode, origin: HTMLElement) => void
+  appearanceDisabled?: boolean
   footer: ReactNode
   children: ReactNode
 }
@@ -234,11 +241,19 @@ function Sidebar({
   onNavigate,
   workspace,
   guide,
+  translate,
   compact,
 }: Pick<
   PortalShellProps,
-  'brand' | 'groups' | 'active' | 'onNavigate' | 'workspace' | 'guide'
+  | 'brand'
+  | 'groups'
+  | 'active'
+  | 'onNavigate'
+  | 'workspace'
+  | 'guide'
+  | 'translate'
 > & { compact: boolean }) {
+  const t = translate ?? ((en: string) => en)
   return (
     <div
       className={cn(
@@ -259,7 +274,10 @@ function Sidebar({
           </span>
         </div>
       </div>
-      <nav className="portal-nav" aria-label="Workspace navigation">
+      <nav
+        className="portal-nav"
+        aria-label={t('Workspace navigation', 'Navigasi ruang kerja')}
+      >
         {groups.map((group) => (
           <section
             className="portal-nav-group"
@@ -279,64 +297,68 @@ function Sidebar({
           </section>
         ))}
       </nav>
-      <div className="portal-sidebar-footer">
-        <button
-          type="button"
-          className="portal-nav-item"
-          title={compact ? guide.label : undefined}
-          aria-label={guide.label}
-          aria-current={guide.active ? 'page' : undefined}
-          onClick={guide.onOpen}
-        >
-          <BookOpen size={17} aria-hidden="true" />
-          <span className="portal-nav-label" aria-hidden="true">
-            {guide.label}
-          </span>
-        </button>
-        {workspace && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                className="portal-workspace"
-                aria-label={'Switch team: ' + workspace.selected.name}
-              >
-                <span className="portal-team-mark">
-                  {workspace.selected.initials}
-                </span>
-                <span className="portal-workspace-copy">
-                  <strong>{workspace.selected.name}</strong>
-                  <small>Team workspace</small>
-                </span>
-                <ChevronsUpDown
-                  size={15}
-                  className="portal-workspace-chevron"
-                  aria-hidden="true"
-                />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              side={compact ? 'right' : 'top'}
-              align="start"
-              className="min-w-52"
+      {(guide || workspace) && (
+        <div className="portal-sidebar-footer">
+          {guide && (
+            <button
+              type="button"
+              className="portal-nav-item"
+              title={compact ? guide.label : undefined}
+              aria-label={guide.label}
+              aria-current={guide.active ? 'page' : undefined}
+              onClick={guide.onOpen}
             >
-              <DropdownMenuLabel>Switch team</DropdownMenuLabel>
-              {workspace.options.map((team) => (
-                <DropdownMenuItem
-                  key={team.id}
-                  onSelect={() => workspace.onChange(team.id)}
+              <BookOpen size={17} aria-hidden="true" />
+              <span className="portal-nav-label" aria-hidden="true">
+                {guide.label}
+              </span>
+            </button>
+          )}
+          {workspace && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="portal-workspace"
+                  aria-label={'Switch team: ' + workspace.selected.name}
                 >
-                  <span className="portal-team-mark">{team.initials}</span>
-                  {team.name}
-                  {team.id === workspace.selected.id && (
-                    <Check className="ml-auto" />
-                  )}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-      </div>
+                  <span className="portal-team-mark">
+                    {workspace.selected.initials}
+                  </span>
+                  <span className="portal-workspace-copy">
+                    <strong>{workspace.selected.name}</strong>
+                    <small>Team workspace</small>
+                  </span>
+                  <ChevronsUpDown
+                    size={15}
+                    className="portal-workspace-chevron"
+                    aria-hidden="true"
+                  />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                side={compact ? 'right' : 'top'}
+                align="start"
+                className="min-w-52"
+              >
+                <DropdownMenuLabel>Switch team</DropdownMenuLabel>
+                {workspace.options.map((team) => (
+                  <DropdownMenuItem
+                    key={team.id}
+                    onSelect={() => workspace.onChange(team.id)}
+                  >
+                    <span className="portal-team-mark">{team.initials}</span>
+                    {team.name}
+                    {team.id === workspace.selected.id && (
+                      <Check className="ml-auto" />
+                    )}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -443,6 +465,7 @@ function NotificationMenu({ notices }: { notices: readonly PortalNotice[] }) {
 }
 
 export function PortalShell(props: PortalShellProps) {
+  const t = props.translate ?? ((en: string) => en)
   const [internalCompact, setInternalCompact] = useState(false)
   const compact = props.sidebarCollapsed ?? internalCompact
   function setCompact(next: boolean) {
@@ -459,9 +482,11 @@ export function PortalShell(props: PortalShellProps) {
     ),
   )
   const current = allItems.find((item) => item.id === props.active)
-  const activeLabel = props.guide.active
-    ? props.guide.label
-    : (current?.label ?? 'Workspace')
+  const activeLabel =
+    props.breadcrumbLabel ??
+    (props.guide?.active
+      ? props.guide.label
+      : (current?.label ?? t('Workspace', 'Ruang kerja')))
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
@@ -490,7 +515,11 @@ export function PortalShell(props: PortalShellProps) {
               size="icon-sm"
               className="portal-desktop-toggle"
               onClick={() => setCompact(!compact)}
-              aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-label={
+                compact
+                  ? t('Expand sidebar', 'Perluas sidebar')
+                  : t('Collapse sidebar', 'Ciutkan sidebar')
+              }
               aria-expanded={!compact}
             >
               <PanelLeft aria-hidden="true" />
@@ -501,7 +530,7 @@ export function PortalShell(props: PortalShellProps) {
                   variant="ghost"
                   size="icon"
                   className="portal-mobile-toggle"
-                  aria-label="Open navigation"
+                  aria-label={t('Open navigation', 'Buka navigasi')}
                 >
                   <Menu aria-hidden="true" />
                 </Button>
@@ -510,27 +539,36 @@ export function PortalShell(props: PortalShellProps) {
                 side="left"
                 className="portal-mobile-nav !w-full max-w-[min(22rem,100vw)] !gap-0 !p-0"
               >
-                <SheetTitle className="sr-only">Navigation</SheetTitle>
+                <SheetTitle className="sr-only">
+                  {t('Navigation', 'Navigasi')}
+                </SheetTitle>
                 <SheetDescription className="sr-only">
-                  Workspace menu and team switcher
+                  {t('Workspace menu', 'Menu ruang kerja')}
                 </SheetDescription>
                 <Sidebar
                   {...props}
                   compact={false}
                   onNavigate={navigate}
-                  guide={{
-                    ...props.guide,
-                    onOpen: () => {
-                      setMobileOpen(false)
-                      props.guide.onOpen()
-                    },
-                  }}
+                  guide={
+                    props.guide
+                      ? {
+                          ...props.guide,
+                          onOpen: () => {
+                            setMobileOpen(false)
+                            props.guide?.onOpen()
+                          },
+                        }
+                      : undefined
+                  }
                 />
               </SheetContent>
             </Sheet>
-            <nav aria-label="Breadcrumb" className="portal-breadcrumb">
+            <nav
+              aria-label={t('Breadcrumb', 'Navigasi halaman')}
+              className="portal-breadcrumb"
+            >
               <span className="portal-breadcrumb-root">
-                {props.breadcrumbRoot ?? 'Workspace'}
+                {props.breadcrumbRoot ?? t('Workspace', 'Ruang kerja')}
               </span>
               <span className="portal-breadcrumb-root" aria-hidden="true">
                 /
@@ -551,25 +589,29 @@ export function PortalShell(props: PortalShellProps) {
               className="portal-command-trigger"
               ref={searchTrigger}
               onClick={() => setSearchOpen(true)}
-              aria-label="Search commands"
+              aria-label={t('Search commands', 'Cari perintah')}
             >
               <Search aria-hidden="true" />
-              <span>Search commands</span>
+              <span>{t('Search commands', 'Cari perintah')}</span>
               <kbd>⌘ K</kbd>
             </Button>
+            {props.topbarControls}
             <Button
               variant="ghost"
-              size="icon-sm"
+              size="icon"
+              className="portal-appearance-trigger"
               aria-label={
                 resolvedTheme === 'dark'
-                  ? 'Switch to light appearance'
-                  : 'Switch to dark appearance'
+                  ? t('Switch to light appearance', 'Gunakan tampilan terang')
+                  : t('Switch to dark appearance', 'Gunakan tampilan gelap')
               }
-              onClick={(event) =>
-                revealAppearance(event.currentTarget, () =>
-                  setTheme(resolvedTheme === 'dark' ? 'light' : 'dark'),
-                )
-              }
+              disabled={props.appearanceDisabled}
+              onClick={(event) => {
+                const next = resolvedTheme === 'dark' ? 'light' : 'dark'
+                if (props.onAppearanceChange)
+                  props.onAppearanceChange(next, event.currentTarget)
+                else revealAppearance(event.currentTarget, () => setTheme(next))
+              }}
             >
               {resolvedTheme === 'dark' ? (
                 <Sun aria-hidden="true" />
@@ -577,13 +619,15 @@ export function PortalShell(props: PortalShellProps) {
                 <Moon aria-hidden="true" />
               )}
             </Button>
-            <NotificationMenu notices={props.notices} />
+            {props.notices && <NotificationMenu notices={props.notices} />}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label={'Account menu: ' + props.account.name}
+                  aria-label={
+                    t('Account menu: ', 'Menu akun: ') + props.account.name
+                  }
                 >
                   <span className="portal-account-avatar">
                     {props.account.initials}
@@ -610,9 +654,10 @@ export function PortalShell(props: PortalShellProps) {
       <PortalCommand
         open={searchOpen}
         onOpenChange={setSearchOpen}
-        groups={props.groups}
+        groups={props.commandGroups ?? props.groups}
         onNavigate={navigate}
         guide={props.guide}
+        translate={props.translate}
         triggerRef={searchTrigger}
       />
     </div>

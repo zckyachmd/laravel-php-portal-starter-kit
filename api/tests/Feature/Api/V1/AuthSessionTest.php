@@ -1,0 +1,289 @@
+<?php
+
+use App\Auth\PortalSession;
+use App\Models\User;
+use App\Notifications\QueuedVerifyEmail;
+use Illuminate\Auth\Notifications\VerifyEmail;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Str;
+use PragmaRX\Google2FA\Google2FA;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+
+uses(RefreshDatabase::class);
+
+it('returns a guest session and denies privileged access', function (): void {
+    $this->getJson('/api/v1/auth/session')->assertOk()->assertExactJson([
+        'state' => 'guest', 'user' => null, 'capabilities' => [], 'mfa_required' => true,
+    ])->assertHeader('Cache-Control', 'no-store, private');
+    $this->getJson('/api/v1/access')->assertUnauthorized();
+});
+
+it('requires verification then enrollment before explicit app access', function (): void {
+    $user = User::factory()->unverified()->create(['password' => Hash::make('test-secret-123')]);
+    Permission::create(['name' => 'admin.console.enter', 'guard_name' => 'web']);
+    $role = Role::create(['name' => 'test-admin', 'guard_name' => 'web']);
+    $role->givePermissionTo('admin.console.enter');
+    $user->assignRole($role);
+
+    $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'test-secret-123'])
+        ->assertOk()->assertExactJson(['two_factor' => false]);
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'verification_required')->assertJsonPath('capabilities', []);
+    $this->getJson('/api/v1/access')->assertForbidden();
+    $user->markEmailAsVerified();
+    auth()->forgetGuards();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'mfa_enrollment_required');
+    $this->getJson('/api/v1/access')->assertForbidden();
+});
+
+it('does not infer a grant from a verified account when optional MFA is off', function (): void {
+    config(['portal.mfa_required' => false]);
+    $user = User::factory()->create();
+    $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user)])->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user)])->actingAs($user, 'web')->getJson('/api/v1/auth/session')->assertJsonPath('state', 'access_required')->assertJsonPath('capabilities', []);
+    $this->getJson('/api/v1/access')->assertForbidden();
+});
+
+it('enrolls with fresh proof, protects secrets and requires recovery acknowledgement', function (): void {
+    $user = User::factory()->create(['password' => Hash::make('test-secret-123')]);
+    $role = Role::create(['name' => 'test-admin', 'guard_name' => 'web']);
+    $role->givePermissionTo(Permission::create(['name' => 'admin.console.enter', 'guard_name' => 'web']));
+    $user->assignRole($role);
+
+    $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user)])->actingAs($user, 'web');
+    $this->postJson('/api/v1/auth/user/two-factor-authentication')->assertStatus(423);
+    $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'wrong'])->assertUnprocessable();
+    $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'test-secret-123'])->assertCreated();
+    $this->getJson('/api/v1/auth/user/two-factor-secret-key')->assertStatus(409);
+    $this->postJson('/api/v1/auth/user/two-factor-authentication')->assertOk();
+    $secret = $this->getJson('/api/v1/auth/user/two-factor-secret-key')->assertOk()->assertHeader('Cache-Control', 'no-store, private')->json('secretKey');
+    $this->postJson('/api/v1/auth/user/two-factor-authentication', ['force' => true])->assertOk();
+    $this->getJson('/api/v1/auth/user/two-factor-secret-key')->assertJsonPath('secretKey', $secret);
+    $this->getJson('/api/v1/auth/user/two-factor-qr-code')->assertOk()->assertJsonStructure(['svg', 'url']);
+    $this->getJson('/api/v1/auth/user/two-factor-recovery-codes')->assertForbidden();
+    $this->getJson('/api/v1/access')->assertForbidden();
+    $otp = app(Google2FA::class)->getCurrentOtp($secret);
+    $this->postJson('/api/v1/auth/user/confirmed-two-factor-authentication', ['code' => $otp])->assertOk();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'mfa_recovery_required')->assertJsonPath('capabilities', []);
+    $this->getJson('/api/v1/access')->assertForbidden();
+    $this->getJson('/api/v1/auth/user/two-factor-secret-key')->assertForbidden();
+    $this->postJson('/api/v1/auth/user/two-factor-recovery-codes/acknowledge')->assertStatus(409);
+    $this->getJson('/api/v1/auth/user/two-factor-recovery-codes')->assertOk()->assertJsonCount(8)->assertHeader('Cache-Control', 'no-store, private');
+    $this->postJson('/api/v1/auth/user/two-factor-recovery-codes/acknowledge')->assertNoContent();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'authenticated')->assertJsonPath('capabilities', ['admin.console.enter']);
+    $this->getJson('/api/v1/access')->assertExactJson(['capabilities' => ['admin.console.enter']]);
+    $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'test-secret-123'])->assertCreated();
+    $this->getJson('/api/v1/auth/user/two-factor-recovery-codes')->assertForbidden();
+    $this->deleteJson('/api/v1/auth/user/two-factor-authentication')->assertStatus(409);
+    $role->revokePermissionTo('admin.console.enter');
+    $user->refresh();
+    $this->getJson('/api/v1/access')->assertForbidden();
+});
+
+it('requires and cancels a pending challenge and consumes recovery codes', function (): void {
+    $secret = app(Google2FA::class)->generateSecretKey();
+    $user = User::factory()->create(['password' => Hash::make('test-secret-123')]);
+    $user->forceFill([
+        'two_factor_secret' => encrypt($secret),
+        'two_factor_confirmed_at' => now(),
+        'two_factor_recovery_codes' => encrypt(json_encode(['recovery-code'], JSON_THROW_ON_ERROR)),
+    ])->save();
+    $login = ['identifier' => $user->email, 'password' => 'test-secret-123'];
+
+    $this->postJson('/api/v1/auth/login', $login)->assertExactJson(['two_factor' => true]);
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'two_factor_challenge')->assertJsonPath('user', null);
+    $this->getJson('/api/v1/access')->assertUnauthorized();
+    $this->postJson('/api/v1/auth/two-factor-challenge', ['code' => '123456', 'recovery_code' => 'recovery-code'])->assertUnprocessable();
+    $this->postJson('/api/v1/auth/cancel-challenge')->assertNoContent();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'guest');
+    $this->postJson('/api/v1/auth/two-factor-challenge', ['recovery_code' => 'recovery-code'])->assertUnauthorized();
+
+    $this->postJson('/api/v1/auth/login', $login)->assertExactJson(['two_factor' => true]);
+    $this->postJson('/api/v1/auth/two-factor-challenge', ['recovery_code' => 'recovery-code'])->assertNoContent();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'access_required');
+    expect($user->fresh()->recoveryCodes())->not->toContain('recovery-code');
+    $this->postJson('/api/v1/auth/logout')->assertNoContent();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'guest');
+
+    $this->postJson('/api/v1/auth/login', $login)->assertExactJson(['two_factor' => true]);
+    $this->postJson('/api/v1/auth/two-factor-challenge', ['recovery_code' => 'recovery-code'])->assertUnprocessable();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'two_factor_challenge');
+});
+
+it('preserves a signed verification boundary and no-store csrf cookie', function (): void {
+    Notification::fake();
+    $user = User::factory()->unverified()->create();
+    $other = User::factory()->unverified()->create();
+    $this->get('/sanctum/csrf-cookie')->assertNoContent()->assertCookie('XSRF-TOKEN')->assertHeader('Cache-Control', 'no-store, private');
+    $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user)])->actingAs($user, 'web')->postJson('/api/v1/auth/email/verification-notification')->assertAccepted();
+    Notification::assertSentTo($user, QueuedVerifyEmail::class);
+    $signedOther = URL::temporarySignedRoute('verification.verify', now()->addMinutes(5), ['id' => $other->id, 'hash' => sha1($other->email)], absolute: false);
+    $this->getJson($signedOther)->assertForbidden();
+    $signedUser = URL::temporarySignedRoute('verification.verify', now()->addMinutes(5), ['id' => $user->id, 'hash' => sha1($user->email)], absolute: false);
+    $this->getJson($signedUser.'&tampered=1')->assertForbidden();
+    $this->getJson($signedUser)->assertNoContent();
+    expect($user->fresh()->hasVerifiedEmail())->toBeTrue();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'mfa_enrollment_required');
+});
+
+it('never treats a factor enrolled in a different session as proof for the current browser', function (): void {
+    $user = User::factory()->create();
+    $role = Role::create(['name' => 'test-admin', 'guard_name' => 'web']);
+    $role->givePermissionTo(Permission::create(['name' => 'admin.console.enter', 'guard_name' => 'web']));
+    $user->assignRole($role);
+    $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user)])->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user)])->actingAs($user, 'web')->getJson('/api/v1/auth/session')->assertJsonPath('state', 'mfa_enrollment_required');
+
+    $user->forceFill(['two_factor_secret' => encrypt('different-session-enrolled'), 'two_factor_confirmed_at' => now()])->save();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'guest')->assertJsonPath('user', null);
+    $this->getJson('/api/v1/access')->assertUnauthorized();
+});
+
+it('expires pending MFA challenge after five minutes and throttles invalid credentials', function (): void {
+    $secret = app(Google2FA::class)->generateSecretKey();
+    $user = User::factory()->create(['password' => Hash::make('test-secret-123')]);
+    $user->forceFill([
+        'two_factor_secret' => encrypt($secret),
+        'two_factor_confirmed_at' => now(),
+    ])->save();
+
+    $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'test-secret-123'])
+        ->assertExactJson(['two_factor' => true]);
+    $this->travel(6)->minutes();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'guest');
+    $this->postJson('/api/v1/auth/two-factor-challenge', ['code' => '123456'])->assertUnauthorized();
+    $this->travelBack();
+
+    for ($attempt = 0; $attempt < 5; $attempt++) {
+        $this->postJson('/api/v1/auth/login', ['identifier' => 'unknown@example.test', 'password' => 'incorrect'])
+            ->assertUnprocessable();
+    }
+    $this->postJson('/api/v1/auth/login', ['identifier' => 'unknown@example.test', 'password' => 'incorrect'])
+        ->assertTooManyRequests();
+});
+
+it('accepts one valid TOTP challenge with an explicit capability and no recovery acknowledgement on returning sign-in', function (): void {
+    $secret = app(Google2FA::class)->generateSecretKey();
+    $user = User::factory()->create(['password' => Hash::make('test-secret-123')]);
+    $user->forceFill([
+        'two_factor_secret' => encrypt($secret),
+        'two_factor_confirmed_at' => now(),
+    ])->save();
+    $role = Role::create(['name' => 'test-admin', 'guard_name' => 'web']);
+    $role->givePermissionTo(Permission::create(['name' => 'admin.console.enter', 'guard_name' => 'web']));
+    $user->assignRole($role);
+
+    $login = ['identifier' => $user->email, 'password' => 'test-secret-123'];
+    $code = app(Google2FA::class)->getCurrentOtp($secret);
+    $this->postJson('/api/v1/auth/login', $login)->assertExactJson(['two_factor' => true]);
+    $this->postJson('/api/v1/auth/two-factor-challenge', ['code' => $code])->assertNoContent();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'authenticated')->assertJsonPath('capabilities', ['admin.console.enter']);
+    $this->getJson('/api/v1/access')->assertOk();
+    $this->postJson('/api/v1/auth/logout')->assertNoContent();
+    $this->postJson('/api/v1/auth/login', $login)->assertExactJson(['two_factor' => true]);
+    $this->postJson('/api/v1/auth/two-factor-challenge', ['code' => $code])->assertUnprocessable();
+    $this->getJson('/api/v1/access')->assertUnauthorized();
+});
+
+it('redirects browser verification failures safely but keeps JSON errors', function (): void {
+    $user = User::factory()->unverified()->create();
+    $signed = URL::temporarySignedRoute('verification.verify', now()->addMinutes(5), ['id' => $user->id, 'hash' => sha1($user->email)], absolute: false);
+    $this->get($signed)->assertRedirect('/login')->assertHeader('Location', '/login')->assertHeader('Referrer-Policy', 'no-referrer')->assertSessionMissing('url.intended');
+    $this->getJson($signed)->assertUnauthorized();
+
+    $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user)])->actingAs($user, 'web')->get($signed.'&tampered=1')->assertRedirect('/verify-email?error=invalid-link')->assertSessionMissing('url.intended');
+    $this->getJson($signed.'&tampered=1')->assertForbidden();
+    expect($user->fresh()->hasVerifiedEmail())->toBeFalse();
+    $this->get($signed)->assertRedirect('/verify-email?verified=1')->assertHeader('Location', '/verify-email?verified=1')->assertHeader('Referrer-Policy', 'no-referrer');
+});
+
+it('keeps versioned API paths unique and separates stateless from cookie routes', function (): void {
+    $routes = collect(app('router')->getRoutes()->getRoutes());
+    $api = $routes->filter(fn ($route) => str_starts_with($route->uri(), 'api/'));
+    expect($api->count())->toBe(41);
+    expect($api->pluck('uri')->unique()->count())->toBe(37);
+    expect($api->every(fn ($route) => str_starts_with($route->uri(), 'api/v1/')))->toBeTrue();
+    $health = $api->first(fn ($route) => $route->uri() === 'api/v1/health');
+    expect($health->middleware())->toContain('api')->not->toContain('web', 'api.session');
+    expect($api->reject(fn ($route) => $route->uri() === 'api/v1/health')
+        ->every(fn ($route) => in_array('api', $route->middleware(), true) && in_array('api.session', $route->middleware(), true) && ! in_array('web', $route->middleware(), true)))->toBeTrue();
+    expect($routes->where('uri', 'sanctum/csrf-cookie')->count())->toBe(1);
+    expect($routes->reject(fn ($route) => str_starts_with($route->uri(), 'api/v1/'))->pluck('uri')->sort()->values()->all())->toBe(['sanctum/csrf-cookie', 'up']);
+    expect(Route::has('verification.verify'))->toBeTrue();
+    $this->postJson('/login', ['email' => 'not@real.test', 'password' => 'unused'])->assertNotFound();
+    $this->postJson('/api/v1/auth/register')->assertForbidden();
+    $this->postJson('/api/v1/auth/passkeys/login')->assertForbidden();
+});
+
+it('generates signed verification mail to the configured SPA origin independent of proxy hosts', function (): void {
+    config(['app.url' => 'https://portal.example.test', 'app.env' => 'production']);
+    $user = User::factory()->unverified()->create();
+    $this->withServerVariables(['HTTP_HOST' => 'untrusted.example.test'])
+        ->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user)])->actingAs($user, 'web')->getJson('/api/v1/auth/session')->assertOk();
+    $mail = (new VerifyEmail)->toMail($user);
+    $action = $mail->actionUrl;
+    expect($action)->toStartWith('https://portal.example.test/api/v1/auth/email/verify/');
+    expect($action)->not->toContain('untrusted.example.test');
+    $path = parse_url($action, PHP_URL_PATH).'?'.parse_url($action, PHP_URL_QUERY);
+
+    $this->withServerVariables(['HTTP_HOST' => '127.0.0.1:8000']);
+    $this->getJson($path.'&injected=1')->assertForbidden();
+    $this->get($path)->assertRedirect('/verify-email?verified=1')->assertHeader('Location', '/verify-email?verified=1');
+    expect($user->fresh()->hasVerifiedEmail())->toBeTrue();
+});
+
+it('requires an actual trusted origin for verification mail', function (string $origin): void {
+    config(['app.url' => $origin, 'app.env' => 'production']);
+    $user = User::factory()->unverified()->create();
+    expect(fn () => (new VerifyEmail)->toMail($user))->toThrow(LogicException::class);
+})->with([
+    'http://localhost:5173',
+    'https://user:secret@example.test',
+    'https://portal.example.test/path',
+    'https://portal.example.test?query=value',
+    'https://portal.example.test#fragment',
+    'javascript:invalid',
+]);
+
+it('allows a loopback SPA origin in local development', function (): void {
+    config(['app.url' => 'http://localhost:5173', 'app.env' => 'local']);
+    $user = User::factory()->unverified()->create();
+    expect((new VerifyEmail)->toMail($user)->actionUrl)->toStartWith('http://localhost:5173/api/v1/auth/email/verify/');
+});
+
+it('requires genuine CSRF tokens on session API mutations and accepts a direct signed email link without origin headers', function (): void {
+    $user = User::factory()->unverified()->create(['password' => Hash::make('original-password-test')]);
+    $token = Str::random(40);
+
+    // Laravel normally bypasses CSRF while running tests. Only this test
+    // switches the application environment binding to exercise real middleware.
+    app()->instance('env', 'local');
+    try {
+        $this->getJson('/api/v1/health')->assertOk()->assertHeaderMissing('Set-Cookie');
+        $this->get('/sanctum/csrf-cookie')->assertNoContent()->assertCookie('XSRF-TOKEN');
+        $this->withSession(['_token' => $token]);
+        $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'original-password-test'])->assertStatus(419);
+        $this->patchJson('/api/v1/account/profile', ['name' => 'Invalid CSRF'])->assertStatus(419);
+        $this->withHeader('X-CSRF-TOKEN', $token)->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'original-password-test'])->assertOk();
+        $this->flushHeaders();
+        $signed = URL::temporarySignedRoute('verification.verify', now()->addMinutes(5), ['id' => $user->id, 'hash' => sha1($user->email)], absolute: false);
+        $this->get($signed)->assertRedirect('/verify-email?verified=1')->assertHeader('Referrer-Policy', 'no-referrer');
+        expect($user->fresh()->hasVerifiedEmail())->toBeTrue();
+    } finally {
+        app()->instance('env', 'testing');
+    }
+});
+
+it('accepts case insensitive username or email and shares throttling across aliases', function (): void {
+    $user = User::factory()->create(['username' => 'sample.handle', 'email' => 'sample@example.test', 'password' => Hash::make('username-test-password')]);
+    $this->postJson('/api/v1/auth/login', ['identifier' => 'SAMPLE.HANDLE', 'password' => 'username-test-password'])->assertOk();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('user.username', $user->username)->assertJsonPath('user.email', $user->email);
+    $this->postJson('/api/v1/auth/logout')->assertNoContent();
+    $this->postJson('/api/v1/auth/login', ['identifier' => 'SAMPLE@EXAMPLE.TEST', 'password' => 'username-test-password'])->assertOk();
+    $this->postJson('/api/v1/auth/logout')->assertNoContent();
+    $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'wrong'])->assertUnprocessable()->assertJsonValidationErrors('identifier');
+    $this->postJson('/api/v1/auth/login', ['identifier' => $user->username, 'password' => 'wrong'])->assertUnprocessable()->assertJsonValidationErrors('identifier');
+    $this->postJson('/api/v1/auth/login', ['identifier' => $user->username, 'password' => 'wrong'])->assertUnprocessable();
+    $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'wrong'])->assertTooManyRequests();
+});

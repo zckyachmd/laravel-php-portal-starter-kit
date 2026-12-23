@@ -11,8 +11,13 @@ import {
 
 export function SecretInput({
   className,
+  showLabel = 'Show value',
+  hideLabel = 'Hide value',
   ...props
-}: Omit<ComponentProps<typeof Input>, 'type'>) {
+}: Omit<ComponentProps<typeof Input>, 'type'> & {
+  showLabel?: string
+  hideLabel?: string
+}) {
   const [visible, setVisible] = useState(false)
   return (
     <div className="relative min-w-0 w-full">
@@ -26,7 +31,7 @@ export function SecretInput({
         size="icon"
         variant="ghost"
         className="portal-input-affordance absolute right-0 top-0"
-        aria-label={visible ? 'Hide value' : 'Show value'}
+        aria-label={visible ? hideLabel : showLabel}
         aria-pressed={visible}
         disabled={props.disabled}
         onClick={() => setVisible((value) => !value)}
@@ -44,6 +49,8 @@ export function ChallengeInput({
   onChange,
   error,
   disabled,
+  showLabel,
+  hideLabel,
 }: {
   label: string
   description?: string
@@ -52,6 +59,8 @@ export function ChallengeInput({
   onChange: (value: string) => void
   error?: string
   disabled?: boolean
+  showLabel?: string
+  hideLabel?: string
 }) {
   const id = useId()
   const [focused, setFocused] = useState(false)
@@ -117,6 +126,8 @@ export function ChallengeInput({
         </div>
       ) : (
         <SecretInput
+          showLabel={showLabel}
+          hideLabel={hideLabel}
           id={id}
           value={value}
           onChange={(event) => onChange(event.target.value)}

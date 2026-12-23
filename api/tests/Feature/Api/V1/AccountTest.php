@@ -1,0 +1,129 @@
+<?php
+
+use App\Auth\DatabaseSessions;
+use App\Auth\PortalSession;
+use App\Http\Controllers\Api\V1\AccountSessionController;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Schema;
+use Spatie\Permission\Models\Permission;
+use Symfony\Component\HttpKernel\Exception\HttpException;
+
+uses(RefreshDatabase::class);
+
+function accountFixture(): User
+{
+    config(['portal.mfa_required' => false]);
+    $user = User::factory()->create(['password' => Hash::make('account-test-secret')]);
+    $user->givePermissionTo(Permission::create(['name' => 'admin.console.enter', 'guard_name' => 'web']));
+
+    return $user;
+}
+
+it('persists scoped profile and preferences and guards email changes', function (): void {
+    $user = accountFixture();
+    $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user)])->actingAs($user, 'web');
+    $this->getJson('/api/v1/account/profile')->assertOk()->assertJsonPath('id', (string) $user->id)->assertJsonPath('username', $user->username);
+    $this->patchJson('/api/v1/account/profile', ['name' => 'Renamed', 'username' => $user->username, 'email' => $user->email])->assertOk()->assertJsonPath('name', 'Renamed');
+    $this->getJson('/api/v1/account/preferences')->assertExactJson(['locale' => 'en', 'timezone' => 'Asia/Jakarta', 'appearance' => 'system']);
+    $this->patchJson('/api/v1/account/preferences', ['locale' => 'id', 'timezone' => 'Asia/Jakarta', 'appearance' => 'dark'])->assertExactJson(['locale' => 'id', 'timezone' => 'Asia/Jakarta', 'appearance' => 'dark']);
+    $this->patchJson('/api/v1/account/preferences', ['locale' => 'xx', 'timezone' => 'invalid-zone', 'appearance' => 'neon'])->assertUnprocessable();
+    $this->patchJson('/api/v1/account/profile', ['name' => 'Renamed', 'username' => $user->username, 'email' => 'changed@example.test'])->assertStatus(423);
+    Notification::fake();
+    $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'account-test-secret'])->assertCreated();
+    $this->patchJson('/api/v1/account/profile', ['name' => 'Renamed', 'username' => $user->username, 'email' => 'changed@example.test'])->assertOk()->assertJsonPath('email_verified', true)->assertJsonPath('pending_email', 'changed@example.test')->assertJsonPath('email', $user->email);
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'authenticated');
+    $this->getJson('/api/v1/account/profile')->assertOk();
+});
+
+it('denies account information to users without explicit access', function (): void {
+    config(['portal.mfa_required' => false]);
+    $user = User::factory()->create();
+    $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user)])->actingAs($user, 'web');
+    $this->getJson('/api/v1/account/profile')->assertForbidden();
+    $this->getJson('/api/v1/account/sessions')->assertForbidden();
+});
+
+it('lists and revokes only active owned devices without exposing raw session IDs', function (): void {
+    config(['session.driver' => 'database']);
+    $user = accountFixture();
+    $other = User::factory()->create();
+
+    $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'account-test-secret'])->assertOk();
+    $current = session()->getId();
+    $this->withCookie((string) config('session.cookie'), $current);
+    foreach ([
+        ['another-owned-session', $user->id, now()->timestamp],
+        ['different-user-session', $other->id, now()->timestamp],
+        ['expired-owned-session', $user->id, now()->subDays(2)->timestamp],
+    ] as [$id, $owner, $time]) {
+        DB::table('sessions')->insert([
+            'id' => $id, 'user_id' => $owner, 'payload' => base64_encode(serialize([])),
+            'last_activity' => $time, 'ip_address' => '127.0.0.1', 'user_agent' => 'Mozilla/5.0 (Macintosh) Chrome/120',
+        ]);
+    }
+    $databaseSessions = app(DatabaseSessions::class);
+    $ownId = $databaseSessions->opaqueId($user, 'another-owned-session');
+    $foreignId = $databaseSessions->opaqueId($other, 'different-user-session');
+    $response = $this->getJson('/api/v1/account/sessions')->assertOk()->assertJsonCount(2, 'sessions')->assertHeader('Cache-Control', 'no-store, private');
+    expect($response->getContent())->not->toContain('another-owned-session', 'different-user-session', 'expired-owned-session');
+    $this->deleteJson('/api/v1/account/sessions/'.$ownId)->assertStatus(423);
+    $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'account-test-secret'])->assertCreated();
+    // The Laravel feature-test cookie simulation does not retain the browser
+    // session id reliably across requests; exercise the current-id branch with
+    // the actual session store passed to the controller.
+    $request = Request::create('/api/v1/account/sessions/current', 'DELETE');
+    $request->setLaravelSession(session()->driver());
+    $currentId = $databaseSessions->opaqueId($user, $request->session()->getId());
+    try {
+        app(AccountSessionController::class)->destroy($request, $currentId);
+        $this->fail('Current session must not be revoked via the device endpoint.');
+    } catch (HttpException $exception) {
+        expect($exception->getStatusCode())->toBe(409);
+    }
+    $this->deleteJson('/api/v1/account/sessions/'.$foreignId)->assertNotFound();
+    $this->deleteJson('/api/v1/account/sessions/'.$ownId)->assertNoContent();
+    $this->assertDatabaseMissing('sessions', ['id' => 'another-owned-session']);
+    $this->assertDatabaseHas('sessions', ['id' => 'different-user-session']);
+});
+
+it('stores personal preferences separately and keeps username identity independent of verified email', function (): void {
+    $user = accountFixture();
+    $other = User::factory()->create(['username' => 'taken-name']);
+    $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user)])->actingAs($user, 'web');
+    $data = ['name' => $user->name, 'email' => $user->email];
+    $this->patchJson('/api/v1/account/profile', $data + ['username' => 'TAKEN-NAME'])->assertUnprocessable()->assertJsonValidationErrors('username');
+    $this->patchJson('/api/v1/account/profile', $data + ['username' => 'bad@name'])->assertUnprocessable()->assertJsonValidationErrors('username');
+    $this->patchJson('/api/v1/account/profile', $data + ['username' => 'New.Handle'])->assertOk()->assertJsonPath('username', 'new.handle')->assertJsonPath('email', $user->email)->assertJsonPath('email_verified', true);
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('user.username', 'new.handle')->assertJsonPath('state', 'authenticated');
+    $this->patchJson('/api/v1/account/preferences', ['locale' => 'id', 'timezone' => 'UTC', 'appearance' => 'dark'])->assertOk();
+    $this->assertDatabaseHas('user_preferences', ['user_id' => $user->id, 'locale' => 'id', 'timezone' => 'UTC', 'appearance' => 'dark']);
+    expect($other->preferences->locale)->toBe('en');
+    expect(Schema::hasColumns('users', ['locale', 'timezone', 'appearance']))->toBeFalse();
+    $this->patchJson('/api/v1/account/preferences', ['locale' => 'en', 'timezone' => 'Asia/Jakarta', 'appearance' => 'light'])->assertOk();
+    expect(DB::table('user_preferences')->where('user_id', $user->id)->count())->toBe(1);
+});
+
+it('normalizes direct model writes and cascades preferences when deleting a user', function (): void {
+    $user = User::factory()->create(['username' => 'Canonical.User']);
+    expect($user->fresh()->username)->toBe('canonical.user');
+    $user->preferences()->create(['locale' => 'id', 'timezone' => 'UTC', 'appearance' => 'dark']);
+    $user->delete();
+    $this->assertDatabaseMissing('user_preferences', ['user_id' => $user->id]);
+});
+
+it('round trips legacy preference metadata during migration without altering identity data', function (): void {
+    $migration = require database_path('migrations/2026_12_23_000007_separate_preferences_and_add_username.php');
+    $user = User::factory()->create(['username' => 'legacy-account']);
+    $user->preferences()->create(['locale' => 'id', 'timezone' => 'UTC', 'appearance' => 'dark']);
+    $migration->down();
+    $this->assertDatabaseHas('users', ['id' => $user->id, 'locale' => 'id', 'timezone' => 'UTC', 'appearance' => 'dark', 'email' => $user->email]);
+    expect(Schema::hasTable('user_preferences'))->toBeFalse();
+    $migration->up();
+    $this->assertDatabaseHas('users', ['id' => $user->id, 'username' => 'user-'.$user->id, 'email' => $user->email]);
+    $this->assertDatabaseHas('user_preferences', ['user_id' => $user->id, 'locale' => 'id', 'timezone' => 'UTC', 'appearance' => 'dark']);
+});

@@ -12,10 +12,12 @@ import {
   validatePreviewPageState,
 } from '@/features/preview/pages/preview-route-state'
 
+import { validateResetSearch } from '@/features/auth/api/session-state'
+
 const rootRoute = createRootRoute({
   component: Outlet,
   notFoundComponent: lazyRouteComponent(
-    () => import('@/features/starter/pages/starter-page'),
+    () => import('./not-found-page'),
     'NotFoundPage',
   ),
 })
@@ -23,16 +25,8 @@ const applicationRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: 'application',
   component: lazyRouteComponent(
-    () => import('@/features/starter/pages/starter-page'),
-    'ApplicationShell',
-  ),
-})
-const indexRoute = createRoute({
-  getParentRoute: () => applicationRoute,
-  path: '/',
-  component: lazyRouteComponent(
-    () => import('@/features/starter/pages/starter-page'),
-    'StarterPage',
+    () => import('@/features/health/components/health-layout'),
+    'HealthLayout',
   ),
 })
 const healthRoute = createRoute({
@@ -43,7 +37,192 @@ const healthRoute = createRoute({
     'HealthPage',
   ),
 })
-const applicationTree = applicationRoute.addChildren([indexRoute, healthRoute])
+const applicationTree = applicationRoute.addChildren([healthRoute])
+const authFlowRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: 'auth-flow',
+  component: lazyRouteComponent(
+    () => import('@/features/auth/components/auth-session-boundary'),
+    'AuthSessionBoundary',
+  ),
+})
+const authIndexRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/',
+  component: () => null,
+})
+const loginRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/login',
+  component: lazyRouteComponent(
+    () => import('@/features/auth/pages/auth-pages'),
+    'LoginPage',
+  ),
+})
+const registerRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/register',
+  component: lazyRouteComponent(
+    () => import('@/features/auth/pages/recovery-pages'),
+    'RegisterPage',
+  ),
+})
+const forgotPasswordRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/forgot-password',
+  component: lazyRouteComponent(
+    () => import('@/features/auth/pages/recovery-pages'),
+    'ForgotPasswordPage',
+  ),
+})
+const resetPasswordRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/reset-password',
+  validateSearch: validateResetSearch,
+  component: lazyRouteComponent(
+    () => import('@/features/auth/pages/recovery-pages'),
+    'ResetPasswordPage',
+  ),
+})
+const challengeRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/two-factor-challenge',
+  component: lazyRouteComponent(
+    () => import('@/features/auth/pages/auth-pages'),
+    'ChallengePage',
+  ),
+})
+const verificationRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/verify-email',
+  validateSearch: (search: Record<string, unknown>) => ({
+    verified: search.verified === 1 || search.verified === '1' ? 1 : undefined,
+    error:
+      search.error === 'invalid-link' ? ('invalid-link' as const) : undefined,
+  }),
+  component: lazyRouteComponent(
+    () => import('@/features/auth/pages/auth-pages'),
+    'VerificationPage',
+  ),
+})
+const passkeyChallengeRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/passkey-challenge',
+  component: lazyRouteComponent(
+    () => import('@/features/auth/pages/passkey-challenge-page'),
+    'PasskeyChallengePage',
+  ),
+})
+const enrollmentRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/mfa-enrollment',
+  component: lazyRouteComponent(
+    () => import('@/features/auth/pages/mfa-page'),
+    'MfaEnrollmentPage',
+  ),
+})
+const recoveryRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/mfa-recovery',
+  component: lazyRouteComponent(
+    () => import('@/features/auth/pages/mfa-page'),
+    'RecoveryCodesPage',
+  ),
+})
+const accessRequiredRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/access-required',
+  component: lazyRouteComponent(
+    () => import('@/features/access/pages/access-required-page'),
+    'AccessRequiredPage',
+  ),
+})
+const dashboardRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/dashboard',
+  component: lazyRouteComponent(
+    () => import('@/features/dashboard/pages/dashboard-page'),
+    'DashboardPage',
+  ),
+})
+
+const accountProfileRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/account/profile',
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { 'email-change'?: 'verified' | 'invalid' } => ({
+    'email-change':
+      search['email-change'] === 'verified' ||
+      search['email-change'] === 'invalid'
+        ? search['email-change']
+        : undefined,
+  }),
+  component: lazyRouteComponent(
+    () => import('@/features/account/pages/profile-page'),
+    'ProfilePage',
+  ),
+})
+const accountProfileEditRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/account/profile/edit',
+  component: lazyRouteComponent(
+    () => import('@/features/account/pages/profile-page'),
+    'ProfileEditPage',
+  ),
+})
+const accountPreferencesRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/account/preferences',
+  component: lazyRouteComponent(
+    () => import('@/features/account/pages/preferences-page'),
+    'PreferencesPage',
+  ),
+})
+const accountSecurityRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/account/security',
+  component: lazyRouteComponent(
+    () => import('@/features/account/pages/security-page'),
+    'SecurityPage',
+  ),
+})
+const accountTotpRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/account/security/totp',
+  component: lazyRouteComponent(
+    () => import('@/features/account/pages/security-setup-pages'),
+    'AuthenticatorSetupPage',
+  ),
+})
+const accountPasskeyAddRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/account/security/passkeys/add',
+  component: lazyRouteComponent(
+    () => import('@/features/account/pages/security-setup-pages'),
+    'AddPasskeyPage',
+  ),
+})
+const authTree = authFlowRoute.addChildren([
+  authIndexRoute,
+  loginRoute,
+  registerRoute,
+  forgotPasswordRoute,
+  resetPasswordRoute,
+  challengeRoute,
+  verificationRoute,
+  enrollmentRoute,
+  passkeyChallengeRoute,
+  recoveryRoute,
+  accessRequiredRoute,
+  dashboardRoute,
+  accountProfileRoute,
+  accountProfileEditRoute,
+  accountPreferencesRoute,
+  accountSecurityRoute,
+  accountTotpRoute,
+  accountPasskeyAddRoute,
+])
 
 function createDevelopmentRoutes() {
   const previewRoute = createRoute({
@@ -154,8 +333,16 @@ function createDevelopmentRoutes() {
 const developmentRoutes: Array<
   ReturnType<typeof createDevelopmentRoutes>[number]
 > = import.meta.env.DEV ? [...createDevelopmentRoutes()] : []
-const routeTree = rootRoute.addChildren([applicationTree, ...developmentRoutes])
-export const router = createRouter({ routeTree, scrollRestoration: true })
+const routeTree = rootRoute.addChildren([
+  applicationTree,
+  authTree,
+  ...developmentRoutes,
+])
+export const router = createRouter({
+  routeTree,
+  basepath: import.meta.env.BASE_URL,
+  scrollRestoration: true,
+})
 
 declare module '@tanstack/react-router' {
   interface Register {

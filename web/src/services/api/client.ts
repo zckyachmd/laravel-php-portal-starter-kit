@@ -1,10 +1,13 @@
 export class ApiHttpError extends Error {
   readonly status: number
 
-  constructor(status: number) {
+  readonly validationFields: readonly string[]
+
+  constructor(status: number, validationFields: readonly string[] = []) {
     super(`HTTP ${status}`)
     this.name = 'ApiHttpError'
     this.status = status
+    this.validationFields = validationFields
   }
 }
 
@@ -15,19 +18,35 @@ export class ApiResponseError extends Error {
   }
 }
 
+/** Prevent a mismatched frontend deployment from authenticating under wrong URLs. */
+export function assertPortalPrefix(
+  response: Response,
+  base = import.meta.env?.BASE_URL,
+): void {
+  // Node test consumers do not have Vite's environment transformation.
+  if (base === undefined) return
+  const expected = base === '/' ? '/' : base.replace(/\/$/, '')
+  if (response.headers.get('X-Portal-Url-Prefix') !== expected) {
+    throw new ApiResponseError('Portal deployment URL prefix mismatch')
+  }
+}
+
 type ApiPath = `/api/v1/${string}`
 
 export async function getJson<T>(
   path: ApiPath,
   decode: (body: unknown) => T,
   signal?: AbortSignal,
+  cache?: RequestCache,
 ): Promise<T> {
   const response = await fetch(path, {
     method: 'GET',
     headers: { Accept: 'application/json' },
     credentials: 'same-origin',
     signal,
+    ...(cache ? { cache } : {}),
   })
+  if (path !== '/api/v1/health' && response.ok) assertPortalPrefix(response)
   if (!response.ok) throw new ApiHttpError(response.status)
   if (response.status !== 200) {
     throw new ApiResponseError('Expected a 200 OK response')

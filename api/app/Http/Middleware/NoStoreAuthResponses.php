@@ -1,0 +1,26 @@
+<?php
+
+namespace App\Http\Middleware;
+
+use App\Auth\PortalUrl;
+use Closure;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
+
+final class NoStoreAuthResponses
+{
+    public function handle(Request $request, Closure $next): Response
+    {
+        $response = $next($request);
+        if ($request->is('api/v1/auth/*', 'api/v1/account/*', 'api/v1/access', 'sanctum/csrf-cookie')) {
+            $response->headers->set('Cache-Control', 'no-store, private');
+            $response->headers->set('X-Portal-Url-Prefix', PortalUrl::header());
+        }
+
+        if ($request->is('api/v1/auth/email/verify/*', 'api/v1/account/email/verify/*')) {
+            $response->headers->set('Referrer-Policy', 'no-referrer');
+        }
+
+        return $response;
+    }
+}

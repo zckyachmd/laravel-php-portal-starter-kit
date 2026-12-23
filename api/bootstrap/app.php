@@ -1,9 +1,17 @@
 <?php
 
+use App\Auth\PortalUrl;
+use App\Http\Middleware\NoStoreAuthResponses;
+use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
+use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Session\Middleware\StartSession;
+use Symfony\Component\HttpFoundation\Response;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -13,10 +21,48 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        //
+        $middleware->web(append: [NoStoreAuthResponses::class]);
+        // Signed email links can arrive without Origin or Referer. Apply the
+        // native session and CSRF middleware only to browser-session API routes.
+        $middleware->group('api.session', [
+            EncryptCookies::class,
+            AddQueuedCookiesToResponse::class,
+            StartSession::class,
+            PreventRequestForgery::class,
+            NoStoreAuthResponses::class,
+        ]);
+        $middleware->appendToPriorityList(StartSession::class, PreventRequestForgery::class);
+        $middleware->redirectGuestsTo(fn (): string => PortalUrl::path('/login'));
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
+        $exceptions->respond(function (Response $response): Response {
+            $request = request();
+            if ($request->is('api/v1/auth/email/verify/*', 'api/v1/account/email/verify/*')
+                && ! $request->expectsJson()
+                && in_array($response->getStatusCode(), [401, 403, 409, 422], true)) {
+                // Signed recipient URLs never become stored intended destinations or
+                // query parameters in frontend recovery navigation.
+                if ($request->hasSession()) {
+                    $request->session()->forget('url.intended');
+                }
+
+                $response = new RedirectResponse($response->getStatusCode() === 401
+                    ? PortalUrl::path('/login')
+                    : PortalUrl::path($request->is('api/v1/account/email/verify/*') ? '/account/profile?email-change=invalid' : '/verify-email?error=invalid-link'));
+            }
+
+            if ($request->is('api/v1/auth/email/verify/*', 'api/v1/account/email/verify/*')) {
+                $response->headers->set('Referrer-Policy', 'no-referrer');
+            }
+
+            if ($request->is('api/v1/auth/*', 'api/v1/account/*', 'api/v1/access', 'sanctum/csrf-cookie')) {
+                $response->headers->set('Cache-Control', 'no-store, private');
+                $response->headers->set('X-Portal-Url-Prefix', PortalUrl::header());
+            }
+
+            return $response;
+        });
     })->create();

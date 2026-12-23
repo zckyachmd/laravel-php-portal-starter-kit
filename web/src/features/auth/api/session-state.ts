@@ -1,0 +1,142 @@
+import { ApiResponseError } from '../../../services/api/client.ts'
+
+import { AuthState } from '../../../services/api/generated/authState.ts'
+import type { AuthSession } from '../../../services/api/generated/authSession.ts'
+
+export const sessionStates = Object.values(AuthState)
+export type SessionState = AuthState
+export type Session = AuthSession
+
+export const sessionRoutes = {
+  guest: '/login',
+  two_factor_challenge: '/two-factor-challenge',
+  verification_required: '/verify-email',
+  mfa_enrollment_required: '/mfa-enrollment',
+  passkey_challenge_required: '/passkey-challenge',
+  mfa_recovery_required: '/mfa-recovery',
+  access_required: '/access-required',
+  authenticated: '/dashboard',
+} as const satisfies Record<SessionState, string>
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+export function decodeSession(value: unknown): Session {
+  if (
+    !isRecord(value) ||
+    typeof value.state !== 'string' ||
+    !sessionStates.includes(value.state as SessionState) ||
+    typeof value.mfa_required !== 'boolean' ||
+    !Array.isArray(value.capabilities) ||
+    !value.capabilities.every((item) => typeof item === 'string')
+  ) {
+    throw new ApiResponseError('Invalid session response')
+  }
+  const state = value.state as SessionState
+  const capabilities = value.capabilities as string[]
+  const anonymous = state === 'guest' || state === 'two_factor_challenge'
+  if (
+    (anonymous && value.user !== null) ||
+    (!anonymous &&
+      (!isRecord(value.user) ||
+        typeof value.user.id !== 'string' ||
+        typeof value.user.name !== 'string' ||
+        typeof value.user.username !== 'string' ||
+        !validUsername(value.user.username) ||
+        typeof value.user.email !== 'string' ||
+        typeof value.user.email_verified !== 'boolean')) ||
+    (state !== 'authenticated' && capabilities.length !== 0) ||
+    (state === 'authenticated' &&
+      (!capabilities.includes('admin.console.enter') ||
+        !(value.user as NonNullable<Session['user']>).email_verified))
+  ) {
+    throw new ApiResponseError('Invalid session boundary')
+  }
+  return {
+    state,
+    user: value.user as Session['user'],
+    capabilities,
+    mfa_required: value.mfa_required,
+  }
+}
+
+export { readXsrfToken } from '../../../services/api/session-mutation.ts'
+
+export function safeQrSource(svg: string): string {
+  // This is an image resource, never parsed into the document's markup.
+  if (!svg.trim().startsWith('<svg') && !svg.trim().startsWith('<?xml')) {
+    throw new ApiResponseError('Invalid QR response')
+  }
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+}
+
+/** Preserve only exact, non-sensitive cache keys when the identity boundary changes. */
+export function isPrivateQueryKey(key: readonly unknown[]) {
+  return (
+    !(key.length === 1 && key[0] === 'health') &&
+    !(key.length === 2 && key[0] === 'auth' && key[1] === 'session')
+  )
+}
+
+const guestPaths = [
+  '/login',
+  '/register',
+  '/forgot-password',
+  '/reset-password',
+]
+const authenticatedPaths = [
+  '/dashboard',
+  '/account/profile',
+  '/account/profile/edit',
+  '/account/preferences',
+  '/account/security',
+  '/account/security/totp',
+  '/account/security/passkeys/add',
+]
+
+function normalizePath(path: string) {
+  return path === '/' ? path : path.replace(/\/+$/, '')
+}
+
+/** The auth boundary must never redirect a sibling route during lazy navigation. */
+export function ownsAuthFlowPath(path: string) {
+  const normalized = normalizePath(path)
+  return (
+    normalized === '/' ||
+    guestPaths.includes(normalized) ||
+    authenticatedPaths.includes(normalized) ||
+    Object.values(sessionRoutes).some((route) => route === normalized)
+  )
+}
+
+export function permitsSessionPath(state: SessionState, path: string) {
+  const normalized = normalizePath(path)
+  if (state === 'guest') return guestPaths.includes(normalized)
+  if (state === 'authenticated') return authenticatedPaths.includes(normalized)
+  return sessionRoutes[state] === normalized
+}
+
+export function validateResetSearch(search: Record<string, unknown>) {
+  const email =
+    typeof search.email === 'string' && search.email.length <= 254
+      ? search.email
+      : undefined
+  const token =
+    typeof search.token === 'string' && search.token.length <= 512
+      ? search.token
+      : undefined
+  return { email, token }
+}
+
+export function validNewPassword(value: string) {
+  return (
+    Array.from(value).length >= 12 &&
+    new TextEncoder().encode(value).length <= 72
+  )
+}
+
+/** Canonical username syntax also enforced on the server; availability is server-owned. */
+export function validUsername(value: string) {
+  return /^[a-z0-9][a-z0-9._-]{2,31}$/.test(value.toLowerCase())
+}

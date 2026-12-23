@@ -9,6 +9,10 @@ import {
 import { toast } from 'sonner'
 import { Link, useSearch } from '@tanstack/react-router'
 import { notifyPortal } from '@/components/shared/notify-portal'
+import {
+  LanguageSelector,
+  type PortalLocale,
+} from '@/components/shared/language-selector'
 import { ChallengeInput } from '@/components/shared/challenge-input'
 import { FilePicker } from '@/components/shared/file-picker'
 import {
@@ -47,6 +51,30 @@ import {
   subscribeAppearanceMotion,
 } from '@/lib/appearance-transition'
 
+function LocaleControlSpecimen() {
+  const [locale, setLocale] = useState<PortalLocale>('en')
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Language selector</CardTitle>
+        <CardDescription>
+          Shared flag dropdown with keyboard selection and current language.
+          This specimen changes only its sample state.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex items-center gap-3">
+        <LanguageSelector
+          value={locale}
+          onChange={setLocale}
+          label="Sample language"
+        />
+        <span className="text-sm text-muted-foreground">
+          {locale === 'en' ? 'English' : 'Indonesia'}
+        </span>
+      </CardContent>
+    </Card>
+  )
+}
 function MotionInspection() {
   const sample = useSyncExternalStore(
     subscribeAppearanceMotion,
@@ -144,7 +172,7 @@ export function PreviewOverview() {
               ],
               [
                 'Authentication and access',
-                'Not connected in this preview',
+                'Real auth and My Account lifecycle implemented; release verification in progress',
                 false,
               ],
               [
@@ -274,7 +302,12 @@ export function PreviewComponents() {
           />
         </Suspense>
       )}
-      {show('shell') && <ShellMotionPreview />}
+      {show('shell') && (
+        <>
+          <LocaleControlSpecimen />
+          <ShellMotionPreview />
+        </>
+      )}
       {(show('forms') || show('feedback')) && (
         <div className="gap-4 xl:columns-2">
           {show('feedback') && (

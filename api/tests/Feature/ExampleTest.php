@@ -1,7 +1,5 @@
 <?php
 
-test('the application returns a successful response', function () {
-    $response = $this->get('/');
-
-    $response->assertStatus(200);
+test('the API does not serve a competing HTML root', function () {
+    $this->get('/')->assertNotFound();
 });

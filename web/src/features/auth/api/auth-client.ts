@@ -1,0 +1,183 @@
+import { ApiResponseError, getJson } from '../../../services/api/client.ts'
+import { decodeSession, isRecord } from './session-state.ts'
+
+import type { LoginInput } from '@/services/api/generated/loginInput'
+import type { LoginResult } from '@/services/api/generated/loginResult'
+import type { TwoFactorChallengeInput } from '@/services/api/generated/twoFactorChallengeInput'
+import type { PasswordConfirmationInput } from '@/services/api/generated/passwordConfirmationInput'
+import type { TwoFactorConfirmationInput } from '@/services/api/generated/twoFactorConfirmationInput'
+import type { TwoFactorQrCode } from '@/services/api/generated/twoFactorQrCode'
+import type { TwoFactorSecretKey } from '@/services/api/generated/twoFactorSecretKey'
+import type { TwoFactorRecoveryCodes } from '@/services/api/generated/twoFactorRecoveryCodes'
+
+import type { RegisterInput } from '@/services/api/generated/registerInput'
+import type { ForgotPasswordInput } from '@/services/api/generated/forgotPasswordInput'
+import type { ResetPasswordInput } from '@/services/api/generated/resetPasswordInput'
+import type { AuthOptions } from '@/services/api/generated/authOptions'
+
+import { sessionMutation } from '../../../services/api/session-mutation.ts'
+
+function mutate(
+  path: string,
+  body: Record<string, unknown> | undefined,
+  expected: readonly number[],
+) {
+  return sessionMutation(`/api/v1/auth${path}`, 'POST', body, expected)
+}
+
+async function readJson(response: Response): Promise<unknown> {
+  if (
+    response.headers
+      .get('Content-Type')
+      ?.split(';')[0]
+      ?.trim()
+      .toLowerCase() !== 'application/json'
+  )
+    throw new ApiResponseError('Expected JSON authentication response')
+  return response.json()
+}
+
+export function getSession(signal?: AbortSignal) {
+  return getJson('/api/v1/auth/session', decodeSession, signal, 'no-store')
+}
+
+export async function login(identifier: string, password: string) {
+  const input: LoginInput = { identifier: identifier.trim(), password }
+  const data = await readJson(await mutate('/login', { ...input }, [200]))
+  if (!isRecord(data) || typeof data.two_factor !== 'boolean')
+    throw new ApiResponseError('Invalid login response')
+  return (data as unknown as LoginResult).two_factor
+}
+
+export async function challenge(
+  body: { code: string } | { recovery_code: string },
+) {
+  const input: TwoFactorChallengeInput = body
+  await mutate('/two-factor-challenge', { ...input }, [204])
+}
+export async function cancelChallenge() {
+  await mutate('/cancel-challenge', undefined, [204])
+}
+export async function logout() {
+  await mutate('/logout', undefined, [204])
+}
+export async function resendVerification() {
+  await mutate('/email/verification-notification', undefined, [202, 204])
+}
+export async function confirmPassword(password: string) {
+  const input: PasswordConfirmationInput = { password }
+  await mutate('/user/confirm-password', { ...input }, [201])
+}
+export async function enableTotp() {
+  await mutate('/user/two-factor-authentication', undefined, [200])
+}
+export async function confirmTotp(code: string) {
+  const input: TwoFactorConfirmationInput = { code }
+  await mutate('/user/confirmed-two-factor-authentication', { ...input }, [200])
+}
+
+export function getTotpQr() {
+  return getJson(
+    '/api/v1/auth/user/two-factor-qr-code',
+    (data) => {
+      if (
+        !isRecord(data) ||
+        typeof data.svg !== 'string' ||
+        typeof data.url !== 'string'
+      )
+        throw new ApiResponseError('Invalid QR response')
+      return { svg: (data as unknown as TwoFactorQrCode).svg }
+    },
+    undefined,
+    'no-store',
+  )
+}
+
+export function getTotpKey() {
+  return getJson(
+    '/api/v1/auth/user/two-factor-secret-key',
+    (data) => {
+      if (
+        !isRecord(data) ||
+        typeof data.secretKey !== 'string' ||
+        data.secretKey.length < 8
+      )
+        throw new ApiResponseError('Invalid setup key')
+      return (data as unknown as TwoFactorSecretKey).secretKey
+    },
+    undefined,
+    'no-store',
+  )
+}
+
+export function getRecoveryCodes(signal?: AbortSignal) {
+  return getJson(
+    '/api/v1/auth/user/two-factor-recovery-codes',
+    (data) => {
+      if (
+        !Array.isArray(data) ||
+        data.length === 0 ||
+        !data.every((item) => typeof item === 'string' && item.length > 0)
+      )
+        throw new ApiResponseError('Invalid recovery code response')
+      return data as TwoFactorRecoveryCodes
+    },
+    signal,
+    'no-store',
+  )
+}
+
+export async function acknowledgeRecoveryCodes() {
+  await mutate('/user/two-factor-recovery-codes/acknowledge', undefined, [204])
+}
+
+export function getAuthOptions(signal?: AbortSignal) {
+  return getJson(
+    '/api/v1/auth/options',
+    (data) => {
+      if (
+        !isRecord(data) ||
+        typeof data.registration_enabled !== 'boolean' ||
+        typeof data.passkeys_enabled !== 'boolean'
+      )
+        throw new ApiResponseError('Invalid auth options')
+      return {
+        registration_enabled: data.registration_enabled,
+        passkeys_enabled: data.passkeys_enabled,
+      } satisfies AuthOptions
+    },
+    signal,
+    'no-store',
+  )
+}
+
+export async function register(input: RegisterInput) {
+  await mutate('/register', { ...input }, [201])
+}
+export async function forgotPassword(input: ForgotPasswordInput) {
+  await mutate('/forgot-password', { ...input }, [202])
+}
+export async function resetPassword(input: ResetPasswordInput) {
+  await mutate('/reset-password', { ...input }, [204])
+}
+
+export async function disableTotp() {
+  await sessionMutation(
+    '/api/v1/auth/user/two-factor-authentication',
+    'DELETE',
+    undefined,
+    [204],
+  )
+}
+export async function regenerateRecoveryCodes() {
+  const data = await readJson(
+    await mutate('/user/two-factor-recovery-codes', undefined, [200]),
+  )
+  if (
+    !Array.isArray(data) ||
+    !data.length ||
+    !data.every((code) => typeof code === 'string' && code.length)
+  )
+    throw new ApiResponseError('Invalid recovery code response')
+  return data as TwoFactorRecoveryCodes
+}

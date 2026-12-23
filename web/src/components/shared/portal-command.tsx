@@ -60,15 +60,18 @@ export function PortalCommand({
   groups,
   onNavigate,
   guide,
+  translate,
   triggerRef,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   groups: readonly PortalNavGroup[]
   onNavigate: (id: string) => void
-  guide: { label: string; onOpen: () => void }
+  guide?: { label: string; onOpen: () => void }
+  translate?: (en: string, id: string) => string
   triggerRef: RefObject<HTMLButtonElement | null>
 }) {
+  const t = translate ?? ((en: string) => en)
   const [query, setQuery] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
   const focusOrigin = useRef<HTMLElement | null>(null)
@@ -76,20 +79,24 @@ export function PortalCommand({
     navEntries(group.items, group.label, onNavigate),
   )
   const sections = [
-    { heading: 'Navigation', items: entries },
-    {
-      heading: 'Help',
-      items: [
-        {
-          id: 'portal-guide',
-          label: guide.label,
-          context: 'Help & guidance',
-          icon: BookOpen,
-          keywords: ['help', 'support', 'guide'],
-          action: guide.onOpen,
-        },
-      ],
-    },
+    { heading: t('Navigation', 'Navigasi'), items: entries },
+    ...(guide
+      ? [
+          {
+            heading: 'Help',
+            items: [
+              {
+                id: 'portal-guide',
+                label: guide.label,
+                context: 'Help & guidance',
+                icon: BookOpen,
+                keywords: ['help', 'support', 'guide'],
+                action: guide.onOpen,
+              },
+            ],
+          },
+        ]
+      : []),
   ]
   function close() {
     setQuery('')
@@ -130,16 +137,21 @@ export function PortalCommand({
           setQuery('')
         }}
       >
-        <DialogTitle className="sr-only">Search commands</DialogTitle>
+        <DialogTitle className="sr-only">
+          {t('Search commands', 'Cari perintah')}
+        </DialogTitle>
         <DialogDescription className="sr-only">
-          Find a permitted destination in your workspace.
+          {t(
+            'Find a permitted destination in your workspace.',
+            'Cari tujuan yang tersedia di ruang kerja Anda.',
+          )}
         </DialogDescription>
-        <Command label="Workspace commands" loop>
+        <Command label={t('Workspace commands', 'Perintah ruang kerja')} loop>
           <div className="portal-command-header">
             <CommandInput
               ref={inputRef}
-              aria-label="Search menu"
-              placeholder="Search commands…"
+              aria-label={t('Search menu', 'Cari menu')}
+              placeholder={t('Search commands…', 'Cari perintah…')}
               value={query}
               onValueChange={setQuery}
             />
@@ -149,19 +161,26 @@ export function PortalCommand({
               size="sm"
               className="portal-command-cancel"
               onClick={close}
-              aria-label="Close command search"
+              aria-label={t('Close command search', 'Tutup pencarian')}
             >
               <span className="portal-command-escape">Esc</span>
-              <span className="portal-command-cancel-label">Cancel</span>
+              <span className="portal-command-cancel-label">
+                {t('Cancel', 'Batal')}
+              </span>
             </Button>
           </div>
           <CommandList className="portal-command-list">
             <CommandEmpty>
               <SearchX className="mx-auto mb-3 size-6" aria-hidden="true" />
               <p className="font-medium text-foreground">
-                No matching commands
+                {t('No matching commands', 'Perintah tidak ditemukan')}
               </p>
-              <p className="mt-1 text-xs">Try another page or topic.</p>
+              <p className="mt-1 text-xs">
+                {t(
+                  'Try another page or topic.',
+                  'Coba halaman atau topik lain.',
+                )}
+              </p>
             </CommandEmpty>
             {sections.map((section) => (
               <CommandGroup key={section.heading} heading={section.heading}>
@@ -198,15 +217,17 @@ export function PortalCommand({
                 <ArrowUp />
                 <ArrowDown />
               </kbd>{' '}
-              Navigate
+              {t('Navigate', 'Navigasi')}
             </span>
             <span className="flex items-center gap-2">
               <kbd>
                 <CornerDownLeft />
               </kbd>{' '}
-              Open
+              {t('Open', 'Buka')}
             </span>
-            <span className="ml-auto">Workspace navigation</span>
+            <span className="ml-auto">
+              {t('Workspace navigation', 'Navigasi ruang kerja')}
+            </span>
           </footer>
         </Command>
       </DialogContent>

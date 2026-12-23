@@ -1,0 +1,212 @@
+import { ApiResponseError, getJson } from '../../../services/api/client.ts'
+import { sessionMutation } from '../../../services/api/session-mutation.ts'
+import type { AccountProfile } from '@/services/api/generated/accountProfile'
+import type { AccountPasswordInput } from '@/services/api/generated/accountPasswordInput'
+import type { AccountProfileInput } from '@/services/api/generated/accountProfileInput'
+import type { AccountPreferences } from '@/services/api/generated/accountPreferences'
+import type { AccountSecurity } from '@/services/api/generated/accountSecurity'
+import type { AccountPasskeys } from '@/services/api/generated/accountPasskeys'
+import type { AccountSessions } from '@/services/api/generated/accountSessions'
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+function nullableTimestamp(value: unknown): value is string | null {
+  return (
+    value === null ||
+    (typeof value === 'string' && Number.isFinite(Date.parse(value)))
+  )
+}
+export function decodeProfile(value: unknown): AccountProfile {
+  if (
+    !record(value) ||
+    typeof value.id !== 'string' ||
+    typeof value.name !== 'string' ||
+    typeof value.username !== 'string' ||
+    !/^[a-z0-9][a-z0-9._-]{2,31}$/.test(value.username) ||
+    typeof value.email !== 'string' ||
+    typeof value.email_verified !== 'boolean' ||
+    (value.pending_email !== null && typeof value.pending_email !== 'string') ||
+    !nullableTimestamp(value.pending_email_expires_at) ||
+    !nullableTimestamp(value.profile_updated_at) ||
+    (value.pending_email === null) !== (value.pending_email_expires_at === null)
+  )
+    throw new ApiResponseError('Invalid account profile')
+  return {
+    id: value.id,
+    name: value.name,
+    username: value.username,
+    email: value.email,
+    email_verified: value.email_verified,
+    pending_email: value.pending_email,
+    pending_email_expires_at: value.pending_email_expires_at,
+    profile_updated_at: value.profile_updated_at,
+  }
+}
+export function validTimezone(value: string) {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value })
+    return true
+  } catch {
+    return false
+  }
+}
+export function decodePreferences(value: unknown): AccountPreferences {
+  if (
+    !record(value) ||
+    (value.locale !== 'en' && value.locale !== 'id') ||
+    !['light', 'dark', 'system'].includes(String(value.appearance)) ||
+    typeof value.timezone !== 'string' ||
+    !validTimezone(value.timezone)
+  )
+    throw new ApiResponseError('Invalid account preferences')
+  return {
+    locale: value.locale,
+    appearance: value.appearance as AccountPreferences['appearance'],
+    timezone: value.timezone,
+  }
+}
+export function decodeSecurity(value: unknown): AccountSecurity {
+  if (
+    !record(value) ||
+    typeof value.password_enabled !== 'boolean' ||
+    typeof value.totp_enabled !== 'boolean' ||
+    typeof value.totp_recovery_pending !== 'boolean'
+  )
+    throw new ApiResponseError('Invalid account security')
+  return {
+    password_enabled: value.password_enabled,
+    totp_enabled: value.totp_enabled,
+    totp_recovery_pending: value.totp_recovery_pending,
+  }
+}
+export function decodeSessions(value: unknown): AccountSessions {
+  if (
+    !record(value) ||
+    !Array.isArray(value.sessions) ||
+    !value.sessions.every(
+      (row) =>
+        record(row) &&
+        typeof row.id === 'string' &&
+        typeof row.current === 'boolean' &&
+        typeof row.device === 'string' &&
+        (row.ip_address === null || typeof row.ip_address === 'string') &&
+        typeof row.last_active_at === 'string' &&
+        Number.isFinite(Date.parse(row.last_active_at)),
+    )
+  )
+    throw new ApiResponseError('Invalid account sessions')
+  const sessions = value.sessions as AccountSessions['sessions']
+  if (
+    sessions.filter((row) => row.current).length !== 1 ||
+    new Set(sessions.map((row) => row.id)).size !== sessions.length
+  )
+    throw new ApiResponseError('Invalid session identity')
+  return { sessions }
+}
+export function getProfile(signal?: AbortSignal) {
+  return getJson('/api/v1/account/profile', decodeProfile, signal, 'no-store')
+}
+export function getPreferences(signal?: AbortSignal) {
+  return getJson(
+    '/api/v1/account/preferences',
+    decodePreferences,
+    signal,
+    'no-store',
+  )
+}
+export function getSecurity(signal?: AbortSignal) {
+  return getJson('/api/v1/account/security', decodeSecurity, signal, 'no-store')
+}
+export function getSessions(signal?: AbortSignal) {
+  return getJson('/api/v1/account/sessions', decodeSessions, signal, 'no-store')
+}
+export async function updateProfile(input: AccountProfileInput) {
+  const response = await sessionMutation(
+    '/api/v1/account/profile',
+    'PATCH',
+    { ...input },
+    [200],
+  )
+  return decodeProfile(await response.json())
+}
+export async function updatePreferences(input: AccountPreferences) {
+  const response = await sessionMutation(
+    '/api/v1/account/preferences',
+    'PATCH',
+    { ...input },
+    [200],
+  )
+  return decodePreferences(await response.json())
+}
+export async function revokeSession(id: string) {
+  await sessionMutation(
+    `/api/v1/account/sessions/${encodeURIComponent(id)}`,
+    'DELETE',
+    undefined,
+    [204],
+  )
+}
+
+export function decodePasskeys(value: unknown): AccountPasskeys {
+  if (
+    !record(value) ||
+    !Array.isArray(value.passkeys) ||
+    !value.passkeys.every(
+      (row) =>
+        record(row) &&
+        typeof row.id === 'string' &&
+        typeof row.name === 'string' &&
+        typeof row.created_at === 'string' &&
+        Number.isFinite(Date.parse(row.created_at)) &&
+        (row.last_used_at === null ||
+          (typeof row.last_used_at === 'string' &&
+            Number.isFinite(Date.parse(row.last_used_at)))),
+    )
+  )
+    throw new ApiResponseError('Invalid passkey list')
+  const passkeys = value.passkeys as AccountPasskeys['passkeys']
+  if (new Set(passkeys.map((row) => row.id)).size !== passkeys.length)
+    throw new ApiResponseError('Invalid passkey identity')
+  return { passkeys }
+}
+export function getPasskeys(signal?: AbortSignal) {
+  return getJson('/api/v1/account/passkeys', decodePasskeys, signal, 'no-store')
+}
+export async function removePasskey(id: string) {
+  const response = await sessionMutation(
+    `/api/v1/account/passkeys/${encodeURIComponent(id)}`,
+    'DELETE',
+    undefined,
+    [200],
+  )
+  const data = await response.json()
+  if (!record(data) || data.status !== 'passkey-deleted')
+    throw new ApiResponseError('Invalid passkey deletion response')
+}
+
+export async function changePassword(input: AccountPasswordInput) {
+  await sessionMutation(
+    '/api/v1/account/password',
+    'PATCH',
+    { ...input },
+    [204],
+  )
+}
+
+export async function resendPendingEmail() {
+  await sessionMutation(
+    '/api/v1/account/email/resend',
+    'POST',
+    undefined,
+    [204],
+  )
+}
+export async function cancelPendingEmail() {
+  await sessionMutation(
+    '/api/v1/account/email/pending',
+    'DELETE',
+    undefined,
+    [204],
+  )
+}
