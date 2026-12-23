@@ -1,101 +1,143 @@
-/* Change the neutral preset or override these roles for a new brand. */
+/* Approved Portal Starter Kit tokens. Rebrand by changing semantic values, not component markup. */
 :root {
   color-scheme: light;
-
-  /* Portal foundations */
   --portal-font-sans: 'Geist Variable', system-ui, sans-serif;
   --portal-font-mono: ui-monospace, SFMono-Regular, monospace;
-  --portal-control-height: 2.75rem;
-  --portal-gutter: 1rem;
+  --portal-control-height: 2.5rem;
+  --portal-control-height-sm: 2.25rem;
+  --portal-control-height-xs: 2rem;
+  --portal-control-height-lg: 2.75rem;
+  --portal-icon-height-xs: 1.5rem;
+  --portal-dialog-sm: 25rem;
+  --portal-dialog-md: 28rem;
+  --portal-dialog-lg: 40rem;
+  --portal-dialog-wide: 45rem;
+  --portal-dialog-xl: 60rem;
+  --portal-confirm-sm: 20rem;
+  --portal-confirm-md: 24rem;
+  --portal-sheet-sm: 22.5rem;
+  --portal-sheet-md: 30rem;
+  --portal-sheet-lg: 40rem;
+  --portal-sheet-xl: 52rem;
+  --portal-drawer-sm: 26.25rem;
+  --portal-drawer-md: 32rem;
+  --portal-drawer-lg: 40rem;
+  --portal-gutter: 0.75rem;
+  --portal-gutter-mobile: 0.5rem;
+  --portal-panel-inset: 1.5rem;
+  --portal-panel-inset-mobile: 0.875rem;
+  --portal-radius-panel: 1.25rem;
+  --portal-radius-panel-mobile: 1rem;
+  --portal-radius-overlay: 1.125rem;
+  --portal-radius-popover: 0.875rem;
+  --portal-radius-command: 1.25rem;
+  --portal-sidebar-width: 14.5rem;
+  --portal-sidebar-rail: 3.75rem;
+  --portal-motion-fast: 150ms;
+  --portal-motion-shell: 220ms;
   --radius: 0.625rem;
-
-  /* Surfaces and text */
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-
-  /* Actions and focus */
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-
-  /* Status colors */
-  --destructive: oklch(0.577 0.245 27.325);
-  --portal-status-success: oklch(0.43 0.13 151);
-  --portal-status-warning: oklch(0.47 0.11 70);
-
-  /* Sidebar */
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-
-  /* Charts */
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
+  --background: #f3f2ee;
+  --foreground: #18181b;
+  --card: #ffffff;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --muted: #f8f8fa;
+  --muted-foreground: #52525b;
+  --primary: #18181b;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #3f3f46;
+  --accent: #edf2f8;
+  --accent-foreground: #243b5e;
+  --border: #e4e4e7;
+  --input: #a1a1aa;
+  --ring: #35507a;
+  --destructive: #b91c1c;
+  --destructive-foreground: #fff;
+  --portal-highlight-surface: #35507a;
+  --portal-highlight-fg: #ffffff;
+  --sidebar: var(--background);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: #35507a;
+  --sidebar-primary-foreground: #fff;
+  --sidebar-accent: #e8e9e9;
+  --sidebar-accent-foreground: var(--sidebar-primary);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  --portal-status-success: #166534;
+  --portal-status-success-surface: #f0fdf4;
+  --portal-status-warning: #92400e;
+  --portal-status-warning-surface: #fffbeb;
+  --portal-status-disabled: #991b1b;
+  --portal-status-disabled-surface: #fef2f2;
+  --portal-scrim: rgb(24 24 27 / 28%);
+  --portal-shadow-panel:
+    0 3px 8px rgb(24 24 27 / 6%), 0 14px 30px rgb(24 24 27 / 9%);
+  --portal-shadow-overlay:
+    0 6px 14px rgb(24 24 27 / 12%), 0 20px 44px rgb(24 24 27 / 22%);
+  --chart-1: #35507a;
+  --chart-2: #15803d;
+  --chart-3: #b45309;
+  --chart-4: #71717a;
+  --chart-5: #a1a1aa;
 }
-
 .dark {
   color-scheme: dark;
+  --background: #0b0c0e;
+  --foreground: #fafafa;
+  --card: #141518;
+  --card-foreground: var(--foreground);
+  --popover: #181a1f;
+  --popover-foreground: var(--foreground);
+  --muted: #22252b;
+  --muted-foreground: #a1a1aa;
+  --primary: #fafafa;
+  --primary-foreground: #18181b;
+  --secondary: #27272a;
+  --secondary-foreground: #e4e4e7;
+  --accent: #1e293b;
+  --accent-foreground: #cbd5e1;
+  --border: #35353d;
+  --input: #71717a;
+  --ring: #93b4f0;
+  --destructive: #f87171;
+  --destructive-foreground: #450a0a;
+  --portal-highlight-surface: #35507a;
+  --portal-highlight-fg: #ffffff;
+  --sidebar: var(--background);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: #93b4f0;
+  --sidebar-primary-foreground: #18181b;
+  --sidebar-accent: #22252b;
+  --sidebar-accent-foreground: var(--sidebar-primary);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  --portal-status-success: #86efac;
+  --portal-status-success-surface: #173321;
+  --portal-status-warning: #fcd34d;
+  --portal-status-warning-surface: #3a2b13;
+  --portal-status-disabled: #fecaca;
+  --portal-status-disabled-surface: #7f1d1d;
+  --portal-scrim: rgb(0 0 0 / 58%);
+  --portal-shadow-panel:
+    0 3px 8px rgb(0 0 0 / 18%), 0 14px 30px rgb(0 0 0 / 24%);
+  --portal-shadow-overlay:
+    0 6px 14px rgb(0 0 0 / 26%), 0 20px 44px rgb(0 0 0 / 40%);
+  --chart-1: #93b4f0;
+  --chart-2: #4ade80;
+  --chart-3: #fbbf24;
+  --chart-4: #a1a1aa;
+  --chart-5: #52525b;
+}
 
-  /* Surfaces and text */
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-
-  /* Actions and focus */
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-
-  /* Status colors */
-  --destructive: oklch(0.704 0.191 22.216);
-  --portal-status-success: oklch(0.75 0.15 151);
-  --portal-status-warning: oklch(0.82 0.14 82);
-
-  /* Sidebar */
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: var(--primary);
-  --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
-
-  /* Charts */
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
+/* Contextual density: pointer and viewport both constrain target geometry. */
+@media (max-width: 767px), (pointer: coarse) {
+  :root {
+    --portal-control-height: 2.75rem;
+    --portal-control-height-sm: 2.75rem;
+    --portal-control-height-xs: 2.75rem;
+    --portal-control-height-lg: 3rem;
+    --portal-icon-height-xs: 2.75rem;
+  }
 }

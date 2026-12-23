@@ -1,0 +1,1740 @@
+import {
+  useCallback,
+  useLayoutEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactElement,
+  type ReactNode,
+  type KeyboardEvent,
+} from 'react'
+import { CalendarDays, Clock, X } from 'lucide-react'
+import { Calendar } from '@/components/ui/calendar'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Switch } from '@/components/ui/switch'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from '@/components/ui/sheet'
+import { cn } from '@/lib/utils'
+import '@/styles/date-picker.css'
+import {
+  canonicalTime,
+  comparableDateValue,
+  compareRange,
+  formatDateOnly,
+  isDateValue,
+  normalizeTimePart,
+  normalizeDateSelection,
+  normalizeTypedDateValue,
+  parseDateOnly,
+  resolveDateTimeRangeDraft,
+  splitDateTime,
+  type DateKind,
+  type TimePrecision,
+} from './date-value'
+
+const pad = (value: number) => String(value).padStart(2, '0')
+const hours = Array.from({ length: 24 }, (_, i) => pad(i))
+const minutes = Array.from({ length: 60 }, (_, i) => pad(i))
+function formatLabel(kind: DateKind, precision: TimePrecision) {
+  if (kind === 'date') return 'YYYY-MM-DD'
+  return (
+    (kind === 'datetime-local' ? 'YYYY-MM-DD ' : '') +
+    (precision === 'second' ? 'HH:mm:ss' : 'HH:mm')
+  )
+}
+function subscribeMedia(callback: () => void) {
+  const mq = window.matchMedia('(min-width: 768px)')
+  mq.addEventListener('change', callback)
+  return () => mq.removeEventListener('change', callback)
+}
+function useDesktopCalendar() {
+  return useSyncExternalStore(
+    subscribeMedia,
+    () => window.matchMedia('(min-width: 768px)').matches,
+    () => false,
+  )
+}
+
+function subscribeWideCalendar(callback: () => void) {
+  const mq = window.matchMedia('(min-width: 1024px)')
+  mq.addEventListener('change', callback)
+  return () => mq.removeEventListener('change', callback)
+}
+function useWideCalendar() {
+  return useSyncExternalStore(
+    subscribeWideCalendar,
+    () => window.matchMedia('(min-width: 1024px)').matches,
+    () => false,
+  )
+}
+
+function PickerSurface({
+  label,
+  open,
+  onOpenChange,
+  trigger,
+  anchor,
+  children,
+  desktop,
+}: {
+  label: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  trigger: ReactElement
+  anchor: (trigger: ReactNode) => ReactElement
+  children: ReactNode
+  desktop: boolean
+}) {
+  const surface = useRef<HTMLDivElement>(null)
+  const focusSurface = (event: Event) => {
+    event.preventDefault()
+    surface.current?.focus({ preventScroll: true })
+  }
+  return desktop ? (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverAnchor asChild>
+        {anchor(<PopoverTrigger asChild>{trigger}</PopoverTrigger>)}
+      </PopoverAnchor>
+      <PopoverContent
+        ref={surface}
+        tabIndex={-1}
+        onOpenAutoFocus={focusSurface}
+        align="start"
+        sideOffset={7}
+        collisionPadding={12}
+        className="portal-picker-popover w-auto max-w-[calc(100vw-24px)] p-3 shadow-inspector"
+      >
+        {children}
+      </PopoverContent>
+    </Popover>
+  ) : (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      {anchor(<SheetTrigger asChild>{trigger}</SheetTrigger>)}
+      <SheetContent
+        ref={surface}
+        tabIndex={-1}
+        onOpenAutoFocus={focusSurface}
+        side="bottom"
+        className="portal-picker-sheet max-h-[calc(100dvh-12px)] gap-0 p-0"
+      >
+        <SheetHeader className="portal-picker-sheet-header border-b pr-12">
+          <SheetTitle>{label}</SheetTitle>
+          <SheetDescription className="sr-only">
+            Choose a value below.
+          </SheetDescription>
+        </SheetHeader>
+        <div className="min-h-0 overflow-y-auto p-4 pb-[max(16px,env(safe-area-inset-bottom))]">
+          {children}
+        </div>
+      </SheetContent>
+    </Sheet>
+  )
+}
+
+function TimePart({
+  label,
+  value,
+  options,
+  maximum,
+  onChange,
+}: {
+  label: string
+  value: string
+  options: readonly string[]
+  maximum: number
+  onChange: (value: string) => void
+}) {
+  const id = useId()
+  const listRef = useRef<HTMLDivElement>(null)
+  const selected = normalizeTimePart(value, maximum)
+  const programmaticTop = useRef<number | null>(null)
+  const scrollSelection = useRef<string | null>(null)
+  const latestSelected = useRef(selected)
+
+  const center = useCallback(
+    (option: string) => {
+      const list = listRef.current
+      const row = list?.querySelector('button')?.offsetHeight
+      if (!list || !row) return
+      const target = options.indexOf(option) * row
+      if (Math.abs(list.scrollTop - target) < 1) return
+      programmaticTop.current = target
+      list.scrollTop = target
+    },
+    [options],
+  )
+
+  useLayoutEffect(() => {
+    latestSelected.current = selected
+    if (scrollSelection.current === selected) {
+      scrollSelection.current = null
+      return
+    }
+    scrollSelection.current = null
+    center(selected ?? '02')
+  }, [selected, center])
+
+  useLayoutEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    const observer = new ResizeObserver(() => {
+      center(latestSelected.current ?? '02')
+    })
+    observer.observe(list)
+    return () => observer.disconnect()
+  }, [center])
+
+  function choose(option: string) {
+    scrollSelection.current = null
+    onChange(option)
+    center(option)
+  }
+
+  function handleScroll() {
+    const list = listRef.current
+    const row = list?.querySelector('button')?.offsetHeight
+    if (!list || !row) return
+    if (
+      programmaticTop.current !== null &&
+      Math.abs(list.scrollTop - programmaticTop.current) < 1
+    ) {
+      programmaticTop.current = null
+      return
+    }
+    programmaticTop.current = null
+    const index = Math.max(
+      0,
+      Math.min(options.length - 1, Math.round(list.scrollTop / row)),
+    )
+    const option = options[index]
+    if (option !== latestSelected.current) {
+      scrollSelection.current = option
+      latestSelected.current = option
+      onChange(option)
+    }
+  }
+
+  function selectWithKeyboard(
+    event: KeyboardEvent<HTMLButtonElement>,
+    current: string,
+  ) {
+    const index = options.indexOf(current)
+    let next: number
+    switch (event.key) {
+      case 'ArrowDown':
+      case 'ArrowRight':
+        next = Math.min(options.length - 1, index + 1)
+        break
+      case 'ArrowUp':
+      case 'ArrowLeft':
+        next = Math.max(0, index - 1)
+        break
+      case 'PageDown':
+        next = Math.min(options.length - 1, index + 5)
+        break
+      case 'PageUp':
+        next = Math.max(0, index - 5)
+        break
+      case 'Home':
+        next = 0
+        break
+      case 'End':
+        next = options.length - 1
+        break
+      default:
+        return
+    }
+    event.preventDefault()
+    const option =
+      event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
+        'button',
+      )[next]
+    choose(options[next])
+    option?.focus({ preventScroll: true })
+  }
+
+  return (
+    <div className="portal-time-part">
+      <Label htmlFor={id} className="portal-time-label">
+        {label}
+      </Label>
+      <Input
+        id={id}
+        value={value}
+        placeholder={label === 'Hour' ? 'HH' : label === 'Second' ? 'ss' : 'mm'}
+        className="portal-time-edit"
+        controlSize="sm"
+        maxLength={2}
+        inputMode="numeric"
+        autoComplete="off"
+        spellCheck={false}
+        aria-invalid={!!value && selected === undefined}
+        aria-describedby={id + '-hint'}
+        onChange={(event) =>
+          onChange(event.target.value.replace(/[^0-9]/g, '').slice(0, 2))
+        }
+        onBlur={() => {
+          if (selected !== undefined && value !== selected) onChange(selected)
+        }}
+      />
+      <span id={id + '-hint'} className="sr-only">
+        Enter 00 to {maximum}.
+      </span>
+      <div
+        ref={listRef}
+        className="portal-time-options"
+        role="group"
+        aria-label={label + 's'}
+        onScroll={handleScroll}
+      >
+        {options.map((option) => (
+          <button
+            type="button"
+            key={option}
+            aria-label={label + ' ' + option}
+            aria-pressed={option === selected}
+            tabIndex={option === (selected ?? '00') ? 0 : -1}
+            onKeyDown={(event) => selectWithKeyboard(event, option)}
+            onClick={() => choose(option)}
+          >
+            {option}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function TimeOptions({
+  value,
+  onChange,
+  seconds,
+}: {
+  value: string
+  onChange: (index: number, value: string) => void
+  seconds: boolean
+}) {
+  const [hour = '', minute = '', second = ''] = value.split(':')
+  return (
+    <div className="portal-time-columns" data-seconds={seconds}>
+      <TimePart
+        label="Hour"
+        maximum={23}
+        options={hours}
+        value={hour}
+        onChange={(next) => onChange(0, next)}
+      />
+      <TimePart
+        label="Minute"
+        maximum={59}
+        options={minutes}
+        value={minute}
+        onChange={(next) => onChange(1, next)}
+      />
+      {seconds && (
+        <TimePart
+          label="Second"
+          maximum={59}
+          options={minutes}
+          value={second}
+          onChange={(next) => onChange(2, next)}
+        />
+      )}
+    </div>
+  )
+}
+
+function DatePickerPanel({
+  kind,
+  value,
+  onSelect,
+  onClose,
+  min,
+  max,
+  precision,
+  desktop,
+}: {
+  kind: DateKind
+  value: string
+  onSelect: (value: string) => void
+  onClose: () => void
+  min?: string
+  max?: string
+  precision: TimePrecision
+  desktop: boolean
+}) {
+  const initial =
+    kind === 'datetime-local'
+      ? splitDateTime(value)
+      : { date: value, time: value }
+  const [date, setDate] = useState(initial.date)
+  const minDate = parseDateOnly((min ?? '').slice(0, 10))
+  const maxDate = parseDateOnly((max ?? '').slice(0, 10))
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    const preferred = parseDateOnly(initial.date) ?? new Date()
+    if (minDate && preferred < minDate) return minDate
+    if (maxDate && preferred > maxDate) return maxDate
+    return preferred
+  })
+  const [time, setTime] = useState(kind === 'date' ? '' : initial.time)
+  const [showSeconds, setShowSeconds] = useState(
+    precision === 'second' ||
+      (precision === 'optional' && initial.time.split(':').length === 3),
+  )
+  const draftPrecision = showSeconds ? 'second' : 'minute'
+  const secondsToggleId = useId()
+  const retainedSecond = useRef(initial.time.split(':')[2] ?? '00')
+  function changeTimePart(index: number, next: string) {
+    setTime((current) => {
+      const parts = current.split(':')
+      while (parts.length < (showSeconds ? 3 : 2)) parts.push('')
+      parts[index] = next
+      return parts.join(':')
+    })
+  }
+  function toggleSeconds(next: boolean) {
+    const [hour = '', minute = '', second] = time.split(':')
+    if (!next && second !== undefined) retainedSecond.current = second
+    setShowSeconds(next)
+    setTime(
+      next
+        ? [hour, minute, retainedSecond.current].join(':')
+        : [hour, minute].join(':'),
+    )
+  }
+  const normalized = canonicalTime(time, draftPrecision)
+  const combined = kind === 'time' ? normalized : date + ' ' + normalized
+  const comparable = comparableDateValue(combined, kind)
+  const valid =
+    isDateValue(combined, kind, precision) &&
+    !!normalized &&
+    (!min || comparable >= comparableDateValue(min, kind)) &&
+    (!max || comparable <= comparableDateValue(max, kind))
+  const hasDate = !!parseDateOnly(date)
+  const [activePane, setActivePane] = useState(
+    kind === 'datetime-local' &&
+      !!parseDateOnly(initial.date) &&
+      !canonicalTime(initial.time, precision)
+      ? 'time'
+      : 'date',
+  )
+  const dateTabRef = useRef<HTMLButtonElement>(null)
+  const timeTabRef = useRef<HTMLButtonElement>(null)
+  const [hour = '', minute = '', second = ''] = time.split(':')
+  const invalidPart =
+    hour && normalizeTimePart(hour, 23) === undefined
+      ? 'Hour must be 00–23.'
+      : minute && normalizeTimePart(minute, 59) === undefined
+        ? 'Minute must be 00–59.'
+        : showSeconds && second && normalizeTimePart(second, 59) === undefined
+          ? 'Second must be 00–59.'
+          : ''
+  const timePrompt =
+    invalidPart ||
+    (time.split(':').length > (showSeconds ? 3 : 2)
+      ? 'Unsupported time precision. Edit the field explicitly.'
+      : !hour && !minute
+        ? showSeconds
+          ? 'Choose hours, minutes and seconds.'
+          : 'Choose hours and minutes.'
+        : !hour
+          ? 'Choose an hour.'
+          : !minute
+            ? 'Choose minutes.'
+            : showSeconds && !second
+              ? 'Choose seconds.'
+              : '')
+  const status =
+    kind === 'datetime-local' && !hasDate
+      ? 'Choose a date.'
+      : !normalized
+        ? timePrompt || 'Choose a valid time.'
+        : !valid
+          ? 'Selection is outside the allowed range.'
+          : 'Ready to apply.'
+  const movingToTime =
+    !desktop &&
+    kind === 'datetime-local' &&
+    activePane === 'date' &&
+    hasDate &&
+    !normalized
+  const movingToDate =
+    !desktop && kind === 'datetime-local' && activePane === 'time' && !hasDate
+  const primaryLabel = movingToTime
+    ? 'Next: time'
+    : movingToDate
+      ? 'Choose date'
+      : 'Apply'
+  const calendar = (
+    <Calendar
+      mode="single"
+      className="portal-datetime-calendar"
+      selected={parseDateOnly(date)}
+      month={calendarMonth}
+      onMonthChange={setCalendarMonth}
+      startMonth={minDate}
+      endMonth={maxDate}
+      fixedWeeks={kind === 'datetime-local'}
+      weekStartsOn={1}
+      showOutsideDays={false}
+      disabled={[
+        ...(minDate ? [{ before: minDate }] : []),
+        ...(maxDate ? [{ after: maxDate }] : []),
+      ]}
+      onSelect={(selected) => {
+        if (!selected) return
+        const next = formatDateOnly(selected)
+        if (kind === 'date') {
+          onSelect(next)
+          onClose()
+        } else setDate(next)
+      }}
+    />
+  )
+  const timeControls = (
+    <div className="portal-time-editor">
+      <div className="portal-time-header">
+        <div className="min-w-0">
+          <span className="block text-xs text-muted-foreground">
+            Time · 24h
+          </span>
+          <span
+            className={cn(
+              'portal-time-summary',
+              !normalized && 'portal-time-summary-empty',
+            )}
+          >
+            {normalized || 'Not selected'}
+          </span>
+        </div>
+        {precision === 'optional' && (
+          <div className="portal-time-precision">
+            <Label htmlFor={secondsToggleId}>Seconds</Label>
+            <Switch
+              id={secondsToggleId}
+              checked={showSeconds}
+              onCheckedChange={toggleSeconds}
+            />
+          </div>
+        )}
+      </div>
+      <TimeOptions
+        value={time}
+        onChange={changeTimePart}
+        seconds={showSeconds}
+      />
+      <div className="portal-time-help text-xs text-muted-foreground">
+        <span>Scroll, tap, or type</span>
+        <span>{showSeconds ? 'HH:mm:ss' : 'HH:mm'}</span>
+      </div>
+    </div>
+  )
+  if (kind === 'date') return calendar
+  const dateControls = (
+    <div className="portal-date-editor">
+      <div className="portal-time-header">
+        <div className="min-w-0">
+          <span className="block text-xs text-muted-foreground">Date</span>
+          <span
+            className={cn(
+              'portal-time-summary',
+              !hasDate && 'portal-time-summary-empty',
+            )}
+          >
+            {hasDate ? date : 'Not selected'}
+          </span>
+        </div>
+      </div>
+      {calendar}
+    </div>
+  )
+  return (
+    <div
+      className={cn(
+        'space-y-3',
+        kind === 'time' ? 'portal-time-panel' : 'portal-datetime-panel',
+      )}
+      data-time-precision={precision}
+    >
+      {kind === 'time' ? (
+        timeControls
+      ) : desktop ? (
+        <div className="portal-datetime-columns">
+          {dateControls}
+          {timeControls}
+        </div>
+      ) : (
+        <Tabs
+          value={activePane}
+          onValueChange={setActivePane}
+          className="portal-datetime-tabs"
+        >
+          <TabsList variant="line" className="w-full">
+            <TabsTrigger ref={dateTabRef} value="date">
+              Date
+            </TabsTrigger>
+            <TabsTrigger ref={timeTabRef} value="time">
+              Time
+            </TabsTrigger>
+          </TabsList>
+          <div className="portal-datetime-summary text-xs">
+            <div>
+              <span>Date</span>
+              <strong>{hasDate ? date : 'Not selected'}</strong>
+            </div>
+            <div>
+              <span>Time · 24h</span>
+              <strong>{normalized || 'Not selected'}</strong>
+            </div>
+          </div>
+          <div className="portal-datetime-stage">
+            <TabsContent value="date">{dateControls}</TabsContent>
+            <TabsContent value="time">{timeControls}</TabsContent>
+          </div>
+        </Tabs>
+      )}
+      <div className="portal-picker-actions portal-time-footer border-t pt-2">
+        <p
+          className={cn(
+            'portal-time-status text-xs text-muted-foreground',
+            (invalidPart ||
+              (!!normalized && !valid && (kind === 'time' || hasDate))) &&
+              'text-destructive',
+          )}
+          aria-live="polite"
+        >
+          {invalidPart || status}
+        </p>
+        <div className="portal-time-actions flex items-center justify-end gap-2">
+          <Button type="button" variant="outline" size="sm" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={!valid && !movingToTime && !movingToDate}
+            onClick={() => {
+              if (movingToTime) {
+                setActivePane('time')
+                timeTabRef.current?.focus({ preventScroll: true })
+              } else if (movingToDate) {
+                setActivePane('date')
+                dateTabRef.current?.focus({ preventScroll: true })
+              } else {
+                onSelect(combined)
+                onClose()
+              }
+            }}
+          >
+            {primaryLabel}
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function DateField({
+  label,
+  kind = 'date',
+  value,
+  onChange,
+  min,
+  max,
+  disabled = false,
+  timezone,
+  precision = 'minute',
+}: {
+  label: string
+  kind?: DateKind
+  value: string
+  onChange: (value: string) => void
+  min?: string
+  max?: string
+  disabled?: boolean
+  timezone?: string
+  precision?: TimePrecision
+}) {
+  const id = useId()
+  const desktop = useDesktopCalendar()
+  const [open, setOpen] = useState(false)
+  const [panelRevision, setPanelRevision] = useState(0)
+  const [touched, setTouched] = useState(false)
+  const canonical = value.replace('T', ' ')
+  const comparable = comparableDateValue(canonical, kind)
+  const valid =
+    isDateValue(canonical, kind, precision) &&
+    (!canonical ||
+      ((!min || comparable >= comparableDateValue(min, kind)) &&
+        (!max || comparable <= comparableDateValue(max, kind))))
+  const invalid = touched && !valid
+  const PickerIcon = kind === 'time' ? Clock : CalendarDays
+  return (
+    <div className="min-w-0 space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <Label htmlFor={id}>{label}</Label>
+        {timezone && (
+          <span className="truncate text-xs text-muted-foreground">
+            {timezone}
+          </span>
+        )}
+      </div>
+      <PickerSurface
+        desktop={desktop}
+        label={label}
+        open={open}
+        onOpenChange={(next) => {
+          if (next && !open) setPanelRevision((v) => v + 1)
+          setOpen(next)
+        }}
+        trigger={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={'Choose ' + label}
+            disabled={disabled}
+            className="portal-input-affordance absolute right-0 top-0"
+          >
+            <PickerIcon />
+          </Button>
+        }
+        anchor={(trigger) => (
+          <div className="relative">
+            <Input
+              id={id}
+              value={canonical}
+              placeholder={formatLabel(kind, precision)}
+              className="portal-date-input tabular-nums"
+              data-has-value={!!canonical}
+              disabled={disabled}
+              autoComplete="off"
+              spellCheck={false}
+              aria-invalid={invalid}
+              aria-describedby={invalid ? id + '-error' : undefined}
+              onChange={(event) => onChange(event.target.value)}
+              onBlur={() => {
+                const normalized = normalizeTypedDateValue(
+                  canonical,
+                  kind,
+                  precision,
+                )
+                if (normalized !== undefined && normalized !== value)
+                  onChange(normalized)
+                setTouched(true)
+              }}
+            />
+            {canonical && (
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                aria-label={'Clear ' + label}
+                disabled={disabled}
+                className="portal-input-affordance portal-date-clear absolute"
+                onClick={() => onChange('')}
+              >
+                <X />
+              </Button>
+            )}
+            {trigger}
+          </div>
+        )}
+      >
+        <DatePickerPanel
+          key={panelRevision}
+          kind={kind}
+          precision={precision}
+          desktop={desktop}
+          value={canonical}
+          min={min}
+          max={max}
+          onSelect={(next) => {
+            onChange(next)
+            setTouched(true)
+          }}
+          onClose={() => setOpen(false)}
+        />
+      </PickerSurface>
+      {invalid && (
+        <p id={id + '-error'} className="text-xs text-destructive" role="alert">
+          {kind === 'time'
+            ? 'Enter valid 24h time (' +
+              (precision === 'second'
+                ? 'HH:mm:ss'
+                : precision === 'optional'
+                  ? 'HH:mm or HH:mm:ss'
+                  : 'HH:mm') +
+              ')' +
+              (min || max ? ' within the allowed range.' : '.')
+            : 'Enter a valid ' +
+              formatLabel(kind, precision) +
+              ' value within the allowed range.'}
+        </p>
+      )}
+    </div>
+  )
+}
+function RangeDateEditor({
+  label,
+  start,
+  end,
+  onChange,
+  month,
+  onMonthChange,
+  numberOfMonths,
+  fixedWeeks,
+}: {
+  label: string
+  start: string
+  end: string
+  onChange: (range: { start: string; end: string }) => void
+  month: Date
+  onMonthChange: (month: Date) => void
+  numberOfMonths: number
+  fixedWeeks: boolean
+}) {
+  const range = compareRange(start, end, 'date')
+  const from = parseDateOnly(start),
+    to = parseDateOnly(end)
+  return (
+    <div className="portal-range-date-editor">
+      <div className="portal-range-fields grid grid-cols-2 gap-2">
+        <label className="space-y-1 text-xs font-medium">
+          From
+          <Input
+            aria-label={label + ' from'}
+            aria-invalid={!!start && !isDateValue(start, 'date')}
+            placeholder="YYYY-MM-DD"
+            controlSize="sm"
+            className="portal-range-edit"
+            value={start}
+            onChange={(event) => {
+              const next = event.target.value
+              onChange({ start: next, end })
+              const nextDate = parseDateOnly(next)
+              if (nextDate) onMonthChange(nextDate)
+            }}
+          />
+        </label>
+        <label className="space-y-1 text-xs font-medium">
+          To
+          <Input
+            aria-label={label + ' to'}
+            aria-invalid={
+              !!end && (!isDateValue(end, 'date') || range === 'reversed')
+            }
+            placeholder="YYYY-MM-DD"
+            controlSize="sm"
+            className="portal-range-edit"
+            value={end}
+            onChange={(event) => {
+              const next = event.target.value
+              onChange({ start, end: next })
+              const nextDate = parseDateOnly(next)
+              if (nextDate && !parseDateOnly(start)) onMonthChange(nextDate)
+            }}
+          />
+        </label>
+      </div>
+      <Calendar
+        mode="range"
+        className="portal-range-calendar"
+        weekStartsOn={1}
+        numberOfMonths={numberOfMonths}
+        showOutsideDays={false}
+        selected={
+          from ? { from, to: range === 'valid' ? to : undefined } : undefined
+        }
+        month={month}
+        onMonthChange={onMonthChange}
+        fixedWeeks={fixedWeeks}
+        onSelect={(selection) =>
+          onChange({
+            start: selection?.from ? formatDateOnly(selection.from) : '',
+            end: selection?.to ? formatDateOnly(selection.to) : '',
+          })
+        }
+      />
+    </div>
+  )
+}
+function DateRangePanel({
+  label,
+  desktop,
+  initial,
+  onApply,
+  onClose,
+}: {
+  label: string
+  desktop: boolean
+  initial: { start: string; end: string }
+  onApply: (range: { start: string; end: string }) => void
+  onClose: () => void
+}) {
+  const [{ start, end }, onChange] = useState(initial)
+  const [month, setMonth] = useState(
+    () => parseDateOnly(initial.start) ?? new Date(),
+  )
+  const range = compareRange(start, end, 'date')
+  const from = parseDateOnly(start),
+    to = parseDateOnly(end)
+  const dayCount =
+    range === 'valid' && from && to
+      ? Math.round((to.getTime() - from.getTime()) / 86400000) + 1
+      : 0
+  return (
+    <div className="portal-range-panel">
+      <RangeDateEditor
+        label={label}
+        start={start}
+        end={end}
+        onChange={onChange}
+        month={month}
+        onMonthChange={setMonth}
+        numberOfMonths={desktop ? 2 : 1}
+        fixedWeeks={desktop}
+      />
+      <div className="portal-picker-actions portal-range-footer flex flex-wrap justify-between items-center gap-2 border-t pt-2">
+        <span
+          className={cn(
+            'portal-range-summary min-w-0 text-xs text-muted-foreground',
+            range === 'valid' && 'portal-range-summary-selected',
+          )}
+          aria-live="polite"
+        >
+          {range === 'reversed'
+            ? 'End must not precede start.'
+            : range === 'invalid'
+              ? 'Enter valid dates.'
+              : dayCount > 0
+                ? dayCount +
+                  (dayCount === 1 ? ' day selected' : ' days selected')
+                : start
+                  ? 'Select end date.'
+                  : 'Select start date.'}
+        </span>
+        <div className="flex items-center gap-2 ml-auto">
+          <Button size="sm" variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            size="sm"
+            disabled={range !== 'valid'}
+            onClick={() => {
+              onApply({ start, end })
+              onClose()
+            }}
+          >
+            Done
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}
+type RangeEndpoint = 'start' | 'end'
+
+function DateTimeRangePanel({
+  label,
+  desktop,
+  initial,
+  precision,
+  onApply,
+  onClose,
+}: {
+  label: string
+  desktop: boolean
+  initial: { start: string; end: string }
+  precision: TimePrecision
+  onApply: (range: { start: string; end: string }) => void
+  onClose: () => void
+}) {
+  const wide = useWideCalendar()
+  const initialStart = splitDateTime(initial.start)
+  const initialEnd = splitDateTime(initial.end)
+  const [dates, setDates] = useState({
+    start: initialStart.date,
+    end: initialEnd.date,
+  })
+  const [times, setTimes] = useState({
+    start: initialStart.time,
+    end: initialEnd.time,
+  })
+  const [seconds, setSeconds] = useState(() => ({
+    start:
+      precision === 'second' ||
+      (precision === 'optional' && initialStart.time.split(':').length === 3),
+    end:
+      precision === 'second' ||
+      (precision === 'optional' && initialEnd.time.split(':').length === 3),
+  }))
+  const retainedSeconds = useRef({
+    start: initialStart.time.split(':')[2] ?? '00',
+    end: initialEnd.time.split(':')[2] ?? '00',
+  })
+  const [month, setMonth] = useState(
+    () => parseDateOnly(initialStart.date) ?? new Date(),
+  )
+  const [pane, setPane] = useState('dates')
+  const [endpoint, setEndpoint] = useState<RangeEndpoint>('start')
+  const datesTabRef = useRef<HTMLButtonElement>(null)
+  const timesTabRef = useRef<HTMLButtonElement>(null)
+  const startTimeTabRef = useRef<HTMLButtonElement>(null)
+  const endTimeTabRef = useRef<HTMLButtonElement>(null)
+  const precisionId = useId()
+  const dateRange = compareRange(dates.start, dates.end, 'date')
+  const startPrecision = seconds.start ? 'second' : 'minute'
+  const endPrecision = seconds.end ? 'second' : 'minute'
+  const startClock = canonicalTime(times.start, startPrecision)
+  const endClock = canonicalTime(times.end, endPrecision)
+  const { start, end, status } = resolveDateTimeRangeDraft(
+    {
+      startDate: dates.start,
+      endDate: dates.end,
+      startTime: times.start,
+      endTime: times.end,
+    },
+    startPrecision,
+    endPrecision,
+  )
+  const valid = status === 'valid'
+  const currentTime = times[endpoint]
+  const currentClock = endpoint === 'start' ? startClock : endClock
+  const currentSeconds = seconds[endpoint]
+  const [hour = '', minute = '', second = ''] = currentTime.split(':')
+  const unsupportedPrecision =
+    currentTime.split(':').length > (currentSeconds ? 3 : 2)
+  const invalidClock =
+    hour && normalizeTimePart(hour, 23) === undefined
+      ? 'Hour must be 00–23.'
+      : minute && normalizeTimePart(minute, 59) === undefined
+        ? 'Minute must be 00–59.'
+        : currentSeconds &&
+            second &&
+            normalizeTimePart(second, 59) === undefined
+          ? 'Second must be 00–59.'
+          : unsupportedPrecision
+            ? 'Unsupported time precision. Clear this clock to edit it.'
+            : ''
+  const feedback =
+    dateRange === 'invalid'
+      ? 'Enter valid dates.'
+      : dateRange === 'reversed'
+        ? 'End date must not precede start.'
+        : dateRange === 'incomplete'
+          ? dates.start
+            ? 'Select end date.'
+            : 'Select start date.'
+          : invalidClock
+            ? invalidClock
+            : !startClock
+              ? 'Choose start time.'
+              : !endClock
+                ? 'Choose end time.'
+                : status === 'reversed'
+                  ? 'End must be on or after start.'
+                  : valid
+                    ? 'Ready to apply.'
+                    : 'Complete both endpoints.'
+  function changeTimePart(index: number, next: string) {
+    // Capture endpoint in the state updater to avoid applying a pending scroll
+    // from one wheel to the other endpoint after switching tabs.
+    setTimes((current) => {
+      const parts = current[endpoint].split(':')
+      while (parts.length < (currentSeconds ? 3 : 2)) parts.push('')
+      parts[index] = next
+      return { ...current, [endpoint]: parts.join(':') }
+    })
+  }
+  function toggleSeconds(next: boolean) {
+    const [h = '', m = '', s] = times[endpoint].split(':')
+    if (!next && s !== undefined) retainedSeconds.current[endpoint] = s
+    setSeconds((current) => ({ ...current, [endpoint]: next }))
+    setTimes((current) => ({
+      ...current,
+      [endpoint]: next
+        ? [h, m, retainedSeconds.current[endpoint]].join(':')
+        : [h, m].join(':'),
+    }))
+  }
+  function goPane(next: 'dates' | 'times') {
+    setPane(next)
+    const trigger = next === 'dates' ? datesTabRef : timesTabRef
+    trigger.current?.focus({ preventScroll: true })
+  }
+  function goEndpoint(next: RangeEndpoint) {
+    setEndpoint(next)
+    const trigger = next === 'start' ? startTimeTabRef : endTimeTabRef
+    trigger.current?.focus({ preventScroll: true })
+  }
+  const chooseDates = !desktop && pane === 'times' && dateRange !== 'valid'
+  const chooseTimes =
+    !desktop && pane === 'dates' && dateRange === 'valid' && !valid
+  const chooseOtherTime =
+    !chooseDates &&
+    !chooseTimes &&
+    dateRange === 'valid' &&
+    (desktop || pane === 'times') &&
+    !!currentClock &&
+    (endpoint === 'start' ? !endClock : !startClock)
+  const primaryLabel = chooseDates
+    ? 'Choose dates'
+    : chooseTimes
+      ? 'Next: times'
+      : chooseOtherTime
+        ? endpoint === 'start'
+          ? 'Next: end'
+          : 'Choose start'
+        : 'Apply'
+  const dateEditor = (
+    <RangeDateEditor
+      label={label}
+      start={dates.start}
+      end={dates.end}
+      onChange={setDates}
+      month={month}
+      onMonthChange={setMonth}
+      numberOfMonths={desktop && wide ? 2 : 1}
+      fixedWeeks
+    />
+  )
+  const timeEditor = (
+    <div className="portal-datetime-range-time">
+      <Tabs
+        value={endpoint}
+        onValueChange={(next) => setEndpoint(next as RangeEndpoint)}
+        className="portal-range-endpoint-tabs"
+      >
+        <TabsList className="w-full">
+          <TabsTrigger
+            ref={startTimeTabRef}
+            value="start"
+            aria-label="Start time"
+          >
+            <span>Start time</span>
+            <strong>{startClock || 'Not selected'}</strong>
+          </TabsTrigger>
+          <TabsTrigger ref={endTimeTabRef} value="end" aria-label="End time">
+            <span>End time</span>
+            <strong>{endClock || 'Not selected'}</strong>
+          </TabsTrigger>
+        </TabsList>
+        {(['start', 'end'] as const).map((part) => (
+          <TabsContent key={part} value={part}>
+            {endpoint === part && (
+              <div className="portal-time-editor">
+                {((precision === 'optional' && !desktop) ||
+                  unsupportedPrecision) && (
+                  <div className="portal-time-header">
+                    {unsupportedPrecision && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() =>
+                          setTimes((current) => ({
+                            ...current,
+                            [endpoint]: '',
+                          }))
+                        }
+                      >
+                        Clear invalid time
+                      </Button>
+                    )}
+                    {precision === 'optional' && !desktop && (
+                      <div className="portal-time-precision ml-auto">
+                        <Label htmlFor={precisionId}>Seconds</Label>
+                        <Switch
+                          id={precisionId}
+                          checked={currentSeconds}
+                          onCheckedChange={toggleSeconds}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+                <TimeOptions
+                  key={endpoint}
+                  value={currentTime}
+                  onChange={changeTimePart}
+                  seconds={currentSeconds}
+                />
+                <div className="portal-time-help text-xs text-muted-foreground">
+                  {desktop && precision === 'optional' ? (
+                    <>
+                      <span>Scroll or type · 24h</span>
+                      <div className="portal-time-precision">
+                        <Label htmlFor={precisionId}>Seconds</Label>
+                        <Switch
+                          id={precisionId}
+                          checked={currentSeconds}
+                          onCheckedChange={toggleSeconds}
+                        />
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <span>Scroll, tap, or type</span>
+                      <span>{currentSeconds ? 'HH:mm:ss' : 'HH:mm'} · 24h</span>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+          </TabsContent>
+        ))}
+      </Tabs>
+    </div>
+  )
+  return (
+    <div
+      className="portal-range-panel portal-datetime-range-panel"
+      data-time-precision={precision}
+    >
+      {desktop ? (
+        <div className="portal-datetime-range-columns">
+          {dateEditor}
+          {timeEditor}
+        </div>
+      ) : (
+        <Tabs
+          value={pane}
+          onValueChange={setPane}
+          className="portal-datetime-tabs portal-datetime-range-tabs"
+        >
+          <TabsList variant="line" className="w-full">
+            <TabsTrigger ref={datesTabRef} value="dates">
+              Dates
+            </TabsTrigger>
+            <TabsTrigger ref={timesTabRef} value="times">
+              Times
+            </TabsTrigger>
+          </TabsList>
+          <div className="portal-datetime-summary text-xs">
+            <div>
+              <span>Start</span>
+              <strong>
+                {parseDateOnly(dates.start) ? dates.start : 'Not selected'}
+              </strong>
+              <span>{startClock || 'Time not selected'}</span>
+            </div>
+            <div>
+              <span>End</span>
+              <strong>
+                {parseDateOnly(dates.end) ? dates.end : 'Not selected'}
+              </strong>
+              <span>{endClock || 'Time not selected'}</span>
+            </div>
+          </div>
+          <div className="portal-datetime-range-stage">
+            <TabsContent value="dates">{dateEditor}</TabsContent>
+            <TabsContent value="times">{timeEditor}</TabsContent>
+          </div>
+        </Tabs>
+      )}
+      <div className="portal-picker-actions portal-time-footer border-t pt-2">
+        <p
+          className={cn(
+            'portal-time-status text-xs text-muted-foreground',
+            (status === 'reversed' ||
+              dateRange === 'invalid' ||
+              !!invalidClock) &&
+              'text-destructive',
+          )}
+          aria-live="polite"
+        >
+          {feedback}
+        </p>
+        <div className="portal-time-actions flex items-center justify-end gap-2">
+          <Button type="button" variant="outline" size="sm" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={
+              !valid && !chooseDates && !chooseTimes && !chooseOtherTime
+            }
+            onClick={() => {
+              if (chooseDates) goPane('dates')
+              else if (chooseTimes) {
+                const next = !startClock
+                  ? 'start'
+                  : !endClock
+                    ? 'end'
+                    : endpoint
+                setEndpoint(next)
+                goPane('times')
+              } else if (chooseOtherTime)
+                goEndpoint(endpoint === 'start' ? 'end' : 'start')
+              else if (valid) {
+                onApply({ start, end })
+                onClose()
+              }
+            }}
+          >
+            {primaryLabel}
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}
+function MultipleDatePanel({
+  label,
+  initial,
+  onApply,
+  onClose,
+}: {
+  label: string
+  initial: readonly string[]
+  onApply: (values: string[]) => void
+  onClose: () => void
+}) {
+  const [draft, setDraft] = useState(
+    () => normalizeDateSelection(initial) ?? [],
+  )
+  const [month, setMonth] = useState(
+    () => parseDateOnly(draft[0] ?? '') ?? new Date(),
+  )
+  const [entry, setEntry] = useState('')
+  const parsedEntry = parseDateOnly(entry)
+  const duplicateEntry = draft.includes(entry)
+  const invalidEntry = !!entry && !parsedEntry
+
+  function addDate() {
+    if (!parsedEntry || duplicateEntry) return
+    setDraft(normalizeDateSelection([...draft, entry]) ?? draft)
+    setMonth(parsedEntry)
+    setEntry('')
+  }
+  return (
+    <div className="portal-multiple-date-panel space-y-3">
+      <p className="text-xs text-muted-foreground">
+        Choose individual dates, in any order.
+      </p>
+      <div className="space-y-1.5">
+        <div className="flex gap-2">
+          <Input
+            aria-label={label + ' manual date'}
+            value={entry}
+            placeholder="YYYY-MM-DD"
+            aria-invalid={invalidEntry}
+            controlSize="sm"
+            className="font-mono"
+            onChange={(event) => setEntry(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                addDate()
+              }
+            }}
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={!parsedEntry || duplicateEntry}
+            onClick={addDate}
+          >
+            Add
+          </Button>
+        </div>
+        {invalidEntry && (
+          <p className="text-xs text-destructive" role="alert">
+            Enter a valid calendar date.
+          </p>
+        )}
+        {!!entry && duplicateEntry && (
+          <p className="text-xs text-muted-foreground" role="status">
+            Date already selected.
+          </p>
+        )}
+      </div>
+      <Calendar
+        mode="multiple"
+        className="portal-multiple-date-calendar"
+        weekStartsOn={1}
+        fixedWeeks
+        showOutsideDays={false}
+        month={month}
+        onMonthChange={setMonth}
+        selected={draft.flatMap((value) => {
+          const date = parseDateOnly(value)
+          return date ? [date] : []
+        })}
+        onSelect={(dates) =>
+          setDraft(
+            normalizeDateSelection((dates ?? []).map(formatDateOnly)) ?? draft,
+          )
+        }
+      />
+      <div className="border-t pt-2 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span
+            className="text-xs font-medium"
+            role="status"
+            aria-live="polite"
+          >
+            {draft.length} {draft.length === 1 ? 'date' : 'dates'} selected
+          </span>
+          {!!draft.length && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setDraft([])}
+            >
+              Clear dates
+            </Button>
+          )}
+        </div>
+        {!!draft.length && (
+          <div
+            className="portal-multiple-date-chips flex flex-wrap gap-1.5 overflow-y-auto max-h-28"
+            aria-label="Selected dates"
+          >
+            {draft.map((value) => (
+              <Badge
+                variant="secondary"
+                key={value}
+                className="rounded-md gap-1 py-0 pr-0 pl-2 font-mono"
+              >
+                {value}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="portal-input-affordance"
+                  aria-label={'Remove ' + value}
+                  onClick={() =>
+                    setDraft(draft.filter((item) => item !== value))
+                  }
+                >
+                  <X />
+                </Button>
+              </Badge>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="flex gap-2 border-t pt-3">
+        <Button
+          type="button"
+          variant="outline"
+          className="flex-1"
+          onClick={onClose}
+        >
+          Cancel
+        </Button>
+        <Button
+          type="button"
+          className="flex-1"
+          disabled={!!entry}
+          onClick={() => {
+            onApply(draft)
+            onClose()
+          }}
+        >
+          Apply
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+/** Non-contiguous dates; never interpret the first/last date as a range. */
+export function MultipleDateField({
+  label,
+  values,
+  onChange,
+  disabled = false,
+}: {
+  label: string
+  values: readonly string[]
+  onChange: (values: string[]) => void
+  disabled?: boolean
+}) {
+  const desktop = useDesktopCalendar()
+  const [open, setOpen] = useState(false)
+  const [revision, setRevision] = useState(0)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const selected = normalizeDateSelection(values)
+  return (
+    <fieldset className="min-w-0 space-y-2">
+      <legend className="text-sm font-medium">{label}</legend>
+      <PickerSurface
+        desktop={desktop}
+        label={label}
+        open={open && !disabled}
+        onOpenChange={(next) => {
+          if (next && !open) setRevision((value) => value + 1)
+          setOpen(next)
+        }}
+        trigger={
+          <button
+            ref={triggerRef}
+            type="button"
+            disabled={disabled}
+            className="portal-range-trigger rounded-lg focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            aria-label={
+              'Choose ' +
+              label +
+              (values.length ? ': ' + values.length + ' selected' : '')
+            }
+            aria-invalid={!selected}
+          >
+            <span
+              className={cn(
+                'min-w-0 flex-1 truncate text-sm',
+                !values.length && 'text-muted-foreground',
+              )}
+            >
+              {values.length === 1
+                ? values[0]
+                : values.length
+                  ? values.length + ' dates selected'
+                  : 'Select dates'}
+            </span>
+            <CalendarDays className="size-4 shrink-0 text-muted-foreground" />
+          </button>
+        }
+        anchor={(trigger) => (
+          <div className="relative flex min-w-0 items-center rounded-lg border border-input bg-card">
+            {trigger}
+            {!!values.length && !disabled && (
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                className="portal-input-affordance mr-1"
+                aria-label={'Clear ' + label}
+                onClick={() => {
+                  onChange([])
+                  triggerRef.current?.focus({ preventScroll: true })
+                }}
+              >
+                <X />
+              </Button>
+            )}
+          </div>
+        )}
+      >
+        <MultipleDatePanel
+          key={revision}
+          label={label}
+          initial={values}
+          onApply={onChange}
+          onClose={() => setOpen(false)}
+        />
+      </PickerSurface>
+      {!selected && (
+        <p role="alert" className="text-xs text-destructive">
+          Invalid calendar dates. Choose valid dates.
+        </p>
+      )}
+      {!!selected?.length && (
+        <p
+          className="text-xs text-muted-foreground"
+          title={selected.join(', ')}
+        >
+          {selected.slice(0, 4).map((value, index) => (
+            <span className="inline-block whitespace-nowrap mr-1" key={value}>
+              {value}
+              {index < Math.min(selected.length, 4) - 1 ? ',' : ''}
+            </span>
+          ))}
+          {selected.length > 4 ? '+' + (selected.length - 4) + ' more' : ''}
+        </p>
+      )}
+    </fieldset>
+  )
+}
+
+export function DateRange({
+  label,
+  kind = 'date',
+  start,
+  end,
+  onChange,
+  timezone,
+  allowOvernight = false,
+  precision = 'minute',
+}: {
+  label: string
+  kind?: DateKind
+  start: string
+  end: string
+  onChange: (range: { start: string; end: string }) => void
+  timezone?: string
+  allowOvernight?: boolean
+  precision?: TimePrecision
+}) {
+  const desktop = useDesktopCalendar()
+  const [open, setOpen] = useState(false)
+  const [panelRevision, setPanelRevision] = useState(0)
+  const range = compareRange(start, end, kind, allowOvernight, precision)
+  return (
+    <fieldset className="min-w-0 space-y-2">
+      <legend className="text-sm font-medium">
+        {label}
+        {kind === 'datetime-local' && timezone && (
+          <span className="ml-2 text-xs font-normal text-muted-foreground">
+            {timezone}
+          </span>
+        )}
+      </legend>
+      {kind !== 'time' ? (
+        <PickerSurface
+          desktop={desktop}
+          label={label}
+          open={open}
+          onOpenChange={(next) => {
+            if (next && !open) setPanelRevision((v) => v + 1)
+            setOpen(next)
+          }}
+          trigger={
+            <button
+              type="button"
+              className={cn(
+                'portal-range-trigger',
+                kind === 'datetime-local' && 'portal-datetime-range-trigger',
+              )}
+              aria-label={
+                'Choose ' +
+                label +
+                (start || end
+                  ? ': ' + (start || 'not set') + ' to ' + (end || 'not set')
+                  : '')
+              }
+            >
+              <span
+                className={cn(
+                  'portal-range-value',
+                  kind === 'datetime-local' && 'portal-datetime-range-value',
+                  !start && !end && 'text-muted-foreground',
+                )}
+              >
+                {kind === 'datetime-local' && !start && !end ? (
+                  <span className="portal-range-placeholder">
+                    Select date and time range
+                  </span>
+                ) : (
+                  <>
+                    <span>
+                      {start || (kind === 'date' ? 'YYYY-MM-DD' : 'Start')}
+                    </span>
+                    <span aria-hidden="true">→</span>
+                    <span>
+                      {end || (kind === 'date' ? 'YYYY-MM-DD' : 'End')}
+                    </span>
+                  </>
+                )}
+              </span>
+              <CalendarDays className="size-4 shrink-0 text-muted-foreground" />
+            </button>
+          }
+          anchor={(trigger) => (
+            <div className="relative flex min-w-0 items-center rounded-lg border border-input bg-card">
+              {trigger}
+              {(start || end) && (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={'Clear ' + label}
+                  className="portal-input-affordance mr-1"
+                  onClick={() => onChange({ start: '', end: '' })}
+                >
+                  <X />
+                </Button>
+              )}
+            </div>
+          )}
+        >
+          {kind === 'date' ? (
+            <DateRangePanel
+              key={panelRevision}
+              label={label}
+              desktop={desktop}
+              initial={{ start, end }}
+              onApply={onChange}
+              onClose={() => setOpen(false)}
+            />
+          ) : (
+            <DateTimeRangePanel
+              key={panelRevision}
+              label={label}
+              desktop={desktop}
+              initial={{ start, end }}
+              precision={precision}
+              onApply={onChange}
+              onClose={() => setOpen(false)}
+            />
+          )}
+        </PickerSurface>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <DateField
+            label="From"
+            kind={kind}
+            precision={precision}
+            timezone={timezone}
+            value={start}
+            max={
+              !allowOvernight && end && isDateValue(end, kind, precision)
+                ? end
+                : undefined
+            }
+            onChange={(value) => onChange({ start: value, end })}
+          />
+          <DateField
+            label="To"
+            kind={kind}
+            precision={precision}
+            timezone={timezone}
+            value={end}
+            min={
+              !allowOvernight && start && isDateValue(start, kind, precision)
+                ? start
+                : undefined
+            }
+            onChange={(value) => onChange({ start, end: value })}
+          />
+        </div>
+      )}
+      {range === 'invalid' && (
+        <p role="alert" className="text-xs text-destructive">
+          Enter a valid start and end.
+        </p>
+      )}
+      {range === 'reversed' && (
+        <p role="alert" className="text-xs text-destructive">
+          End must be on or after start.
+        </p>
+      )}
+      {range === 'overnight' && (
+        <p className="text-xs text-muted-foreground">
+          Overnight window (+1 day).
+        </p>
+      )}
+    </fieldset>
+  )
+}

@@ -1,0 +1,346 @@
+/* Interaction motion: short and purposeful; preserve Radix lifecycle and focus. */
+:root {
+  --portal-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --portal-motion-enter: 160ms;
+  --portal-motion-exit: 110ms;
+  --portal-motion-dialog: 180ms;
+  --portal-motion-sheet: 220ms;
+}
+.portal-shell {
+  transition: grid-template-columns var(--portal-motion-shell)
+    var(--portal-ease);
+}
+.portal-nav-item,
+.portal-input-affordance {
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+@keyframes portal-pop-enter {
+  from {
+    opacity: 0;
+    translate: 0 var(--portal-pop-offset, -4px);
+    scale: 0.985;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+}
+@keyframes portal-pop-exit {
+  from {
+    opacity: 1;
+    scale: 1;
+  }
+  to {
+    opacity: 0;
+    scale: 0.985;
+  }
+}
+:is(
+  [data-slot='popover-content'],
+  [data-slot='dropdown-menu-content'],
+  [data-slot='select-content'],
+  [data-slot='context-menu-content']
+)[data-state='open'] {
+  animation: portal-pop-enter var(--portal-motion-enter) var(--portal-ease) both;
+}
+:is(
+  [data-slot='popover-content'],
+  [data-slot='dropdown-menu-content'],
+  [data-slot='select-content'],
+  [data-slot='context-menu-content']
+)[data-state='closed'] {
+  animation: portal-pop-exit var(--portal-motion-exit) var(--portal-ease) both;
+  pointer-events: none;
+}
+[data-side='top'] {
+  --portal-pop-offset: 4px;
+}
+@keyframes portal-dialog-enter {
+  from {
+    opacity: 0;
+    scale: 0.98;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+@keyframes portal-dialog-exit {
+  from {
+    opacity: 1;
+    scale: 1;
+  }
+  to {
+    opacity: 0;
+    scale: 0.98;
+  }
+}
+:is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content']
+)[data-state='open'] {
+  animation: portal-dialog-enter var(--portal-motion-dialog) var(--portal-ease)
+    both;
+  transform-origin: center;
+}
+:is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content']
+)[data-state='closed'] {
+  animation: portal-dialog-exit var(--portal-motion-exit) var(--portal-ease)
+    both;
+  pointer-events: none;
+}
+@keyframes portal-scrim-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes portal-scrim-exit {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+:is(
+  [data-slot='dialog-overlay'],
+  [data-slot='alert-dialog-overlay'],
+  [data-slot='sheet-overlay']
+)[data-state='open'] {
+  animation: portal-scrim-enter var(--portal-motion-dialog) var(--portal-ease)
+    both;
+}
+:is(
+  [data-slot='dialog-overlay'],
+  [data-slot='alert-dialog-overlay'],
+  [data-slot='sheet-overlay']
+)[data-state='closed'] {
+  animation: portal-scrim-exit var(--portal-motion-exit) var(--portal-ease) both;
+  pointer-events: none;
+}
+@keyframes portal-sheet-enter {
+  from {
+    opacity: 0.65;
+    translate: var(--portal-sheet-x, 0) var(--portal-sheet-y, 0);
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@keyframes portal-sheet-exit {
+  from {
+    opacity: 1;
+    translate: 0 0;
+  }
+  to {
+    opacity: 0;
+    translate: var(--portal-sheet-x, 0) var(--portal-sheet-y, 0);
+  }
+}
+[data-slot='sheet-content'][data-side='left'] {
+  --portal-sheet-x: -24px;
+}
+[data-slot='sheet-content'][data-side='right'] {
+  --portal-sheet-x: 24px;
+}
+[data-slot='sheet-content'][data-side='bottom'] {
+  --portal-sheet-y: 24px;
+}
+[data-slot='sheet-content'][data-side='top'] {
+  --portal-sheet-y: -24px;
+}
+[data-slot='sheet-content'][data-state='open'] {
+  animation: portal-sheet-enter var(--portal-motion-sheet) var(--portal-ease)
+    both;
+}
+[data-slot='sheet-content'][data-state='closed'] {
+  animation: portal-sheet-exit var(--portal-motion-exit) var(--portal-ease) both;
+  pointer-events: none;
+}
+@keyframes portal-subnav-enter {
+  from {
+    height: 0;
+    opacity: 0.4;
+  }
+  to {
+    height: var(--radix-collapsible-content-height);
+    opacity: 1;
+  }
+}
+@keyframes portal-subnav-exit {
+  from {
+    height: var(--radix-collapsible-content-height);
+    opacity: 1;
+  }
+  to {
+    height: 0;
+    opacity: 0;
+  }
+}
+.portal-subnav-motion {
+  overflow: hidden;
+}
+.portal-subnav-motion[data-state='open'] {
+  animation: portal-subnav-enter var(--portal-motion-shell) var(--portal-ease)
+    both;
+}
+.portal-subnav-motion[data-state='closed'] {
+  animation: portal-subnav-exit var(--portal-motion-exit) var(--portal-ease)
+    both;
+  pointer-events: none;
+}
+@keyframes portal-skeleton-pulse {
+  0%,
+  100% {
+    opacity: 0.65;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+[data-slot='skeleton'] {
+  animation: portal-skeleton-pulse 1.6s ease-in-out infinite;
+}
+.portal-toast-close {
+  transition: opacity 120ms ease;
+}
+[data-sonner-toast][data-styled='true'] {
+  --toast-close-button-start: unset;
+  --toast-close-button-end: 0;
+  --toast-close-button-transform: translate(30%, -30%);
+}
+@media (hover: hover) {
+  [data-sonner-toast][data-styled='true'] [data-close-button] {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 120ms ease;
+  }
+  [data-sonner-toast][data-styled='true']:is(:hover, :focus-within)
+    [data-close-button],
+  [data-sonner-toast][data-styled='true'] [data-close-button]:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .portal-shell,
+  .portal-shell *,
+  [data-slot='skeleton'],
+  [data-sonner-toast],
+  [data-sonner-toast] *,
+  [data-slot='dialog-content'],
+  [data-slot='dialog-overlay'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='alert-dialog-overlay'],
+  [data-slot='drawer-content'],
+  [data-slot='drawer-overlay'],
+  [data-slot='sheet-content'],
+  [data-slot='sheet-overlay'],
+  [data-slot='popover-content'],
+  [data-slot='dropdown-menu-content'],
+  [data-slot='select-content'],
+  [data-slot='context-menu-content'],
+  .portal-subnav-motion {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Explicit development preference exercises exactly the same no-motion behavior as the OS media query. */
+html[data-portal-motion='reduce']
+  :is(
+    .portal-shell,
+    .portal-shell *,
+    [data-slot='skeleton'],
+    [data-sonner-toast],
+    [data-sonner-toast] *,
+    [data-slot='dialog-content'],
+    [data-slot='dialog-overlay'],
+    [data-slot='alert-dialog-content'],
+    [data-slot='alert-dialog-overlay'],
+    [data-slot='drawer-content'],
+    [data-slot='drawer-overlay'],
+    [data-slot='sheet-content'],
+    [data-slot='sheet-overlay'],
+    [data-slot='popover-content'],
+    [data-slot='dropdown-menu-content'],
+    [data-slot='select-content'],
+    [data-slot='context-menu-content'],
+    .portal-subnav-motion
+  ) {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+/* A frequent command shortcut should appear immediately, with no modal zoom. */
+[data-slot='dialog-content'].portal-command-dialog[data-state] {
+  animation: none;
+}
+/* Popper origins come from Radix, so each overlay grows from its own trigger. */
+[data-slot='popover-content'] {
+  transform-origin: var(--radix-popover-content-transform-origin);
+}
+[data-slot='dropdown-menu-content'] {
+  transform-origin: var(--radix-dropdown-menu-content-transform-origin);
+}
+[data-slot='select-content'] {
+  transform-origin: var(--radix-select-content-transform-origin);
+}
+[data-slot='context-menu-content'] {
+  transform-origin: var(--radix-context-menu-content-transform-origin);
+}
+
+/* Rare, explicitly invoked appearance change: new theme reveals from the trigger
+   while the old pixels remain underneath. No page fade, duplicate content or pointer blocker. */
+html[data-portal-theme-reveal='active']::view-transition {
+  pointer-events: none;
+}
+html[data-portal-theme-reveal='active']::view-transition-group(root) {
+  animation: none;
+}
+html[data-portal-theme-reveal='active']::view-transition-image-pair(root) {
+  isolation: auto;
+}
+html[data-portal-theme-reveal='active']::view-transition-old(root) {
+  animation: none;
+  mix-blend-mode: normal;
+  z-index: 1;
+}
+html[data-portal-theme-reveal='active']::view-transition-new(root) {
+  animation: portal-theme-drop 390ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  mix-blend-mode: normal;
+  z-index: 2;
+}
+@keyframes portal-theme-drop {
+  from {
+    clip-path: circle(0px at var(--portal-theme-x) var(--portal-theme-y));
+  }
+  to {
+    clip-path: circle(
+      var(--portal-theme-radius) at var(--portal-theme-x) var(--portal-theme-y)
+    );
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-portal-theme-reveal='active']::view-transition-new(root) {
+    animation: none;
+    clip-path: none;
+  }
+}
+html[data-portal-motion='reduce'][data-portal-theme-reveal='active']::view-transition-new(
+    root
+  ) {
+  animation: none;
+  clip-path: none;
+}

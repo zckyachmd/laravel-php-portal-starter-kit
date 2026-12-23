@@ -1,0 +1,452 @@
+import { useId, useRef, useState } from 'react'
+import { Check, ChevronsUpDown, Plus, Search, X } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
+  Command,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from '@/components/ui/command'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import {
+  filterSelectOptions,
+  optionCategories,
+  type SelectOption,
+} from './option-value'
+import { cn } from '@/lib/utils'
+export type { SelectOption } from './option-value'
+
+function CategoryFilter({
+  label,
+  categories,
+  category,
+  onChange,
+}: {
+  label: string
+  categories: readonly string[]
+  category: string | undefined
+  onChange: (category: string | undefined) => void
+}) {
+  if (!categories.length) return null
+  const index = category === undefined ? -1 : categories.indexOf(category)
+  return (
+    <div className="flex min-w-0 items-center gap-2 py-1">
+      <span className="text-xs font-medium text-muted-foreground">
+        Category
+      </span>
+      <NativeSelect
+        size="sm"
+        aria-label={'Filter ' + label + ' by category'}
+        className="min-w-0 flex-1"
+        value={String(index)}
+        onKeyDown={(event) => event.stopPropagation()}
+        onChange={(event) => onChange(categories[Number(event.target.value)])}
+      >
+        <NativeSelectOption value="-1">All categories</NativeSelectOption>
+        {categories.map((name, index) => (
+          <NativeSelectOption key={name} value={String(index)}>
+            {name}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+    </div>
+  )
+}
+function OptionText({ option }: { option: SelectOption }) {
+  return (
+    <span className="min-w-0 flex-1">
+      <span className="block truncate font-medium">{option.label}</span>
+      {(option.description || option.category) && (
+        <span className="block truncate text-xs text-muted-foreground">
+          {[option.description, option.category].filter(Boolean).join(' · ')}
+        </span>
+      )}
+    </span>
+  )
+}
+
+/** Shared searchable single selection. The category is presentation-only. */
+export function SearchableOptionSelect({
+  label,
+  value,
+  options,
+  onChange,
+  disabled = false,
+  filterCategories = false,
+}: {
+  label: string
+  value: string
+  options: readonly SelectOption[]
+  onChange: (value: string) => void
+  disabled?: boolean
+  filterCategories?: boolean
+}) {
+  const id = useId()
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [category, setCategory] = useState<string>()
+  const trigger = useRef<HTMLButtonElement>(null)
+  const search = useRef<HTMLInputElement>(null)
+  const selected = options.find((option) => option.value === value)
+  const categories = filterCategories ? optionCategories(options) : []
+  const effectiveCategory =
+    category && categories.includes(category) ? category : undefined
+  const visible = filterSelectOptions(options, query, effectiveCategory)
+
+  function changeOpen(next: boolean) {
+    setOpen(next)
+    if (!next) {
+      setQuery('')
+      setCategory(undefined)
+    }
+  }
+  return (
+    <div className="space-y-2 min-w-0">
+      <Label htmlFor={id}>{label}</Label>
+      <Popover open={open && !disabled} onOpenChange={changeOpen}>
+        <PopoverAnchor asChild>
+          <div className="flex min-w-0 items-center rounded-lg border border-input bg-card">
+            <PopoverTrigger asChild>
+              <Button
+                type="button"
+                ref={trigger}
+                id={id}
+                aria-label={
+                  label + (selected ? ': ' + selected.label : ': select option')
+                }
+                disabled={disabled}
+                variant="ghost"
+                className="min-w-0 flex-1 justify-between rounded-lg px-3 hover:bg-transparent"
+              >
+                <span
+                  className={cn(
+                    'truncate',
+                    !selected && 'text-muted-foreground',
+                  )}
+                >
+                  {selected?.label ?? 'Select an option'}
+                </span>
+                <ChevronsUpDown className="size-4 text-muted-foreground" />
+              </Button>
+            </PopoverTrigger>
+            {!!value && !disabled && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="portal-input-affordance mr-1"
+                aria-label={'Clear ' + label}
+                onClick={() => {
+                  onChange('')
+                  trigger.current?.focus()
+                }}
+              >
+                <X />
+              </Button>
+            )}
+          </div>
+        </PopoverAnchor>
+        <PopoverContent
+          align="start"
+          sideOffset={6}
+          collisionPadding={12}
+          className="portal-select-options portal-option-search-popover w-[var(--radix-popover-trigger-width)] min-w-0 max-w-[calc(100vw-24px)] gap-0 p-2"
+          onOpenAutoFocus={(event) => {
+            if (window.matchMedia('(pointer: coarse)').matches)
+              event.preventDefault()
+          }}
+        >
+          <Command label={'Search ' + label} shouldFilter={false}>
+            <div className="flex min-w-0 items-center gap-1 rounded-md border border-input px-2">
+              <CommandInput
+                ref={search}
+                value={query}
+                onValueChange={setQuery}
+                placeholder="Search options…"
+                aria-label={'Search ' + label}
+                className="min-h-(--portal-control-height-sm) py-0"
+              />
+              {!!query && (
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={'Clear search ' + label}
+                  onClick={() => {
+                    setQuery('')
+                    search.current?.focus()
+                  }}
+                >
+                  <X />
+                </Button>
+              )}
+            </div>
+            <CategoryFilter
+              label={label}
+              categories={categories}
+              category={effectiveCategory}
+              onChange={setCategory}
+            />
+            <CommandList className="max-h-56 mt-1">
+              {visible.map((option) => (
+                <CommandItem
+                  key={option.value}
+                  value={option.value}
+                  disabled={option.disabled}
+                  className="portal-option-row gap-2 px-2"
+                  onSelect={() => {
+                    onChange(option.value)
+                    changeOpen(false)
+                  }}
+                >
+                  <OptionText option={option} />
+                  {option.value === value && (
+                    <>
+                      <Check className="text-primary" />
+                      <span className="sr-only">Current selection</span>
+                    </>
+                  )}
+                </CommandItem>
+              ))}
+              {!visible.length && (
+                <p
+                  role="status"
+                  className="text-center p-4 text-sm text-muted-foreground"
+                >
+                  No matching options.
+                </p>
+              )}
+            </CommandList>
+          </Command>
+          <span
+            className="border-t pt-2 mt-1 text-xs text-muted-foreground"
+            aria-live="polite"
+          >
+            {visible.length} {visible.length === 1 ? 'option' : 'options'}
+          </span>
+        </PopoverContent>
+      </Popover>
+    </div>
+  )
+}
+
+export function OptionSelect({
+  label,
+  value,
+  options,
+  onChange,
+  disabled = false,
+}: {
+  label: string
+  value: string
+  options: readonly SelectOption[]
+  onChange: (value: string) => void
+  disabled?: boolean
+}) {
+  const id = useId()
+  return (
+    <div className="min-w-0 space-y-2">
+      <Label htmlFor={id}>{label}</Label>
+      <Select value={value} onValueChange={onChange} disabled={disabled}>
+        <SelectTrigger id={id} className="w-full">
+          <SelectValue placeholder="Select an option" />
+        </SelectTrigger>
+        <SelectContent
+          position="popper"
+          align="start"
+          sideOffset={6}
+          collisionPadding={12}
+          className="portal-select-options min-w-[var(--radix-select-trigger-width)] max-w-[calc(100vw-24px)]"
+        >
+          {options.map((option) => (
+            <SelectItem
+              key={option.value}
+              value={option.value}
+              disabled={option.disabled}
+            >
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  )
+}
+export function BadgeMultiSelect({
+  label,
+  selected,
+  options,
+  onChange,
+  filterCategories = false,
+}: {
+  label: string
+  selected: readonly string[]
+  options: readonly SelectOption[]
+  onChange: (value: string[]) => void
+  filterCategories?: boolean
+}) {
+  const [query, setQuery] = useState('')
+  const [category, setCategory] = useState<string>()
+  const search = useRef<HTMLInputElement>(null)
+  const categories = filterCategories ? optionCategories(options) : []
+  const effectiveCategory =
+    category && categories.includes(category) ? category : undefined
+  const visible = filterSelectOptions(options, query, effectiveCategory)
+  const [open, setOpen] = useState(false)
+  const id = useId()
+  return (
+    <div className="min-w-0 space-y-2">
+      <Label htmlFor={id}>{label}</Label>
+      <Popover
+        open={open}
+        onOpenChange={(value) => {
+          setOpen(value)
+          if (!value) {
+            setQuery('')
+            setCategory(undefined)
+          }
+        }}
+      >
+        <PopoverAnchor asChild>
+          <div className="flex min-h-(--portal-control-height) min-w-0 flex-wrap items-center gap-1 rounded-lg border border-input bg-card p-1 focus-within:ring-2 focus-within:ring-ring">
+            {selected.map((value) => {
+              const option = options.find((item) => item.value === value)
+              return option ? (
+                <Badge
+                  variant="secondary"
+                  key={value}
+                  className="h-auto min-h-7 max-w-full gap-1 rounded-md bg-accent text-accent-foreground py-0.5 pl-2 pr-0.5"
+                >
+                  <span className="min-w-0 truncate">{option.label}</span>
+                  <button
+                    type="button"
+                    className="grid min-h-7 min-w-7 shrink-0 place-items-center rounded-sm max-md:min-h-9 max-md:min-w-9 focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label={'Remove ' + option.label}
+                    onClick={() =>
+                      onChange(selected.filter((item) => item !== value))
+                    }
+                  >
+                    <X size={13} />
+                  </button>
+                </Badge>
+              ) : null
+            })}
+            <PopoverTrigger asChild>
+              <Button
+                id={id}
+                type="button"
+                variant="ghost"
+                className="portal-input-affordance flex-1 min-w-[4.5rem] justify-start gap-1.5 px-2 text-muted-foreground"
+                size="sm"
+                aria-label={'Choose ' + label}
+              >
+                <span className="truncate">
+                  {selected.length ? 'Add…' : 'Select options…'}
+                </span>
+                {selected.length ? (
+                  <Plus />
+                ) : (
+                  <ChevronsUpDown className="ml-auto" />
+                )}
+              </Button>
+            </PopoverTrigger>
+          </div>
+        </PopoverAnchor>
+        <PopoverContent
+          align="start"
+          sideOffset={6}
+          collisionPadding={12}
+          className="portal-select-options portal-option-search-popover w-[var(--radix-popover-trigger-width)] min-w-0 max-w-[calc(100vw-24px)] gap-0 p-2"
+          onOpenAutoFocus={(event) => {
+            if (window.matchMedia('(pointer: coarse)').matches)
+              event.preventDefault()
+          }}
+        >
+          <div className="relative">
+            <Search className="absolute top-1/2 -translate-y-1/2 left-3 size-4 text-muted-foreground" />
+            <Input
+              ref={search}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              aria-label={'Search ' + label}
+              placeholder="Search options…"
+              controlSize="sm"
+              className={cn('pl-9', query && 'pr-10')}
+            />
+            {!!query && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="absolute right-0 top-1/2 -translate-y-1/2"
+                aria-label={'Clear search ' + label}
+                onClick={() => {
+                  setQuery('')
+                  search.current?.focus()
+                }}
+              >
+                <X />
+              </Button>
+            )}
+          </div>
+          <CategoryFilter
+            label={label}
+            categories={categories}
+            category={effectiveCategory}
+            onChange={setCategory}
+          />
+          <div className="mt-1 max-h-56 overflow-y-auto">
+            {visible.map((option) => (
+              <label
+                key={option.value}
+                className="portal-option-row flex items-center gap-2 rounded-md px-2 text-sm hover:bg-muted"
+              >
+                <Checkbox
+                  disabled={option.disabled}
+                  checked={selected.includes(option.value)}
+                  onCheckedChange={(checked) =>
+                    onChange(
+                      checked
+                        ? [...selected, option.value]
+                        : selected.filter((value) => value !== option.value),
+                    )
+                  }
+                />
+                <OptionText option={option} />
+              </label>
+            ))}
+            {!visible.length && (
+              <p className="p-3 text-sm text-muted-foreground">
+                No matching options.
+              </p>
+            )}
+          </div>
+          <span
+            className="border-t pt-2 mt-1 text-xs text-muted-foreground"
+            aria-live="polite"
+          >
+            {visible.length} {visible.length === 1 ? 'option' : 'options'} ·{' '}
+            {selected.length} selected
+          </span>
+        </PopoverContent>
+      </Popover>
+    </div>
+  )
+}

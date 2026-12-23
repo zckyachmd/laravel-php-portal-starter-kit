@@ -2,17 +2,22 @@
 
 This repository contains two deployable applications. Keep their dependency managers, lockfiles, and runtime responsibilities separate.
 
-| Path | Responsibility | Agent guidance |
-| --- | --- | --- |
+| Path   | Responsibility                                                                            | Agent guidance                                                                                                                  |
+| ------ | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `api/` | Laravel backend: business rules, persistence, authentication, authorization, and JSON API | Read [api/AGENTS.md](api/AGENTS.md) first. It contains Laravel Boost instructions; do not overwrite it when editing this guide. |
-| `web/` | React/TypeScript SPA using Vite, TanStack Router, and TanStack Query | Read [DESIGN.md](web/DESIGN.md) before changing UI or themes. |
+| `web/` | React/TypeScript SPA using Vite, TanStack Router, and TanStack Query                      | Read [DESIGN.md](web/DESIGN.md) before changing UI or themes; use its Refero research gate proactively.                         |
+
+## First use for a greenfield product
+
+If the user is adopting a fresh install or clone for a new product and [PRODUCT.md](docs/PRODUCT.md) is still the starter template, replace that file in place with the product brief before planning product features or screens. Follow its first-use checklist. Do not overwrite a customized product brief or treat a maintenance clone as a greenfield adoption.
 
 ## Boundaries
 
 - The Laravel API is the authority for authentication, permissions, and validation. Frontend visibility is not an authorization boundary.
 - Put new product API routes under `/api/v1` when wiring the API. Use [the v1 OpenAPI contract](contracts/openapi/v1.yaml) as the source of truth. Change the contract and implementation together, regenerate frontend types, and verify both consumers.
 - Do not introduce Inertia, SSR, or Laravel-rendered portal pages. Existing Laravel scaffolding is not an instruction to move the portal into Blade.
-- Reuse primitives and shared patterns before adding variants. Add product screens only after the corresponding editable FigCraft design has been reviewed. Infrastructure, tokens, and component setup can proceed first.
+- **Shadcn-first behavior:** before creating or changing any UI primitive, read the official shadcn registry/docs for the existing Radix/Nova base. Reuse the official implementation and its underlying interaction/accessibility API; adapt semantic tokens, density, layout, radius, slots and approved composition. Do not hand-roll menu, dialog, select, navigation, switch, focus, keyboard, or other behaviors already covered by a registry primitive. Only add product-specific behavior at the shared/feature composition layer, with a documented need, accessibility contract, and tests. Never overwrite locally adapted existing files; use dry-run, isolated staging, and a reviewed merge.
+- Reuse primitives and shared patterns before adding variants. Add product screens only after the corresponding editable design (Stitch, Figma or FigCraft) has been reviewed and approved against the Product and Design standards. Infrastructure and approved token/component foundations can proceed first. For expanding the global primitive catalog, review [PRIMITIVE-COVERAGE.md](docs/PRIMITIVE-COVERAGE.md) and its additive design specimens before implementation; do not install unapproved registry components or overwrite adapted ones.
 - Work in the requested checkout, preserve unrelated edits, and keep secrets, local databases, caches, and build output out of commits. Commit the generated OpenAPI schema when its source contract changes; never hand-edit it. Never change production data or commit/push unless requested.
 
 ## Code quality
@@ -23,9 +28,11 @@ This repository contains two deployable applications. Keep their dependency mana
 
 ## Required standards
 
+- [Product scope](docs/PRODUCT.md) is the authoritative product brief; the uncustomized starter describes baseline targets only.
 - [Architecture](docs/ARCHITECTURE.md) defines intended API and SPA boundaries.
 - [Development guide](docs/DEVELOPMENT.md) defines setup, available verification commands, and QA expectations.
+- [Performance standard](docs/PERFORMANCE.md) defines acceptance targets, representative workflow benchmarks, asset budgets, and evidence requirements. Track real measurements separately from targets; lazy-load feature and development-only surfaces.
 - [Contribution guide](docs/CONTRIBUTING.md) defines worktree hygiene, merge gates, and Conventional Commits. Choose tests and manual evidence using its [risk-based testing standard](docs/CONTRIBUTING.md#when-to-write-a-test).
-- [Design standard](web/DESIGN.md) defines shadcn/ui, theming, and FigCraft gates.
+- [Design standard](web/DESIGN.md) defines shadcn/ui, theming, reference evidence, and editable-design gates.
 
 Use the relevant verification commands from the development guide and test the real entry point when possible. Report exactly what ran and distinguish build/test success from visual and workflow QA.
