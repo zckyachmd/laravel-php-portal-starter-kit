@@ -5,7 +5,9 @@ import { useSessionRefresh } from '../api/use-auth-session'
 import { logout } from '../api/auth-client'
 export function SignOutButton({
   variant = 'ghost',
+  label,
 }: {
+  label?: string
   variant?: 'ghost' | 'outline'
 }) {
   const { t } = useAuthLanguage()
@@ -24,7 +26,7 @@ export function SignOutButton({
           })
         }
       >
-        {t('Sign out', 'Keluar')}
+        {label ?? t('Sign out', 'Keluar')}
       </WorkingButton>
       <AuthError error={action.error} />
     </div>

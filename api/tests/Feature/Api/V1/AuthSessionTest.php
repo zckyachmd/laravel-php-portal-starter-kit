@@ -61,7 +61,9 @@ it('enrolls with fresh proof, protects secrets and requires recovery acknowledge
     $secret = $this->getJson('/api/v1/auth/user/two-factor-secret-key')->assertOk()->assertHeader('Cache-Control', 'no-store, private')->json('secretKey');
     $this->postJson('/api/v1/auth/user/two-factor-authentication', ['force' => true])->assertOk();
     $this->getJson('/api/v1/auth/user/two-factor-secret-key')->assertJsonPath('secretKey', $secret);
-    $this->getJson('/api/v1/auth/user/two-factor-qr-code')->assertOk()->assertJsonStructure(['svg', 'url']);
+    $qrUrl = $this->getJson('/api/v1/auth/user/two-factor-qr-code')->assertOk()->assertJsonStructure(['svg', 'url'])->assertHeader('Cache-Control', 'no-store, private')->json('url');
+    expect(rawurldecode(parse_url($qrUrl, PHP_URL_PATH)))->toEndWith(':'.$user->email);
+    expect($user->fresh()->two_factor_recovery_code_total)->toBe(8);
     $this->getJson('/api/v1/auth/user/two-factor-recovery-codes')->assertForbidden();
     $this->getJson('/api/v1/access')->assertForbidden();
     $otp = app(Google2FA::class)->getCurrentOtp($secret);
@@ -101,9 +103,10 @@ it('requires and cancels a pending challenge and consumes recovery codes', funct
     $this->postJson('/api/v1/auth/two-factor-challenge', ['recovery_code' => 'recovery-code'])->assertUnauthorized();
 
     $this->postJson('/api/v1/auth/login', $login)->assertExactJson(['two_factor' => true]);
-    $this->postJson('/api/v1/auth/two-factor-challenge', ['recovery_code' => 'recovery-code'])->assertNoContent();
+    $this->postJson('/api/v1/auth/two-factor-challenge', ['recovery_code' => 'recovery-code'])->assertOk()->assertExactJson(['remaining' => 0, 'total' => 1]);
     $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'access_required');
-    expect($user->fresh()->recoveryCodes())->not->toContain('recovery-code');
+    expect($user->fresh()->recoveryCodes())->toBe([]);
+    expect($user->fresh()->recoveryCodeCounts())->toBe(['remaining' => 0, 'total' => 1]);
     $this->postJson('/api/v1/auth/logout')->assertNoContent();
     $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'guest');
 
@@ -201,8 +204,8 @@ it('redirects browser verification failures safely but keeps JSON errors', funct
 it('keeps versioned API paths unique and separates stateless from cookie routes', function (): void {
     $routes = collect(app('router')->getRoutes()->getRoutes());
     $api = $routes->filter(fn ($route) => str_starts_with($route->uri(), 'api/'));
-    expect($api->count())->toBe(41);
-    expect($api->pluck('uri')->unique()->count())->toBe(37);
+    expect($api->count())->toBe(42);
+    expect($api->pluck('uri')->unique()->count())->toBe(38);
     expect($api->every(fn ($route) => str_starts_with($route->uri(), 'api/v1/')))->toBeTrue();
     $health = $api->first(fn ($route) => $route->uri() === 'api/v1/health');
     expect($health->middleware())->toContain('api')->not->toContain('web', 'api.session');
@@ -286,4 +289,125 @@ it('accepts case insensitive username or email and shares throttling across alia
     $this->postJson('/api/v1/auth/login', ['identifier' => $user->username, 'password' => 'wrong'])->assertUnprocessable()->assertJsonValidationErrors('identifier');
     $this->postJson('/api/v1/auth/login', ['identifier' => $user->username, 'password' => 'wrong'])->assertUnprocessable();
     $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'wrong'])->assertTooManyRequests();
+});
+
+it('never reuses a consumed code from an independently pending sign-in and reaches zero without losing TOTP', function (): void {
+    $secret = app(Google2FA::class)->generateSecretKey();
+    $user = User::factory()->create(['password' => Hash::make('test-secret-123')]);
+    $user->forceFill([
+        'two_factor_secret' => encrypt($secret),
+        'two_factor_confirmed_at' => now(),
+        'two_factor_recovery_codes' => encrypt(json_encode(['synthetic-code-a', 'synthetic-code-b'], JSON_THROW_ON_ERROR)),
+        'two_factor_recovery_code_total' => 2,
+    ])->save();
+    $login = ['identifier' => $user->email, 'password' => 'test-secret-123'];
+
+    $this->postJson('/api/v1/auth/login', $login)->assertExactJson(['two_factor' => true]);
+    $earlierPendingSession = session()->all();
+    $this->postJson('/api/v1/auth/cancel-challenge')->assertNoContent();
+    $this->postJson('/api/v1/auth/login', $login)->assertExactJson(['two_factor' => true]);
+    $this->postJson('/api/v1/auth/two-factor-challenge', ['recovery_code' => 'synthetic-code-a'])
+        ->assertOk()->assertExactJson(['remaining' => 1, 'total' => 2]);
+    expect($user->fresh()->recoveryCodes())->toBe(['synthetic-code-b']);
+    $this->postJson('/api/v1/auth/logout')->assertNoContent();
+
+    // Restore another pending challenge captured before consumption. It must
+    // consult the locked current account row rather than its earlier code list.
+    $this->withSession($earlierPendingSession)->postJson('/api/v1/auth/two-factor-challenge', ['recovery_code' => 'synthetic-code-a'])
+        ->assertUnprocessable()->assertJsonMissingPath('remaining')->assertJsonMissingPath('total');
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'two_factor_challenge')->assertJsonPath('user', null);
+    $this->postJson('/api/v1/auth/two-factor-challenge', ['recovery_code' => 'synthetic-code-b'])
+        ->assertOk()->assertExactJson(['remaining' => 0, 'total' => 2]);
+    expect($user->fresh()->recoveryCodes())->toBe([]);
+    expect($user->fresh()->recoveryCodeCounts())->toBe(['remaining' => 0, 'total' => 2]);
+    $this->postJson('/api/v1/auth/logout')->assertNoContent();
+    $this->postJson('/api/v1/auth/login', $login)->assertExactJson(['two_factor' => true]);
+    $this->postJson('/api/v1/auth/two-factor-challenge', ['code' => app(Google2FA::class)->getCurrentOtp($secret)])
+        ->assertNoContent();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'access_required');
+});
+
+it('keeps verified enrollment inactive until activation and cancels only its owned draft', function (): void {
+    config(['portal.mfa_required' => true]);
+    $user = User::factory()->create(['password' => Hash::make('test-secret-123')]);
+    $user->givePermissionTo(Permission::create(['name' => 'admin.console.enter', 'guard_name' => 'web']));
+    $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'test-secret-123'])->assertOk();
+    $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'test-secret-123'])->assertCreated();
+    $this->postJson('/api/v1/auth/user/two-factor-authentication')->assertOk();
+    $ownerToken = session()->get('portal.enrollment_token');
+    $secret = $this->getJson('/api/v1/auth/user/two-factor-secret-key')->assertOk()->json('secretKey');
+    $this->postJson('/api/v1/auth/user/confirmed-two-factor-authentication', ['code' => app(Google2FA::class)->getCurrentOtp($secret)])->assertOk();
+    expect($user->fresh()->two_factor_confirmed_at)->toBeNull()
+        ->and($user->fresh()->two_factor_enrollment_verified_at)->not->toBeNull();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'mfa_recovery_required');
+    $this->getJson('/api/v1/access')->assertForbidden();
+    $this->getJson('/api/v1/auth/user/two-factor-recovery-codes')->assertOk()->assertJsonCount(8);
+
+    // A concurrent browser with the same account cannot borrow the session's draft.
+    session()->forget(['portal.enrollment_token', 'portal.enrollment_user', 'portal.recovery_pending', 'portal.recovery_issued', 'portal.account_enrollment']);
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'mfa_enrollment_required');
+    $this->getJson('/api/v1/access')->assertForbidden();
+    $this->getJson('/api/v1/auth/user/two-factor-recovery-codes')->assertForbidden();
+    $this->postJson('/api/v1/auth/user/two-factor-recovery-codes/acknowledge')->assertForbidden();
+    $this->deleteJson('/api/v1/auth/user/two-factor-enrollment')->assertStatus(409);
+    expect($user->fresh()->two_factor_enrollment_verified_at)->not->toBeNull();
+
+    $this->withSession(['portal.enrollment_token' => $ownerToken]);
+    $beforeId = session()->getId();
+    $beforeToken = session()->token();
+    $this->deleteJson('/api/v1/auth/user/two-factor-enrollment')->assertNoContent();
+    expect(session()->getId())->not->toBe($beforeId);
+    expect(session()->token())->not->toBe($beforeToken);
+    expect($user->fresh()->two_factor_secret)->toBeNull()
+        ->and($user->fresh()->two_factor_recovery_codes)->toBeNull()
+        ->and($user->fresh()->two_factor_confirmed_at)->toBeNull()
+        ->and($user->fresh()->two_factor_enrollment_owner)->toBeNull()
+        ->and($user->fresh()->two_factor_enrollment_verified_at)->toBeNull();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'mfa_enrollment_required');
+    $this->getJson('/api/v1/access')->assertForbidden();
+
+    $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'test-secret-123'])->assertCreated();
+    $this->postJson('/api/v1/auth/user/two-factor-authentication')->assertOk();
+    $newToken = session()->get('portal.enrollment_token');
+    $secret = $this->getJson('/api/v1/auth/user/two-factor-secret-key')->assertOk()->json('secretKey');
+    $this->postJson('/api/v1/auth/user/confirmed-two-factor-authentication', ['code' => app(Google2FA::class)->getCurrentOtp($secret)])->assertOk();
+    $this->postJson('/api/v1/auth/user/two-factor-recovery-codes/acknowledge')->assertStatus(409);
+    $this->getJson('/api/v1/auth/user/two-factor-recovery-codes')->assertOk();
+    $this->postJson('/api/v1/auth/user/two-factor-recovery-codes/acknowledge')->assertNoContent();
+    expect($user->fresh()->two_factor_confirmed_at)->not->toBeNull()
+        ->and($user->fresh()->two_factor_enrollment_owner)->toBeNull();
+    $this->getJson('/api/v1/access')->assertOk();
+    $this->withSession(['portal.enrollment_token' => $newToken]);
+    $this->deleteJson('/api/v1/auth/user/two-factor-enrollment')->assertStatus(409);
+    expect($user->fresh()->two_factor_confirmed_at)->not->toBeNull();
+});
+
+it('supersedes only an unactivated stale draft after fresh proof and preserves optional account access on cancellation', function (): void {
+    config(['portal.mfa_required' => false, 'portal.passkeys_enabled' => false]);
+    $user = User::factory()->create(['password' => Hash::make('test-secret-123')]);
+    $user->givePermissionTo(Permission::create(['name' => 'admin.console.enter', 'guard_name' => 'web']));
+    $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'test-secret-123'])->assertOk();
+    $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'test-secret-123'])->assertCreated();
+    $this->postJson('/api/v1/auth/user/two-factor-authentication')->assertOk();
+    $oldToken = session()->get('portal.enrollment_token');
+    $oldSecret = $this->getJson('/api/v1/auth/user/two-factor-secret-key')->assertOk()->json('secretKey');
+
+    session()->forget(['portal.enrollment_token', 'portal.enrollment_user', 'portal.account_enrollment']);
+    $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'test-secret-123'])->assertCreated();
+    $this->postJson('/api/v1/auth/user/two-factor-authentication')->assertOk();
+    $newToken = session()->get('portal.enrollment_token');
+    $secret = $this->getJson('/api/v1/auth/user/two-factor-secret-key')->assertOk()->json('secretKey');
+    expect($newToken)->not->toBe($oldToken);
+    expect($secret)->not->toBe($oldSecret);
+    $this->withSession(['portal.enrollment_token' => $oldToken]);
+    $this->deleteJson('/api/v1/auth/user/two-factor-enrollment')->assertStatus(409);
+    $this->getJson('/api/v1/auth/user/two-factor-secret-key')->assertForbidden();
+    $this->withSession(['portal.enrollment_token' => $newToken]);
+    $this->postJson('/api/v1/auth/user/confirmed-two-factor-authentication', ['code' => app(Google2FA::class)->getCurrentOtp($secret)])->assertOk();
+    $this->getJson('/api/v1/account/security')->assertJsonPath('totp_enabled', false)->assertJsonPath('totp_recovery_pending', true);
+    $this->getJson('/api/v1/auth/user/two-factor-recovery-codes')->assertOk();
+    $this->deleteJson('/api/v1/auth/user/two-factor-enrollment')->assertNoContent();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'authenticated');
+    $this->getJson('/api/v1/account/security')->assertJsonPath('totp_enabled', false)->assertJsonPath('totp_recovery_pending', false);
+    $this->getJson('/api/v1/access')->assertOk();
 });

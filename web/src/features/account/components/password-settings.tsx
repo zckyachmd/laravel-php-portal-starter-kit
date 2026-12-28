@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { KeyRound } from 'lucide-react'
+import { notifyPortal } from '@/components/shared/notify-portal'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -10,7 +10,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import {
-  AuthError,
+  AuthOperationFeedback,
   PasswordField,
   useAuthAction,
   useAuthLanguage,
@@ -18,6 +18,7 @@ import {
   WorkingButton,
   validNewPassword,
 } from '@/features/auth'
+import { ApiHttpError } from '@/services/api/client'
 import { changePassword } from '../api/account-client'
 
 export function PasswordSettings() {
@@ -28,7 +29,11 @@ export function PasswordSettings() {
   const [current, setCurrent] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
-  const [saved, setSaved] = useState(false)
+  const fields =
+    action.error instanceof ApiHttpError ? action.error.validationFields : []
+  const invalidCurrent = fields.includes('current_password')
+  const invalidNew = fields.includes('password')
+  const mismatch = !!confirm && confirm !== password
   function clear() {
     setCurrent('')
     setPassword('')
@@ -48,21 +53,11 @@ export function PasswordSettings() {
         size="sm"
         onClick={() => {
           clear()
-          setSaved(false)
           setOpen(true)
         }}
       >
-        <KeyRound aria-hidden="true" />
         {t('Change password', 'Ubah kata sandi')}
       </Button>
-      {saved && (
-        <p role="status" className="text-sm text-muted-foreground mt-2">
-          {t(
-            'Password updated. Other device sessions have ended.',
-            'Kata sandi diperbarui. Sesi perangkat lain telah berakhir.',
-          )}
-        </p>
-      )}
       <Dialog
         open={open}
         onOpenChange={(value) => {
@@ -98,29 +93,58 @@ export function PasswordSettings() {
                 })
                 clear()
                 setOpen(false)
-                setSaved(true)
+                notifyPortal({
+                  operationId: 'account.password.change',
+                  title: t('Password updated', 'Kata sandi diperbarui'),
+                  description: t(
+                    'Other device sessions have ended.',
+                    'Sesi perangkat lain telah berakhir.',
+                  ),
+                  variant: 'success',
+                  dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
+                })
                 await refresh()
               })
             }}
           >
-            <AuthError
+            <AuthOperationFeedback
               error={action.error}
-              invalid={t(
-                'Check your current password and new password requirements.',
-                'Periksa kata sandi saat ini serta persyaratan kata sandi baru.',
-              )}
+              operationId="account.password.change"
+              fieldHandled={invalidCurrent || invalidNew}
             />
             <PasswordField
               id="change-current-password"
               value={current}
-              onChange={setCurrent}
+              onChange={(value) => {
+                setCurrent(value)
+                action.clear()
+              }}
+              error={
+                invalidCurrent
+                  ? t(
+                      'Current password is incorrect.',
+                      'Kata sandi saat ini salah.',
+                    )
+                  : undefined
+              }
               label={t('Current password', 'Kata sandi saat ini')}
               disabled={action.busy}
             />
             <PasswordField
               id="change-new-password"
               value={password}
-              onChange={setPassword}
+              onChange={(value) => {
+                setPassword(value)
+                action.clear()
+              }}
+              error={
+                invalidNew
+                  ? t(
+                      'Choose a valid new password different from your current password.',
+                      'Pilih kata sandi baru yang valid dan berbeda dari kata sandi saat ini.',
+                    )
+                  : undefined
+              }
               label={t('New password', 'Kata sandi baru')}
               disabled={action.busy}
               autoComplete="new-password"
@@ -132,17 +156,20 @@ export function PasswordSettings() {
             <PasswordField
               id="change-confirm"
               value={confirm}
-              onChange={setConfirm}
+              onChange={(value) => {
+                setConfirm(value)
+                action.clear()
+              }}
+              error={
+                mismatch
+                  ? t('Passwords do not match.', 'Kata sandi tidak sama.')
+                  : undefined
+              }
               label={t('Confirm new password', 'Konfirmasi kata sandi baru')}
               disabled={action.busy}
               autoComplete="new-password"
             />
-            {confirm && confirm !== password && (
-              <p role="status" className="text-sm text-destructive">
-                {t('Passwords do not match.', 'Kata sandi tidak sama.')}
-              </p>
-            )}
-            <DialogFooter>
+            <DialogFooter className="account-action-row">
               <Button
                 type="button"
                 variant="outline"
@@ -156,6 +183,8 @@ export function PasswordSettings() {
                 busy={action.busy}
                 disabled={
                   !current ||
+                  invalidCurrent ||
+                  invalidNew ||
                   !validNewPassword(password) ||
                   password !== confirm
                 }

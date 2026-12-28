@@ -2,12 +2,18 @@ export class ApiHttpError extends Error {
   readonly status: number
 
   readonly validationFields: readonly string[]
+  readonly retryAfterSeconds?: number
 
-  constructor(status: number, validationFields: readonly string[] = []) {
+  constructor(
+    status: number,
+    validationFields: readonly string[] = [],
+    retryAfterSeconds?: number,
+  ) {
     super(`HTTP ${status}`)
     this.name = 'ApiHttpError'
     this.status = status
     this.validationFields = validationFields
+    this.retryAfterSeconds = retryAfterSeconds
   }
 }
 

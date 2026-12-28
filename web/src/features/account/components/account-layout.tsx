@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import './account-actions.css'
 import { Link } from '@tanstack/react-router'
 import {
   ArrowLeft,
@@ -16,26 +17,28 @@ export function AccountLayout({
   children,
   title,
   description,
+  hideSectionHeading = false,
 }: {
   children: ReactNode
   title: string
   description: string
+  hideSectionHeading?: boolean
 }) {
   const { t } = useAuthLanguage()
   return (
-    <div className="min-w-0 space-y-5">
-      <div className="space-y-3">
-        <Button asChild variant="ghost" size="sm" className="-ml-2">
+    <div className="min-w-0 flex flex-col gap-3 sm:gap-5">
+      <div className="relative min-h-11 sm:min-h-0">
+        <Button asChild variant="ghost" size="sm" className="-ml-1 sm:hidden">
           <Link to="/dashboard">
             <ArrowLeft aria-hidden="true" />
-            {t('Dashboard', 'Dasbor')}
+            {t('Admin console', 'Konsol admin')}
           </Link>
         </Button>
-        <div>
+        <div className="sr-only sm:not-sr-only sm:space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
             {t('My account', 'Akun saya')}
           </h1>
-          <p className="text-sm mt-1 text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             {t(
               'Manage your personal information, preferences and security.',
               'Kelola informasi pribadi, preferensi, dan keamanan Anda.',
@@ -45,7 +48,7 @@ export function AccountLayout({
       </div>
       <nav
         aria-label={t('Account sections', 'Bagian akun')}
-        className="flex flex-wrap gap-1 border-b"
+        className="grid grid-cols-3 gap-0 border-b min-w-0 sm:flex sm:gap-1 sm:justify-start"
       >
         {[
           {
@@ -67,18 +70,20 @@ export function AccountLayout({
           <Link
             key={to}
             to={to}
-            activeProps={{ className: 'border-primary text-foreground' }}
-            className="inline-flex min-h-11 items-center gap-2 border-b-2 border-transparent px-2 sm:px-4 text-sm font-medium text-muted-foreground hover:text-foreground"
+            activeOptions={{ exact: false }}
+            className="inline-flex min-h-11 min-w-0 items-center justify-center sm:justify-start gap-1.5 border-b-2 border-b-transparent px-1.5 sm:px-4 text-xs sm:text-sm font-medium text-muted-foreground hover:text-foreground data-[status=active]:border-b-foreground data-[status=active]:text-foreground aria-[current=page]:border-b-foreground aria-[current=page]:text-foreground"
           >
             <Icon className="size-4" aria-hidden="true" />
             {label}
           </Link>
         ))}
       </nav>
-      <div className="space-y-1">
-        <h2 className="text-xl font-semibold">{title}</h2>
-        <p className="text-sm text-muted-foreground">{description}</p>
-      </div>
+      {!hideSectionHeading && (
+        <div className="space-y-1">
+          <h2 className="text-xl font-semibold">{title}</h2>
+          <p className="text-sm text-muted-foreground">{description}</p>
+        </div>
+      )}
       {children}
     </div>
   )

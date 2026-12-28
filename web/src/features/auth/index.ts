@@ -1,5 +1,9 @@
 export { AuthLayout, AuthHeader, AuthHeading } from './components/auth-layout'
-export { AuthError, WorkingButton } from './components/auth-action'
+export {
+  AuthError,
+  AuthOperationFeedback,
+  WorkingButton,
+} from './components/auth-action'
 export { useAuthAction } from './components/auth-action-state'
 export { SignOutButton } from './components/sign-out-button'
 export { useAuthLanguage } from './components/auth-language-context'
@@ -24,6 +28,7 @@ export {
   getTotpKey,
   getRecoveryCodes,
   acknowledgeRecoveryCodes,
+  cancelTotpEnrollment,
   disableTotp,
   regenerateRecoveryCodes,
 } from './api/auth-client'

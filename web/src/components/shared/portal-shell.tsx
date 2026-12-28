@@ -509,7 +509,7 @@ export function PortalShell(props: PortalShellProps) {
       </aside>
       <div className="portal-workspace-panel">
         <header className="portal-topbar">
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="portal-topbar-leading flex min-w-0 items-center gap-2">
             <Button
               variant="ghost"
               size="icon-sm"
@@ -563,6 +563,18 @@ export function PortalShell(props: PortalShellProps) {
                 />
               </SheetContent>
             </Sheet>
+            <div
+              className="portal-mobile-brand"
+              title={props.brand.title + ' — ' + props.brand.tagline}
+            >
+              <span className="portal-brand-mark">
+                {props.brand.mark ?? <Layers size={18} aria-hidden="true" />}
+              </span>
+              <div className="portal-mobile-brand-copy">
+                <strong>{props.brand.title}</strong>
+                <small>{props.brand.tagline}</small>
+              </div>
+            </div>
             <nav
               aria-label={t('Breadcrumb', 'Navigasi halaman')}
               className="portal-breadcrumb"

@@ -14,13 +14,14 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Str;
+use Laravel\Fortify\Fortify;
 use Laravel\Fortify\TwoFactorAuthenticatable;
 use Laravel\Passkeys\Contracts\PasskeyUser;
 use Laravel\Passkeys\PasskeyAuthenticatable;
 use Spatie\Permission\Traits\HasRoles;
 
 #[Fillable(['name', 'username', 'email', 'password'])]
-#[Hidden(['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes', 'auth_security_version', 'pending_email_nonce', 'pending_email', 'pending_email_expires_at'])]
+#[Hidden(['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes', 'two_factor_recovery_code_total', 'two_factor_enrollment_owner', 'two_factor_enrollment_verified_at', 'auth_security_version', 'pending_email_nonce', 'pending_email', 'pending_email_expires_at'])]
 class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 {
     /** @use HasFactory<UserFactory> */
@@ -45,6 +46,39 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     {
         // Fortify uses its configured input name for the TOTP account label.
         return Attribute::get(fn (): string => $this->email);
+    }
+
+    /**
+     * Fortify calls this after validating a recovery code. Consume it rather
+     * than generating an undisclosed replacement. The challenge route holds
+     * the account row lock while validation and consumption run.
+     */
+    public function replaceRecoveryCode(string $code): void
+    {
+        $codes = $this->recoveryCodes();
+        $remaining = array_values(array_filter($codes, fn (string $stored): bool => ! hash_equals($stored, $code)));
+        abort_if(count($remaining) === count($codes), 422, 'The recovery code is invalid.');
+
+        $this->forceFill([
+            'two_factor_recovery_codes' => Fortify::currentEncrypter()->encrypt(json_encode($remaining, JSON_THROW_ON_ERROR)),
+            'two_factor_recovery_code_total' => $this->two_factor_recovery_code_total ?? count($codes),
+        ])->save();
+    }
+
+    public function recordRecoveryCodeSet(): void
+    {
+        $this->forceFill(['two_factor_recovery_code_total' => count($this->recoveryCodes())])->save();
+    }
+
+    /** @return array{remaining: int, total: int} */
+    public function recoveryCodeCounts(): array
+    {
+        $remaining = count($this->recoveryCodes());
+
+        return [
+            'remaining' => $remaining,
+            'total' => $this->two_factor_recovery_code_total ?? $remaining,
+        ];
     }
 
     public function pendingEmailExpiry(): ?CarbonInterface
@@ -78,6 +112,8 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             'pending_email_expires_at' => 'datetime',
             'profile_updated_at' => 'datetime',
             'two_factor_confirmed_at' => 'datetime',
+            'two_factor_enrollment_verified_at' => 'datetime',
+            'two_factor_recovery_code_total' => 'integer',
             'password' => 'hashed',
             'auth_security_version' => 'integer',
         ];

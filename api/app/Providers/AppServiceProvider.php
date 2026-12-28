@@ -90,6 +90,8 @@ class AppServiceProvider extends ServiceProvider
         });
         RateLimiter::for('portal-email-change', fn (Request $request) => Limit::perMinute(6)
             ->by(($request->route()?->uri() ?? $request->path()).'|'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
+        RateLimiter::for('portal-enrollment-cancel', fn (Request $request) => Limit::perMinute(6)
+            ->by((string) ($request->user()?->getAuthIdentifier() ?? $request->ip())));
         RateLimiter::for('portal-passkeys', fn (Request $request) => Limit::perMinute(6)
             ->by(($request->route()?->uri() ?? $request->path()).'|'.$request->ip()));
         RateLimiter::for('portal-challenge', fn (Request $request) => Limit::perMinute(5)

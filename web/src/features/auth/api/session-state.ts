@@ -93,6 +93,7 @@ const authenticatedPaths = [
   '/account/security',
   '/account/security/totp',
   '/account/security/passkeys/add',
+  '/guide',
 ]
 
 function normalizePath(path: string) {
@@ -104,6 +105,7 @@ export function ownsAuthFlowPath(path: string) {
   const normalized = normalizePath(path)
   return (
     normalized === '/' ||
+    normalized === '/help' ||
     guestPaths.includes(normalized) ||
     authenticatedPaths.includes(normalized) ||
     Object.values(sessionRoutes).some((route) => route === normalized)
@@ -112,9 +114,34 @@ export function ownsAuthFlowPath(path: string) {
 
 export function permitsSessionPath(state: SessionState, path: string) {
   const normalized = normalizePath(path)
+  if (normalized === '/help') return state !== 'authenticated'
   if (state === 'guest') return guestPaths.includes(normalized)
   if (state === 'authenticated') return authenticatedPaths.includes(normalized)
   return sessionRoutes[state] === normalized
+}
+
+export const helpTopics = [
+  'signin',
+  'recovery',
+  'email',
+  'access',
+  'profile',
+  'preferences',
+  'security',
+  'support',
+] as const
+export type HelpTopic = (typeof helpTopics)[number]
+
+export function validateHelpSearch(search: Record<string, unknown>): {
+  topic?: HelpTopic
+} {
+  return {
+    topic:
+      typeof search.topic === 'string' &&
+      helpTopics.includes(search.topic as HelpTopic)
+        ? (search.topic as HelpTopic)
+        : undefined,
+  }
 }
 
 export function validateResetSearch(search: Record<string, unknown>) {

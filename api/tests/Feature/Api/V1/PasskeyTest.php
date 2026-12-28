@@ -150,17 +150,21 @@ it('keeps a passkey-authenticated account shell during TOTP enrollment and safel
     $secret = $this->getJson('/api/v1/auth/user/two-factor-secret-key')->assertOk()->json('secretKey');
     $this->postJson('/api/v1/auth/user/confirmed-two-factor-authentication', ['code' => app(Google2FA::class)->getCurrentOtp($secret)])->assertOk();
     $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'authenticated');
-    $this->getJson('/api/v1/account/security')->assertJsonPath('totp_recovery_pending', true);
+    $this->getJson('/api/v1/account/security')->assertJsonPath('totp_recovery_pending', true)->assertJsonPath('can_disable_totp', false);
     $this->postJson('/api/v1/auth/user/two-factor-recovery-codes')->assertStatus(409);
     $this->getJson('/api/v1/auth/user/two-factor-recovery-codes')->assertOk()->assertJsonCount(8);
     $this->postJson('/api/v1/auth/user/two-factor-recovery-codes/acknowledge')->assertNoContent();
-    $this->getJson('/api/v1/account/security')->assertJsonPath('totp_recovery_pending', false);
+    $this->getJson('/api/v1/account/security')->assertJsonPath('totp_recovery_pending', false)->assertJsonPath('can_disable_totp', true)->assertJsonPath('totp_disable_requires_passkey_confirmation', false);
     $this->getJson('/api/v1/access')->assertOk();
     $this->deleteJson('/api/v1/auth/user/two-factor-authentication')->assertStatus(423);
 
     $this->travel(1)->minutes();
     $this->postJson('/api/v1/auth/user/confirm-password', $password)->assertCreated();
+    $beforeSession = session()->getId();
+    $beforeToken = session()->token();
     $this->deleteJson('/api/v1/auth/user/two-factor-authentication')->assertNoContent();
+    expect(session()->getId())->not->toBe($beforeSession);
+    expect(session()->token())->not->toBe($beforeToken);
     $this->getJson('/api/v1/access')->assertOk();
     $this->getJson('/api/v1/account/security')->assertJsonPath('totp_enabled', false);
     expect($user->fresh()->auth_security_version)->toBe(1);
@@ -177,14 +181,25 @@ it('keeps a passkey-authenticated account shell during TOTP enrollment and safel
     $this->postJson('/api/v1/auth/user/two-factor-recovery-codes/acknowledge')->assertNoContent();
     $this->postJson('/api/v1/auth/logout')->assertNoContent();
     $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, ...$password])->assertExactJson(['two_factor' => true]);
-    $this->postJson('/api/v1/auth/two-factor-challenge', ['recovery_code' => $codes[0]])->assertNoContent();
+    $this->postJson('/api/v1/auth/two-factor-challenge', ['recovery_code' => $codes[0]])->assertOk()->assertExactJson(['remaining' => 7, 'total' => 8]);
     $this->travel(1)->minutes();
     $this->postJson('/api/v1/auth/user/confirm-password', $password)->assertCreated();
     config(['portal.passkeys_enabled' => false]);
     $this->deleteJson('/api/v1/auth/user/two-factor-authentication')->assertStatus(409);
     config(['portal.passkeys_enabled' => true]);
+    $this->getJson('/api/v1/account/security')->assertJsonPath('totp_disable_requires_passkey_confirmation', true);
+    $beforeSession = session()->getId();
+    $beforeToken = session()->token();
     $this->deleteJson('/api/v1/auth/user/two-factor-authentication')->assertNoContent();
-    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'guest');
+    expect(session()->getId())->not->toBe($beforeSession);
+    expect(session()->token())->not->toBe($beforeToken);
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'passkey_challenge_required')->assertJsonPath('capabilities', []);
+    $this->getJson('/api/v1/access')->assertForbidden();
+    $options = $this->getJson('/api/v1/auth/passkeys/confirm/options')->assertOk()->json('options');
+    $this->postJson('/api/v1/auth/passkeys/confirm', [
+        'credential' => syntheticAssertion($options, $key, $id, passkeyB64($user->getPasskeyUserHandle()), 1),
+    ])->assertOk();
+    $this->getJson('/api/v1/access')->assertOk();
     expect($user->fresh()->auth_security_version)->toBe(2);
     expect($user->fresh()->two_factor_secret)->toBeNull();
     expect($user->passkeys()->count())->toBe(1);

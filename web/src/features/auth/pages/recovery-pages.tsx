@@ -8,8 +8,9 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { AuthLayout, AuthHeading } from '../components/auth-layout'
 import { useAuthLanguage } from '../components/auth-language-context'
-import { AuthError, WorkingButton } from '../components/auth-action'
+import { AuthOperationFeedback, WorkingButton } from '../components/auth-action'
 import { useAuthAction } from '../components/auth-action-state'
+import { useRejectedFormFocus } from '../components/use-rejected-form-focus'
 import { PasswordField } from '../components/password-field'
 import { forgotPassword, register, resetPassword } from '../api/auth-client'
 import { validNewPassword, validUsername } from '../api/session-state'
@@ -23,7 +24,7 @@ function BackToLogin() {
       asChild
       variant="ghost"
       size="sm"
-      className="-ml-2 justify-start px-2"
+      className="-ml-2 min-h-11 justify-start px-2"
     >
       <Link to="/login">
         <ArrowLeft aria-hidden="true" />
@@ -39,12 +40,16 @@ function PasswordPair({
   onPassword,
   onConfirmation,
   busy,
+  error,
+  registration = false,
 }: {
   password: string
   confirmation: string
   onPassword: (value: string) => void
   onConfirmation: (value: string) => void
   busy: boolean
+  error?: string
+  registration?: boolean
 }) {
   const { t } = useAuthLanguage()
   return (
@@ -56,7 +61,19 @@ function PasswordPair({
         disabled={busy}
         autoComplete="new-password"
         minLength={12}
-        label={t('New password', 'Kata sandi baru')}
+        label={
+          registration
+            ? t('Password', 'Kata sandi')
+            : t('New password', 'Kata sandi baru')
+        }
+        error={
+          password && !validNewPassword(password)
+            ? t(
+                'Password must contain 12 or more characters and no more than 72 UTF-8 bytes.',
+                'Kata sandi harus minimal 12 karakter dan tidak melebihi 72 byte UTF-8.',
+              )
+            : error
+        }
         description={t(
           'Use at least 12 characters, up to 72 UTF-8 bytes.',
           'Gunakan minimal 12 karakter, maksimal 72 byte UTF-8.',
@@ -69,21 +86,17 @@ function PasswordPair({
         disabled={busy}
         autoComplete="new-password"
         minLength={12}
-        label={t('Confirm new password', 'Konfirmasi kata sandi baru')}
+        label={
+          registration
+            ? t('Confirm password', 'Konfirmasi kata sandi')
+            : t('Confirm new password', 'Konfirmasi kata sandi baru')
+        }
+        error={
+          confirmation && confirmation !== password
+            ? t('Passwords do not match.', 'Kata sandi tidak sama.')
+            : undefined
+        }
       />
-      {password && !validNewPassword(password) && (
-        <p role="status" className="text-sm text-destructive">
-          {t(
-            'Password must contain 12 or more characters and no more than 72 UTF-8 bytes.',
-            'Kata sandi harus minimal 12 karakter dan tidak melebihi 72 byte UTF-8.',
-          )}
-        </p>
-      )}
-      {confirmation && confirmation !== password && (
-        <p role="status" className="text-sm text-destructive">
-          {t('Passwords do not match.', 'Kata sandi tidak sama.')}
-        </p>
-      )}
     </>
   )
 }
@@ -92,6 +105,7 @@ export function RegisterPage() {
   const { t } = useAuthLanguage()
   const options = useAuthOptions()
   const action = useAuthAction()
+  const formRef = useRejectedFormFocus(action.error)
   const refresh = useSessionRefresh()
   const [name, setName] = useState('')
   const [username, setUsername] = useState('')
@@ -99,6 +113,23 @@ export function RegisterPage() {
     action.error instanceof ApiHttpError &&
     action.error.validationFields.includes('username')
   const usernameInvalid = Boolean(username) && !validUsername(username)
+  const fields =
+    action.error instanceof ApiHttpError && action.error.status === 422
+      ? action.error.validationFields
+      : []
+  const nameError = fields.includes('name')
+    ? t('Enter a valid full name.', 'Masukkan nama lengkap yang valid.')
+    : undefined
+  const emailError = fields.includes('email')
+    ? t(
+        'Enter a valid, available email.',
+        'Masukkan email valid yang tersedia.',
+      )
+    : undefined
+  const passwordError =
+    fields.includes('password') || fields.includes('password_confirmation')
+      ? t('Check the password requirements.', 'Periksa persyaratan kata sandi.')
+      : undefined
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
@@ -177,22 +208,22 @@ export function RegisterPage() {
     )
   }
   return (
-    <AuthLayout split>
+    <AuthLayout split intent="register">
       <BackToLogin />
       <AuthHeading
         title={t('Create your account', 'Buat akun Anda')}
         description={t(
-          'Register with your work email. You will verify your email before requesting access.',
-          'Daftar dengan email kerja Anda. Verifikasi email sebelum memperoleh akses.',
+          'Register with your email to verify your identity and request workspace access.',
+          'Daftar dengan email Anda untuk verifikasi identitas dan meminta akses ruang kerja.',
         )}
       />
-      <form onSubmit={submit} className="space-y-4">
-        <AuthError
-          error={usernameRejected ? null : action.error}
-          invalid={t(
-            'Check your name, email and password. The email may already be registered.',
-            'Periksa nama, email, dan kata sandi Anda. Email mungkin sudah terdaftar.',
-          )}
+      <form ref={formRef} onSubmit={submit} className="space-y-4">
+        <AuthOperationFeedback
+          error={action.error}
+          operationId="auth.register"
+          fieldHandled={
+            !!(nameError || usernameRejected || emailError || passwordError)
+          }
         />
         <div className="space-y-2">
           <Label htmlFor="register-name">
@@ -204,9 +235,23 @@ export function RegisterPage() {
             required
             maxLength={255}
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => {
+              setName(e.target.value)
+              action.clear()
+            }}
+            aria-invalid={!!nameError}
+            aria-describedby={nameError ? 'register-name-error' : undefined}
             disabled={action.busy}
           />
+          {nameError && (
+            <p
+              role="alert"
+              id="register-name-error"
+              className="text-sm text-destructive"
+            >
+              {nameError}
+            </p>
+          )}
         </div>
         <div className="space-y-2">
           <Label htmlFor="register-username">
@@ -249,25 +294,45 @@ export function RegisterPage() {
           </p>
         </div>
         <div className="space-y-2">
-          <Label htmlFor="register-email">
-            {t('Work email', 'Email kerja')}
-          </Label>
+          <Label htmlFor="register-email">{t('Email', 'Email')}</Label>
           <Input
             id="register-email"
             type="email"
             autoComplete="email"
             required
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            aria-invalid={!!emailError}
+            aria-describedby={emailError ? 'register-email-error' : undefined}
+            onChange={(e) => {
+              setEmail(e.target.value)
+              action.clear()
+            }}
             disabled={action.busy}
           />
+          {emailError && (
+            <p
+              role="alert"
+              id="register-email-error"
+              className="text-sm text-destructive"
+            >
+              {emailError}
+            </p>
+          )}
         </div>
         <PasswordPair
           password={password}
           confirmation={confirmation}
-          onPassword={setPassword}
-          onConfirmation={setConfirmation}
+          onPassword={(value) => {
+            setPassword(value)
+            action.clear()
+          }}
+          onConfirmation={(value) => {
+            setConfirmation(value)
+            action.clear()
+          }}
           busy={action.busy}
+          error={passwordError}
+          registration
         />
         <WorkingButton
           type="submit"
@@ -294,6 +359,11 @@ export function ForgotPasswordPage() {
   const [email, setEmail] = useState('')
   const [sent, setSent] = useState(false)
   const action = useAuthAction()
+  const formRef = useRejectedFormFocus(action.error)
+  const emailError =
+    action.error instanceof ApiHttpError && action.error.status === 422
+      ? t('Enter a valid email.', 'Masukkan email yang valid.')
+      : undefined
   function submit(event: FormEvent) {
     event.preventDefault()
     void action.run(async () => {
@@ -317,8 +387,8 @@ export function ForgotPasswordPage() {
                 'Jika akun terdaftar dengan email tersebut, tautan reset akan dikirim. Periksa folder spam jika perlu.',
               )
             : t(
-                'Enter your work email to request a password reset link.',
-                'Masukkan email kerja Anda untuk meminta tautan reset kata sandi.',
+                'Enter your email to request a password reset link.',
+                'Masukkan email Anda untuk meminta tautan reset kata sandi.',
               )
         }
       />
@@ -336,21 +406,37 @@ export function ForgotPasswordPage() {
           </Button>
         </div>
       ) : (
-        <form onSubmit={submit} className="space-y-4">
-          <AuthError error={action.error} />
+        <form ref={formRef} onSubmit={submit} className="space-y-4">
+          <AuthOperationFeedback
+            error={action.error}
+            operationId="auth.forgot-password"
+            fieldHandled={!!emailError}
+          />
           <div className="space-y-2">
-            <Label htmlFor="forgot-email">
-              {t('Work email', 'Email kerja')}
-            </Label>
+            <Label htmlFor="forgot-email">{t('Email', 'Email')}</Label>
             <Input
               id="forgot-email"
               type="email"
               autoComplete="email"
               required
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              aria-invalid={!!emailError}
+              aria-describedby={emailError ? 'forgot-email-error' : undefined}
+              onChange={(e) => {
+                setEmail(e.target.value)
+                action.clear()
+              }}
               disabled={action.busy}
             />
+            {emailError && (
+              <p
+                role="alert"
+                id="forgot-email-error"
+                className="text-sm text-destructive"
+              >
+                {emailError}
+              </p>
+            )}
           </div>
           <WorkingButton
             type="submit"
@@ -378,6 +464,16 @@ export function ResetPasswordPage() {
   const [confirmation, setConfirmation] = useState('')
   const [done, setDone] = useState(false)
   const action = useAuthAction()
+  const formRef = useRejectedFormFocus(action.error)
+  const rejected =
+    action.error instanceof ApiHttpError && action.error.status === 422
+  const resetPasswordError =
+    rejected &&
+    action.error instanceof ApiHttpError &&
+    action.error.validationFields.includes('password')
+      ? t('Check the password requirements.', 'Periksa persyaratan kata sandi.')
+      : undefined
+  const invalidLink = rejected && !resetPasswordError
   // Keep recovery credentials out of subsequent browser history and referrer URLs.
   useEffect(() => {
     if (search.email !== undefined || search.token !== undefined) {
@@ -457,20 +553,35 @@ export function ResetPasswordPage() {
       <Alert>
         <AlertDescription className="break-all">{grant.email}</AlertDescription>
       </Alert>
-      <form onSubmit={submit} className="space-y-4">
-        <AuthError
+      <form ref={formRef} onSubmit={submit} className="space-y-4">
+        <AuthOperationFeedback
           error={action.error}
-          invalid={t(
-            'This link may be invalid or expired, or the password did not meet the requirements. Request another link if needed.',
-            'Tautan ini mungkin tidak valid atau kedaluwarsa, atau kata sandi tidak memenuhi persyaratan. Minta tautan lain jika perlu.',
-          )}
+          operationId="auth.reset-password"
+          fieldHandled={!!resetPasswordError || invalidLink}
         />
+        {invalidLink && (
+          <Alert variant="destructive">
+            <AlertDescription>
+              {t(
+                'This reset link is invalid or expired. Request a new link.',
+                'Tautan reset tidak valid atau kedaluwarsa. Minta tautan baru.',
+              )}
+            </AlertDescription>
+          </Alert>
+        )}
         <PasswordPair
           password={password}
           confirmation={confirmation}
-          onPassword={setPassword}
-          onConfirmation={setConfirmation}
+          onPassword={(value) => {
+            setPassword(value)
+            action.clear()
+          }}
+          onConfirmation={(value) => {
+            setConfirmation(value)
+            action.clear()
+          }}
           busy={action.busy}
+          error={resetPasswordError}
         />
         <WorkingButton
           type="submit"

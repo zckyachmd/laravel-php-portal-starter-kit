@@ -71,13 +71,42 @@ export function decodeSecurity(value: unknown): AccountSecurity {
     !record(value) ||
     typeof value.password_enabled !== 'boolean' ||
     typeof value.totp_enabled !== 'boolean' ||
-    typeof value.totp_recovery_pending !== 'boolean'
+    typeof value.totp_recovery_pending !== 'boolean' ||
+    typeof value.can_disable_totp !== 'boolean' ||
+    typeof value.totp_disable_requires_passkey_confirmation !== 'boolean' ||
+    !(
+      value.recovery_codes_remaining === null ||
+      (typeof value.recovery_codes_remaining === 'number' &&
+        Number.isSafeInteger(value.recovery_codes_remaining) &&
+        value.recovery_codes_remaining >= 0)
+    ) ||
+    !(
+      value.recovery_codes_total === null ||
+      (typeof value.recovery_codes_total === 'number' &&
+        Number.isSafeInteger(value.recovery_codes_total) &&
+        value.recovery_codes_total >= 1 &&
+        value.recovery_codes_remaining !== null &&
+        typeof value.recovery_codes_remaining === 'number' &&
+        value.recovery_codes_remaining <= value.recovery_codes_total)
+    ) ||
+    ((!value.totp_enabled || value.totp_recovery_pending) &&
+      (value.recovery_codes_remaining !== null ||
+        value.recovery_codes_total !== null)) ||
+    (value.totp_disable_requires_passkey_confirmation &&
+      !value.can_disable_totp) ||
+    (value.can_disable_totp &&
+      (!value.totp_enabled || value.totp_recovery_pending))
   )
     throw new ApiResponseError('Invalid account security')
   return {
     password_enabled: value.password_enabled,
     totp_enabled: value.totp_enabled,
     totp_recovery_pending: value.totp_recovery_pending,
+    can_disable_totp: value.can_disable_totp,
+    totp_disable_requires_passkey_confirmation:
+      value.totp_disable_requires_passkey_confirmation,
+    recovery_codes_remaining: value.recovery_codes_remaining,
+    recovery_codes_total: value.recovery_codes_total,
   }
 }
 export function decodeSessions(value: unknown): AccountSessions {

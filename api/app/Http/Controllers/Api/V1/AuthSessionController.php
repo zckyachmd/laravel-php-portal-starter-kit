@@ -45,13 +45,6 @@ final class AuthSessionController
         return response()->json(['capabilities' => $portal->capabilities($request)]);
     }
 
-    public function acknowledgeRecovery(Request $request): Response
-    {
-        $request->session()->forget(['portal.recovery_pending', 'portal.recovery_issued', 'portal.enrollment_user', 'portal.account_enrollment', 'auth.password_confirmed_at']);
-
-        return response()->noContent();
-    }
-
     public function cancelChallenge(Request $request, PortalSession $portal): Response
     {
         abort_if($portal->user() !== null, 409, 'Already signed in.');

@@ -50,7 +50,11 @@ export async function sessionMutation(
         fields = Object.keys(data.errors)
       }
     }
-    throw new ApiHttpError(response.status, fields)
+    throw new ApiHttpError(
+      response.status,
+      fields,
+      retryAfterSeconds(response.headers.get('Retry-After')),
+    )
   }
   if (!expected.includes(response.status))
     throw new ApiResponseError('Unexpected authentication response')
@@ -68,4 +72,16 @@ export function readXsrfToken(cookie: string): string | undefined {
   } catch {
     return undefined
   }
+}
+
+/** Retry-After may be seconds or an HTTP-date. No invented cooldown. */
+export function retryAfterSeconds(
+  value: string | null,
+  now = Date.now(),
+): number | undefined {
+  if (!value) return undefined
+  const seconds = /^\d+$/.test(value)
+    ? Number(value)
+    : Math.ceil((Date.parse(value) - now) / 1000)
+  return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : undefined
 }

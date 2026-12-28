@@ -12,7 +12,10 @@ import {
   validatePreviewPageState,
 } from '@/features/preview/pages/preview-route-state'
 
-import { validateResetSearch } from '@/features/auth/api/session-state'
+import {
+  validateHelpSearch,
+  validateResetSearch,
+} from '@/features/auth/api/session-state'
 
 const rootRoute = createRootRoute({
   component: Outlet,
@@ -203,6 +206,25 @@ const accountPasskeyAddRoute = createRoute({
     'AddPasskeyPage',
   ),
 })
+const helpRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/help',
+  validateSearch: validateHelpSearch,
+  component: lazyRouteComponent(
+    () => import('@/features/auth/pages/help-page'),
+    'HelpPage',
+  ),
+})
+const guideRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/guide',
+  validateSearch: validateHelpSearch,
+  component: lazyRouteComponent(
+    () => import('@/features/auth/pages/help-page'),
+    'GuidePage',
+  ),
+})
+
 const authTree = authFlowRoute.addChildren([
   authIndexRoute,
   loginRoute,
@@ -222,6 +244,8 @@ const authTree = authFlowRoute.addChildren([
   accountSecurityRoute,
   accountTotpRoute,
   accountPasskeyAddRoute,
+  helpRoute,
+  guideRoute,
 ])
 
 function createDevelopmentRoutes() {

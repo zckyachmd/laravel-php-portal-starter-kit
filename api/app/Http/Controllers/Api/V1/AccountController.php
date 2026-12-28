@@ -6,6 +6,7 @@ use App\Auth\PendingEmailChange;
 use App\Auth\PortalSession;
 use App\Models\User;
 use Illuminate\Auth\Middleware\RequirePassword;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -67,14 +68,47 @@ final class AccountController
 
     public function security(Request $request): JsonResponse
     {
-        $user = $this->user();
+        $user = $this->user()->refresh();
+
+        $canDisableTotp = ! $request->session()->has('portal.recovery_pending') && $this->portal->canDisableTotp($user);
+        $enabled = $this->portal->hasConfirmedFactor($user);
+        $pending = $this->portal->hasVerifiedTotpEnrollment($request, $user)
+            || ($request->session()->get('portal.recovery_pending') === $user->getKey()
+                && $request->session()->get('portal.account_enrollment') === $user->getKey());
+        $counts = $enabled && ! $pending ? $this->recoveryCodeSummary($user) : null;
 
         return response()->json([
-            'totp_enabled' => $this->portal->hasConfirmedFactor($user),
-            'totp_recovery_pending' => $request->session()->get('portal.recovery_pending') === $user->getKey()
-                && $request->session()->get('portal.account_enrollment') === $user->getKey(),
+            'totp_enabled' => $enabled,
+            'totp_recovery_pending' => $pending,
             'password_enabled' => filled($user->getAuthPassword()),
+            'can_disable_totp' => $canDisableTotp,
+            'totp_disable_requires_passkey_confirmation' => $canDisableTotp && $user->hasPasskeysEnabled() && ! $this->portal->validPasskeyProof($request, $user),
+            'recovery_codes_remaining' => $counts['remaining'] ?? null,
+            'recovery_codes_total' => $counts['total'] ?? null,
         ]);
+    }
+
+    /** @return array{remaining: int, total: int|null}|null */
+    private function recoveryCodeSummary(User $user): ?array
+    {
+        if (! filled($user->two_factor_recovery_codes)) {
+            return null;
+        }
+
+        try {
+            $counts = $user->recoveryCodeCounts();
+        } catch (DecryptException|\TypeError) {
+            return null;
+        }
+
+        // A legacy set without a recorded issuance size has a known
+        // remaining count, not necessarily a known original total.
+        $total = $user->two_factor_recovery_code_total;
+        if ($total !== null && ($total < 1 || $counts['remaining'] > $total)) {
+            return null;
+        }
+
+        return ['remaining' => $counts['remaining'], 'total' => $total];
     }
 
     private function user(): User

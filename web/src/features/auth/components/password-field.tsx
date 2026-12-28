@@ -11,6 +11,7 @@ export function PasswordField({
   autoComplete = 'current-password',
   minLength,
   description,
+  error,
   labelAction,
 }: {
   value: string
@@ -21,6 +22,7 @@ export function PasswordField({
   autoComplete?: 'current-password' | 'new-password'
   minLength?: number
   description?: string
+  error?: string
   labelAction?: ReactNode
 }) {
   const { t } = useAuthLanguage()
@@ -36,13 +38,23 @@ export function PasswordField({
         required
         autoComplete={autoComplete}
         minLength={minLength}
-        aria-describedby={description ? id + '-description' : undefined}
+        aria-invalid={!!error}
+        aria-describedby={
+          [description ? id + '-description' : '', error ? id + '-error' : '']
+            .filter(Boolean)
+            .join(' ') || undefined
+        }
         onChange={(event) => onChange(event.target.value)}
         disabled={disabled}
         showLabel={t('Show password', 'Tampilkan kata sandi')}
         hideLabel={t('Hide password', 'Sembunyikan kata sandi')}
         placeholder={t('Enter your password', 'Masukkan kata sandi')}
       />
+      {error && (
+        <p id={id + '-error'} className="text-sm text-destructive" role="alert">
+          {error}
+        </p>
+      )}
       {description && (
         <p id={id + '-description'} className="text-sm text-muted-foreground">
           {description}

@@ -21,6 +21,7 @@ import {
   CardDescription,
   CardContent,
 } from '@/components/ui/card'
+import { notifyPortal } from '@/components/shared/notify-portal'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
@@ -96,6 +97,15 @@ export function PasskeySettings({
         } else if (proofMethod === 'passkey') await verifyPasskey('confirm')
         if (selected.kind === 'add') await registerPasskey(name.trim())
         else await removePasskey(selected.target.id)
+        notifyPortal({
+          operationId: 'account.passkeys',
+          title:
+            selected.kind === 'add'
+              ? t('Passkey registered', 'Passkey terdaftar')
+              : t('Passkey removed', 'Passkey dihapus'),
+          variant: 'success',
+          dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
+        })
         reset()
         onClose?.()
         await refresh()
@@ -183,7 +193,7 @@ export function PasskeySettings({
             type="button"
             variant="outline"
             busy={action.busy}
-            className="w-full"
+            className="account-action-control w-full"
             disabled={operation?.kind === 'add' && !name.trim()}
             onClick={() => submit('passkey')}
           >
@@ -191,7 +201,13 @@ export function PasskeySettings({
             {t('Confirm with a passkey', 'Konfirmasi dengan passkey')}
           </WorkingButton>
         )}
-        <DialogFooter>
+        <DialogFooter
+          className={
+            inline
+              ? 'account-action-row !mx-0 !mb-0 !bg-transparent !px-0 !pb-0'
+              : 'account-action-row'
+          }
+        >
           <Button
             type="button"
             variant="outline"
@@ -264,7 +280,7 @@ export function PasskeySettings({
     )
   return (
     <>
-      <Card className="lg:col-span-2">
+      <Card className="min-w-0">
         <CardHeader className="flex flex-wrap justify-between items-start gap-3">
           <div>
             <CardTitle>{t('Passkeys', 'Passkey')}</CardTitle>
@@ -276,7 +292,10 @@ export function PasskeySettings({
             </CardDescription>
           </div>
           {browser && keys.data && !keys.isError && (
-            <Button onClick={() => (onAdd ? onAdd() : open({ kind: 'add' }))}>
+            <Button
+              className="account-action-control"
+              onClick={() => (onAdd ? onAdd() : open({ kind: 'add' }))}
+            >
               <Plus aria-hidden="true" />
               {t('Add passkey', 'Tambah passkey')}
             </Button>
@@ -340,6 +359,7 @@ export function PasskeySettings({
                   <Button
                     variant="outline"
                     size="sm"
+                    className="account-action-control"
                     onClick={() => open({ kind: 'remove', target: key })}
                   >
                     <Trash2 aria-hidden="true" />

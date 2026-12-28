@@ -28,6 +28,40 @@ final class PortalSession
         return filled($user->two_factor_secret) && $user->two_factor_confirmed_at !== null;
     }
 
+    public function ownsTotpEnrollment(Request $request, User $user): bool
+    {
+        $token = $request->session()->get('portal.enrollment_token');
+        $owner = $user->two_factor_enrollment_owner;
+
+        return is_string($token) && is_string($owner) && filled($user->two_factor_secret)
+            && ! $this->hasConfirmedFactor($user) && hash_equals($owner, hash('sha256', $token));
+    }
+
+    public function hasVerifiedTotpEnrollment(Request $request, User $user): bool
+    {
+        return $this->ownsTotpEnrollment($request, $user) && $user->two_factor_enrollment_verified_at !== null;
+    }
+
+    public function validFactorProof(Request $request, User $user): bool
+    {
+        $proof = $request->session()->get('portal.factor_proof');
+
+        return $this->hasConfirmedFactor($user) && is_string($proof)
+            && hash_equals($this->factorFingerprint($user), $proof);
+    }
+
+    public function canDisableTotp(User $user): bool
+    {
+        if (! $this->hasConfirmedFactor($user)) {
+            return false;
+        }
+
+        $hasPasskeys = $user->hasPasskeysEnabled();
+
+        return ($hasPasskeys && config('portal.passkeys_enabled') === true)
+            || (! $hasPasskeys && ! $this->mfaRequired() && filled($user->getAuthPassword()));
+    }
+
     public function recordFactorProof(Request $request, User $user): void
     {
         $request->session()->put('portal.factor_proof', $this->factorFingerprint($user));
@@ -156,13 +190,18 @@ final class PortalSession
         }
         $passkeyProof = $this->validPasskeyProof($request, $user);
         $hasPasskeys = $user->hasPasskeysEnabled();
+        if ($this->hasVerifiedTotpEnrollment($request, $user)
+            && ! ($request->session()->get('portal.account_enrollment') === $user->getKey()
+                && (! $this->mfaRequired() || $passkeyProof) && (! $hasPasskeys || $passkeyProof))) {
+            return 'mfa_recovery_required';
+        }
         if ($hasPasskeys && ! $this->hasConfirmedFactor($user) && ! $passkeyProof) {
             return 'passkey_challenge_required';
         }
         if ($this->mfaRequired() && ! $this->hasConfirmedFactor($user) && ! $passkeyProof) {
             return 'mfa_enrollment_required';
         }
-        if ($request->session()->get('portal.recovery_pending') === $user->getKey()
+        if ($this->hasConfirmedFactor($user) && $request->session()->get('portal.recovery_pending') === $user->getKey()
             && ! ($request->session()->get('portal.account_enrollment') === $user->getKey() && $passkeyProof)) {
             return 'mfa_recovery_required';
         }

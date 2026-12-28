@@ -205,8 +205,19 @@ paths:
             schema:
               $ref: "#/components/schemas/TwoFactorChallengeInput"
       responses:
+        "200":
+          description: Recovery code accepted and consumed exactly once. Counts describe the actual current issued recovery-code set; no code or other secret is returned. Refetch session before entering a destination.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Portal-Url-Prefix:
+              $ref: "#/components/headers/PortalUrlPrefix"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecoveryChallengeResult"
         "204":
-          description: Challenge accepted; refetch session before entering a destination.
+          description: TOTP challenge accepted; refetch session before entering a destination.
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -460,7 +471,7 @@ paths:
               $ref: "#/components/schemas/TwoFactorConfirmationInput"
       responses:
         "200":
-          description: Factor confirmed; current enrollment session awaits recovery-code issuance and acknowledgement. First entry remains restricted; an already authorized account remains in account security. Refetch session; no role is implicitly assigned.
+          description: Authenticator code verified; factor remains inactive until recovery-code issuance and activation. First entry remains restricted; an already authorized account remains in account security. Refetch session; no role is implicitly assigned.
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -539,8 +550,8 @@ paths:
   /api/v1/auth/user/two-factor-recovery-codes/acknowledge:
     post:
       operationId: acknowledgeRecoveryCodes
-      summary: Acknowledge recovery-code issuance in the current enrollment session
-      description: Requires confirmed enrollment in this session, issued recovery codes and fresh password confirmation. Clear pending acknowledgement; refetch session to resolve the next authorized state. No role is assigned by acknowledgement.
+      summary: Activate authenticator after acknowledging recovery-code issuance
+      description: Requires verified but inactive enrollment owned by this session, issued recovery codes and fresh proof. Activates the factor, clears pending ownership and resolves the next authorized state. No role is assigned by activation.
       security:
         - sessionCookie: []
       parameters:
@@ -558,6 +569,28 @@ paths:
           $ref: "#/components/responses/CsrfExpired"
         "423":
           $ref: "#/components/responses/PasswordProofRequired"
+  /api/v1/auth/user/two-factor-enrollment:
+    delete:
+      operationId: cancelTotpEnrollment
+      summary: Cancel the current unfinished authenticator enrollment
+      description: Clears only an unactivated draft owned by the current session. Cannot remove an active authenticator.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "204":
+          description: Draft cancelled; refetch the authoritative session state.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access:
     get:
       operationId: getPortalAccess
@@ -1383,6 +1416,19 @@ components:
           type: string
         recovery_code:
           type: string
+    RecoveryChallengeResult:
+      type: object
+      additionalProperties: false
+      required: [remaining, total]
+      properties:
+        remaining:
+          type: integer
+          minimum: 0
+          description: Number of unused codes still accepted by the current set.
+        total:
+          type: integer
+          minimum: 1
+          description: Size of the current recovery-code set when issued (or the stored legacy set at first consumption).
     PasswordConfirmationInput:
       type: object
       additionalProperties: false
@@ -1519,7 +1565,7 @@ components:
     AccountSecurity:
       type: object
       additionalProperties: false
-      required: [totp_enabled, password_enabled, totp_recovery_pending]
+      required: [totp_enabled, password_enabled, totp_recovery_pending, can_disable_totp, totp_disable_requires_passkey_confirmation, recovery_codes_remaining, recovery_codes_total]
       properties:
         totp_enabled:
           type: boolean
@@ -1528,6 +1574,20 @@ components:
         totp_recovery_pending:
           type: boolean
           description: Recovery issuance pending for this current authenticated account enrollment only.
+        can_disable_totp:
+          type: boolean
+          description: Whether enrolled TOTP may be removed under current sign-in policy after fresh proof.
+        totp_disable_requires_passkey_confirmation:
+          type: boolean
+          description: Whether the current session needs remaining passkey proof to resume workspace access after TOTP removal.
+        recovery_codes_remaining:
+          type: [integer, "null"]
+          minimum: 0
+          description: Unused recovery codes for the active factor, or null if unavailable or enrollment is incomplete.
+        recovery_codes_total:
+          type: [integer, "null"]
+          minimum: 1
+          description: Recorded size at issuance; null if the original size is unknown or counts are unavailable.
     AccountSession:
       type: object
       additionalProperties: false

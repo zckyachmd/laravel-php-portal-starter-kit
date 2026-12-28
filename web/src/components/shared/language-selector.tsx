@@ -51,8 +51,8 @@ export function LanguageSelector({
   label?: string
 }) {
   const options = [
-    { locale: 'en' as const, name: 'English', code: 'EN' },
-    { locale: 'id' as const, name: 'Indonesia', code: 'ID' },
+    { locale: 'en' as const, name: 'English' },
+    { locale: 'id' as const, name: 'Indonesia' },
   ]
   const current = options.find((option) => option.locale === value)!
   return (
@@ -90,13 +90,10 @@ export function LanguageSelector({
             <DropdownMenuRadioItem
               key={option.locale}
               value={option.locale}
-              className="gap-2 rounded-md min-h-10 pl-2.5"
+              className="gap-2 rounded-md min-h-11 pl-2.5"
             >
               <LanguageFlag locale={option.locale} />
               <span className="flex-1">{option.name}</span>
-              <span className="text-xs text-muted-foreground">
-                {option.code}
-              </span>
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>

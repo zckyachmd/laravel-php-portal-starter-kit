@@ -1,8 +1,8 @@
 import type { Language } from './auth-language-context'
 import type { ThemeMode } from '@/lib/theme-context'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
-import { ArrowLeft, Layers, Moon, ShieldCheck, Sun } from 'lucide-react'
+import { ArrowLeft, CircleHelp, Layers, Moon, Sun } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { revealAppearance } from '@/lib/appearance-transition'
@@ -23,19 +23,19 @@ export function AuthHeader({
   const { t } = useAuthLanguage()
   const { resolvedTheme, setTheme, label } = useAppearanceLabels()
   return (
-    <header className="flex items-center justify-between gap-3 px-4 py-3 sm:px-7 sm:py-5 min-h-[68px]">
+    <header className="flex items-center justify-between gap-3 px-3 py-2 sm:px-8 min-h-[64px] shrink-0 border-b bg-card">
       <Link
         to="/"
         className="flex min-w-0 flex-1 items-center gap-3 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <span className="portal-brand-mark !size-10 !rounded-xl">
+        <span className="portal-brand-mark !size-9 !rounded-lg">
           <Layers aria-hidden="true" className="size-5" />
         </span>
         <span className="min-w-0">
           <strong className="block truncate text-base font-semibold leading-tight">
             Portal
           </strong>
-          <small className="block truncate text-xs leading-relaxed text-muted-foreground">
+          <small className="hidden min-[360px]:block truncate text-xs leading-relaxed text-muted-foreground">
             {t('Admin workspace', 'Ruang kerja admin')}
           </small>
         </span>
@@ -71,76 +71,159 @@ export function AuthHeader({
   )
 }
 
+export function AuthFooter({ end }: { end?: ReactNode }) {
+  const { t } = useAuthLanguage()
+  const [year] = useState(() => new Date().getFullYear())
+  return (
+    <footer className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-t bg-card px-3 py-2 text-xs text-muted-foreground sm:px-8">
+      <span>© {year} Portal</span>
+      {end ?? (
+        <Button
+          asChild
+          variant="ghost"
+          size="sm"
+          className="min-h-11 min-w-0 px-2"
+        >
+          <Link to="/help" search={{ topic: undefined }}>
+            <CircleHelp aria-hidden="true" />
+            {t('Help', 'Bantuan')}
+          </Link>
+        </Button>
+      )}
+    </footer>
+  )
+}
+
 export function AuthLayout({
   children,
   split = false,
   wide = false,
   exit,
+  intent = 'login',
+  hideHelp = false,
 }: {
   children: ReactNode
   split?: boolean
-  wide?: boolean
+  wide?: boolean | 'recovery'
   exit?: ReactNode
+  intent?: 'login' | 'register'
+  hideHelp?: boolean
 }) {
   const { t } = useAuthLanguage()
   return (
     <div className="min-h-dvh flex flex-col bg-background">
       <AuthHeader exit={exit} />
-      <main className="flex min-w-0 flex-1 items-center justify-center px-3 pb-9 pt-3 sm:px-6 sm:py-10">
-        <Card
-          className={
-            'w-full overflow-hidden rounded-[var(--portal-radius-panel)] border shadow-[var(--portal-shadow-panel)] p-0 gap-0 ' +
-            (split
-              ? 'max-w-[540px] lg:max-w-[980px] xl:max-w-[1056px] grid lg:grid-cols-[minmax(0,1.06fr)_minmax(0,.94fr)]'
-              : wide
-                ? 'max-w-[640px]'
-                : 'max-w-[500px]')
-          }
-        >
-          <section
-            className={
-              'min-w-0 w-full mx-auto space-y-5 p-5 sm:p-8 ' +
-              (split ? 'lg:max-w-[520px] lg:px-10 lg:py-11 xl:px-12' : 'sm:p-9')
-            }
-          >
+      {split ? (
+        <main className="grid min-w-0 flex-1 bg-card lg:grid-cols-[minmax(0,1.08fr)_minmax(0,.92fr)]">
+          <section className="mx-auto flex w-full min-w-0 max-w-[505px] flex-col justify-start gap-6 px-4 pt-14 pb-10 sm:px-8 lg:justify-center lg:py-14">
             {children}
           </section>
-          {split && (
-            <aside className="portal-auth-brand portal-highlight relative hidden min-w-0 flex-col justify-between overflow-hidden rounded-[calc(var(--portal-radius-panel)-6px)] m-1.5 p-9 xl:p-11 lg:flex">
-              <div className="relative z-10 space-y-6 max-w-[34ch]">
-                <span className="inline-flex items-center gap-2 text-xs font-medium tracking-wide opacity-90">
-                  <ShieldCheck className="size-4" aria-hidden="true" />
-                  {t('Secure sign-in', 'Masuk secara aman')}
-                </span>
-                <h2 className="text-[34px] xl:text-[40px] font-semibold leading-[1.12] tracking-[-0.035em] max-w-[13ch]">
-                  {t('Access your workspace', 'Akses ruang kerja Anda')}
-                </h2>
-                <p className="text-sm leading-relaxed opacity-90 max-w-[31ch]">
-                  {t(
-                    'Your account gives you access to the tools and information you are authorized to use.',
-                    'Akun Anda memberikan akses ke fitur dan informasi sesuai izin Anda.',
-                  )}
-                </p>
-              </div>
-              <div className="portal-auth-brand-art" aria-hidden="true">
-                <span />
-                <span />
-                <span />
-              </div>
-              <div className="relative z-10 flex items-center gap-3 text-xs font-medium opacity-85">
-                <span
-                  className="h-px w-7 bg-current opacity-80"
-                  aria-hidden="true"
-                />
-                {t('Internal workspace', 'Ruang kerja internal')}
-              </div>
-            </aside>
-          )}
-        </Card>
-      </main>
-      <footer className="px-4 pb-4 text-center text-xs text-muted-foreground">
-        {t('© Portal · Internal workspace', '© Portal · Ruang kerja internal')}
-      </footer>
+          <aside className="portal-auth-brand portal-highlight relative hidden min-w-0 flex-col justify-between overflow-hidden p-[clamp(2.5rem,5vw,4.5rem)] lg:flex">
+            <span className="text-xs font-semibold uppercase tracking-wide opacity-85">
+              {t('Secure sign-in', 'Masuk secara aman')}
+            </span>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 280 220"
+              fill="none"
+              className="mx-auto my-8 w-full max-w-[340px] shrink-0"
+            >
+              <rect
+                x="42"
+                y="32"
+                width="178"
+                height="130"
+                rx="20"
+                fill="white"
+                fillOpacity=".07"
+                stroke="white"
+                strokeOpacity=".23"
+              />
+              <rect
+                x="64"
+                y="49"
+                width="178"
+                height="130"
+                rx="20"
+                fill="white"
+                fillOpacity=".06"
+                stroke="white"
+                strokeOpacity=".5"
+              />
+              <path
+                d="M88 82h79M88 109h113M88 136h57"
+                stroke="white"
+                strokeOpacity=".72"
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
+              <circle
+                cx="209"
+                cy="141"
+                r="21"
+                fill="white"
+                fillOpacity=".15"
+                stroke="white"
+                strokeOpacity=".73"
+              />
+              <path
+                d="m201 141 6 6 10-13"
+                stroke="white"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <circle cx="43" cy="32" r="3.5" fill="white" fillOpacity=".86" />
+              <circle
+                cx="242"
+                cy="179"
+                r="3.5"
+                fill="white"
+                fillOpacity=".86"
+              />
+            </svg>
+            <div className="space-y-3">
+              <h2 className="max-w-[17ch] text-[clamp(2rem,3vw,3rem)] leading-[1.12] font-semibold tracking-tight">
+                {intent === 'register'
+                  ? t(
+                      'Get access to your workspace',
+                      'Dapatkan akses ruang kerja Anda',
+                    )
+                  : t('Access your workspace', 'Akses ruang kerja Anda')}
+              </h2>
+              <p className="max-w-[39ch] text-[15px] leading-relaxed opacity-90">
+                {intent === 'register'
+                  ? t(
+                      'Verify your email and request access to your organization.',
+                      'Verifikasi email dan ajukan akses ke organisasi Anda.',
+                    )
+                  : t(
+                      'Sign in with your account.',
+                      'Masuk menggunakan akun Anda.',
+                    )}
+              </p>
+            </div>
+          </aside>
+        </main>
+      ) : (
+        <main className="flex min-w-0 flex-1 items-center justify-center px-3 py-8 sm:px-6 sm:py-10">
+          <Card
+            className={
+              'w-full overflow-hidden rounded-[var(--portal-radius-panel)] border p-0 shadow-[var(--portal-shadow-panel)] ' +
+              (wide === 'recovery'
+                ? 'max-w-[920px]'
+                : wide
+                  ? 'max-w-[640px]'
+                  : 'max-w-[500px]')
+            }
+          >
+            <section className="mx-auto w-full min-w-0 space-y-5 p-5 sm:p-8">
+              {children}
+            </section>
+          </Card>
+        </main>
+      )}
+      <AuthFooter end={hideHelp ? <span /> : undefined} />
     </div>
   )
 }
@@ -174,7 +257,7 @@ export function BackAction({
   return (
     <Button
       type="button"
-      className="-ml-2 min-w-0 justify-start px-2"
+      className="-ml-2 min-h-11 min-w-0 justify-start px-2"
       variant="ghost"
       size="sm"
       disabled={disabled}

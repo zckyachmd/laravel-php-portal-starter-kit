@@ -10,6 +10,7 @@ import {
   permitsSessionPath,
   ownsAuthFlowPath,
   validateResetSearch,
+  validateHelpSearch,
   validNewPassword,
   validUsername,
 } from '../src/features/auth/api/session-state.ts'
@@ -184,4 +185,29 @@ test('username syntax accepts normalized aliases; invalid lengths, whitespace an
     'a'.repeat(33),
   ])
     assert.equal(validUsername(name), false)
+})
+
+test('help and guide respect actual authentication phase and only allow known topic keys', () => {
+  for (const state of Object.keys(
+    sessionRoutes,
+  ) as (keyof typeof sessionRoutes)[]) {
+    assert.equal(permitsSessionPath(state, '/help'), state !== 'authenticated')
+    assert.equal(permitsSessionPath(state, '/guide'), state === 'authenticated')
+    assert.equal(
+      permitsSessionPath(state, '/account/profile'),
+      state === 'authenticated',
+    )
+  }
+  assert.equal(ownsAuthFlowPath('/help'), true)
+  assert.equal(ownsAuthFlowPath('/guide'), true)
+  assert.deepEqual(
+    validateHelpSearch({ topic: 'email', returnTo: 'https://example.com' }),
+    { topic: 'email' },
+  )
+  assert.deepEqual(validateHelpSearch({ topic: 'https://example.com' }), {
+    topic: undefined,
+  })
+  assert.deepEqual(validateHelpSearch({ topic: ['email', 'access'] }), {
+    topic: undefined,
+  })
 })

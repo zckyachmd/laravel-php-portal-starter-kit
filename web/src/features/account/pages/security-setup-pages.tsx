@@ -55,13 +55,27 @@ export function AuthenticatorSetupPage() {
   const ctx = useSecurityContext()
   return (
     <AccountLayout
+      hideSectionHeading
       title={t('Authenticator setup', 'Pengaturan autentikator')}
       description={t(
         'Manage time-based verification codes for your signed-in account.',
         'Kelola kode verifikasi berbasis waktu untuk akun Anda.',
       )}
     >
-      <BackToSecurity />
+      <div className="space-y-2">
+        <BackToSecurity />
+        <div>
+          <h2 className="text-xl sm:text-2xl font-semibold tracking-tight">
+            {t('Set up authenticator', 'Siapkan autentikator')}
+          </h2>
+          <p className="text-sm text-muted-foreground mt-1">
+            {t(
+              'Add time-based verification to your account.',
+              'Tambahkan verifikasi berbasis waktu untuk akun Anda.',
+            )}
+          </p>
+        </div>
+      </div>
       {!ctx.security.data || ctx.security.isError ? (
         <AccountPending
           error={ctx.security.error}

@@ -4,21 +4,17 @@ use App\Http\Controllers\Api\V1\AccountSecurityController;
 use App\Http\Controllers\Api\V1\AuthSessionController;
 use App\Http\Controllers\Api\V1\PasskeyController;
 use App\Http\Controllers\Api\V1\PasswordRecoveryController;
+use App\Http\Controllers\Api\V1\TotpEnrollmentController;
 use App\Http\Middleware\PortalAuthBoundary;
 use App\Http\Middleware\RequirePasskeyCeremony;
 use App\Http\Middleware\RequirePortalAccess;
 use Illuminate\Support\Facades\Route;
 use Laravel\Fortify\Http\Controllers\AuthenticatedSessionController;
 use Laravel\Fortify\Http\Controllers\ConfirmablePasswordController;
-use Laravel\Fortify\Http\Controllers\ConfirmedTwoFactorAuthenticationController;
 use Laravel\Fortify\Http\Controllers\EmailVerificationNotificationController;
 use Laravel\Fortify\Http\Controllers\NewPasswordController;
-use Laravel\Fortify\Http\Controllers\RecoveryCodeController;
 use Laravel\Fortify\Http\Controllers\RegisteredUserController;
 use Laravel\Fortify\Http\Controllers\TwoFactorAuthenticatedSessionController;
-use Laravel\Fortify\Http\Controllers\TwoFactorAuthenticationController;
-use Laravel\Fortify\Http\Controllers\TwoFactorQrCodeController;
-use Laravel\Fortify\Http\Controllers\TwoFactorSecretKeyController;
 use Laravel\Fortify\Http\Controllers\VerifyEmailController;
 
 // These versioned JSON endpoints intentionally use the browser session + CSRF
@@ -49,15 +45,16 @@ Route::prefix('auth')->group(function (): void {
         Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout')->block(10, 10);
         Route::post('/email/verification-notification', [EmailVerificationNotificationController::class, 'store'])->middleware('throttle:6,1')->name('verification.send');
         Route::post('/user/confirm-password', [ConfirmablePasswordController::class, 'store'])->middleware([PortalAuthBoundary::class.':password', 'throttle:6,1']);
+        Route::delete('/user/two-factor-enrollment', [TotpEnrollmentController::class, 'cancel'])->middleware('throttle:portal-enrollment-cancel')->block(10, 10);
         Route::middleware('password.confirm')->group(function (): void {
             Route::delete('/user/two-factor-authentication', [AccountSecurityController::class, 'disableTotp'])->middleware([RequirePortalAccess::class, 'throttle:6,1'])->block(10, 10);
             Route::post('/user/two-factor-recovery-codes', [AccountSecurityController::class, 'regenerateRecoveryCodes'])->middleware([RequirePortalAccess::class, 'throttle:6,1'])->block(10, 10);
-            Route::post('/user/two-factor-authentication', [TwoFactorAuthenticationController::class, 'store'])->middleware(PortalAuthBoundary::class.':enable');
-            Route::get('/user/two-factor-qr-code', [TwoFactorQrCodeController::class, 'show'])->middleware(PortalAuthBoundary::class.':secret');
-            Route::get('/user/two-factor-secret-key', [TwoFactorSecretKeyController::class, 'show'])->middleware(PortalAuthBoundary::class.':secret');
-            Route::post('/user/confirmed-two-factor-authentication', [ConfirmedTwoFactorAuthenticationController::class, 'store'])->middleware(['throttle:6,1', PortalAuthBoundary::class.':confirm'])->block(10, 10);
-            Route::get('/user/two-factor-recovery-codes', [RecoveryCodeController::class, 'index'])->middleware(PortalAuthBoundary::class.':recovery');
-            Route::post('/user/two-factor-recovery-codes/acknowledge', [AuthSessionController::class, 'acknowledgeRecovery'])->middleware(PortalAuthBoundary::class.':acknowledge');
+            Route::post('/user/two-factor-authentication', [TotpEnrollmentController::class, 'enable'])->block(10, 10);
+            Route::get('/user/two-factor-qr-code', [TotpEnrollmentController::class, 'qr'])->block(10, 10);
+            Route::get('/user/two-factor-secret-key', [TotpEnrollmentController::class, 'secret'])->block(10, 10);
+            Route::post('/user/confirmed-two-factor-authentication', [TotpEnrollmentController::class, 'verify'])->middleware('throttle:6,1')->block(10, 10);
+            Route::get('/user/two-factor-recovery-codes', [TotpEnrollmentController::class, 'recovery'])->block(10, 10);
+            Route::post('/user/two-factor-recovery-codes/acknowledge', [TotpEnrollmentController::class, 'activate'])->block(10, 10);
         });
     });
     Route::get('/email/verify/{id}/{hash}', VerifyEmailController::class)->middleware([PortalAuthBoundary::class.':verify', 'auth:web', 'signed:relative', 'throttle:6,1'])->name('verification.verify');

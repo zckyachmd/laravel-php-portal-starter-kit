@@ -64,6 +64,10 @@ test('account response decoders reject invalid identity and preference data', ()
       totp_enabled: 1,
       password_enabled: true,
       totp_recovery_pending: false,
+      can_disable_totp: false,
+      totp_disable_requires_passkey_confirmation: false,
+      recovery_codes_remaining: null,
+      recovery_codes_total: null,
     }),
   )
 })
@@ -132,8 +136,20 @@ test('account security recovery marker is authoritative', () => {
       totp_enabled: true,
       password_enabled: true,
       totp_recovery_pending: true,
+      can_disable_totp: false,
+      totp_disable_requires_passkey_confirmation: false,
+      recovery_codes_remaining: null,
+      recovery_codes_total: null,
     }),
-    { totp_enabled: true, password_enabled: true, totp_recovery_pending: true },
+    {
+      totp_enabled: true,
+      password_enabled: true,
+      totp_recovery_pending: true,
+      can_disable_totp: false,
+      totp_disable_requires_passkey_confirmation: false,
+      recovery_codes_remaining: null,
+      recovery_codes_total: null,
+    },
   )
   assert.throws(() =>
     decodeSecurity({ totp_enabled: true, password_enabled: true }),
@@ -220,5 +236,75 @@ test('pending email resend/cancel are exact separate CSRF-protected operations',
   assert.equal(
     new Headers(calls[3]?.[1]?.headers).get('X-XSRF-TOKEN'),
     'synthetic',
+  )
+})
+
+test('disabling TOTP uses the authoritative account capability without guessing from passkey availability', () => {
+  const security = {
+    totp_enabled: true,
+    password_enabled: true,
+    totp_recovery_pending: false,
+    can_disable_totp: true,
+    totp_disable_requires_passkey_confirmation: false,
+    recovery_codes_remaining: null,
+    recovery_codes_total: null,
+  }
+  assert.equal(decodeSecurity(security).can_disable_totp, true)
+  assert.equal(
+    decodeSecurity({ ...security, can_disable_totp: false }).can_disable_totp,
+    false,
+  )
+  assert.throws(() =>
+    decodeSecurity({ ...security, totp_recovery_pending: true }),
+  )
+  assert.throws(() => decodeSecurity({ ...security, totp_enabled: false }))
+})
+
+test('TOTP removal challenge is authoritative and cannot be shown when removal is unavailable', () => {
+  const security = {
+    totp_enabled: true,
+    password_enabled: true,
+    totp_recovery_pending: false,
+    can_disable_totp: true,
+    totp_disable_requires_passkey_confirmation: true,
+    recovery_codes_remaining: null,
+    recovery_codes_total: null,
+  }
+  assert.equal(
+    decodeSecurity(security).totp_disable_requires_passkey_confirmation,
+    true,
+  )
+  assert.throws(() => decodeSecurity({ ...security, can_disable_totp: false }))
+})
+
+test('recovery summary accepts exact unused counts and unknown legacy size, rejects impossible or pending counts', () => {
+  const security = {
+    totp_enabled: true,
+    password_enabled: true,
+    totp_recovery_pending: false,
+    can_disable_totp: false,
+    totp_disable_requires_passkey_confirmation: false,
+    recovery_codes_remaining: 8,
+    recovery_codes_total: 8,
+  }
+  assert.equal(decodeSecurity(security).recovery_codes_remaining, 8)
+  assert.equal(
+    decodeSecurity({ ...security, recovery_codes_remaining: 0 })
+      .recovery_codes_total,
+    8,
+  )
+  assert.equal(
+    decodeSecurity({ ...security, recovery_codes_total: null })
+      .recovery_codes_total,
+    null,
+  )
+  assert.throws(() =>
+    decodeSecurity({ ...security, recovery_codes_remaining: 9 }),
+  )
+  assert.throws(() =>
+    decodeSecurity({ ...security, totp_recovery_pending: true }),
+  )
+  assert.throws(() =>
+    decodeSecurity({ ...security, recovery_codes_remaining: null }),
   )
 })

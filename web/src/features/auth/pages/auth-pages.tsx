@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearch } from '@tanstack/react-router'
-import { ArrowRight, KeyRound } from 'lucide-react'
+import { KeyRound } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -8,11 +8,16 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { ChallengeInput } from '@/components/shared/challenge-input'
 import { AuthHeading, AuthLayout, BackAction } from '../components/auth-layout'
 import { useAuthLanguage } from '../components/auth-language-context'
-import { AuthError, WorkingButton } from '../components/auth-action'
+import { AuthOperationFeedback, WorkingButton } from '../components/auth-action'
+import { ApiHttpError } from '@/services/api/client'
+import { notifyPortal } from '@/components/shared/notify-portal'
+import { useRecoveryReceipt } from '../components/recovery-receipt'
 import { useAuthAction } from '../components/auth-action-state'
+import { useRejectedFormFocus } from '../components/use-rejected-form-focus'
 import {
   cancelChallenge,
   challenge,
+  getSession,
   login,
   resendVerification,
 } from '../api/auth-client'
@@ -27,9 +32,17 @@ export function LoginPage() {
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const action = useAuthAction()
+  const formRef = useRejectedFormFocus(action.error)
   const passkey = useAuthAction()
   const refresh = useSessionRefresh()
   const options = useAuthOptions()
+  const credentialError =
+    action.error instanceof ApiHttpError && action.error.status === 422
+      ? t(
+          'The email, username or password is incorrect.',
+          'Email, nama pengguna, atau kata sandi salah.',
+        )
+      : undefined
   function submit(event: FormEvent) {
     event.preventDefault()
     void action.run(async () => {
@@ -43,17 +56,19 @@ export function LoginPage() {
       <AuthHeading
         title={t('Sign in to Portal', 'Masuk ke Portal')}
         description={t(
-          'Use your work account to continue.',
-          'Gunakan akun kerja Anda untuk melanjutkan.',
+          options.data?.passkeys_enabled
+            ? 'Use your organization credentials or an enrolled passkey to continue.'
+            : 'Use your account credentials to continue.',
+          options.data?.passkeys_enabled
+            ? 'Gunakan kredensial organisasi atau passkey yang sudah terdaftar.'
+            : 'Gunakan kredensial akun Anda untuk melanjutkan.',
         )}
       />
-      <form className="space-y-5" onSubmit={submit}>
-        <AuthError
+      <form ref={formRef} className="space-y-4" onSubmit={submit}>
+        <AuthOperationFeedback
           error={action.error}
-          invalid={t(
-            'The email, username or password is incorrect.',
-            'Email, nama pengguna, atau kata sandi salah.',
-          )}
+          operationId="auth.login"
+          fieldHandled={!!credentialError}
         />
         <div className="space-y-2">
           <Label htmlFor="login-identifier">
@@ -66,16 +81,23 @@ export function LoginPage() {
             autoCapitalize="none"
             spellCheck={false}
             autoComplete="username"
-            placeholder="name@company.example / username"
+            placeholder={t('Email or username', 'Email atau nama pengguna')}
             value={identifier}
-            onChange={(e) => setIdentifier(e.target.value)}
+            onChange={(e) => {
+              setIdentifier(e.target.value)
+              action.clear()
+            }}
             required
             disabled={action.busy || passkey.busy}
           />
         </div>
         <PasswordField
           value={password}
-          onChange={setPassword}
+          onChange={(value) => {
+            setPassword(value)
+            action.clear()
+          }}
+          error={credentialError}
           disabled={action.busy || passkey.busy}
           label={t('Password', 'Kata sandi')}
           labelAction={
@@ -90,14 +112,19 @@ export function LoginPage() {
         <WorkingButton
           type="submit"
           busy={action.busy}
-          className="w-full"
+          className="w-full min-h-11"
           disabled={!identifier.trim() || !password || passkey.busy}
         >
           {t('Sign in', 'Masuk')}
         </WorkingButton>
       </form>
       {!options.isError && options.data?.passkeys_enabled && (
-        <div className="border-t pt-4 space-y-3">
+        <div className="space-y-4">
+          <div className="flex items-center gap-3 text-xs text-muted-foreground">
+            <span className="h-px flex-1 bg-border" />
+            {t('OR', 'ATAU')}
+            <span className="h-px flex-1 bg-border" />
+          </div>
           <PasskeyErrorNotice error={passkey.error} />
           {passkey.busy && (
             <PasskeyVisual pending>
@@ -135,24 +162,15 @@ export function LoginPage() {
         </div>
       )}
       {!options.isError && options.data?.registration_enabled && (
-        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-sm">
-          {!options.isError && options.data?.registration_enabled && (
-            <Link
-              to="/register"
-              className="font-medium text-primary underline-offset-4 hover:underline"
-            >
-              {t('Create an account', 'Buat akun')}
-            </Link>
-          )}
-        </div>
-      )}
-      {import.meta.env.DEV && (
-        <div className="border-t pt-4">
-          <Button asChild variant="ghost" className="w-full">
-            <Link to="/preview">
-              {t('Open component preview', 'Buka preview komponen')}{' '}
-              <ArrowRight aria-hidden="true" />
-            </Link>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm text-muted-foreground">
+          <span>{t('Need an account?', 'Belum punya akun?')}</span>
+          <Button
+            variant="ghost"
+            size="sm"
+            asChild
+            className="min-h-11 min-w-0 px-2 text-foreground"
+          >
+            <Link to="/register">{t('Register', 'Daftar')}</Link>
           </Button>
         </div>
       )}
@@ -165,14 +183,34 @@ export function ChallengePage() {
   const [mode, setMode] = useState<'totp' | 'recovery'>('totp')
   const [value, setValue] = useState('')
   const action = useAuthAction()
+  const formRef = useRejectedFormFocus(action.error)
   const refresh = useSessionRefresh()
   const isTotp = mode === 'totp'
+  const showReceipt = useRecoveryReceipt()
+  const fieldError =
+    action.error instanceof ApiHttpError && action.error.status === 422
+      ? isTotp
+        ? t(
+            'The verification code is incorrect or expired.',
+            'Kode verifikasi salah atau kedaluwarsa.',
+          )
+        : t(
+            'This recovery code is invalid or has already been used.',
+            'Kode pemulihan tidak valid atau telah digunakan.',
+          )
+      : undefined
   function submit(event: FormEvent) {
     event.preventDefault()
     void action.run(async () => {
-      await challenge(isTotp ? { code: value } : { recovery_code: value })
+      const receipt = await challenge(
+        isTotp ? { code: value } : { recovery_code: value },
+      )
       setValue('')
-      await refresh()
+      if (receipt) {
+        const nextSession = await getSession()
+        if (!nextSession.user) throw new Error('Recovery sign-in not confirmed')
+        showReceipt({ ...receipt, userId: nextSession.user.id })
+      } else await refresh()
     })
   }
   return (
@@ -207,20 +245,11 @@ export function ChallengePage() {
               )
         }
       />
-      <form onSubmit={submit} className="space-y-5">
-        <AuthError
+      <form ref={formRef} onSubmit={submit} className="space-y-5">
+        <AuthOperationFeedback
           error={action.error}
-          invalid={
-            isTotp
-              ? t(
-                  'The verification code is incorrect or expired.',
-                  'Kode verifikasi salah atau kedaluwarsa.',
-                )
-              : t(
-                  'This recovery code is invalid or has already been used.',
-                  'Kode pemulihan tidak valid atau telah digunakan.',
-                )
-          }
+          operationId="auth.challenge"
+          fieldHandled={!!fieldError}
         />
         <ChallengeInput
           key={mode}
@@ -238,8 +267,13 @@ export function ChallengePage() {
               : undefined
           }
           format={isTotp ? { length: 6, alphabet: 'digits' } : undefined}
+          segmentedWidth="full"
           value={value}
-          onChange={setValue}
+          onChange={(value) => {
+            setValue(value)
+            action.clear()
+          }}
+          error={fieldError}
           disabled={action.busy}
           showLabel={t('Show recovery code', 'Tampilkan kode pemulihan')}
           hideLabel={t('Hide recovery code', 'Sembunyikan kode pemulihan')}
@@ -280,7 +314,29 @@ export function VerificationPage() {
   const { t } = useAuthLanguage()
   const action = useAuthAction()
   const refresh = useSessionRefresh()
-  const [sent, setSent] = useState(false)
+  const [resendUntil, setResendUntil] = useState(0)
+  const [remaining, setRemaining] = useState(0)
+  useEffect(() => {
+    if (!resendUntil) return
+    const tick = () => {
+      const next = Math.max(0, Math.ceil((resendUntil - Date.now()) / 1000))
+      setRemaining(next)
+      if (!next) setResendUntil(0)
+    }
+    tick()
+    const timer = window.setInterval(tick, 1000)
+    return () => window.clearInterval(timer)
+  }, [resendUntil])
+  const limited =
+    action.error instanceof ApiHttpError &&
+    action.error.status === 429 &&
+    !!action.error.retryAfterSeconds
+  const countdown =
+    Math.floor(remaining / 60)
+      .toString()
+      .padStart(2, '0') +
+    ':' +
+    (remaining % 60).toString().padStart(2, '0')
   return (
     <AuthLayout>
       <AuthHeading
@@ -308,34 +364,58 @@ export function VerificationPage() {
           </AlertDescription>
         </Alert>
       )}
-      <AuthError error={action.error} />
-      {sent && (
-        <Alert role="status">
-          <AlertDescription>
-            {t(
-              'Verification request accepted. Check your inbox, including spam.',
-              'Permintaan verifikasi diterima. Periksa kotak masuk, termasuk spam.',
-            )}
-          </AlertDescription>
-        </Alert>
-      )}
-      <div className="space-y-3">
+      <AuthOperationFeedback
+        error={action.error}
+        operationId="auth.verify-email"
+        fieldHandled={limited}
+      />
+      <div className="flex flex-wrap gap-3">
         <WorkingButton
-          className="w-full"
+          className="min-h-11 flex-[1_1_190px]"
           busy={action.busy}
+          disabled={remaining > 0}
           onClick={() =>
-            void action.run(async () => {
-              setSent(false)
-              await resendVerification()
-              setSent(true)
-            })
+            void action.run(
+              async () => {
+                const accepted = await resendVerification()
+                if (!accepted) {
+                  await refresh()
+                  return
+                }
+                notifyPortal({
+                  operationId: 'auth.verify-email.resend',
+                  title: t(
+                    'Verification request accepted',
+                    'Permintaan verifikasi diterima',
+                  ),
+                  description: t(
+                    'Check your inbox, including spam.',
+                    'Periksa kotak masuk, termasuk spam.',
+                  ),
+                  variant: 'success',
+                  dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
+                })
+              },
+              (error) => {
+                if (
+                  error instanceof ApiHttpError &&
+                  error.status === 429 &&
+                  error.retryAfterSeconds
+                ) {
+                  setRemaining(error.retryAfterSeconds)
+                  setResendUntil(Date.now() + error.retryAfterSeconds * 1000)
+                }
+              },
+            )
           }
         >
-          {t('Resend verification email', 'Kirim ulang email verifikasi')}
+          {remaining > 0
+            ? t('Resend available in', 'Kirim ulang dalam') + ' ' + countdown
+            : t('Resend link', 'Kirim ulang tautan')}
         </WorkingButton>
         <Button
           variant="outline"
-          className="w-full"
+          className="min-h-11 flex-[1_1_190px]"
           disabled={action.busy}
           onClick={() =>
             void action.run(async () => {
@@ -346,14 +426,16 @@ export function VerificationPage() {
           {t('I’ve verified, refresh', 'Sudah diverifikasi, perbarui')}
         </Button>
       </div>
-      <div className="border-t pt-3 flex flex-col gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
         <p className="text-sm text-muted-foreground">
-          {t(
-            'Wrong email address? Sign out and use another account.',
-            'Alamat email salah? Keluar dan gunakan akun lain.',
-          )}
+          {t('Wrong email address?', 'Alamat email salah?')}
         </p>
-        <SignOutButton />
+        <SignOutButton
+          label={t(
+            'Sign out and use another account',
+            'Keluar dan gunakan akun lain',
+          )}
+        />
       </div>
     </AuthLayout>
   )

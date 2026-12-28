@@ -11,7 +11,6 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
@@ -33,10 +32,12 @@ final class AccountSecurityController
             abort_unless($this->portal->hasConfirmedFactor($locked), 409, 'No confirmed authenticator is enrolled.');
             abort_if($request->session()->has('portal.recovery_pending'), 409, 'Complete current recovery-code setup first.');
             $generate($locked);
+            $locked->recordRecoveryCodeSet();
 
             return $locked->recoveryCodes();
         });
         $request->session()->forget('auth.password_confirmed_at');
+        $request->session()->regenerate(true);
 
         return response()->json($codes);
     }
@@ -44,30 +45,28 @@ final class AccountSecurityController
     public function disableTotp(Request $request, DisableTwoFactorAuthentication $disable, PasskeyCeremony $ceremony): Response
     {
         $user = $this->requireUser();
-        $retain = DB::transaction(function () use ($request, $user, $disable, $ceremony): bool {
+        DB::transaction(function () use ($request, $user, $disable, $ceremony): void {
             $locked = $this->lockAuthorizedUser($request, $user);
             abort_unless($this->portal->hasConfirmedFactor($locked), 409, 'No confirmed authenticator is enrolled.');
             abort_if($request->session()->has('portal.recovery_pending'), 409, 'Complete current recovery-code setup first.');
-            abort_unless(config('portal.passkeys_enabled') === true && $locked->hasPasskeysEnabled(), 409, 'Keep at least one eligible authentication factor.');
-            $ceremony->configure();
-            $retain = $this->portal->validPasskeyProof($request, $locked);
-            $this->sessions->revoke($locked, $retain ? $request->session()->getId() : null);
+            abort_unless($this->portal->canDisableTotp($locked), 409, 'Keep at least one eligible authentication factor.');
+            if ($locked->hasPasskeysEnabled()) {
+                $ceremony->configure();
+            }
+            $this->sessions->revoke($locked, $request->session()->getId());
             $disable($locked);
+            $locked->forceFill(['two_factor_recovery_code_total' => null])->save();
             // Invalidate stale in-flight sessions as well as rows already in storage.
             $locked->increment('auth_security_version');
             $user->refresh();
-
-            return $retain;
         });
-        if (! $retain) {
-            Auth::guard('web')->logout();
-            $request->session()->invalidate();
-            $request->session()->regenerateToken();
-        } else {
-            $request->session()->regenerate(true);
-            $this->portal->recordCredentialProof($request, $user);
-            $request->session()->forget(['portal.factor_proof', 'auth.password_confirmed_at', 'portal.passkey_ceremony', 'passkey.verification_options', 'passkey.registration_options']);
-        }
+        // Rotate the current, freshly proved session instead of treating an
+        // intentional self-service change like a stale or compromised session.
+        // PortalSession still requires a passkey if that remaining factor is
+        // enrolled but has not been proved on this device.
+        $request->session()->regenerate(true);
+        $this->portal->recordCredentialProof($request, $user);
+        $request->session()->forget(['portal.factor_proof', 'auth.password_confirmed_at', 'portal.passkey_ceremony', 'passkey.verification_options', 'passkey.registration_options']);
 
         return response()->noContent();
     }

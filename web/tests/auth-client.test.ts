@@ -10,6 +10,8 @@ import {
   getSession,
   getRecoveryCodes,
   acknowledgeRecoveryCodes,
+  cancelTotpEnrollment,
+  resendVerification,
 } from '../src/features/auth/api/auth-client.ts'
 import { ApiHttpError } from '../src/services/api/client.ts'
 
@@ -209,4 +211,78 @@ test('username login uses the same identifier payload and retains field errors f
     identifier: 'sample-user',
     password: 'synthetic-password',
   })
+})
+
+test('recovery challenge uses authoritative remaining count; TOTP remains no-content', async (t) => {
+  mockDocument(t)
+  let response = Response.json({ remaining: 7, total: 8 })
+  t.mock.method(globalThis, 'fetch', async (path: string) =>
+    path.endsWith('csrf-cookie')
+      ? new Response(null, { status: 204 })
+      : response,
+  )
+  assert.deepEqual(await challenge({ recovery_code: 'fixture-only' }), {
+    remaining: 7,
+    total: 8,
+  })
+  response = Response.json({ remaining: 0, total: 8 })
+  assert.deepEqual(await challenge({ recovery_code: 'fixture-only' }), {
+    remaining: 0,
+    total: 8,
+  })
+  response = Response.json({ remaining: 9, total: 8 })
+  await assert.rejects(challenge({ recovery_code: 'fixture-only' }))
+  response = Response.json({ remaining: 1.5, total: 8 })
+  await assert.rejects(challenge({ recovery_code: 'fixture-only' }))
+  response = new Response(null, { status: 204 })
+  await assert.rejects(challenge({ recovery_code: 'fixture-only' }))
+  assert.equal(await challenge({ code: '000000' }), null)
+})
+
+test('verification resend returns accepted vs already-verified, and preserves server Retry-After', async (t) => {
+  mockDocument(t)
+  let response = new Response(null, { status: 202 })
+  t.mock.method(globalThis, 'fetch', async (path: string) =>
+    path.endsWith('csrf-cookie')
+      ? new Response(null, { status: 204 })
+      : response,
+  )
+  assert.equal(await resendVerification(), true)
+  response = new Response(null, { status: 204 })
+  assert.equal(await resendVerification(), false)
+  response = new Response(null, {
+    status: 429,
+    headers: { 'Retry-After': '45' },
+  })
+  await assert.rejects(
+    resendVerification(),
+    (error: unknown) =>
+      error instanceof ApiHttpError &&
+      error.status === 429 &&
+      error.retryAfterSeconds === 45,
+  )
+})
+
+test('cancel enrollment uses its own CSRF-protected endpoint without factor or recovery secret payload', async (t) => {
+  mockDocument(t)
+  const calls: Array<[string, RequestInit | undefined]> = []
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (path: string, options?: RequestInit) => {
+      calls.push([path, options])
+      return new Response(null, { status: 204 })
+    },
+  )
+  await cancelTotpEnrollment()
+  assert.deepEqual(
+    calls.map(([path]) => path),
+    ['/sanctum/csrf-cookie', '/api/v1/auth/user/two-factor-enrollment'],
+  )
+  assert.equal(calls[1]?.[1]?.method, 'DELETE')
+  assert.equal(calls[1]?.[1]?.body, undefined)
+  assert.equal(
+    new Headers(calls[1]?.[1]?.headers).get('X-XSRF-TOKEN'),
+    'signed+token=',
+  )
 })

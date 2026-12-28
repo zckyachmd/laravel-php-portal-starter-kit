@@ -10,4 +10,20 @@ export interface AccountSecurity {
   password_enabled: boolean;
   /** Recovery issuance pending for this current authenticated account enrollment only. */
   totp_recovery_pending: boolean;
+  /** Whether enrolled TOTP may be removed under current sign-in policy after fresh proof. */
+  can_disable_totp: boolean;
+  /** Whether the current session needs remaining passkey proof to resume workspace access after TOTP removal. */
+  totp_disable_requires_passkey_confirmation: boolean;
+  /**
+     * Unused recovery codes for the active factor, or null if unavailable or enrollment is incomplete.
+     * @minimum 0
+     * @nullable
+     */
+  recovery_codes_remaining: number | null;
+  /**
+     * Recorded size at issuance; null if the original size is unknown or counts are unavailable.
+     * @minimum 1
+     * @nullable
+     */
+  recovery_codes_total: number | null;
 }

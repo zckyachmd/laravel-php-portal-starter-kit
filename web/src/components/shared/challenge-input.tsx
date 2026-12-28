@@ -3,6 +3,12 @@ import { Eye, EyeOff } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import {
+  InputOTP,
+  InputOTPGroup,
+  InputOTPSlot,
+  InputOTPSeparator,
+} from '@/components/ui/input-otp'
 import { cn } from '@/lib/utils'
 import {
   normalizeFixedChallenge,
@@ -17,6 +23,7 @@ export function SecretInput({
 }: Omit<ComponentProps<typeof Input>, 'type'> & {
   showLabel?: string
   hideLabel?: string
+  segmentedWidth?: 'compact' | 'full'
 }) {
   const [visible, setVisible] = useState(false)
   return (
@@ -51,6 +58,7 @@ export function ChallengeInput({
   disabled,
   showLabel,
   hideLabel,
+  segmentedWidth = 'compact',
 }: {
   label: string
   description?: string
@@ -61,9 +69,9 @@ export function ChallengeInput({
   disabled?: boolean
   showLabel?: string
   hideLabel?: string
+  segmentedWidth?: 'compact' | 'full'
 }) {
   const id = useId()
-  const [focused, setFocused] = useState(false)
   const segmented =
     format &&
     Number.isInteger(format.length) &&
@@ -78,52 +86,44 @@ export function ChallengeInput({
         </p>
       )}
       {segmented ? (
-        <div
-          className="relative w-full"
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+        <InputOTP
+          id={id}
+          maxLength={format.length}
+          value={value}
+          onChange={(next) => onChange(normalizeFixedChallenge(next, format))}
+          pasteTransformer={(next) => normalizeFixedChallenge(next, format)}
+          inputMode={format.alphabet === 'digits' ? 'numeric' : 'text'}
+          autoComplete="one-time-code"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          aria-invalid={!!error}
+          aria-describedby={
+            [description ? id + '-description' : '', error ? id + '-error' : '']
+              .filter(Boolean)
+              .join(' ') || undefined
+          }
+          disabled={disabled}
+          containerClassName={cn(
+            'w-full gap-2',
+            segmentedWidth === 'compact' && 'max-w-[19rem]',
+          )}
         >
-          <div
-            className="grid gap-1 sm:gap-2"
-            aria-hidden="true"
-            style={{
-              gridTemplateColumns:
-                'repeat(' + format.length + ', minmax(0, 1fr))',
-            }}
-          >
-            {Array.from({ length: format.length }, (_, index) => (
-              <div
-                key={index}
-                className={cn(
-                  'flex h-12 sm:h-14 min-w-0 items-center justify-center rounded-lg border bg-card font-mono text-lg font-semibold',
-                  error ? 'border-destructive' : 'border-input',
-                  focused &&
-                    index === Math.min(value.length, format.length - 1) &&
-                    'ring-2 ring-ring',
-                )}
-              >
-                {value[index] ?? ''}
-              </div>
-            ))}
-          </div>
-          <input
-            id={id}
-            className="absolute inset-0 w-full cursor-text opacity-0"
-            value={value}
-            onChange={(event) =>
-              onChange(normalizeFixedChallenge(event.target.value, format))
-            }
-            inputMode={format.alphabet === 'digits' ? 'numeric' : 'text'}
-            autoComplete="one-time-code"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            aria-invalid={!!error}
-            aria-describedby={description ? id + '-description' : undefined}
-            aria-errormessage={error ? id + '-error' : undefined}
-            disabled={disabled}
-          />
-        </div>
+          {(format.length === 6
+            ? [
+                [0, 1, 2],
+                [3, 4, 5],
+              ]
+            : [Array.from({ length: format.length }, (_, index) => index)]
+          ).map((indices, group) => (
+            <OTPGroup
+              key={group}
+              indices={indices}
+              separator={group > 0}
+              error={!!error}
+            />
+          ))}
+        </InputOTP>
       ) : (
         <SecretInput
           showLabel={showLabel}
@@ -147,5 +147,42 @@ export function ChallengeInput({
         </p>
       )}
     </div>
+  )
+}
+
+function OTPGroup({
+  indices,
+  separator,
+  error,
+}: {
+  indices: number[]
+  separator: boolean
+  error: boolean
+}) {
+  return (
+    <>
+      {separator && (
+        <InputOTPSeparator
+          aria-hidden="true"
+          className="shrink-0 text-muted-foreground [&_svg]:size-3"
+        />
+      )}
+      <InputOTPGroup
+        aria-hidden="true"
+        className="grid flex-1 min-w-0 gap-1.5"
+        style={{
+          gridTemplateColumns: 'repeat(' + indices.length + ', minmax(0, 1fr))',
+        }}
+      >
+        {indices.map((index) => (
+          <InputOTPSlot
+            key={index}
+            index={index}
+            aria-invalid={error}
+            className="aspect-square h-auto sm:h-auto max-w-full rounded-md bg-card font-mono text-base sm:text-lg"
+          />
+        ))}
+      </InputOTPGroup>
+    </>
   )
 }

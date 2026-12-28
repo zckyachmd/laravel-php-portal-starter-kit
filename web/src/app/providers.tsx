@@ -14,6 +14,7 @@ export function AppProviders() {
         <Toaster
           position="bottom-right"
           visibleToasts={3}
+          duration={6000}
           closeButton
           offset={16}
           mobileOffset={16}

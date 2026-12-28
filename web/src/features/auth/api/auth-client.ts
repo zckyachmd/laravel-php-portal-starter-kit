@@ -3,6 +3,7 @@ import { decodeSession, isRecord } from './session-state.ts'
 
 import type { LoginInput } from '@/services/api/generated/loginInput'
 import type { LoginResult } from '@/services/api/generated/loginResult'
+import type { RecoveryChallengeResult } from '@/services/api/generated/recoveryChallengeResult'
 import type { TwoFactorChallengeInput } from '@/services/api/generated/twoFactorChallengeInput'
 import type { PasswordConfirmationInput } from '@/services/api/generated/passwordConfirmationInput'
 import type { TwoFactorConfirmationInput } from '@/services/api/generated/twoFactorConfirmationInput'
@@ -53,7 +54,28 @@ export async function challenge(
   body: { code: string } | { recovery_code: string },
 ) {
   const input: TwoFactorChallengeInput = body
-  await mutate('/two-factor-challenge', { ...input }, [204])
+  const response = await mutate(
+    '/two-factor-challenge',
+    { ...input },
+    'recovery_code' in body ? [200] : [204],
+  )
+  if (response.status === 204) return null
+  const data = await readJson(response)
+  if (
+    !isRecord(data) ||
+    typeof data.remaining !== 'number' ||
+    !Number.isSafeInteger(data.remaining) ||
+    typeof data.total !== 'number' ||
+    !Number.isSafeInteger(data.total) ||
+    data.total < 1 ||
+    data.remaining < 0 ||
+    data.remaining > data.total
+  )
+    throw new ApiResponseError('Invalid recovery challenge receipt')
+  return {
+    remaining: data.remaining,
+    total: data.total,
+  } satisfies RecoveryChallengeResult
 }
 export async function cancelChallenge() {
   await mutate('/cancel-challenge', undefined, [204])
@@ -62,7 +84,10 @@ export async function logout() {
   await mutate('/logout', undefined, [204])
 }
 export async function resendVerification() {
-  await mutate('/email/verification-notification', undefined, [202, 204])
+  return (
+    (await mutate('/email/verification-notification', undefined, [202, 204]))
+      .status === 202
+  )
 }
 export async function confirmPassword(password: string) {
   const input: PasswordConfirmationInput = { password }
@@ -124,6 +149,15 @@ export function getRecoveryCodes(signal?: AbortSignal) {
     },
     signal,
     'no-store',
+  )
+}
+
+export async function cancelTotpEnrollment() {
+  await sessionMutation(
+    '/api/v1/auth/user/two-factor-enrollment',
+    'DELETE',
+    undefined,
+    [204],
   )
 }
 

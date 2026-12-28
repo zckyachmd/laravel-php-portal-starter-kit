@@ -9,6 +9,8 @@ export interface PortalToastOptions {
   variant?: ToastVariant
   duration?: number | null
   onOpen?: () => void
+  operationId?: string
+  dismissLabel?: string
 }
 const icons = {
   success: CheckCircle2,
@@ -21,8 +23,9 @@ export function TimedToast({
   title,
   description,
   variant = 'plain',
-  duration = 4000,
+  duration = 6000,
   onOpen,
+  dismissLabel = 'Dismiss notification',
 }: { id: string | number } & PortalToastOptions) {
   const root = useRef<HTMLDivElement>(null)
   const bar = useRef<HTMLDivElement>(null)
@@ -31,18 +34,32 @@ export function TimedToast({
     let remain = duration
     let last = performance.now()
     let frame = 0
+    let touchHeld = false
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const element = root.current
+    const touchStart = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') touchHeld = true
+    }
+    const touchEnd = () => {
+      touchHeld = false
+    }
+    element?.addEventListener('pointerdown', touchStart)
+    window.addEventListener('pointerup', touchEnd)
+    window.addEventListener('pointercancel', touchEnd)
     const reset = () => {
       last = performance.now()
+      touchHeld = false
     }
     const tick = (now: number) => {
       const host = root.current?.closest('[data-sonner-toaster]')
       const paused =
         document.hidden ||
+        touchHeld ||
         !!host?.matches(':hover') ||
         !!host?.contains(document.activeElement)
       if (!paused) remain = Math.max(0, remain - (now - last))
       last = now
-      if (bar.current)
+      if (bar.current && !reducedMotion.matches)
         bar.current.style.transform = 'scaleX(' + remain / duration + ')'
       if (remain <= 0) {
         toast.dismiss(id)
@@ -55,6 +72,9 @@ export function TimedToast({
     return () => {
       cancelAnimationFrame(frame)
       document.removeEventListener('visibilitychange', reset)
+      element?.removeEventListener('pointerdown', touchStart)
+      window.removeEventListener('pointerup', touchEnd)
+      window.removeEventListener('pointercancel', touchEnd)
     }
   }, [duration, id])
   const Icon = variant === 'plain' ? null : icons[variant]
@@ -90,7 +110,7 @@ export function TimedToast({
       {onOpen ? (
         <button
           type="button"
-          className="portal-toast-content text-left"
+          className="portal-toast-content text-left [@media(hover:none)]:!pr-12"
           onClick={() => {
             toast.dismiss(id)
             onOpen()
@@ -100,22 +120,25 @@ export function TimedToast({
         </button>
       ) : (
         <div
-          className="portal-toast-content"
+          className="portal-toast-content [@media(hover:none)]:!pr-12"
           role={variant === 'error' ? 'alert' : 'status'}
         >
           {contents}
         </div>
       )}
       <button
-        className="portal-toast-close"
+        className="portal-toast-close [@media(hover:none)]:!size-11 [@media(hover:none)]:!right-0 [@media(hover:none)]:!top-0"
         type="button"
-        aria-label="Dismiss notification"
+        aria-label={dismissLabel}
         onClick={() => toast.dismiss(id)}
       >
         <X size={12} aria-hidden="true" />
       </button>
       {duration !== null && duration > 0 && (
-        <div className="portal-toast-timer" aria-hidden="true">
+        <div
+          className="portal-toast-timer motion-reduce:hidden"
+          aria-hidden="true"
+        >
           <div ref={bar} />
         </div>
       )}

@@ -28,15 +28,21 @@ it('rotates recovery codes only after fresh proof, with old codes invalid and la
     $user = securityFixture();
     $login = ['identifier' => $user->email, 'password' => 'original-password-test'];
     $this->postJson('/api/v1/auth/login', $login)->assertExactJson(['two_factor' => true]);
-    $this->postJson('/api/v1/auth/two-factor-challenge', ['recovery_code' => 'original-code-a'])->assertNoContent();
-    $this->getJson('/api/v1/account/security')->assertExactJson(['totp_enabled' => true, 'totp_recovery_pending' => false, 'password_enabled' => true]);
+    $this->postJson('/api/v1/auth/two-factor-challenge', ['recovery_code' => 'original-code-a'])->assertOk()->assertExactJson(['remaining' => 1, 'total' => 2]);
+    $this->getJson('/api/v1/account/security')->assertExactJson(['totp_enabled' => true, 'totp_recovery_pending' => false, 'password_enabled' => true, 'can_disable_totp' => false, 'totp_disable_requires_passkey_confirmation' => false, 'recovery_codes_remaining' => 1, 'recovery_codes_total' => 2]);
     $this->postJson('/api/v1/auth/user/two-factor-recovery-codes')->assertStatus(423);
     $this->postJson('/api/v1/auth/user/confirm-password', ['password' => $login['password']])->assertCreated();
     $this->getJson('/api/v1/auth/user/two-factor-recovery-codes')->assertForbidden();
+    $beforeSession = session()->getId();
+    $beforeToken = session()->token();
     $codes = $this->postJson('/api/v1/auth/user/two-factor-recovery-codes')->assertOk()->assertJsonCount(8)
         ->assertHeader('Cache-Control', 'no-store, private')->json();
     expect($codes)->not->toContain('original-code-b');
+    expect(session()->getId())->not->toBe($beforeSession);
+    expect(session()->token())->not->toBe($beforeToken);
+    $this->getJson('/api/v1/access')->assertOk();
     expect($user->fresh()->recoveryCodes())->toBe($codes);
+    $this->getJson('/api/v1/account/security')->assertJsonPath('recovery_codes_remaining', 8)->assertJsonPath('recovery_codes_total', 8);
     $this->postJson('/api/v1/auth/user/two-factor-recovery-codes')->assertStatus(423);
     $this->postJson('/api/v1/auth/user/confirm-password', ['password' => $login['password']])->assertCreated();
     $this->deleteJson('/api/v1/auth/user/two-factor-authentication')->assertStatus(409);
@@ -44,7 +50,8 @@ it('rotates recovery codes only after fresh proof, with old codes invalid and la
     $this->postJson('/api/v1/auth/logout')->assertNoContent();
     $this->postJson('/api/v1/auth/login', $login)->assertOk();
     $this->postJson('/api/v1/auth/two-factor-challenge', ['recovery_code' => 'original-code-b'])->assertUnprocessable();
-    $this->postJson('/api/v1/auth/two-factor-challenge', ['recovery_code' => $codes[0]])->assertNoContent();
+    $this->postJson('/api/v1/auth/two-factor-challenge', ['recovery_code' => $codes[0]])->assertOk()->assertExactJson(['remaining' => 7, 'total' => 8]);
+    $this->getJson('/api/v1/account/security')->assertJsonPath('recovery_codes_remaining', 7)->assertJsonPath('recovery_codes_total', 8);
     $this->getJson('/api/v1/access')->assertOk();
 });
 
@@ -60,11 +67,15 @@ it('changes the current password, revokes other sessions and reset tokens, prese
         ]);
     }
     $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'original-password-test'])->assertOk();
-    $this->postJson('/api/v1/auth/two-factor-challenge', ['recovery_code' => 'original-code-a'])->assertNoContent();
+    $this->postJson('/api/v1/auth/two-factor-challenge', ['recovery_code' => 'original-code-a'])->assertOk()->assertExactJson(['remaining' => 1, 'total' => 2]);
     $new = ['current_password' => 'original-password-test', 'password' => 'replacement-password-test', 'password_confirmation' => 'replacement-password-test'];
     $this->patchJson('/api/v1/account/password', [...$new, 'current_password' => 'incorrect'])->assertUnprocessable()->assertJsonValidationErrors('current_password');
     $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'original-password-test'])->assertCreated();
+    $beforeSession = session()->getId();
+    $beforeToken = session()->token();
     $this->patchJson('/api/v1/account/password', $new)->assertNoContent()->assertHeader('Cache-Control', 'no-store, private');
+    expect(session()->getId())->not->toBe($beforeSession);
+    expect(session()->token())->not->toBe($beforeToken);
     expect(Hash::check('replacement-password-test', $user->fresh()->getAuthPassword()))->toBeTrue();
     expect($user->fresh()->two_factor_confirmed_at)->not->toBeNull();
     $this->assertDatabaseMissing('sessions', ['id' => 'other-browser']);
@@ -79,4 +90,67 @@ it('changes the current password, revokes other sessions and reset tokens, prese
     $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'original-password-test'])->assertUnprocessable();
     $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'replacement-password-test'])->assertExactJson(['two_factor' => true]);
     $this->getJson('/api/v1/access')->assertUnauthorized();
+});
+
+it('allows optional TOTP removal while retaining the current rotated session and revoking old sessions', function (): void {
+    config(['portal.mfa_required' => false, 'portal.passkeys_enabled' => false]);
+    $user = securityFixture();
+    $login = ['identifier' => $user->email, 'password' => 'original-password-test'];
+    DB::table('sessions')->insert([
+        'id' => 'optional-totp-other-browser',
+        'user_id' => $user->getKey(),
+        'payload' => base64_encode('{}'),
+        'last_activity' => now()->timestamp,
+    ]);
+    $this->postJson('/api/v1/auth/login', $login)->assertExactJson(['two_factor' => true]);
+    $this->postJson('/api/v1/auth/two-factor-challenge', ['recovery_code' => 'original-code-a'])->assertOk();
+    $this->getJson('/api/v1/account/security')->assertJsonPath('can_disable_totp', true)->assertJsonPath('totp_disable_requires_passkey_confirmation', false);
+    $this->deleteJson('/api/v1/auth/user/two-factor-authentication')->assertStatus(423);
+    $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'incorrect'])->assertUnprocessable();
+    $this->deleteJson('/api/v1/auth/user/two-factor-authentication')->assertStatus(423);
+    $this->postJson('/api/v1/auth/user/confirm-password', ['password' => $login['password']])->assertCreated();
+    $beforeSession = session()->getId();
+    $beforeToken = session()->token();
+    $oldProof = app(PortalSession::class)->credentialFingerprint($user->fresh());
+    $this->deleteJson('/api/v1/auth/user/two-factor-authentication')->assertNoContent();
+    expect(session()->getId())->not->toBe($beforeSession);
+    expect(session()->token())->not->toBe($beforeToken);
+    expect(session()->has('portal.factor_proof'))->toBeFalse();
+    expect(session()->has('auth.password_confirmed_at'))->toBeFalse();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'authenticated');
+    $this->getJson('/api/v1/access')->assertOk();
+    $this->assertDatabaseMissing('sessions', ['id' => 'optional-totp-other-browser']);
+    expect($user->fresh()->two_factor_secret)->toBeNull()
+        ->and($user->fresh()->two_factor_recovery_codes)->toBeNull()
+        ->and($user->fresh()->auth_security_version)->toBe(1);
+    $this->getJson('/api/v1/account/security')->assertJsonPath('can_disable_totp', false)->assertJsonPath('recovery_codes_remaining', null)->assertJsonPath('recovery_codes_total', null);
+    $this->withSession(['portal.credential_proof' => $oldProof])->actingAs($user->fresh(), 'web');
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'guest');
+    $this->postJson('/api/v1/auth/two-factor-challenge', ['recovery_code' => 'original-code-b'])->assertUnauthorized();
+    $this->postJson('/api/v1/auth/login', $login)->assertExactJson(['two_factor' => false]);
+    $this->getJson('/api/v1/access')->assertOk();
+});
+
+it('does not remove the last authenticator when MFA is required or no password sign-in remains', function (): void {
+    config(['portal.mfa_required' => true, 'portal.passkeys_enabled' => false]);
+    $user = securityFixture();
+    expect(app(PortalSession::class)->canDisableTotp($user))->toBeFalse();
+    config(['portal.mfa_required' => false]);
+    DB::table('users')->where('id', $user->getKey())->update(['password' => '']);
+    expect(app(PortalSession::class)->canDisableTotp($user->fresh()))->toBeFalse();
+});
+
+it('shows unused code counts without guessing a legacy total or exposing code values', function (): void {
+    $user = securityFixture();
+    $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'original-password-test'])->assertOk();
+    $otp = app(Google2FA::class)->getCurrentOtp(decrypt($user->two_factor_secret));
+    $this->postJson('/api/v1/auth/two-factor-challenge', ['code' => $otp])->assertNoContent();
+    $this->getJson('/api/v1/account/security')->assertJsonPath('recovery_codes_remaining', 2)
+        ->assertJsonPath('recovery_codes_total', null)->assertDontSee('original-code-a');
+    $user->forceFill(['two_factor_recovery_codes' => encrypt('[]'), 'two_factor_recovery_code_total' => 2])->save();
+    $this->getJson('/api/v1/account/security')->assertJsonPath('recovery_codes_remaining', 0)
+        ->assertJsonPath('recovery_codes_total', 2);
+    $user->forceFill(['two_factor_recovery_codes' => 'legacy-unreadable-ciphertext'])->save();
+    $this->getJson('/api/v1/account/security')->assertJsonPath('recovery_codes_remaining', null)
+        ->assertJsonPath('recovery_codes_total', null);
 });

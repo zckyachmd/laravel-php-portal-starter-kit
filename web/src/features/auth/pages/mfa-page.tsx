@@ -2,19 +2,27 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Copy, KeyRound } from 'lucide-react'
 import { ChallengeInput } from '@/components/shared/challenge-input'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ApiHttpError } from '@/services/api/client'
 import { AuthHeading, AuthLayout, BackAction } from '../components/auth-layout'
 import { useAuthLanguage } from '../components/auth-language-context'
-import { AuthError, WorkingButton } from '../components/auth-action'
+import {
+  AuthError,
+  AuthOperationFeedback,
+  WorkingButton,
+} from '../components/auth-action'
+import { notifyPortal } from '@/components/shared/notify-portal'
+import { RecoveryCodeStorage } from '@/components/shared/recovery-code-storage'
+import { TotpEnrollmentCancelDialog } from '@/components/shared/totp-enrollment-cancel-dialog'
+import { canAcknowledgeRecoveryCodes } from '@/components/shared/recovery-code-storage-state'
+import { AuthenticatorApps } from '@/components/shared/authenticator-apps'
 import { useAuthAction } from '../components/auth-action-state'
 import { PasswordField } from '../components/password-field'
 import { SignOutButton } from '../components/sign-out-button'
 import {
   acknowledgeRecoveryCodes,
+  cancelTotpEnrollment,
   confirmPassword,
   confirmTotp,
   enableTotp,
@@ -48,6 +56,10 @@ function PasswordProof({
   description: string
 }) {
   const { t } = useAuthLanguage()
+  const passwordError =
+    error instanceof ApiHttpError && error.status === 422
+      ? t('Your password is incorrect.', 'Kata sandi Anda salah.')
+      : undefined
   const [password, setPassword] = useState('')
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -60,14 +72,16 @@ function PasswordProof({
         title={t('Confirm your password', 'Konfirmasi kata sandi')}
         description={description}
       />
-      <AuthError
+      <AuthOperationFeedback
         error={error}
-        invalid={t('Your password is incorrect.', 'Kata sandi Anda salah.')}
+        operationId="auth.password-confirm"
+        fieldHandled={!!passwordError}
       />
       <PasswordField
         value={password}
         onChange={setPassword}
         disabled={busy}
+        error={passwordError}
         label={t('Current password', 'Kata sandi saat ini')}
       />
       <WorkingButton
@@ -83,7 +97,7 @@ function PasswordProof({
 }
 
 export function MfaEnrollmentPage() {
-  const { t } = useAuthLanguage()
+  const { t, language } = useAuthLanguage()
   const action = useAuthAction()
   const copy = useAuthAction()
   const passkey = useAuthAction()
@@ -97,8 +111,25 @@ export function MfaEnrollmentPage() {
     browserPasskeysAvailable()
   const refresh = useSessionRefresh()
   const [setup, setSetup] = useState<{ qr: string; key: string } | null>(null)
+  const [cancelOpen, setCancelOpen] = useState(false)
+  const cancellation = useAuthAction()
+  function cancelSetup() {
+    void cancellation.run(async () => {
+      await cancelTotpEnrollment()
+      setCancelOpen(false)
+      reset()
+      await refresh()
+    })
+  }
   const [code, setCode] = useState('')
   const [copied, setCopied] = useState(false)
+  const codeError =
+    setup && action.error instanceof ApiHttpError && action.error.status === 422
+      ? t(
+          'The verification code is invalid or expired.',
+          'Kode verifikasi tidak valid atau kedaluwarsa.',
+        )
+      : undefined
   function reset() {
     setSetup(null)
     setCode('')
@@ -216,7 +247,13 @@ export function MfaEnrollmentPage() {
         />
       ) : (
         <>
-          <BackAction disabled={action.busy} onClick={reset}>
+          <BackAction
+            disabled={action.busy || cancellation.busy}
+            onClick={() => {
+              cancellation.clear()
+              setCancelOpen(true)
+            }}
+          >
             {t(
               'Back to password confirmation',
               'Kembali ke konfirmasi kata sandi',
@@ -259,28 +296,42 @@ export function MfaEnrollmentPage() {
                   void copy.run(async () => {
                     await copyText(setup.key)
                     setCopied(true)
+                    notifyPortal({
+                      operationId: 'auth.copy-setup-key',
+                      title: t('Setup key copied', 'Kunci pengaturan disalin'),
+                      variant: 'success',
+                      dismissLabel: t(
+                        'Dismiss notification',
+                        'Tutup notifikasi',
+                      ),
+                    })
                   })
                 }
               >
                 <Copy aria-hidden="true" />
                 {copied ? t('Copied', 'Disalin') : t('Copy key', 'Salin kunci')}
               </Button>
-              <AuthError error={copy.error} />
+              <AuthOperationFeedback
+                error={copy.error}
+                operationId="auth.copy-setup-key"
+              />
             </div>
           </div>
           <form onSubmit={verify} className="space-y-4">
-            <AuthError
+            <AuthOperationFeedback
               error={action.error}
-              invalid={t(
-                'The verification code is invalid or expired.',
-                'Kode verifikasi tidak valid atau kedaluwarsa.',
-              )}
+              operationId="auth.enable-totp"
+              fieldHandled={!!codeError}
             />
             <ChallengeInput
               label={t('Verification code', 'Kode verifikasi')}
               format={{ length: 6, alphabet: 'digits' }}
               value={code}
-              onChange={setCode}
+              onChange={(value) => {
+                setCode(value)
+                action.clear()
+              }}
+              error={codeError}
               disabled={action.busy}
             />
             <WorkingButton
@@ -289,9 +340,10 @@ export function MfaEnrollmentPage() {
               busy={action.busy}
               disabled={code.length !== 6}
             >
-              {t('Verify and enable', 'Verifikasi dan aktifkan')}
+              {t('Verify code', 'Verifikasi kode')}
             </WorkingButton>
           </form>
+          <AuthenticatorApps language={language} compact />
         </>
       )}
       {method === 'totp' && !setup && passkeysEligible && (
@@ -311,6 +363,14 @@ export function MfaEnrollmentPage() {
       <div className="border-t pt-3">
         <SignOutButton />
       </div>
+      <TotpEnrollmentCancelDialog
+        open={cancelOpen}
+        onOpenChange={setCancelOpen}
+        onCancel={cancelSetup}
+        busy={cancellation.busy}
+        failed={!!cancellation.error}
+        t={t}
+      />
     </AuthLayout>
   )
 }
@@ -318,12 +378,23 @@ export function MfaEnrollmentPage() {
 export function RecoveryCodesPage() {
   const { t } = useAuthLanguage()
   const action = useAuthAction()
-  const copy = useAuthAction()
   const refresh = useSessionRefresh()
   const [codes, setCodes] = useState<string[] | null>(null)
   const [saved, setSaved] = useState(false)
-  const [copied, setCopied] = useState(false)
+  const [exported, setExported] = useState(false)
   const [checkingProof, setCheckingProof] = useState(true)
+  const [cancelOpen, setCancelOpen] = useState(false)
+  const cancellation = useAuthAction()
+  function cancelSetup() {
+    void cancellation.run(async () => {
+      await cancelTotpEnrollment()
+      setCancelOpen(false)
+      setCodes(null)
+      setSaved(false)
+      setExported(false)
+      await refresh()
+    })
+  }
   useEffect(() => {
     const abort = new AbortController()
     void getRecoveryCodes(abort.signal)
@@ -345,36 +416,32 @@ export function RecoveryCodesPage() {
       setCodes(await getRecoveryCodes())
     })
   }
+  const recoveryReady = canAcknowledgeRecoveryCodes(
+    codes?.length ?? 0,
+    exported,
+    saved,
+  )
   function finish() {
+    if (!recoveryReady) return
     void action.run(
       async () => {
         await acknowledgeRecoveryCodes()
         setCodes(null)
         setSaved(false)
+        setExported(false)
         await refresh()
       },
       (error) => {
         if (error instanceof ApiHttpError && error.status === 423) {
           setCodes(null)
           setSaved(false)
+          setExported(false)
         }
       },
     )
   }
-  function download() {
-    if (!codes) return
-    const blob = new Blob([codes.join('\n') + '\n'], {
-      type: 'text/plain;charset=utf-8',
-    })
-    const objectUrl = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = objectUrl
-    anchor.download = 'portal-recovery-codes.txt'
-    anchor.click()
-    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
-  }
   return (
-    <AuthLayout wide={!!codes}>
+    <AuthLayout wide={codes ? 'recovery' : false}>
       {checkingProof ? (
         <div
           role="status"
@@ -394,8 +461,8 @@ export function RecoveryCodesPage() {
           error={action.error}
           onSubmit={unlock}
           description={t(
-            'Your authenticator is enabled. Confirm your password to securely reveal and save the recovery codes.',
-            'Autentikator telah diaktifkan. Konfirmasi kata sandi untuk melihat dan menyimpan kode pemulihan dengan aman.',
+            'Your authenticator is connected. Confirm your password to reveal and save your recovery codes and finish setup.',
+            'Autentikator Anda terhubung. Konfirmasi kata sandi untuk melihat dan menyimpan kode pemulihan serta menyelesaikan pengaturan.',
           )}
         />
       ) : (
@@ -407,75 +474,66 @@ export function RecoveryCodesPage() {
               'Simpan kode ini di tempat yang aman. Setiap kode dapat digunakan sekali jika Anda kehilangan akses ke aplikasi autentikator.',
             )}
           />
-          <ul
-            className="grid grid-cols-1 gap-2 sm:grid-cols-2 rounded-xl border bg-muted/40 p-3"
-            aria-label={t('Recovery codes', 'Kode pemulihan')}
-          >
-            {codes.map((code, index) => (
-              <li
-                key={index}
-                className="break-all rounded-md border bg-card p-2 text-center font-mono text-sm select-all"
-              >
-                {code}
-              </li>
-            ))}
-          </ul>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <Button
-              variant="outline"
-              type="button"
-              onClick={() =>
-                void copy.run(async () => {
-                  await copyText(codes.join('\n'))
-                  setCopied(true)
-                })
-              }
-              disabled={copy.busy}
-            >
-              <Copy aria-hidden="true" />
-              {copied ? t('Copied', 'Disalin') : t('Copy codes', 'Salin kode')}
-            </Button>
-            <Button variant="outline" type="button" onClick={download}>
-              {t('Download codes', 'Unduh kode')}
-            </Button>
-          </div>
-          <AuthError error={copy.error} />
-          <Alert>
-            <AlertDescription>
-              {t(
-                'Never share these codes. Store them outside this device if possible.',
-                'Jangan bagikan kode ini. Jika memungkinkan, simpan di luar perangkat ini.',
-              )}
-            </AlertDescription>
-          </Alert>
-          <div className="flex items-center gap-3 min-h-11">
-            <Checkbox
-              id="recovery-saved"
-              checked={saved}
-              onCheckedChange={(value) => setSaved(value === true)}
-            />
-            <Label htmlFor="recovery-saved" className="leading-relaxed">
-              {t(
-                'I have saved my recovery codes securely.',
-                'Saya telah menyimpan kode pemulihan dengan aman.',
-              )}
-            </Label>
-          </div>
+          <RecoveryCodeStorage
+            codes={codes}
+            exported={exported}
+            saved={saved}
+            onExported={() => setExported(true)}
+            onSavedChange={setSaved}
+            t={t}
+            disabled={action.busy}
+          />
           <AuthError error={action.error} />
-          <WorkingButton
-            type="button"
-            className="w-full"
-            disabled={!saved}
-            busy={action.busy}
-            onClick={finish}
-          >
-            {t('Continue to workspace', 'Lanjutkan ke ruang kerja')}
-          </WorkingButton>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full sm:w-auto min-h-11"
+              disabled={action.busy || cancellation.busy}
+              onClick={() => {
+                cancellation.clear()
+                setCancelOpen(true)
+              }}
+            >
+              {t('Cancel setup', 'Batalkan pengaturan')}
+            </Button>
+            <WorkingButton
+              type="button"
+              className="w-full sm:w-auto min-h-11"
+              disabled={!recoveryReady || cancellation.busy}
+              busy={action.busy}
+              onClick={finish}
+            >
+              {t('Activate', 'Aktifkan')}
+            </WorkingButton>
+          </div>
         </>
+      )}
+      {!checkingProof && !codes && (
+        <Button
+          type="button"
+          variant="outline"
+          className="w-full min-h-11"
+          disabled={action.busy || cancellation.busy}
+          onClick={() => {
+            cancellation.clear()
+            setCancelOpen(true)
+          }}
+        >
+          {t('Cancel setup', 'Batalkan pengaturan')}
+        </Button>
       )}
       <div className="border-t pt-3">
         <SignOutButton />
       </div>
+      <TotpEnrollmentCancelDialog
+        open={cancelOpen}
+        onOpenChange={setCancelOpen}
+        onCancel={cancelSetup}
+        busy={cancellation.busy}
+        failed={!!cancellation.error}
+        t={t}
+      />
     </AuthLayout>
   )
 }
