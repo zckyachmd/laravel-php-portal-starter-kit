@@ -335,20 +335,17 @@ export function PasskeySettings({
           {passkeyFactorRequired && (
             <div className="mb-3 space-y-2 rounded-lg border bg-muted/30 p-3">
               <p className="text-sm font-medium">
-                {t(
-                  'Previous passkey factor requirement',
-                  'Persyaratan faktor passkey sebelumnya',
-                )}
+                {t('Choose how to sign in', 'Pilih cara masuk')}
               </p>
               <p className="text-sm text-muted-foreground">
                 {canConvertPasskeyPurpose
                   ? t(
-                      'Your earlier enrollment requires a passkey. Review this requirement to use your password or passkey instead.',
-                      'Pendaftaran sebelumnya mewajibkan passkey. Tinjau persyaratan ini untuk menggunakan kata sandi atau passkey.',
+                      'Verify your passkey once to use your password or passkey when MFA is not required.',
+                      'Verifikasi passkey sekali untuk menggunakan kata sandi atau passkey saat MFA tidak diwajibkan.',
                     )
                   : t(
-                      'Your current security requirements must be kept. A passkey remains required where applicable.',
-                      'Persyaratan keamanan saat ini harus dipertahankan. Passkey tetap diwajibkan jika berlaku.',
+                      'Your current security requirements still apply.',
+                      'Persyaratan keamanan saat ini tetap berlaku.',
                     )}
               </p>
               {canConvertPasskeyPurpose && browser && (
@@ -360,7 +357,10 @@ export function PasskeySettings({
                     setPurposeOpen(true)
                   }}
                 >
-                  {t('Review sign-in requirement', 'Tinjau persyaratan masuk')}
+                  {t(
+                    'Use password or passkey',
+                    'Gunakan kata sandi atau passkey',
+                  )}
                 </Button>
               )}
             </div>
@@ -441,8 +441,8 @@ export function PasskeySettings({
             </DialogTitle>
             <DialogDescription>
               {t(
-                'Keep your registered passkeys. You will be able to use either method when no additional authentication is required. Other signed-in devices will be signed out.',
-                'Passkey terdaftar tetap disimpan. Anda dapat menggunakan salah satu metode bila autentikasi tambahan tidak diwajibkan. Perangkat lain yang sedang masuk akan dikeluarkan.',
+                'Verify once to use either method when MFA is not required. Your passkeys stay registered. Other devices will be signed out.',
+                'Verifikasi sekali untuk menggunakan salah satu metode saat MFA tidak diwajibkan. Passkey tetap terdaftar. Perangkat lain akan dikeluarkan.',
               )}
             </DialogDescription>
           </DialogHeader>
