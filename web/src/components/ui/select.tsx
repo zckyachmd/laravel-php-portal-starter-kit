@@ -118,7 +118,7 @@ function SelectItem({
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        "relative flex min-h-9 w-full cursor-default items-center gap-2 rounded-md py-1.5 pr-8 pl-2.5 text-sm leading-5 whitespace-normal outline-none select-none max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11 data-[state=checked]:bg-accent data-[state=checked]:font-medium data-[state=checked]:text-accent-foreground data-highlighted:bg-muted data-highlighted:ring-1 data-highlighted:ring-inset data-highlighted:ring-ring/45 data-[state=checked]:data-highlighted:bg-accent data-disabled:pointer-events-none data-disabled:opacity-45 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:min-w-0 *:[span]:last:break-words",
+        "relative flex min-h-9 w-full cursor-default items-center gap-2 rounded-md py-1.5 pr-8 pl-2.5 text-sm leading-5 whitespace-nowrap outline-none select-none max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11 data-[state=checked]:bg-accent data-[state=checked]:font-medium data-[state=checked]:text-accent-foreground data-highlighted:bg-muted data-highlighted:ring-1 data-highlighted:ring-inset data-highlighted:ring-ring/45 data-[state=checked]:data-highlighted:bg-accent data-disabled:pointer-events-none data-disabled:opacity-45 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}
@@ -128,7 +128,12 @@ function SelectItem({
           <CheckIcon className="pointer-events-none" />
         </SelectPrimitive.ItemIndicator>
       </span>
-      <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+      <SelectPrimitive.ItemText
+        data-slot="select-item-text"
+        title={typeof children === 'string' ? children : undefined}
+      >
+        {children}
+      </SelectPrimitive.ItemText>
     </SelectPrimitive.Item>
   )
 }

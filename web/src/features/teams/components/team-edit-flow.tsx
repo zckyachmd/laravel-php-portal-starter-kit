@@ -6,7 +6,10 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { useAuthLanguage } from '@/features/auth'
 import { AccessActionDialog } from '@/features/access-management/components/access-action-dialog'
-import { AccessSelect } from '@/features/access-management/components/access-presentation'
+import {
+  SearchableOptionSelect,
+  type SelectOption,
+} from '@/components/shared/option-select'
 import { useDebouncedSearch } from '@/features/access-management/api/use-access-list'
 import { AccessProofDialog } from '@/features/access-management/components/access-proof-dialog'
 import {
@@ -34,10 +37,11 @@ export function TeamEditFlow({
       team?.access_requests_open ?? false,
     ),
     [search, setSearch] = useState(''),
-    [user, setUser] = useState(''),
+    [admin, setAdmin] = useState<SelectOption>(),
     [proof, setProof] = useState(false),
     [error, setError] = useState<unknown>(null)
   const debounced = useDebouncedSearch(search)
+  const searchPending = search !== debounced
   const candidate = useQuery({
     queryKey: ['team-admin', accountId, 'create-candidates', debounced],
     queryFn: ({ signal }) =>
@@ -47,14 +51,16 @@ export function TeamEditFlow({
     staleTime: 0,
   })
   const title = team ? t('Edit team', 'Edit tim') : t('Create team', 'Buat tim')
+  const settled = candidate.isSuccess && !candidate.isFetching && !searchPending
+  const currentAdmin = candidate.data?.items.find(
+    (item) => item.id === admin?.value,
+  )
+  // The retained choice was selected from an eligible server result. A later
+  // search page may not contain it; creation still rechecks exact eligibility.
   const valid =
     name.trim().length > 0 &&
     (!!team ||
-      (!candidate.isError &&
-        search === debounced &&
-        candidate.data?.items.some(
-          (item) => item.id === user && item.workspace_eligible,
-        )))
+      (!!admin && settled && currentAdmin?.workspace_eligible !== false))
   if (proof)
     return (
       <AccessProofDialog
@@ -76,7 +82,7 @@ export function TeamEditFlow({
                 name: name.trim(),
                 description: description.trim(),
                 access_requests_open: requestsOpen,
-                initial_admin_user_id: user,
+                initial_admin_user_id: admin?.value ?? '',
               })
           await onSaved(saved)
         }}
@@ -130,6 +136,65 @@ export function TeamEditFlow({
           rows={3}
         />
       </div>
+      {!team && (
+        <SearchableOptionSelect
+          label={t('Initial team admin', 'Admin tim pertama')}
+          value={admin?.value ?? ''}
+          options={
+            settled
+              ? candidate.data.items
+                  .filter((item) => item.workspace_eligible)
+                  .map((item) => ({
+                    value: item.id,
+                    label: item.name + ' · @' + item.username,
+                  }))
+              : []
+          }
+          allowClear
+          responsiveSheet
+          remoteSearch={{
+            selectedOption: admin,
+            onQueryChange: setSearch,
+            pending:
+              searchPending || candidate.isPending || candidate.isFetching,
+            loadingLabel: t('Searching accounts…', 'Mencari akun…'),
+          }}
+          messages={{
+            select: t(
+              'Select an eligible account',
+              'Pilih akun yang memenuhi syarat',
+            ),
+            search: t('Search name or username…', 'Cari nama atau username…'),
+            clear: t('Clear', 'Hapus'),
+            clearSearch: t('Clear search', 'Hapus pencarian'),
+            current: t('Current selection', 'Pilihan saat ini'),
+            empty: t(
+              'No matching eligible accounts.',
+              'Tidak ada akun yang memenuhi syarat.',
+            ),
+            count: (count) =>
+              t(
+                count + (count === 1 ? ' account' : ' accounts'),
+                count + ' akun',
+              ),
+            close: t('Close', 'Tutup'),
+            expand: t('Expand options', 'Perluas pilihan'),
+            collapse: t('Collapse options', 'Ciutkan pilihan'),
+          }}
+          onChange={(id) => {
+            if (!id) return setAdmin(undefined)
+            if (!settled) return
+            const item = candidate.data.items.find(
+              (account) => account.id === id && account.workspace_eligible,
+            )
+            if (item)
+              setAdmin({
+                value: item.id,
+                label: item.name + ' · @' + item.username,
+              })
+          }}
+        />
+      )}
       <div className="flex items-start justify-between gap-4 rounded-lg border p-3">
         <div className="min-w-0 space-y-1">
           <Label htmlFor="open-team-requests">
@@ -148,49 +213,6 @@ export function TeamEditFlow({
           onCheckedChange={setRequestsOpen}
         />
       </div>
-      {!team && (
-        <div className="space-y-2">
-          <Label htmlFor="initial-admin-search">
-            {t('Find the initial team admin', 'Cari admin tim pertama')}
-          </Label>
-          <Input
-            id="initial-admin-search"
-            className="min-h-11"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value)
-              setUser('')
-            }}
-            placeholder={t(
-              'Search name or username',
-              'Cari nama atau username',
-            )}
-          />
-          <AccessSelect
-            id="initial-admin"
-            label={t('Initial team admin', 'Admin tim pertama')}
-            value={user}
-            onChange={setUser}
-            choices={(candidate.data?.items ?? [])
-              .filter((item) => item.workspace_eligible)
-              .map((item) => ({
-                id: item.id,
-                label: item.name + ' · @' + item.username,
-              }))}
-            disabled={
-              candidate.isPending || candidate.isError || search !== debounced
-            }
-          />
-          {candidate.data && candidate.data.total > candidate.data.per_page && (
-            <p className="text-xs text-muted-foreground">
-              {t(
-                'Narrow your search to find the account.',
-                'Persempit pencarian untuk menemukan akun.',
-              )}
-            </p>
-          )}
-        </div>
-      )}
     </AccessActionDialog>
   )
 }

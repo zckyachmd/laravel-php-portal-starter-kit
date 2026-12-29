@@ -71,8 +71,18 @@
   max-width: calc(100vw - 24px);
 }
 .portal-select-menu[data-align-trigger='false'] {
-  width: min(max(var(--radix-select-trigger-width), 8rem), calc(100vw - 24px));
-  min-width: min(var(--radix-select-trigger-width), calc(100vw - 24px));
+  /* Intrinsic label width + the reserved indicator, rather than the trigger alone. */
+  width: max-content;
+  min-width: min(
+    max(var(--radix-select-trigger-width), 8rem),
+    var(--radix-select-content-available-width),
+    calc(100vw - 24px)
+  );
+  max-width: min(
+    max(var(--radix-select-trigger-width), 24rem),
+    var(--radix-select-content-available-width),
+    calc(100vw - 24px)
+  );
 }
 .portal-select-menu [data-slot='select-item'],
 .portal-option-menu [data-slot='command-item'],
@@ -87,6 +97,15 @@
 }
 .portal-select-menu [data-slot='select-item'] {
   padding-inline: 10px 32px;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.portal-select-menu [data-slot='select-item-text'] {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .portal-select-menu [data-slot='select-item'][data-state='checked'],
 .portal-option-menu [data-current='true'],
