@@ -92,3 +92,25 @@ test('approved access route keys require actual server projection and explicit m
       .includes('/teams'),
   )
 })
+
+test('role editor search accepts only canonical create, edit and duplicate with exact numeric role IDs', async () => {
+  const { validateRolesSearch } =
+    await import('../src/features/access-management/route-state.ts')
+  assert.deepEqual(validateRolesSearch({ editor: 'create', role: '9' }), {
+    editor: 'create',
+  })
+  assert.deepEqual(validateRolesSearch({ editor: 'edit', role: 7 }), {
+    editor: 'edit',
+    role: '7',
+  })
+  assert.deepEqual(
+    validateRolesSearch({ editor: 'duplicate', role: '9223372036854775807' }),
+    { editor: 'duplicate', role: '9223372036854775807' },
+  )
+  assert.deepEqual(
+    validateRolesSearch({ editor: 'edit', role: '9223372036854775808' }),
+    {},
+  )
+  assert.deepEqual(validateRolesSearch({ editor: 'view', role: '7' }), {})
+  assert.deepEqual(validateRolesSearch({ editor: 'edit', role: '../7' }), {})
+})

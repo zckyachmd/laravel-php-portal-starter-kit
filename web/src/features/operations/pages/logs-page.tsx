@@ -457,6 +457,7 @@ function LogsTable({
         }}
         order={
           <DataTableOrder
+            locale={language}
             columns={columns}
             columnId="time"
             direction={filters.direction}

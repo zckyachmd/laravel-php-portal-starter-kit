@@ -12,7 +12,10 @@ import {
   validatePreviewPageState,
 } from '@/features/preview/pages/preview-route-state'
 
-import { validateUsersSearch } from '@/features/access-management/route-state'
+import {
+  validateUsersSearch,
+  validateRolesSearch,
+} from '@/features/access-management/route-state'
 import { validateAuthenticationSettingsSearch } from '@/features/settings/authentication-route-state'
 import {
   initializeInvitationLinkCapture,
@@ -224,6 +227,7 @@ const analyticsRoute = createRoute({
 const rolesRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/roles',
+  validateSearch: validateRolesSearch,
   component: lazyRouteComponent(
     () => import('@/features/roles/pages/roles-page'),
     'RolesPage',

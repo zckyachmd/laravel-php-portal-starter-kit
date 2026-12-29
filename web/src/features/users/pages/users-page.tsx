@@ -1,6 +1,6 @@
 import { Eye } from 'lucide-react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { MailPlus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { getInvitations } from '@/features/access-management/api/invitations-client'
@@ -49,6 +49,7 @@ export function UsersPage({
     session = useSessionIdentity(),
     accountId = session.user?.id ?? '',
     format = useAccessDate()
+  const returnFocusLabel = useRef<string | null>(null)
   const canView = session.capabilities.includes('users.view')
   const inviteAllowed = session.capabilities.includes(
     'users.invitations.manage',
@@ -120,6 +121,12 @@ export function UsersPage({
   }, [denied, canView, onSelectUser, selectedUserId])
   if (!canView || denied) return <SettingsError code={403} />
   const pick = (id: string | null) => {
+    if (id) {
+      const row = query.data?.items.find((row) => row.id === id)
+      returnFocusLabel.current = row
+        ? t('Actions for ', 'Tindakan untuk ') + row.name
+        : null
+    }
     if (onSelectUser) onSelectUser(id)
     else setSelected(id)
   }
@@ -202,6 +209,7 @@ export function UsersPage({
   return (
     <main className="min-w-0 space-y-5">
       <AccessPageHeader
+        summary
         title={t('Users', 'Pengguna')}
         description={t(
           'Manage registered accounts and application access.',
@@ -228,24 +236,25 @@ export function UsersPage({
         }
         stats={
           <AccessStats
+            layout="summary"
             pending={query.isPending}
             items={[
               {
                 count: query.isError ? null : (query.data?.stats.total ?? null),
-                label: t('users', 'pengguna'),
-                singularLabel: t('user', 'pengguna'),
+                label: t('Total users', 'Total pengguna'),
               },
               {
                 count: query.isError
                   ? null
                   : (query.data?.stats.active ?? null),
-                label: t('active', 'aktif'),
+                label: t('Active', 'Aktif'),
+                tone: 'active',
               },
               {
                 count: query.isError
                   ? null
                   : (query.data?.stats.inactive ?? null),
-                label: t('inactive', 'nonaktif'),
+                label: t('Inactive', 'Nonaktif'),
               },
             ]}
           />
@@ -277,6 +286,7 @@ export function UsersPage({
         </div>
         <TabsContent value="users" className="mt-3 min-w-0 space-y-3">
           <AccessToolbar
+            groupMobileFilters
             search={search}
             onSearch={(v) => {
               setSearch(v)
@@ -327,6 +337,7 @@ export function UsersPage({
             ]}
             order={
               <DataTableOrder
+                locale={language}
                 columns={columns.filter((c) => !hiddenColumns.includes(c.id))}
                 columnId={sort}
                 direction={direction}
@@ -425,8 +436,31 @@ export function UsersPage({
                       verified={row.email_verified}
                       presence={{ state: row.presence }}
                       compact
+                      wrap
                     />
                   ),
+                  summary: (row) => (
+                    <>
+                      {!hiddenColumns.includes('roles') && (
+                        <span className="min-w-0 break-words">
+                          {row.app_roles.length
+                            ? row.app_roles.map((r) => r.name).join(', ')
+                            : t('No app role', 'Tanpa peran aplikasi')}
+                        </span>
+                      )}
+                      {query.data?.teams_enabled &&
+                        !hiddenColumns.includes('teams') && (
+                          <span>
+                            {!hiddenColumns.includes('roles') && (
+                              <span aria-hidden>· </span>
+                            )}
+                            {row.team_count ?? '—'}{' '}
+                            {t(row.team_count === 1 ? 'team' : 'teams', 'tim')}
+                          </span>
+                        )}
+                    </>
+                  ),
+                  summaryColumnIds: ['roles', 'teams'],
                   orderInToolbar: true,
                   sortLabel: t('Sort users', 'Urutkan pengguna'),
                   ascendingLabel: t('Ascending', 'Menaik'),
@@ -492,6 +526,27 @@ export function UsersPage({
           userId={activeId}
           accountId={accountId}
           onClose={() => pick(null)}
+          onRestoreFocus={() => {
+            const label = returnFocusLabel.current
+            const target = Array.from(
+              document.querySelectorAll<HTMLButtonElement>(
+                'button[aria-label]',
+              ),
+            ).find(
+              (e) =>
+                e.getAttribute('aria-label') === label &&
+                e.getClientRects().length > 0 &&
+                !e.disabled,
+            )
+            ;(
+              target ??
+              document.querySelector<HTMLInputElement>(
+                'input[aria-label="' +
+                  t('Search users…', 'Cari pengguna…') +
+                  '"]',
+              )
+            )?.focus({ preventScroll: true })
+          }}
           onOpenTeam={onOpenTeam}
         />
       )}

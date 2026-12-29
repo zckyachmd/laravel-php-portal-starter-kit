@@ -7,10 +7,10 @@ import {
   UsersRound,
 } from 'lucide-react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useBlocker } from '@tanstack/react-router'
-import { Lock, Plus } from 'lucide-react'
+import { useBlocker, useNavigate, useSearch } from '@tanstack/react-router'
+import { ArrowLeft, Lock, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -57,10 +57,10 @@ import {
   type RoleFilters,
 } from '../api/roles-client'
 import {
-  RoleEditorDialog,
+  RoleEditorPage,
   type RoleDraft,
   type RoleEditorState,
-} from '../components/role-editor-dialog'
+} from '../components/role-editor-page'
 import { RoleProofDialog } from '../components/role-proof-dialog'
 import { RoleReadDialog } from '../components/role-read-dialog'
 import { RoleAssignmentsDialog } from '../components/role-assignments-dialog'
@@ -103,6 +103,12 @@ function RolesWorkspace({
     qc = useQueryClient(),
     refresh = useSessionRefresh(),
     locale = t('en', 'id') as 'en' | 'id'
+  const navigate = useNavigate()
+  const route = useSearch({ from: '/auth-flow/roles' })
+  const routeKey = route.editor ? route.editor + ':' + (route.role ?? '') : ''
+  const focusAfterEditor = useRef(false)
+  const directoryScroll = useRef(0)
+  const [editorKey, setEditorKey] = useState('')
   const [filters, setFilters] = useState<RoleFilters>(initialFilters),
     [editor, setEditor] = useState<RoleEditorState | null>(null),
     [view, setView] = useState<AppRole | null>(null),
@@ -177,6 +183,7 @@ function RolesWorkspace({
       queueMicrotask(() => {
         if (lostManage) {
           setEditor(null)
+          setEditorKey('')
           setOperation(null)
           setConfirm(null)
           setStale(false)
@@ -186,6 +193,113 @@ function RolesWorkspace({
       })
   }, [lostManage, lostAssignments, denied])
   const catalog = useMemo(() => permissionMap(groups), [groups])
+  const selectedRole = useQuery({
+    queryKey: ['roles', accountId, 'editor', route.role],
+    queryFn: ({ signal }) => getRole(route.role!, signal),
+    enabled:
+      !!route.role &&
+      canManage &&
+      (route.editor === 'edit' || route.editor === 'duplicate'),
+    retry: false,
+    staleTime: 0,
+  })
+  const editorUnavailable =
+    accessDenied(selectedRole.error) ||
+    (!!route.role &&
+      selectedRole.isSuccess &&
+      (selectedRole.data.protected ||
+        selectedRole.data.archived ||
+        !selectedRole.data.permissions.every(
+          (k) => catalog.get(k)?.grantable === true,
+        )))
+  useEffect(() => {
+    let cancelled = false
+    queueMicrotask(() => {
+      if (cancelled) return
+      if (!routeKey) {
+        setEditor(null)
+        setEditorKey('')
+        setStale(false)
+        setConfirm(null)
+        if (focusAfterEditor.current) {
+          focusAfterEditor.current = false
+          window.scrollTo({ top: directoryScroll.current, behavior: 'instant' })
+          document
+            .querySelector<HTMLInputElement>(
+              'input[aria-label="' + t('Search roles…', 'Cari peran…') + '"]',
+            )
+            ?.focus({ preventScroll: true })
+        }
+        return
+      }
+      if (
+        !canManage ||
+        editorKey === routeKey ||
+        !route.editor ||
+        editorUnavailable
+      )
+        return
+      if (route.editor === 'create') {
+        setEditor({
+          mode: 'create',
+          id: null,
+          version: null,
+          assignedUsers: 0,
+          original: emptyDraft,
+          draft: { ...emptyDraft, permissions: [] },
+        })
+      } else {
+        if (!selectedRole.isSuccess || selectedRole.isFetching) return
+        const actual = selectedRole.data
+        const original = {
+          name: actual.name,
+          description: actual.description ?? '',
+          permissions: [...actual.permissions],
+        }
+        setEditor(
+          route.editor === 'duplicate'
+            ? {
+                mode: 'duplicate',
+                id: null,
+                version: null,
+                assignedUsers: 0,
+                original: emptyDraft,
+                draft: {
+                  ...original,
+                  name:
+                    actual.name.slice(0, 80 - t(' copy', ' salinan').length) +
+                    t(' copy', ' salinan'),
+                },
+              }
+            : {
+                mode: 'edit',
+                id: actual.id,
+                version: actual.version,
+                assignedUsers: actual.assigned_users,
+                original,
+                draft: { ...original },
+              },
+        )
+      }
+      setError(null)
+      setStale(false)
+      setEditorKey(routeKey)
+      window.scrollTo({ top: 0, behavior: 'instant' })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [
+    routeKey,
+    route.editor,
+    canManage,
+    editorKey,
+    editorUnavailable,
+    selectedRole.isSuccess,
+    selectedRole.isFetching,
+    selectedRole.data,
+    t,
+  ])
   const assignmentQuery = useQuery({
     queryKey: [
       'roles',
@@ -206,16 +320,24 @@ function RolesWorkspace({
     retry: false,
     staleTime: 0,
   })
-  const dirty = !!editor && !roleDraftSame(editor.draft, editor.original)
+  const dirty =
+    !!editor &&
+    editorKey === routeKey &&
+    !roleDraftSame(editor.draft, editor.original)
   const conflict =
     stale ||
     (!!editor?.id &&
-      query.data?.items.some(
-        (r) => r.id === editor.id && r.version !== editor.version,
-      ) === true)
+      ((selectedRole.data?.id === editor.id &&
+        selectedRole.data.version !== editor.version) ||
+        query.data?.items.some(
+          (r) => r.id === editor.id && r.version !== editor.version,
+        ) === true))
   const blocker = useBlocker({
     shouldBlockFn: ({ current, next }) =>
-      blocksAccountDraftNavigation(dirty, current.fullPath, next.fullPath),
+      blocksAccountDraftNavigation(dirty, current.pathname, next.pathname) ||
+      (dirty &&
+        current.pathname === next.pathname &&
+        JSON.stringify(current.search) !== JSON.stringify(next.search)),
     enableBeforeUnload: () => dirty,
     withResolver: true,
   })
@@ -232,23 +354,32 @@ function RolesWorkspace({
     if (dirty) setConfirm('discard')
     else clearEditor()
   }
-  function clearEditor() {
-    setEditor(null)
+  function clearEditor(navigateBack = true) {
     setStale(false)
     setError(null)
     setConfirm(null)
+    if (navigateBack) {
+      focusAfterEditor.current = true
+      void navigate({
+        to: '/roles',
+        search: {},
+        replace: true,
+        resetScroll: false,
+        ignoreBlocker: true,
+      })
+    } else {
+      setEditor(null)
+      setEditorKey('')
+    }
   }
   function openCreate() {
     if (!canManage) return
-    setError(null)
-    setStale(false)
-    setEditor({
-      mode: 'create',
-      id: null,
-      version: null,
-      assignedUsers: 0,
-      original: emptyDraft,
-      draft: { ...emptyDraft, permissions: [] },
+    directoryScroll.current = window.scrollY
+    focusAfterEditor.current = true
+    void navigate({
+      to: '/roles',
+      search: { editor: 'create' },
+      resetScroll: false,
     })
   }
   async function select(
@@ -256,6 +387,17 @@ function RolesWorkspace({
     mode: 'view' | 'edit' | 'duplicate' | 'archive' | 'restore',
   ) {
     if (detailBusy || !fresh) return
+    if (mode === 'edit' || mode === 'duplicate') {
+      if (!mayChange(role) || role.archived) return
+      directoryScroll.current = window.scrollY
+      focusAfterEditor.current = true
+      void navigate({
+        to: '/roles',
+        search: { editor: mode, role: role.id },
+        resetScroll: false,
+      })
+      return
+    }
     setDetailBusy(true)
     setError(null)
     try {
@@ -276,36 +418,6 @@ function RolesWorkspace({
         setOperation({ kind: mode, role: actual })
         return
       }
-      const original = {
-        name: actual.name,
-        description: actual.description ?? '',
-        permissions: [...actual.permissions],
-      }
-      setStale(false)
-      setEditor(
-        mode === 'duplicate'
-          ? {
-              mode,
-              id: null,
-              version: null,
-              assignedUsers: 0,
-              original: emptyDraft,
-              draft: {
-                ...original,
-                name:
-                  actual.name.slice(0, 80 - t(' copy', ' salinan').length) +
-                  t(' copy', ' salinan'),
-              },
-            }
-          : {
-              mode,
-              id: actual.id,
-              version: actual.version,
-              assignedUsers: actual.assigned_users,
-              original,
-              draft: { ...original },
-            },
-      )
     } catch (e) {
       setError(e)
     } finally {
@@ -329,6 +441,7 @@ function RolesWorkspace({
     setError(null)
     try {
       const latest = await getRole(editor.id)
+      qc.setQueryData(['roles', accountId, 'editor', editor.id], latest)
       await query.refetch()
       if (latest.protected || latest.archived || !mayChange(latest)) {
         clearEditor()
@@ -527,162 +640,210 @@ function RolesWorkspace({
         : t('Confirm role change', 'Konfirmasi perubahan peran')
   return (
     <div className="min-w-0 space-y-5">
-      <AccessPageHeader
-        title={t('Roles', 'Peran')}
-        description={t(
-          'Define application permissions.',
-          'Tentukan izin aplikasi.',
-        )}
-        stats={
-          <AccessStats
-            pending={activeStats.isPending || archivedStats.isPending}
-            items={[
+      {!routeKey && (
+        <>
+          <AccessPageHeader
+            summary
+            title={t('Roles', 'Peran')}
+            description={t(
+              'Define application permissions.',
+              'Tentukan izin aplikasi.',
+            )}
+            stats={
+              <AccessStats
+                layout="summary"
+                pending={activeStats.isPending || archivedStats.isPending}
+                items={[
+                  {
+                    count:
+                      activeCount !== null && archivedCount !== null
+                        ? activeCount + archivedCount
+                        : null,
+                    label: t('Total roles', 'Total peran'),
+                  },
+                  {
+                    count: activeCount,
+                    label: t('Active', 'Aktif'),
+                    tone: 'active',
+                  },
+                  { count: archivedCount, label: t('Archived', 'Diarsipkan') },
+                ]}
+              />
+            }
+            actions={
+              showManage && (
+                <Button
+                  className="min-h-11 whitespace-nowrap"
+                  disabled={!canManage}
+                  onClick={openCreate}
+                >
+                  <Plus aria-hidden="true" />
+                  {t('Create role', 'Buat peran')}
+                </Button>
+              )
+            }
+          />
+          <AccessToolbar
+            search={filters.search}
+            onSearch={(value) => filter({ search: value.slice(0, 120) })}
+            placeholder={t('Search roles…', 'Cari peran…')}
+            filters={[
               {
-                count:
-                  activeCount !== null && archivedCount !== null
-                    ? activeCount + archivedCount
-                    : null,
-                label: t('roles', 'peran'),
-                singularLabel: t('role', 'peran'),
+                label: t('Role status', 'Status peran'),
+                value: filters.status,
+                options: [
+                  { value: 'active', label: t('Active', 'Aktif') },
+                  { value: 'archived', label: t('Archived', 'Diarsipkan') },
+                ],
+                onChange: (value) => {
+                  if (value === 'active' || value === 'archived')
+                    filter({ status: value })
+                },
               },
-              { count: activeCount, label: t('active', 'aktif') },
-              { count: archivedCount, label: t('archived', 'diarsipkan') },
             ]}
+            order={
+              <DataTableOrder
+                locale={locale}
+                columns={columns}
+                columnId={filters.sort}
+                direction={filters.direction}
+                label={t('Sort roles', 'Urutkan peran')}
+                ascendingLabel={t('Ascending', 'Naik')}
+                descendingLabel={t('Descending', 'Turun')}
+                compact
+                disabled={!fresh}
+                onSelect={(id, direction) => {
+                  if (id === 'name' || id === 'assigned_users')
+                    filter({ sort: id, direction })
+                }}
+              />
+            }
+            canClear={!!filters.search || filters.status !== 'active'}
+            onClear={() => filter({ search: '', status: 'active' })}
           />
-        }
-        actions={
-          showManage && (
-            <Button
-              className="min-h-11 whitespace-nowrap"
-              disabled={!canManage}
-              onClick={openCreate}
-            >
-              <Plus aria-hidden="true" />
-              {t('Create role', 'Buat peran')}
-            </Button>
-          )
-        }
-      />
-      <AccessToolbar
-        search={filters.search}
-        onSearch={(value) => filter({ search: value.slice(0, 120) })}
-        placeholder={t('Search roles…', 'Cari peran…')}
-        filters={[
-          {
-            label: t('Role status', 'Status peran'),
-            value: filters.status,
-            options: [
-              { value: 'active', label: t('Active', 'Aktif') },
-              { value: 'archived', label: t('Archived', 'Diarsipkan') },
-            ],
-            onChange: (value) => {
-              if (value === 'active' || value === 'archived')
-                filter({ status: value })
-            },
-          },
-        ]}
-        order={
-          <DataTableOrder
+          {error != null && !editor && <AuthError error={error} />}
+          <DataTable
+            rows={query.data?.items ?? []}
+            rowId={(r) => r.id}
+            rowLabel={(r) => r.name}
+            locale={locale}
             columns={columns}
-            columnId={filters.sort}
-            direction={filters.direction}
-            label={t('Sort roles', 'Urutkan peran')}
-            ascendingLabel={t('Ascending', 'Naik')}
-            descendingLabel={t('Descending', 'Turun')}
-            compact
-            disabled={!fresh}
-            onSelect={(id, direction) => {
-              if (id === 'name' || id === 'assigned_users')
-                filter({ sort: id, direction })
-            }}
-          />
-        }
-        canClear={!!filters.search || filters.status !== 'active'}
-        onClear={() => filter({ search: '', status: 'active' })}
-      />
-      {error != null && !editor && <AuthError error={error} />}
-      <DataTable
-        rows={query.data?.items ?? []}
-        rowId={(r) => r.id}
-        rowLabel={(r) => r.name}
-        locale={locale}
-        columns={columns}
-        hiddenColumns={[]}
-        actions={actions}
-        compactMobile={{
-          identity: (role) => (
-            <span className="block min-w-0 whitespace-normal">
-              <span className="block break-words font-semibold">
-                {role.name}
-              </span>
-              {role.description && (
-                <span className="mt-0.5 block break-words text-xs text-muted-foreground">
-                  {role.description}
+            hiddenColumns={[]}
+            actions={actions}
+            compactMobile={{
+              identity: (role) => (
+                <span className="block min-w-0 whitespace-normal">
+                  <span className="block break-words font-semibold">
+                    {role.name}
+                  </span>
+                  {role.description && (
+                    <span className="mt-0.5 block break-words text-xs text-muted-foreground">
+                      {role.description}
+                    </span>
+                  )}
                 </span>
-              )}
-            </span>
-          ),
-          orderInToolbar: true,
-          sortLabel: t('Sort roles', 'Urutkan peran'),
-          ascendingLabel: t('Ascending', 'Naik'),
-          descendingLabel: t('Descending', 'Turun'),
-        }}
-        sort={{
-          columnId: filters.sort,
-          direction: filters.direction,
-          onChange: (id) => {
-            if (id === 'name' || id === 'assigned_users')
-              filter({
-                sort: id,
-                direction:
-                  filters.sort === id && filters.direction === 'asc'
-                    ? 'desc'
-                    : 'asc',
-              })
-          },
-          onSelect: (id, direction) => {
-            if (id === 'name' || id === 'assigned_users')
-              filter({ sort: id, direction })
-          },
-        }}
-        navigation={{
-          mode: 'pagination',
-          page: query.data?.page ?? 1,
-          pageSize: query.data?.per_page ?? 20,
-          total: query.data?.total ?? 0,
-          onPageChange: (page) => filter({ page }),
-        }}
-        loading={query.isPending || query.isPlaceholderData || pendingSearch}
-        refreshing={query.isFetching}
-        error={query.isError}
-        onRetry={() => void query.refetch()}
-        emptyTitle={t('No matching roles', 'Tidak ada peran yang cocok')}
-      />
-      <p className="flex items-start gap-2 text-xs text-muted-foreground">
-        <Lock className="size-4 shrink-0" />
-        {t(
-          'Protected roles are maintained by the application.',
-          'Peran dilindungi dikelola aplikasi.',
-        )}
-      </p>
-      {editor && !lostManage && (
-        <RoleEditorDialog
-          editor={editor}
-          groups={groups}
-          busy={!!operation || detailBusy || !fresh}
-          conflict={!!conflict}
-          error={error}
-          onChange={(draft) => {
-            setEditor({ ...editor, draft })
-            setError(null)
-          }}
-          onClose={closeEditor}
-          onSave={() => {
-            if (canManage && !conflict) setOperation({ kind: 'save' })
-          }}
-          onReload={() => setConfirm('reload')}
-        />
+              ),
+              summary: badge,
+              summaryColumnIds: ['status'],
+              orderInToolbar: true,
+              sortLabel: t('Sort roles', 'Urutkan peran'),
+              ascendingLabel: t('Ascending', 'Naik'),
+              descendingLabel: t('Descending', 'Turun'),
+            }}
+            sort={{
+              columnId: filters.sort,
+              direction: filters.direction,
+              onChange: (id) => {
+                if (id === 'name' || id === 'assigned_users')
+                  filter({
+                    sort: id,
+                    direction:
+                      filters.sort === id && filters.direction === 'asc'
+                        ? 'desc'
+                        : 'asc',
+                  })
+              },
+              onSelect: (id, direction) => {
+                if (id === 'name' || id === 'assigned_users')
+                  filter({ sort: id, direction })
+              },
+            }}
+            navigation={{
+              mode: 'pagination',
+              page: query.data?.page ?? 1,
+              pageSize: query.data?.per_page ?? 20,
+              total: query.data?.total ?? 0,
+              onPageChange: (page) => filter({ page }),
+            }}
+            loading={
+              query.isPending || query.isPlaceholderData || pendingSearch
+            }
+            refreshing={query.isFetching}
+            error={query.isError}
+            onRetry={() => void query.refetch()}
+            emptyTitle={t('No matching roles', 'Tidak ada peran yang cocok')}
+          />
+          <p className="flex items-start gap-2 text-xs text-muted-foreground">
+            <Lock className="size-4 shrink-0" />
+            {t(
+              'Protected roles are maintained by the application.',
+              'Peran dilindungi dikelola aplikasi.',
+            )}
+          </p>
+        </>
       )}
+      {routeKey &&
+        (!editor ||
+          editorKey !== routeKey ||
+          lostManage ||
+          editorUnavailable) && (
+          <div className="space-y-4">
+            <Button
+              variant="ghost"
+              className="min-h-11"
+              onClick={() => clearEditor()}
+            >
+              <ArrowLeft aria-hidden />
+              {t('Back to Roles', 'Kembali ke Peran')}
+            </Button>
+            {lostManage || editorUnavailable ? (
+              <SettingsError code={403} />
+            ) : selectedRole.isError ? (
+              <AuthError error={selectedRole.error} />
+            ) : (
+              <p role="status" className="text-sm text-muted-foreground">
+                {t('Loading role…', 'Memuat peran…')}
+              </p>
+            )}
+          </div>
+        )}
+      {routeKey &&
+        editor &&
+        editorKey === routeKey &&
+        !lostManage &&
+        !editorUnavailable && (
+          <RoleEditorPage
+            editor={editor}
+            groups={groups}
+            busy={!!operation || detailBusy}
+            readOnly={
+              !fresh ||
+              (!!route.role &&
+                (selectedRole.isFetching || selectedRole.isError))
+            }
+            conflict={!!conflict}
+            error={error}
+            onChange={(draft) => {
+              setEditor({ ...editor, draft })
+              setError(null)
+            }}
+            onClose={closeEditor}
+            onSave={() => {
+              if (canManage && !conflict) setOperation({ kind: 'save' })
+            }}
+            onReload={() => setConfirm('reload')}
+          />
+        )}
       {view && (
         <RoleReadDialog
           role={view}
@@ -710,75 +871,77 @@ function RolesWorkspace({
           onClose={() => setAssigned(null)}
         />
       )}
-      {operation && !lostManage && (
-        <RoleProofDialog
-          accountId={accountId}
-          authorityReady={fresh}
-          title={proofTitle}
-          description={selectedOperation?.name ?? editor?.draft.name ?? ''}
-          destructive={operation.kind === 'archive'}
-          actionLabel={
-            operation.kind === 'archive'
-              ? t('Verify and archive role', 'Verifikasi dan arsipkan')
-              : operation.kind === 'restore'
-                ? t('Verify and restore role', 'Verifikasi dan pulihkan')
-                : t('Verify and save', 'Verifikasi dan simpan')
-          }
-          summary={
-            operation.kind === 'archive' ? (
-              <>
+      {operation &&
+        !lostManage &&
+        !(operation.kind === 'save' && editorUnavailable) && (
+          <RoleProofDialog
+            accountId={accountId}
+            authorityReady={fresh}
+            title={proofTitle}
+            description={selectedOperation?.name ?? editor?.draft.name ?? ''}
+            destructive={operation.kind === 'archive'}
+            actionLabel={
+              operation.kind === 'archive'
+                ? t('Verify and archive role', 'Verifikasi dan arsipkan')
+                : operation.kind === 'restore'
+                  ? t('Verify and restore role', 'Verifikasi dan pulihkan')
+                  : t('Verify and save', 'Verifikasi dan simpan')
+            }
+            summary={
+              operation.kind === 'archive' ? (
+                <>
+                  <p>
+                    {t(
+                      'The role will no longer be available for assignment. ',
+                      'Peran tidak lagi tersedia untuk penetapan. ',
+                    )}
+                    <strong>
+                      {operation.role.assigned_users}{' '}
+                      {t('assigned users', 'pengguna ditetapkan')}
+                    </strong>{' '}
+                    {t(
+                      'lose permissions from this role; unrelated grants stay unchanged.',
+                      'kehilangan izin dari peran ini; penetapan lain tetap.',
+                    )}
+                  </p>
+                  <p>
+                    {t(
+                      'Restoring its definition will not restore previous assignments automatically.',
+                      'Memulihkan definisi tidak memulihkan penetapan sebelumnya secara otomatis.',
+                    )}
+                  </p>
+                </>
+              ) : operation.kind === 'restore' ? (
                 <p>
                   {t(
-                    'The role will no longer be available for assignment. ',
-                    'Peran tidak lagi tersedia untuk penetapan. ',
-                  )}
-                  <strong>
-                    {operation.role.assigned_users}{' '}
-                    {t('assigned users', 'pengguna ditetapkan')}
-                  </strong>{' '}
-                  {t(
-                    'lose permissions from this role; unrelated grants stay unchanged.',
-                    'kehilangan izin dari peran ini; penetapan lain tetap.',
+                    'The definition becomes available for assignment again. Previous user assignments will not be restored.',
+                    'Definisi tersedia kembali untuk penetapan. Penetapan pengguna sebelumnya tidak dipulihkan.',
                   )}
                 </p>
+              ) : (
                 <p>
+                  {editor?.draft.permissions.length ?? 0}{' '}
                   {t(
-                    'Restoring its definition will not restore previous assignments automatically.',
-                    'Memulihkan definisi tidak memulihkan penetapan sebelumnya secara otomatis.',
+                    'application permissions selected.',
+                    'izin aplikasi dipilih.',
                   )}
                 </p>
-              </>
-            ) : operation.kind === 'restore' ? (
-              <p>
-                {t(
-                  'The definition becomes available for assignment again. Previous user assignments will not be restored.',
-                  'Definisi tersedia kembali untuk penetapan. Penetapan pengguna sebelumnya tidak dipulihkan.',
-                )}
-              </p>
-            ) : (
-              <p>
-                {editor?.draft.permissions.length ?? 0}{' '}
-                {t(
-                  'application permissions selected.',
-                  'izin aplikasi dipilih.',
-                )}
-              </p>
-            )
-          }
-          onClose={() => setOperation(null)}
-          onCommit={async () => {
-            if (!fresh)
-              throw new Error(
-                t(
-                  'Refresh role access before continuing.',
-                  'Perbarui akses peran sebelum melanjutkan.',
-                ),
               )
-            await commit()
-          }}
-          onError={onProofError}
-        />
-      )}
+            }
+            onClose={() => setOperation(null)}
+            onCommit={async () => {
+              if (!fresh)
+                throw new Error(
+                  t(
+                    'Refresh role access before continuing.',
+                    'Perbarui akses peran sebelum melanjutkan.',
+                  ),
+                )
+              await commit()
+            }}
+            onError={onProofError}
+          />
+        )}
       <AlertDialog
         open={!!confirm || blocker.status === 'blocked'}
         onOpenChange={(open) => {
@@ -822,7 +985,7 @@ function RolesWorkspace({
               className="min-h-11"
               onClick={() => {
                 if (blocker.status === 'blocked') {
-                  clearEditor()
+                  clearEditor(false)
                   blocker.proceed()
                 } else if (confirm === 'reload') void reloadEditor()
                 else clearEditor()

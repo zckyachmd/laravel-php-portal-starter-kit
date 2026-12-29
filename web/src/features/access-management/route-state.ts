@@ -24,3 +24,20 @@ export function validateUsersSearch(input: Record<string, unknown>): {
 export function isTeamDetailPath(path: string) {
   return /^\/teams\/[^/]+$/.test(path)
 }
+
+export function validateRolesSearch(input: Record<string, unknown>): {
+  editor?: 'create' | 'edit' | 'duplicate'
+  role?: string
+} {
+  if (input.editor === 'create') return { editor: 'create' }
+  const id =
+    typeof input.role === 'number' && Number.isSafeInteger(input.role)
+      ? String(input.role)
+      : input.role
+  if (
+    (input.editor === 'edit' || input.editor === 'duplicate') &&
+    validUserId(id)
+  )
+    return { editor: input.editor, role: id }
+  return {}
+}

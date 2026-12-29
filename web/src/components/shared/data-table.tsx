@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ChevronDown,
+  Check,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
@@ -51,6 +52,15 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
+import {
+  Drawer,
+  DrawerTrigger,
+  DrawerContent,
+  DrawerTitle,
+  DrawerDescription,
+  DrawerBody,
+  DrawerClose,
+} from '@/components/ui/drawer'
 import { ExportMenu, type ExportMenuProps } from './export-menu'
 import {
   hasOptionalTableColumns,
@@ -126,6 +136,7 @@ export function DataTableOrder({
   descendingLabel,
   disabled = false,
   compact = false,
+  locale = 'en',
 }: {
   columns: readonly { id: string; label: string; sortable?: boolean }[]
   columnId: string
@@ -136,47 +147,107 @@ export function DataTableOrder({
   descendingLabel: string
   disabled?: boolean
   compact?: boolean
+  locale?: 'en' | 'id'
 }) {
   const sortable = columns.filter((c) => c.sortable)
   const selected = sortable.find((c) => c.id === columnId)
+  const [open, setOpen] = useState(false)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const restorePending = useRef(false)
+  useEffect(() => {
+    if (!open && !disabled && restorePending.current) {
+      restorePending.current = false
+      triggerRef.current?.focus({ preventScroll: true })
+    }
+  }, [open, disabled])
+  const t = (en: string, id: string) => (locale === 'id' ? id : en)
   return (
-    <Select
-      value={selected ? `${columnId}:${direction}` : ''}
-      disabled={disabled}
-      onValueChange={(value) => {
-        for (const col of sortable) {
-          if (value === col.id + ':asc') onSelect(col.id, 'asc')
-          else if (value === col.id + ':desc') onSelect(col.id, 'desc')
-        }
-      }}
-    >
-      <SelectTrigger
-        className="w-full min-w-0"
-        size="lg"
-        aria-label={label}
-        title={
-          selected
-            ? `${selected.label} · ${direction === 'asc' ? ascendingLabel : descendingLabel}`
-            : label
-        }
+    <Drawer open={open} onOpenChange={setOpen}>
+      <DrawerTrigger asChild>
+        <Button
+          variant="outline"
+          className="min-h-12 w-full min-w-0 justify-between gap-2 px-3"
+          aria-label={label}
+          ref={triggerRef}
+          disabled={disabled || !sortable.length}
+        >
+          <span className="min-w-0 truncate">
+            {selected
+              ? compact
+                ? selected.label + (direction === 'asc' ? ' ↑' : ' ↓')
+                : selected.label +
+                  ' · ' +
+                  (direction === 'asc' ? ascendingLabel : descendingLabel)
+              : label}
+          </span>
+          <ChevronDown
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground"
+          />
+        </Button>
+      </DrawerTrigger>
+      <DrawerContent
+        size="md"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          if (triggerRef.current?.disabled) restorePending.current = true
+          else {
+            restorePending.current = false
+            triggerRef.current?.focus({ preventScroll: true })
+          }
+        }}
       >
-        <SelectValue placeholder={label}>
-          {compact && selected
-            ? `${selected.label} ${direction === 'asc' ? '↑' : '↓'}`
-            : undefined}
-        </SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        {sortable.flatMap((col) => [
-          <SelectItem key={col.id + ':asc'} value={col.id + ':asc'}>
-            {col.label} · {ascendingLabel}
-          </SelectItem>,
-          <SelectItem key={col.id + ':desc'} value={col.id + ':desc'}>
-            {col.label} · {descendingLabel}
-          </SelectItem>,
-        ])}
-      </SelectContent>
-    </Select>
+        <div className="flex items-start justify-between gap-2 px-4 pt-4">
+          <div>
+            <DrawerTitle>{t('Order by', 'Urutkan berdasarkan')}</DrawerTitle>
+            <DrawerDescription>
+              {t('Choose a column and direction.', 'Pilih kolom dan arah.')}
+            </DrawerDescription>
+          </div>
+          <DrawerClose asChild>
+            <Button
+              variant="ghost"
+              className="size-11"
+              aria-label={t('Close', 'Tutup')}
+            >
+              <X aria-hidden />
+            </Button>
+          </DrawerClose>
+        </div>
+        <DrawerBody className="space-y-1 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          {sortable.flatMap((col) =>
+            (['asc', 'desc'] as const).map((dir) => {
+              const active = col.id === columnId && dir === direction
+              const Icon = dir === 'asc' ? ArrowUp : ArrowDown
+              return (
+                <Button
+                  key={col.id + ':' + dir}
+                  variant="ghost"
+                  className={cn(
+                    'min-h-12 w-full min-w-0 justify-start gap-3 px-3 text-left whitespace-normal',
+                    active && 'bg-accent text-accent-foreground',
+                  )}
+                  aria-pressed={active}
+                  disabled={disabled}
+                  onClick={() => {
+                    restorePending.current = true
+                    setOpen(false)
+                    onSelect(col.id, dir)
+                  }}
+                >
+                  <Icon aria-hidden className="shrink-0" />
+                  <span className="min-w-0 flex-1 break-words">
+                    {col.label} ·{' '}
+                    {dir === 'asc' ? ascendingLabel : descendingLabel}
+                  </span>
+                  {active && <Check aria-hidden className="shrink-0" />}
+                </Button>
+              )
+            }),
+          )}
+        </DrawerBody>
+      </DrawerContent>
+    </Drawer>
   )
 }
 interface DataTableProps<T> {
@@ -187,6 +258,8 @@ interface DataTableProps<T> {
   actions?: readonly DataRowAction<T>[]
   compactMobile?: {
     identity?: (row: T) => ReactNode
+    summary?: (row: T) => ReactNode
+    summaryColumnIds?: readonly string[]
     sortLabel: string
     ascendingLabel: string
     descendingLabel: string
@@ -583,6 +656,7 @@ export function DataTable<T>({
                 direction={sort.direction}
                 onSelect={sort.onSelect}
                 label={compactMobile.sortLabel}
+                locale={locale}
                 ascendingLabel={compactMobile.ascendingLabel}
                 descendingLabel={compactMobile.descendingLabel}
                 disabled={busy}
@@ -659,6 +733,9 @@ export function DataTable<T>({
             )
             const mobileIdentity =
               compactMobile?.identity?.(row) ?? identity?.cell(row) ?? id
+            const detailColumns = visible
+              .slice(1)
+              .filter((c) => !compactMobile?.summaryColumnIds?.includes(c.id))
             return (
               <div key={id} className="p-3">
                 <div className="flex items-center gap-2">
@@ -670,7 +747,7 @@ export function DataTable<T>({
                       onCheckedChange={() => toggleSelection(id)}
                     />
                   )}
-                  {visible.length > 1 ? (
+                  {detailColumns.length > 0 ? (
                     <button
                       type="button"
                       className="flex min-w-0 flex-1 items-center gap-3 text-left min-h-11"
@@ -709,9 +786,14 @@ export function DataTable<T>({
                     />
                   )}
                 </div>
-                {isExpanded && visible.length > 1 && (
+                {compactMobile?.summary && (
+                  <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                    {compactMobile.summary(row)}
+                  </div>
+                )}
+                {isExpanded && detailColumns.length > 0 && (
                   <dl className="mt-2 grid gap-3 rounded-lg bg-muted p-3">
-                    {visible.slice(1).map((column) => (
+                    {detailColumns.map((column) => (
                       <div
                         key={column.id}
                         className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] gap-3 text-sm"

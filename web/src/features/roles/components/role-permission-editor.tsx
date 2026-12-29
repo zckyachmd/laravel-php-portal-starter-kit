@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { useAuthLanguage } from '@/features/auth'
+import { cn } from '@/lib/utils'
 import {
   isDependency,
   permissionGroupState,
@@ -17,15 +18,27 @@ export function RolePermissionEditor({
   selected,
   onChange,
   readOnly = false,
+  presentation = 'dialog',
 }: {
   groups: PermissionGroup[]
   selected: string[]
   onChange: (values: string[]) => void
   readOnly?: boolean
+  presentation?: 'dialog' | 'page'
 }) {
   const { t } = useAuthLanguage()
   const [search, setSearch] = useState(''),
-    [collapsed, setCollapsed] = useState<string[]>([])
+    [collapsed, setCollapsed] = useState<string[]>(() =>
+      presentation === 'page'
+        ? groups
+            .filter((g) =>
+              selected.length
+                ? !g.permissions.some((p) => selected.includes(p.key))
+                : !['workspace', 'modules'].includes(g.key),
+            )
+            .map((g) => g.key)
+        : [],
+    )
   const catalog = useMemo(() => permissionMap(groups), [groups])
   const query = search.trim().toLowerCase()
   const visible = groups
@@ -43,13 +56,20 @@ export function RolePermissionEditor({
     .filter((item) => item.permissions.length > 0)
   return (
     <section className="space-y-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-sm font-semibold">{t('Permissions', 'Izin')}</h3>
-        <span className="text-xs text-muted-foreground">
-          {selected.length} {t('selected', 'dipilih')}
-        </span>
-      </div>
-      <div className="relative max-w-sm">
+      {presentation !== 'page' && (
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="text-sm font-semibold">{t('Permissions', 'Izin')}</h3>
+          <span className="text-xs text-muted-foreground">
+            {selected.length} {t('selected', 'dipilih')}
+          </span>
+        </div>
+      )}
+      <div
+        className={cn(
+          'relative max-w-sm',
+          presentation === 'page' && 'max-w-none',
+        )}
+      >
         <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           value={search}
@@ -59,7 +79,12 @@ export function RolePermissionEditor({
           placeholder={t('Find a permission…', 'Cari izin…')}
         />
       </div>
-      <div className="overflow-hidden rounded-lg border">
+      <div
+        className={cn(
+          'overflow-hidden rounded-lg border',
+          presentation === 'page' && 'space-y-2 overflow-visible border-0',
+        )}
+      >
         {visible.map(({ group, permissions }) => {
           const expanded = query !== '' || !collapsed.includes(group.key)
           const label = t(group.label_en, group.label_id)
@@ -67,7 +92,14 @@ export function RolePermissionEditor({
             selected.includes(p.key),
           ).length
           return (
-            <div key={group.key} className="border-b last:border-b-0">
+            <div
+              key={group.key}
+              className={cn(
+                'border-b last:border-b-0',
+                presentation === 'page' &&
+                  'overflow-hidden rounded-lg border last:border-b',
+              )}
+            >
               <div className="flex min-w-0 items-center gap-2 bg-muted/45 px-2.5 py-1.5 sm:py-1">
                 <label className="flex min-w-0 flex-1 items-center gap-3">
                   <span className="grid min-h-11 min-w-11 shrink-0 place-items-center sm:min-h-9 sm:min-w-9">
@@ -139,7 +171,10 @@ export function RolePermissionEditor({
                   return (
                     <label
                       key={permission.key}
-                      className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-t px-3 py-1 sm:py-0.5 has-disabled:bg-muted/20"
+                      className={cn(
+                        'flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-t px-3 py-1 sm:py-0.5 has-disabled:bg-muted/20',
+                        presentation === 'page' && 'sm:pl-6',
+                      )}
                     >
                       <span className="grid min-h-11 min-w-11 shrink-0 place-items-center sm:min-h-9 sm:min-w-9">
                         <Checkbox

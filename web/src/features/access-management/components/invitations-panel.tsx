@@ -381,6 +381,7 @@ function ScopedInvitationsPanel({
         ]}
         order={
           <DataTableOrder
+            locale={language}
             columns={columns}
             columnId={sort}
             direction={direction}

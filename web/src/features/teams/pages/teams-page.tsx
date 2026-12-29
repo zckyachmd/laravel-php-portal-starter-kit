@@ -139,6 +139,7 @@ export function TeamsPage({
   return (
     <main className="min-w-0 space-y-5">
       <AccessPageHeader
+        summary
         title={t('Teams', 'Tim')}
         description={t(
           'Manage workspaces and their memberships.',
@@ -146,26 +147,27 @@ export function TeamsPage({
         )}
         stats={
           <AccessStats
+            layout="summary"
             pending={query.isPending}
             items={[
               {
                 count: query.isError
                   ? null
                   : (query.data?.counts.total ?? null),
-                label: t('teams', 'tim'),
-                singularLabel: t('team', 'tim'),
+                label: t('Total teams', 'Total tim'),
               },
               {
                 count: query.isError
                   ? null
                   : (query.data?.counts.active ?? null),
-                label: t('active', 'aktif'),
+                label: t('Active', 'Aktif'),
+                tone: 'active',
               },
               {
                 count: query.isError
                   ? null
                   : (query.data?.counts.archived ?? null),
-                label: t('archived', 'diarsipkan'),
+                label: t('Archived', 'Diarsipkan'),
               },
             ]}
           />
@@ -219,6 +221,7 @@ export function TeamsPage({
           ]}
           order={
             <DataTableOrder
+              locale={language}
               columns={columns}
               columnId={sort}
               direction={direction}
@@ -275,6 +278,8 @@ export function TeamsPage({
                     }
                   />
                 ),
+                summary: (row) => <TeamStatus active={row.active} />,
+                summaryColumnIds: ['members', 'effective_admins', 'status'],
                 orderInToolbar: true,
                 sortLabel: t('Sort teams', 'Urutkan tim'),
                 ascendingLabel: t('Ascending', 'Menaik'),

@@ -1,7 +1,7 @@
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useRef } from 'react'
 import type { ReactNode } from 'react'
-import { BadgeCheck, UsersRound } from 'lucide-react'
+import { BadgeCheck, UsersRound, ListFilter } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import {
   TooltipProvider,
@@ -20,6 +20,17 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Label } from '@/components/ui/label'
+import {
+  Drawer,
+  DrawerTrigger,
+  DrawerContent,
+  DrawerTitle,
+  DrawerDescription,
+  DrawerBody,
+  DrawerClose,
+  DrawerFooter,
+} from '@/components/ui/drawer'
+import { useIsMobile } from '@/hooks/use-mobile'
 import { Search, X } from 'lucide-react'
 import { useAuthLanguage } from '@/features/auth'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -33,18 +44,30 @@ export function AccessPageHeader({
   stats,
   actions,
   back,
+  summary = false,
 }: {
   title: string
   description?: string
   stats?: ReactNode
   actions?: ReactNode
   back?: ReactNode
+  summary?: boolean
 }) {
   return (
     <header className="min-w-0 space-y-3 border-b pb-4">
       {back}
-      <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-5 gap-y-3">
-        <div className="min-w-0 flex-1 basis-56">
+      <div
+        className={cn(
+          'flex min-w-0 flex-wrap items-start justify-between gap-x-5 gap-y-3',
+          summary && 'flex-col items-stretch sm:flex-row sm:items-center',
+        )}
+      >
+        <div
+          className={cn(
+            'min-w-0 flex-1 basis-56',
+            summary && 'basis-auto sm:basis-56',
+          )}
+        >
           <h1 className="break-words text-2xl font-semibold tracking-tight sm:text-3xl">
             {title}
           </h1>
@@ -53,7 +76,7 @@ export function AccessPageHeader({
               {description}
             </p>
           )}
-          {stats && (
+          {stats && !summary && (
             <p
               className="mt-2 flex min-h-5 min-w-0 flex-wrap items-center text-xs text-muted-foreground sm:text-sm"
               aria-live="polite"
@@ -63,37 +86,60 @@ export function AccessPageHeader({
           )}
         </div>
         {actions && (
-          <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
+          <div
+            className={cn(
+              'flex max-w-full min-w-0 flex-wrap items-center gap-2',
+              summary &&
+                'w-full sm:w-auto sm:shrink-0 [&>button]:max-sm:w-full',
+            )}
+          >
             {actions}
           </div>
         )}
       </div>
+      {summary && stats && <div aria-live="polite">{stats}</div>}
     </header>
   )
 }
 export function AccessStats({
   items,
   pending = false,
+  layout = 'inline',
 }: {
   items: readonly {
     count: number | null
     label: string
     singularLabel?: string
+    tone?: 'active'
   }[]
   pending?: boolean
+  layout?: 'inline' | 'summary'
 }) {
   const { t } = useAuthLanguage()
   return (
     <span
-      className="inline-flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
+      className={cn(
+        'inline-flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1',
+        layout === 'summary' &&
+          'grid w-full grid-cols-3 gap-0 divide-x rounded-xl border bg-card py-3',
+      )}
       aria-busy={pending}
     >
       {items.map((item) => (
         <span
           key={item.label}
-          className="inline-flex min-w-0 items-center gap-1 whitespace-nowrap"
+          className={cn(
+            'inline-flex min-w-0 items-center gap-1 whitespace-nowrap',
+            layout === 'summary' &&
+              'flex-col items-start gap-1 whitespace-normal px-2.5 sm:px-5',
+          )}
         >
-          <span className="inline-flex min-w-4 justify-end font-semibold tabular-nums text-foreground">
+          <span
+            className={cn(
+              'inline-flex min-w-4 justify-end font-semibold tabular-nums text-foreground',
+              layout === 'summary' && 'min-h-6 text-xl leading-6 sm:text-2xl',
+            )}
+          >
             {item.count !== null ? (
               item.count
             ) : pending ? (
@@ -108,7 +154,20 @@ export function AccessStats({
               '—'
             )}
           </span>
-          <span>
+          <span
+            className={cn(
+              layout === 'summary' &&
+                'flex min-w-0 items-center gap-1.5 break-words text-xs text-muted-foreground',
+            )}
+          >
+            {layout === 'summary' &&
+              item.tone === 'active' &&
+              item.count !== null && (
+                <span
+                  className="size-1.5 shrink-0 rounded-full bg-success"
+                  aria-hidden
+                />
+              )}
             {item.count === 1 ? (item.singularLabel ?? item.label) : item.label}
           </span>
         </span>
@@ -138,12 +197,16 @@ export function AccessIdentity({
   verified,
   presence,
   compact = false,
+  wrap = false,
+  tertiary,
 }: {
   name: string
   secondary?: string | null
   verified?: boolean
   presence?: { state: 'online' | 'offline' | 'unknown'; description?: string }
   compact?: boolean
+  wrap?: boolean
+  tertiary?: string
 }) {
   const { t } = useAuthLanguage()
   const initials = name
@@ -203,7 +266,11 @@ export function AccessIdentity({
       <div className="min-w-0 text-left">
         <div className="flex min-w-0 items-center gap-1.5">
           <span
-            className="min-w-0 truncate text-sm font-medium text-foreground"
+            className={cn(
+              'min-w-0 truncate text-sm font-medium text-foreground',
+              wrap && 'whitespace-normal break-words',
+              wrap && !compact && 'text-base font-semibold',
+            )}
             title={name}
           >
             {name}
@@ -221,11 +288,17 @@ export function AccessIdentity({
         </div>
         {secondary && (
           <p
-            className="truncate text-xs text-muted-foreground"
+            className={cn(
+              'truncate text-xs text-muted-foreground',
+              wrap && 'whitespace-normal break-all',
+            )}
             title={secondary}
           >
             {secondary}
           </p>
+        )}
+        {tertiary && (
+          <p className="break-all text-xs text-muted-foreground">{tertiary}</p>
         )}
       </div>
     </div>
@@ -277,6 +350,7 @@ export function AccessToolbar({
   onClear,
   actions,
   order,
+  groupMobileFilters = false,
 }: {
   search: string
   onSearch: (value: string) => void
@@ -286,9 +360,11 @@ export function AccessToolbar({
   onClear?: () => void
   actions?: ReactNode
   order?: ReactNode
+  groupMobileFilters?: boolean
 }) {
   const { t } = useAuthLanguage()
   const searchRef = useRef<HTMLInputElement>(null)
+  const mobile = useIsMobile()
   return (
     <div
       className="flex min-w-0 flex-wrap items-center gap-2"
@@ -323,40 +399,67 @@ export function AccessToolbar({
           </Button>
         )}
       </div>
-      {filters?.map((f) => (
-        <Select
-          key={f.label}
-          value={
-            f.options.some((option) => option.value === f.value)
-              ? 'v:' + f.value
-              : ''
-          }
-          onValueChange={(value) => {
-            const option = f.options.find(
-              (option) => 'v:' + option.value === value,
-            )
-            if (option) f.onChange(option.value)
-          }}
-          disabled={f.options.length === 0}
-        >
-          <SelectTrigger
-            className="min-w-0 max-w-full flex-[1_1_10rem] sm:flex-initial"
-            size="lg"
-            aria-label={f.label}
-          >
-            <SelectValue placeholder={f.label} />
-          </SelectTrigger>
-          <SelectContent>
-            {f.options.map((o) => (
-              <SelectItem key={o.value} value={'v:' + o.value}>
-                {o.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      ))}
+      {groupMobileFilters && mobile ? (
+        <Drawer>
+          <DrawerTrigger asChild>
+            <Button
+              variant="outline"
+              className="min-h-11 min-w-0 flex-[1_1_8rem]"
+              aria-label={t('Filters', 'Filter')}
+            >
+              <ListFilter aria-hidden />
+              {t('Filters', 'Filter')}
+            </Button>
+          </DrawerTrigger>
+          <DrawerContent size="md">
+            <div className="flex items-start justify-between gap-2 px-4 pt-4">
+              <div>
+                <DrawerTitle>{t('Filters', 'Filter')}</DrawerTitle>
+                <DrawerDescription>
+                  {t(
+                    'Refine the current directory.',
+                    'Persempit direktori saat ini.',
+                  )}
+                </DrawerDescription>
+              </div>
+              <DrawerClose asChild>
+                <Button
+                  variant="ghost"
+                  className="size-11"
+                  aria-label={t('Close', 'Tutup')}
+                >
+                  <X aria-hidden />
+                </Button>
+              </DrawerClose>
+            </div>
+            <DrawerBody className="space-y-3">
+              {filters?.map((f) => (
+                <div key={f.label} className="space-y-1.5">
+                  <p className="text-sm font-medium">{f.label}</p>
+                  <AccessFilterControl f={f} full />
+                </div>
+              ))}
+            </DrawerBody>
+            <DrawerFooter className="grid grid-cols-2 gap-2">
+              <Button
+                variant="outline"
+                className="min-h-11"
+                disabled={!canClear || !onClear}
+                onClick={onClear}
+              >
+                {t('Clear', 'Hapus filter')}
+              </Button>
+              <DrawerClose asChild>
+                <Button className="min-h-11">{t('Done', 'Selesai')}</Button>
+              </DrawerClose>
+            </DrawerFooter>
+          </DrawerContent>
+        </Drawer>
+      ) : (
+        filters?.map((f) => <AccessFilterControl key={f.label} f={f} />)
+      )}
       {order && (
-        <div className="min-w-0 flex-[1_1_10rem] md:hidden">{order}</div>
+        <div className="min-w-0 flex-[1_1_8rem] md:hidden">{order}</div>
       )}
       {actions && (
         <div className="flex min-w-0 max-w-full basis-full flex-wrap items-center gap-2 sm:ml-auto sm:basis-auto sm:flex-nowrap sm:shrink-0">
@@ -366,6 +469,47 @@ export function AccessToolbar({
     </div>
   )
 }
+function AccessFilterControl({
+  f,
+  full = false,
+}: {
+  f: AccessFilter
+  full?: boolean
+}) {
+  return (
+    <Select
+      value={
+        f.options.some((option) => option.value === f.value)
+          ? 'v:' + f.value
+          : ''
+      }
+      onValueChange={(value) => {
+        const option = f.options.find((option) => 'v:' + option.value === value)
+        if (option) f.onChange(option.value)
+      }}
+      disabled={f.options.length === 0}
+    >
+      <SelectTrigger
+        className={cn(
+          'min-w-0 max-w-full flex-[1_1_8rem] sm:flex-initial',
+          full && 'w-full flex-none',
+        )}
+        size="lg"
+        aria-label={f.label}
+      >
+        <SelectValue placeholder={f.label} />
+      </SelectTrigger>
+      <SelectContent>
+        {f.options.map((o) => (
+          <SelectItem key={o.value} value={'v:' + o.value}>
+            {o.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
 export function AccessLoadState({
   loading,
   error,
