@@ -127,12 +127,14 @@ function PreferenceForm({
   function submit(event: FormEvent) {
     event.preventDefault()
     if (!dirty) return
+    const changedOtherPreferences =
+      draft.locale !== current.locale || draft.timezone !== current.timezone
     void action.run(
       async () => {
         const next = await updatePreferences(draft)
         setDraft(next)
         client.setQueryData(['account', id, 'preferences'], next)
-        notify(true)
+        if (changedOtherPreferences) notify(true)
       },
       () => notify(false),
     )

@@ -166,12 +166,6 @@ export function AuthenticatedPortalShell({
         }
         if (origin?.isConnected) revealAppearance(origin, apply)
         else apply()
-        notifyPortal({
-          operationId: 'account.appearance',
-          title: t('Appearance updated', 'Tampilan diperbarui'),
-          variant: 'success',
-          dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
-        })
       },
       () =>
         notifyPortal({
