@@ -145,16 +145,21 @@ function Preferences() {
         </div>
       </Panel>
       <Panel>
-        <div className="grid grid-cols-3 gap-2 sm:gap-3">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3">
           {[0, 1, 2].map((i) => (
-            <div key={i} className="rounded-lg border p-1.5 sm:p-3 space-y-3">
-              <Bar className="h-12 sm:h-20 w-full rounded-lg" />
-              <Bar className="h-4 w-3/5 mx-auto" />
+            <div
+              key={i}
+              className="rounded-lg border p-3 grid grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)] sm:grid-cols-1 min-w-0 items-center gap-3"
+            >
+              <Bar className="aspect-video w-full min-w-0 rounded-md sm:aspect-[16/7]" />
+              <Bar className="h-5 w-3/5 sm:mx-auto" />
             </div>
           ))}
         </div>
       </Panel>
-      <Actions />
+      <div className="border-t pt-4 flex justify-end">
+        <Bar className="h-11 w-full sm:w-32" />
+      </div>
     </div>
   )
 }

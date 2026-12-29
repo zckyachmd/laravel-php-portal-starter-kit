@@ -227,9 +227,9 @@ export async function revokeSession(id: string) {
   )
 }
 
-export async function revokeAllSessions() {
+export async function revokeOtherSessions() {
   await sessionMutation(
-    '/api/v1/account/sessions/revoke-all',
+    '/api/v1/account/sessions/revoke-others',
     'POST',
     undefined,
     [204],

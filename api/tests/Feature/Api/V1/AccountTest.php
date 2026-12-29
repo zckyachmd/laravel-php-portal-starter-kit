@@ -128,7 +128,7 @@ it('round trips legacy preference metadata during migration without altering ide
     $this->assertDatabaseHas('user_preferences', ['user_id' => $user->id, 'locale' => 'id', 'timezone' => 'UTC', 'appearance' => 'dark']);
 });
 
-it('ends every own session including current with fresh proof and keeps other accounts and credentials intact', function (): void {
+it('ends other own sessions with fresh proof and preserves current and keeps other accounts and credentials intact', function (): void {
     config(['session.driver' => 'database']);
     $user = accountFixture();
     $other = User::factory()->create();
@@ -144,20 +144,30 @@ it('ends every own session including current with fresh proof and keeps other ac
     }
     $original = $user->fresh();
     $fingerprint = app(PortalSession::class)->credentialFingerprint($original);
-    $this->postJson('/api/v1/account/sessions/revoke-all')->assertStatus(423);
+    $this->postJson('/api/v1/account/sessions/revoke-others')->assertStatus(423);
     $this->assertDatabaseHas('sessions', ['id' => 'all-owned-session']);
     $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'account-test-secret'])->assertCreated();
-    $this->postJson('/api/v1/account/sessions/revoke-all', ['user_id' => $other->id])->assertUnprocessable();
+    $this->postJson('/api/v1/account/sessions/revoke-others', ['user_id' => $other->id])->assertUnprocessable();
     $this->assertDatabaseHas('sessions', ['id' => 'all-foreign-session']);
-    $this->postJson('/api/v1/account/sessions/revoke-all')->assertNoContent();
-    $this->assertDatabaseMissing('sessions', ['user_id' => $user->id]);
+    $this->postJson('/api/v1/account/sessions/revoke-others')->assertNoContent();
+    $this->assertDatabaseMissing('sessions', ['id' => 'all-owned-session']);
+    $this->assertDatabaseMissing('sessions', ['id' => 'all-expired-owned']);
+    $this->assertDatabaseHas('sessions', ['id' => session()->getId(), 'user_id' => $user->id]);
     $this->assertDatabaseHas('sessions', ['id' => 'all-foreign-session']);
-    $this->assertDatabaseHas('account_security_event_audit', ['actor_user_id' => $user->id, 'event' => 'sessions_revoked_all']);
+    $this->assertDatabaseHas('account_security_event_audit', ['actor_user_id' => $user->id, 'event' => 'sessions_revoked_others']);
     $updated = $user->fresh();
     expect($updated->getAuthPassword())->toBe($original->getAuthPassword());
     expect($updated->getRememberToken())->not->toBe($original->getRememberToken());
     expect(app(PortalSession::class)->credentialFingerprint($updated))->not->toBe($fingerprint);
-    $this->getJson('/api/v1/auth/session')->assertOk()->assertJsonPath('state', 'guest');
-    $this->getJson('/api/v1/account/sessions')->assertUnauthorized();
-    $this->postJson('/api/v1/account/sessions/revoke-all')->assertUnauthorized();
+    $rotated = session()->getId();
+    $this->withCookie((string) config('session.cookie'), $rotated);
+    $this->getJson('/api/v1/auth/session')->assertOk()->assertJsonPath('state', 'authenticated');
+    $this->getJson('/api/v1/account/sessions')->assertOk()->assertJsonCount(1, 'sessions');
+    // Feature-test cookie simulation changes the session ID on subsequent requests.
+    // Check the current-device projection using the actual rotated session from the action.
+    $request = Request::create('/api/v1/account/sessions', 'GET');
+    $request->setLaravelSession(session()->driver());
+    $request->session()->setId($rotated);
+    expect(app(AccountSessionController::class)->index($request)->getData(true)['sessions'][0]['current'])->toBeTrue();
+    $this->postJson('/api/v1/account/sessions/revoke-others')->assertStatus(423);
 });

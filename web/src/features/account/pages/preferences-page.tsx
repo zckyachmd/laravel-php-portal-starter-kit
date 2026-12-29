@@ -279,7 +279,7 @@ function PreferenceForm({
                   appearance: value as AccountPreferences['appearance'],
                 })
               }
-              className="grid grid-cols-3 gap-2 sm:gap-3"
+              className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3"
               disabled={action.busy}
             >
               {[
@@ -295,19 +295,17 @@ function PreferenceForm({
                   key={value}
                   htmlFor={'theme-' + value}
                   className={
-                    'relative grid min-w-0 gap-2 sm:gap-3 cursor-pointer rounded-lg border p-1.5 sm:p-3 focus-within:ring-2 focus-within:ring-ring transition-colors ' +
+                    'relative grid grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)] sm:grid-cols-1 items-center min-w-0 gap-3 cursor-pointer rounded-lg border p-3 focus-within:ring-2 focus-within:ring-ring transition-colors ' +
                     (draft.appearance === value
                       ? 'border-sidebar-primary bg-accent text-accent-foreground ring-1 ring-sidebar-primary/20'
                       : 'hover:bg-muted/40')
                   }
                 >
-                  <RadioGroupItem
-                    id={'theme-' + value}
-                    value={value}
-                    className="sr-only"
-                  />
+                  <span className="sr-only">
+                    <RadioGroupItem id={'theme-' + value} value={value} />
+                  </span>
                   <AppearancePreview value={value} />
-                  <span className="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 text-xs sm:text-sm">
+                  <span className="col-start-2 row-start-1 flex min-w-0 flex-row items-center justify-start gap-2 text-sm sm:col-start-1 sm:row-start-2 sm:justify-center">
                     <Icon aria-hidden="true" className="size-5" />
                     <span className="font-medium">{label}</span>
                   </span>
@@ -323,23 +321,6 @@ function PreferenceForm({
             </p>
           )}
           <div className="account-action-row">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={action.busy}
-              onClick={() => {
-                setDraft({
-                  ...draft,
-                  locale: current.default_locale,
-                  timezone: current.default_timezone,
-                  appearance: current.default_appearance,
-                })
-                action.clear()
-              }}
-              className="w-full sm:w-auto sm:mr-auto"
-            >
-              {t('Reset to defaults', 'Atur ulang ke bawaan')}
-            </Button>
             {dirty && (
               <Button
                 type="button"
@@ -414,16 +395,16 @@ function AppearancePreview({ value }: { value: string }) {
     >
       <div className="w-1/4 rounded bg-current opacity-65"></div>
       <div className="flex-1 min-w-0 flex flex-col gap-1.5">
-        <div className="h-2 rounded bg-current opacity-80"></div>
+        <div className="h-1.5 rounded bg-current opacity-80 sm:h-2"></div>
         <div className="flex-1 rounded border border-current"></div>
-        <div className="w-3/5 h-2 rounded bg-current opacity-70"></div>
+        <div className="h-1.5 w-3/5 rounded bg-current opacity-70 sm:h-2"></div>
       </div>
     </div>
   )
   return (
     <div
       aria-hidden="true"
-      className="h-12 sm:h-20 relative overflow-hidden rounded-md border"
+      className="relative col-start-1 row-start-1 aspect-video w-full min-w-0 overflow-hidden rounded-md border sm:aspect-[16/7]"
     >
       {value === 'system' ? (
         <>

@@ -1350,18 +1350,18 @@ paths:
           $ref: "#/components/responses/Conflict"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
-  /api/v1/account/sessions/revoke-all:
+  /api/v1/account/sessions/revoke-others:
     post:
-      operationId: revokeAllOwnAccountSessions
-      summary: Sign out of every device including the current session
-      description: Requires full current-account access and fresh identity confirmation. No account or device identifiers or body accepted. Ends only the current account's sessions; refresh authentication as guest after success.
+      operationId: revokeOtherOwnAccountSessions
+      summary: Sign out of other devices while keeping the current session
+      description: Requires full current-account access and fresh identity confirmation. No account or device identifiers or body accepted. Revokes only the current account's other sessions; the current authenticated device stays signed in.
       security:
         - sessionCookie: []
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
       responses:
         "204":
-          description: Own sessions revoked and current authentication ended.
+          description: Other own sessions revoked; current authentication retained.
           headers:
             Cache-Control:
               $ref: "#/components/headers/NoStore"

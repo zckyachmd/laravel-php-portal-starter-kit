@@ -28,7 +28,7 @@ Route::prefix('account')->name('api.v1.account.')->middleware([PortalAuthBoundar
     Route::post('/recovery-codes/view', [AccountSecurityController::class, 'viewRecoveryCodes'])->middleware('throttle:3,1,recovery-code-view')->block(10, 10)->name('recovery-codes.view');
     Route::get('/security', [AccountController::class, 'security'])->name('security.show');
     Route::get('/sessions', [AccountSessionController::class, 'index'])->name('sessions.index');
-    Route::post('/sessions/revoke-all', [AccountSessionController::class, 'revokeAll'])->middleware('throttle:6,1,account-sessions-revoke-all')->block(10, 10)->name('sessions.revoke-all');
+    Route::post('/sessions/revoke-others', [AccountSessionController::class, 'revokeOthers'])->middleware('throttle:6,1,account-sessions-revoke-others')->block(10, 10)->name('sessions.revoke-others');
     Route::delete('/sessions/{id}', [AccountSessionController::class, 'destroy'])->middleware('password.confirm')->name('sessions.destroy');
 });
 

@@ -14,7 +14,6 @@ import {
   useAuthAction,
   useAuthLanguage,
   useSessionIdentity,
-  useSessionRefresh,
   PasswordField,
   confirmPassword,
   useAuthOptions,
@@ -42,7 +41,6 @@ import {
 } from '@/components/ui/alert-dialog'
 import { notifyPortal } from '@/components/shared/notify-portal'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { ApiHttpError } from '@/services/api/client'
 import { AccountMethodRow } from '../components/account-method-row'
 import { PasswordSettings } from '../components/password-settings'
 import { TotpSettings } from '../components/totp-settings'
@@ -55,7 +53,7 @@ import {
   useAccountSessions,
   useAccountPasskeys,
 } from '../api/account-queries'
-import { revokeSession, revokeAllSessions } from '../api/account-client'
+import { revokeOtherSessions } from '../api/account-client'
 import type { AccountSession } from '@/services/api/generated/accountSession'
 
 export function SecurityPage() {
@@ -75,11 +73,6 @@ export function SecurityPage() {
     !passkeys.isError &&
     !!passkeys.data?.passkeys.length &&
     browserPasskeysAvailable()
-  const [selected, setSelected] = useState<AccountSession | null>(null)
-  const [password, setPassword] = useState('')
-  const [proof, setProof] = useState(false)
-  const action = useAuthAction()
-  const refresh = useSessionRefresh()
   const allAction = useAuthAction()
   const [allOpen, setAllOpen] = useState(false)
   const [allPassword, setAllPassword] = useState('')
@@ -89,15 +82,21 @@ export function SecurityPage() {
     setAllPassword('')
     allAction.clear()
   }
-  function signOutAll(method: 'password' | 'passkey') {
+  function signOutOthers(method: 'password' | 'passkey') {
     if (!allOpen || (method === 'password' && !allPassword)) return
     void allAction.run(async () => {
       if (method === 'passkey') await verifyPasskey('confirm')
       else await confirmPassword(allPassword)
-      await revokeAllSessions()
+      await revokeOtherSessions()
       setAllOpen(false)
       setAllPassword('')
-      await refresh()
+      await devices.refetch()
+      notifyPortal({
+        operationId: 'account.sessions.revoke-others',
+        title: t('Other devices signed out', 'Perangkat lain telah keluar'),
+        variant: 'success',
+        dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
+      })
     })
   }
   const date = (value: string) =>
@@ -106,40 +105,6 @@ export function SecurityPage() {
       timeStyle: 'short',
       timeZone: preferences.data?.timezone ?? 'Asia/Jakarta',
     }).format(new Date(value))
-  function close() {
-    if (action.busy) return
-    setSelected(null)
-    setPassword('')
-    setProof(false)
-    action.clear()
-  }
-  function submit(method?: 'passkey' | 'password') {
-    if (!selected || selected.current) return
-    const target = selected.id
-    void action.run(
-      async () => {
-        if (method === 'passkey') await verifyPasskey('confirm')
-        else if (proof) await confirmPassword(password)
-        await revokeSession(target)
-        notifyPortal({
-          operationId: 'account.session.revoke',
-          title: t('Session ended', 'Sesi berakhir'),
-          variant: 'success',
-          dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
-        })
-        setSelected(null)
-        setPassword('')
-        setProof(false)
-        await devices.refetch()
-      },
-      (error) => {
-        if (error instanceof ApiHttpError && error.status === 423) {
-          setProof(true)
-          setPassword('')
-        }
-      },
-    )
-  }
   const protectionConfigured =
     security.data?.totp_enabled === true ||
     (!passkeys.isError && !!passkeys.data?.passkeys.length)
@@ -364,18 +329,6 @@ export function SecurityPage() {
                       {activeSessions.length}
                     </Badge>
                   </div>
-                  <Button
-                    variant="outline"
-                    className="min-h-11 w-full whitespace-normal text-destructive hover:text-destructive sm:w-auto"
-                    disabled={security.isError || !security.data}
-                    onClick={() => {
-                      setAllPassword('')
-                      allAction.clear()
-                      setAllOpen(true)
-                    }}
-                  >
-                    {t('Sign out all devices', 'Keluar dari semua perangkat')}
-                  </Button>
                 </div>
                 <CardDescription>
                   {t(
@@ -399,9 +352,6 @@ export function SecurityPage() {
                       >
                         {t('Other devices', 'Perangkat lain')}
                       </h3>
-                      <span className="text-xs tabular-nums text-muted-foreground">
-                        {otherSessions.length}
-                      </span>
                     </div>
                     <div
                       role="region"
@@ -412,27 +362,26 @@ export function SecurityPage() {
                       <ul className="divide-y">
                         {otherSessions.map((row) => (
                           <li key={row.id} className="py-3 min-w-0">
-                            <SessionDeviceRow
-                              row={row}
-                              date={date}
-                              t={t}
-                              onEnd={() => {
-                                setSelected(row)
-                                setPassword('')
-                                setProof(false)
-                                action.clear()
-                              }}
-                            />
+                            <SessionDeviceRow row={row} date={date} t={t} />
                           </li>
                         ))}
                       </ul>
                     </div>
-                    <p className="text-xs text-muted-foreground">
+                    <Button
+                      variant="outline"
+                      className="min-h-11 w-full whitespace-normal text-destructive hover:text-destructive"
+                      disabled={security.isError || !security.data}
+                      onClick={() => {
+                        setAllPassword('')
+                        allAction.clear()
+                        setAllOpen(true)
+                      }}
+                    >
                       {t(
-                        'End an unrecognized device or sign out all devices if necessary.',
-                        'Akhiri sesi perangkat yang tidak dikenal atau keluar dari semua perangkat jika diperlukan.',
+                        'Sign out other devices',
+                        'Keluar dari perangkat lain',
                       )}
-                    </p>
+                    </Button>
                   </>
                 ) : (
                   <p className="text-xs text-muted-foreground flex items-center gap-2">
@@ -460,24 +409,27 @@ export function SecurityPage() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {t('Sign out all devices?', 'Keluar dari semua perangkat?')}
+              {t('Sign out other devices?', 'Keluar dari perangkat lain?')}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {t(
-                'Including the device you are using now.',
-                'Termasuk perangkat yang sedang Anda gunakan.',
+                'This device will remain signed in.',
+                'Perangkat ini akan tetap masuk.',
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <Alert className="border-destructive/20 bg-destructive/5 text-destructive">
             <LogOut className="size-4" aria-hidden="true" />
             <AlertTitle>
-              {activeSessions.length} {t('active sessions', 'sesi aktif')}
+              {otherSessions.length}{' '}
+              {otherSessions.length === 1
+                ? t('other active session', 'sesi aktif lainnya')
+                : t('other active sessions', 'sesi aktif lainnya')}
             </AlertTitle>
             <AlertDescription className="text-foreground">
               {t(
-                'All current sessions will end. Sign in again on every device, including this one.',
-                'Semua sesi saat ini akan berakhir. Masuk kembali di setiap perangkat, termasuk perangkat ini.',
+                'Other sessions will end. You can continue using this device.',
+                'Sesi perangkat lain akan berakhir. Anda dapat tetap menggunakan perangkat ini.',
               )}
             </AlertDescription>
           </Alert>
@@ -496,7 +448,7 @@ export function SecurityPage() {
               variant="outline"
               className="account-action-control w-full min-h-11 whitespace-normal"
               busy={allAction.busy}
-              onClick={() => signOutAll('passkey')}
+              onClick={() => signOutOthers('passkey')}
             >
               {t(
                 'Verify with passkey and sign out',
@@ -522,70 +474,12 @@ export function SecurityPage() {
                 className="min-h-11 whitespace-normal"
                 busy={allAction.busy}
                 disabled={!allPassword}
-                onClick={() => signOutAll('password')}
+                onClick={() => signOutOthers('password')}
               >
                 {t(
-                  'Verify and sign out all',
-                  'Verifikasi dan keluar dari semua',
+                  'Verify and sign out others',
+                  'Verifikasi dan keluar dari perangkat lain',
                 )}
-              </WorkingButton>
-            )}
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-      <AlertDialog
-        open={!!selected}
-        onOpenChange={(open) => {
-          if (!open) close()
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t('Sign out this device?', 'Keluarkan perangkat ini?')}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {t(
-                'Only the selected session will end. Your current session stays active.',
-                'Hanya sesi yang dipilih akan berakhir. Sesi Anda saat ini tetap aktif.',
-              )}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {selected && (
-            <p className="text-sm font-medium break-all">{selected.device}</p>
-          )}
-          <PasskeyErrorNotice error={action.error} />
-          {proof && security.data?.password_enabled && (
-            <PasswordField
-              id="device-proof"
-              label={t('Confirm password', 'Konfirmasi kata sandi')}
-              value={password}
-              onChange={setPassword}
-              disabled={action.busy}
-            />
-          )}
-          {proof && passkeyEligible && (
-            <WorkingButton
-              variant="outline"
-              className="account-action-control w-full sm:w-auto"
-              busy={action.busy}
-              onClick={() => submit('passkey')}
-            >
-              {t('Confirm with passkey', 'Konfirmasi dengan passkey')}
-            </WorkingButton>
-          )}
-          <AlertDialogFooter className="account-action-row">
-            <AlertDialogCancel disabled={action.busy}>
-              {t('Cancel', 'Batal')}
-            </AlertDialogCancel>
-            {(!proof || security.data?.password_enabled) && (
-              <WorkingButton
-                variant="destructive"
-                busy={action.busy}
-                disabled={proof && !password}
-                onClick={() => submit(proof ? 'password' : undefined)}
-              >
-                {t('Sign out device', 'Keluarkan perangkat')}
               </WorkingButton>
             )}
           </AlertDialogFooter>
@@ -599,12 +493,10 @@ function SessionDeviceRow({
   row,
   date,
   t,
-  onEnd,
 }: {
   row: AccountSession
   date: (value: string) => string
   t: (en: string, id: string) => string
-  onEnd?: () => void
 }) {
   const Icon = /iPhone|iPad|Android/.test(row.device) ? Smartphone : Monitor
   return (
@@ -639,24 +531,6 @@ function SessionDeviceRow({
             </p>
           )}
         </div>
-        {onEnd && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="account-action-control account-session-action"
-            aria-label={
-              t('End session', 'Akhiri sesi') +
-              ': ' +
-              row.device +
-              ' · ' +
-              date(row.last_active_at)
-            }
-            onClick={onEnd}
-          >
-            <LogOut aria-hidden="true" />
-            {t('End session', 'Akhiri sesi')}
-          </Button>
-        )}
       </div>
     </div>
   )

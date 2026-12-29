@@ -7,6 +7,7 @@ import {
   decodeSessions,
   updatePreferences,
   revokeSession,
+  revokeOtherSessions,
   changePassword,
   resendPendingEmail,
   cancelPendingEmail,
@@ -151,6 +152,36 @@ test('preference patch and revoke use CSRF, encode exact opaque ID, and do not r
     'synthetic',
   )
   assert.equal(calls.length, 4)
+})
+
+test('sign out other devices uses a bodyless, exact CSRF-protected action', async (t) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  Object.defineProperty(globalThis, 'document', {
+    value: { cookie: 'XSRF-TOKEN=synthetic' },
+    configurable: true,
+  })
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'document', original)
+    else Reflect.deleteProperty(globalThis, 'document')
+  })
+  const calls: Array<[string, RequestInit | undefined]> = []
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (path: string, options?: RequestInit) => {
+      calls.push([path, options])
+      return new Response(null, { status: 204 })
+    },
+  )
+  await revokeOtherSessions()
+  assert.equal(calls.length, 2)
+  assert.equal(calls[1]?.[0], '/api/v1/account/sessions/revoke-others')
+  assert.equal(calls[1]?.[1]?.method, 'POST')
+  assert.equal(calls[1]?.[1]?.body, undefined)
+  assert.equal(
+    new Headers(calls[1]?.[1]?.headers).get('X-XSRF-TOKEN'),
+    'synthetic',
+  )
 })
 
 test('account security recovery marker is authoritative', () => {

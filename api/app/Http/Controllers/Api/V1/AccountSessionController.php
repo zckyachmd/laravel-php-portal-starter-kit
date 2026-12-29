@@ -10,7 +10,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -58,7 +57,7 @@ final class AccountSessionController
         return response()->noContent();
     }
 
-    public function revokeAll(Request $request): Response
+    public function revokeOthers(Request $request): Response
     {
         abort_unless($request->all() === [], 422, 'This action does not accept account or device identifiers.');
         $user = $this->user();
@@ -70,8 +69,8 @@ final class AccountSessionController
             $confirmed = $request->session()->get('auth.password_confirmed_at');
             $now = now()->timestamp;
             abort_unless(is_int($confirmed) && $confirmed <= $now && $now - $confirmed < 300, 423, 'Fresh identity verification is required.');
-            // Revoke all owned rows, including current and expired, but never another account.
-            $this->sessions->revoke($locked);
+            // Revoke all other owned rows, including expired rows, but never another account.
+            $this->sessions->revoke($locked, $request->session()->getId());
             app(RecoveryCodeRotation::class)->forgetUser($locked);
             $locked->forceFill(['remember_token' => Str::random(60)])->save();
             // In-flight sessions cannot restore an older credential proof.
@@ -79,14 +78,14 @@ final class AccountSessionController
             DB::table('account_security_event_audit')->insert([
                 'id' => (string) Str::uuid7(),
                 'actor_user_id' => $locked->getKey(),
-                'event' => 'sessions_revoked_all',
+                'event' => 'sessions_revoked_others',
                 'created_at' => now(),
             ]);
         });
-        // Do not regenerate an authenticated current session after ending all devices.
-        Auth::guard('web')->logout();
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
+        // Keep the currently proved device authenticated with the new fingerprint.
+        $request->session()->regenerate(true);
+        $this->portal->recordCredentialProof($request, $user->refresh());
+        $request->session()->forget(['auth.password_confirmed_at', 'portal.passkey_ceremony', 'passkey.verification_options', 'passkey.registration_options']);
 
         return response()->noContent();
     }
