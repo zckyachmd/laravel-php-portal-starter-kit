@@ -27,6 +27,7 @@ export function TeamMemberFlow({
   onSaved,
   globalDirectory,
   scope = 'console',
+  authorityReady = true,
 }: {
   accountId: string
   team: TeamDetail
@@ -36,6 +37,7 @@ export function TeamMemberFlow({
   onSaved: () => void | Promise<void>
   globalDirectory: boolean
   scope?: TeamApiScope
+  authorityReady?: boolean
 }) {
   const { t } = useAuthLanguage(),
     [version] = useState(team.version),
@@ -118,6 +120,12 @@ export function TeamMemberFlow({
     return (
       <AccessProofDialog
         accountId={accountId}
+        authorityReady={
+          authorityReady &&
+          valid &&
+          !roleQuery.isFetching &&
+          !candidates.isFetching
+        }
         title={title}
         description={t(
           'Confirm the exact membership and roles.',
@@ -180,7 +188,12 @@ export function TeamMemberFlow({
       submitLabel={t('Continue', 'Lanjutkan')}
       busy={false}
       error={error ?? roleQuery.error ?? candidates.error}
-      disabled={!valid}
+      disabled={
+        !valid ||
+        !authorityReady ||
+        roleQuery.isFetching ||
+        candidates.isFetching
+      }
       onClose={onClose}
       onSubmit={() => {
         setError(null)

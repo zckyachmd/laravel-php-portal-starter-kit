@@ -1,4 +1,5 @@
-import { useCallback, useState, type ReactNode } from 'react'
+import { accessDenied } from '@/features/access-management/api/use-access-list'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { MailPlus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { getInvitations } from '@/features/access-management/api/invitations-client'
@@ -107,7 +108,15 @@ export function UsersPage({
     staleTime: 0,
     refetchOnWindowFocus: 'always',
   })
-  if (!canView) return <SettingsError code={403} />
+  const denied = accessDenied(query.error)
+  useEffect(() => {
+    if (denied || !canView)
+      queueMicrotask(() => {
+        setSelected(null)
+        if (selectedUserId) onSelectUser?.(null)
+      })
+  }, [denied, canView, onSelectUser, selectedUserId])
+  if (!canView || denied) return <SettingsError code={403} />
   const pick = (id: string | null) => {
     if (onSelectUser) onSelectUser(id)
     else setSelected(id)
@@ -212,8 +221,7 @@ export function UsersPage({
           )
         }
         stats={
-          query.data &&
-          !query.isError && (
+          query.data && !query.isError ? (
             <AccessStats
               items={[
                 {
@@ -226,6 +234,11 @@ export function UsersPage({
                   label: t('inactive', 'nonaktif'),
                 },
               ]}
+            />
+          ) : (
+            <span
+              className="inline-block h-4 align-middle w-28 animate-pulse rounded bg-muted"
+              aria-hidden="true"
             />
           )
         }
@@ -357,15 +370,21 @@ export function UsersPage({
             </p>
           )}
           <AccessLoadState
-            loading={
-              query.isPending || query.isPlaceholderData || search !== debounced
-            }
-            error={query.error}
+            loading={false}
+            error={accessDenied(query.error) ? query.error : null}
             onRetry={() => void query.refetch()}
           >
-            {query.data && (
+            {
               <DataTable
-                rows={query.data.items}
+                rows={query.data?.items ?? []}
+                loading={
+                  query.isPending ||
+                  query.isPlaceholderData ||
+                  search !== debounced
+                }
+                refreshing={query.isFetching}
+                error={query.isError}
+                onRetry={() => void query.refetch()}
                 rowId={(row) => row.id}
                 rowLabel={(row) => row.name}
                 columns={columns}
@@ -398,9 +417,9 @@ export function UsersPage({
                 }}
                 navigation={{
                   mode: 'pagination',
-                  page: query.data.page,
-                  pageSize: query.data.per_page,
-                  total: query.data.total,
+                  page: query.data?.page ?? page,
+                  pageSize: query.data?.per_page ?? size,
+                  total: query.data?.total ?? 0,
                   onPageChange: setPage,
                   onPageSizeChange: (value) => {
                     setSize(value)
@@ -408,7 +427,7 @@ export function UsersPage({
                   },
                 }}
               />
-            )}
+            }
           </AccessLoadState>
         </TabsContent>
         {inviteAllowed && (
@@ -441,7 +460,7 @@ export function UsersPage({
           </TabsContent>
         )}
       </Tabs>
-      {activeId && (
+      {activeId && !accessDenied(query.error) && (
         <UserDetailDrawer
           userId={activeId}
           accountId={accountId}

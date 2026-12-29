@@ -1,3 +1,5 @@
+import { accessDenied } from '@/features/access-management/api/use-access-list'
+import { useRef } from 'react'
 import type { ReactNode } from 'react'
 import { BadgeCheck, UsersRound } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -23,7 +25,6 @@ import { useAuthLanguage } from '@/features/auth'
 import { Skeleton } from '@/components/ui/skeleton'
 import { AuthError } from '@/features/auth'
 import { cn } from '@/lib/utils'
-import { ApiHttpError } from '@/services/api/client'
 import { SettingsError } from '@/features/settings/components/settings-error'
 
 export function AccessPageHeader({
@@ -257,6 +258,7 @@ export function AccessToolbar({
   actions?: ReactNode
 }) {
   const { t } = useAuthLanguage()
+  const searchRef = useRef<HTMLInputElement>(null)
   return (
     <div
       className="flex min-w-0 flex-wrap items-center gap-2"
@@ -268,12 +270,28 @@ export function AccessToolbar({
           aria-hidden
         />
         <Input
+          ref={searchRef}
           aria-label={placeholder}
           placeholder={placeholder}
           value={search}
           onChange={(e) => onSearch(e.target.value)}
-          className="min-h-11 pl-9"
+          className={cn('min-h-11 pl-9', onClear && 'pr-12')}
         />
+        {canClear && onClear && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="absolute right-0 top-0 size-11"
+            aria-label={t('Clear', 'Hapus filter')}
+            onClick={() => {
+              onClear()
+              searchRef.current?.focus({ preventScroll: true })
+            }}
+          >
+            <X aria-hidden />
+          </Button>
+        )}
       </div>
       {filters?.map((f) => (
         <Select
@@ -307,16 +325,6 @@ export function AccessToolbar({
           </SelectContent>
         </Select>
       ))}
-      {canClear && onClear && (
-        <Button
-          variant="ghost"
-          className="min-h-11 whitespace-nowrap"
-          onClick={onClear}
-        >
-          <X aria-hidden />
-          {t('Clear', 'Hapus filter')}
-        </Button>
-      )}
       {actions}
     </div>
   )
@@ -333,8 +341,7 @@ export function AccessLoadState({
   children: ReactNode
 }) {
   const { t } = useAuthLanguage()
-  if (error instanceof ApiHttpError && [401, 403, 404].includes(error.status))
-    return <SettingsError code={403} />
+  if (accessDenied(error)) return <SettingsError code={403} />
   if (error)
     return (
       <section className="space-y-3 rounded-xl border bg-card p-4">

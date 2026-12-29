@@ -68,9 +68,9 @@ export function RolePermissionEditor({
           ).length
           return (
             <div key={group.key} className="border-b last:border-b-0">
-              <div className="flex min-w-0 items-center gap-3 bg-muted/45 p-2.5">
+              <div className="flex min-w-0 items-center gap-2 bg-muted/45 px-2.5 py-1.5 sm:py-1">
                 <label className="flex min-w-0 flex-1 items-center gap-3">
-                  <span className="grid min-h-11 min-w-11 shrink-0 place-items-center">
+                  <span className="grid min-h-11 min-w-11 shrink-0 place-items-center sm:min-h-9 sm:min-w-9">
                     <Checkbox
                       checked={permissionGroupState(selected, group)}
                       aria-label={
@@ -105,7 +105,7 @@ export function RolePermissionEditor({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="size-11 shrink-0"
+                  className="size-11 shrink-0 sm:size-9"
                   disabled={!!query}
                   aria-expanded={expanded}
                   aria-label={
@@ -139,9 +139,9 @@ export function RolePermissionEditor({
                   return (
                     <label
                       key={permission.key}
-                      className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-t px-3 py-1.5 has-disabled:bg-muted/20"
+                      className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-t px-3 py-1 sm:py-0.5 has-disabled:bg-muted/20"
                     >
-                      <span className="grid min-h-11 min-w-11 shrink-0 place-items-center">
+                      <span className="grid min-h-11 min-w-11 shrink-0 place-items-center sm:min-h-9 sm:min-w-9">
                         <Checkbox
                           checked={checked}
                           disabled={locked || blocked}

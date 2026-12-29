@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Fingerprint } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -29,6 +29,7 @@ export function AccessProofDialog({
   summary,
   actionLabel,
   destructive = false,
+  authorityReady = true,
   onClose,
   onCommit,
   onError,
@@ -39,6 +40,7 @@ export function AccessProofDialog({
   summary: ReactNode
   actionLabel: string
   destructive?: boolean
+  authorityReady?: boolean
   onClose: () => void
   onCommit: () => Promise<void>
   onError: (error: unknown) => void
@@ -47,6 +49,13 @@ export function AccessProofDialog({
     [password, setPassword] = useState(''),
     [method, setMethod] = useState<'password' | 'passkey'>('password'),
     action = useAuthAction()
+  const ready = useRef(authorityReady)
+  useLayoutEffect(() => {
+    ready.current = authorityReady
+    return () => {
+      ready.current = false
+    }
+  }, [authorityReady])
   const options = useAuthOptions(),
     security = useAccountSecurity(accountId),
     passkeys = useAccountPasskeys(
@@ -69,6 +78,7 @@ export function AccessProofDialog({
   function submit(proof: 'password' | 'passkey') {
     if (
       action.busy ||
+      !ready.current ||
       (proof === 'password' && (!passwordEligible || !password)) ||
       (proof === 'passkey' && !passkeyEligible)
     )
@@ -79,6 +89,13 @@ export function AccessProofDialog({
         if (proof === 'password') await confirmPassword(password)
         else await verifyPasskey('confirm')
         setPassword('')
+        if (!ready.current)
+          throw new Error(
+            t(
+              'Access is being refreshed. Try again when ready.',
+              'Akses sedang diperbarui. Coba lagi saat tersedia.',
+            ),
+          )
         await onCommit()
       },
       (error) => {
@@ -133,7 +150,7 @@ export function AccessProofDialog({
             <WorkingButton
               className="min-h-11 w-full whitespace-normal"
               type="submit"
-              disabled={!password}
+              disabled={!password || !authorityReady}
               busy={action.busy}
               variant={destructive ? 'destructive' : 'default'}
             >
@@ -146,6 +163,7 @@ export function AccessProofDialog({
             className="min-h-11 w-full whitespace-normal"
             variant="outline"
             busy={action.busy}
+            disabled={!authorityReady}
             onClick={() => submit('passkey')}
           >
             <Fingerprint aria-hidden="true" className="shrink-0" />

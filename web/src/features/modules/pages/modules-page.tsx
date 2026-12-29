@@ -1,8 +1,8 @@
+import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useBlocker } from '@tanstack/react-router'
 import {
-  Search,
   SlidersHorizontal,
   Lock,
   Info,
@@ -12,13 +12,7 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectTrigger,
-  SelectContent,
-  SelectItem,
-  SelectValue,
-} from '@/components/ui/select'
+import { AccessToolbar } from '@/features/access-management/components/access-presentation'
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -96,11 +90,7 @@ export function ModulesPage() {
     staleTime: 0,
     refetchOnWindowFocus: 'always',
   })
-  if (
-    !canView ||
-    (query.error instanceof ApiHttpError && query.error.status === 403)
-  )
-    return <SettingsError code={403} />
+  if (!canView || accessDenied(query.error)) return <SettingsError code={403} />
   return (
     <div className="min-w-0 space-y-5">
       {!query.data && <ModulesHeader />}
@@ -124,13 +114,22 @@ export function ModulesPage() {
         </div>
       ) : (
         <RegistryEditor
-          key={id}
+          key={
+            id +
+            ':' +
+            String(
+              session.capabilities.includes('modules.manage') &&
+                query.data.can_manage,
+            )
+          }
           current={query.data}
           accountId={id}
           canManage={
             session.capabilities.includes('modules.manage') &&
             query.data.can_manage
           }
+          authorityReady={query.isSuccess && !query.isFetching}
+          refreshError={query.error}
           onReload={async () => {
             const result = await query.refetch()
             if (result.error) throw result.error
@@ -141,7 +140,13 @@ export function ModulesPage() {
     </div>
   )
 }
-function ModulesHeader({ onManage }: { onManage?: () => void }) {
+function ModulesHeader({
+  onManage,
+  disabled,
+}: {
+  onManage?: () => void
+  disabled?: boolean
+}) {
   const { t } = useAuthLanguage()
   return (
     <header className="flex min-w-0 flex-wrap items-start justify-between gap-3 border-b pb-4">
@@ -160,6 +165,7 @@ function ModulesHeader({ onManage }: { onManage?: () => void }) {
         <Button
           className="min-h-11 w-full whitespace-nowrap sm:w-auto"
           onClick={onManage}
+          disabled={disabled}
         >
           <SlidersHorizontal className="shrink-0" />
           {t('Manage navigation', 'Kelola navigasi')}
@@ -249,14 +255,19 @@ function PermissionInfo() {
 function RegistryEditor({
   current,
   accountId,
-  canManage,
+  canManage: grantedManage,
+  authorityReady,
+  refreshError,
   onReload,
 }: {
   current: ModuleRegistry
   accountId: string
   canManage: boolean
+  authorityReady: boolean
+  refreshError: unknown
   onReload: () => Promise<ModuleRegistry>
 }) {
+  const canManage = grantedManage && authorityReady
   const { t } = useAuthLanguage(),
     qc = useQueryClient(),
     locale = t('en', 'id') as 'en' | 'id'
@@ -390,8 +401,9 @@ function RegistryEditor({
   return (
     <>
       <ModulesHeader
+        disabled={!authorityReady}
         onManage={
-          canManage && mode === 'list'
+          grantedManage && mode === 'list'
             ? () => {
                 setMode('organizer')
                 setSaved(false)
@@ -409,6 +421,18 @@ function RegistryEditor({
           </AlertDescription>
         </Alert>
       )}
+      {refreshError != null && (
+        <div className="space-y-2">
+          <AuthError error={refreshError} />
+          <Button
+            variant="outline"
+            className="min-h-11"
+            onClick={() => setConfirm('reload')}
+          >
+            {t('Try again', 'Coba lagi')}
+          </Button>
+        </div>
+      )}
       {error != null && <AuthError error={error} />}
       {mode === 'organizer' ? (
         <NavigationOrganizer
@@ -421,7 +445,7 @@ function RegistryEditor({
           baseline={draft?.baseline ?? current.navigation}
           onChange={change}
           dirty={dirty}
-          busy={busy}
+          busy={busy || !authorityReady}
           conflict={conflict}
           onSave={() => void save()}
           onCancel={dismiss}
@@ -429,92 +453,66 @@ function RegistryEditor({
         />
       ) : (
         <div className="min-w-0 space-y-3">
-          <div
-            className="flex min-w-0 flex-wrap items-center gap-2"
-            aria-label={t('Module filters', 'Filter modul')}
-          >
-            <div className="relative min-w-0 flex-[1_0_100%] sm:max-w-xs sm:flex-[1_1_220px]">
-              <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="min-h-11 pl-9"
-                aria-label={t('Search modules', 'Cari modul')}
-                placeholder={t('Search modules', 'Cari modul')}
-              />
-            </div>
-            <Select value={scopeFilter} onValueChange={setScopeFilter}>
-              <SelectTrigger
-                size="lg"
-                aria-label={t('Scope filter', 'Filter cakupan')}
-                className="min-h-11 w-auto flex-[1_0_10rem] sm:flex-none"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent position="popper" align="start">
-                <SelectItem className="min-h-11" value="all">
-                  {t('All scopes', 'Semua cakupan')}
-                </SelectItem>
-                <SelectItem className="min-h-11" value="global">
-                  {t('Global', 'Global')}
-                </SelectItem>
-                <SelectItem className="min-h-11" value="team_shared">
-                  {t('Team shared', 'Bersama tim')}
-                </SelectItem>
-                <SelectItem className="min-h-11" value="own">
-                  {t('Own', 'Milik sendiri')}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-            <Select value={filter} onValueChange={setFilter}>
-              <SelectTrigger
-                size="lg"
-                aria-label={t('Availability filter', 'Filter ketersediaan')}
-                className="min-h-11 w-auto flex-[1_0_10rem] sm:flex-none"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent position="popper" align="start">
-                <SelectItem className="min-h-11" value="all">
-                  {t('All availability', 'Semua ketersediaan')}
-                </SelectItem>
-                <SelectItem className="min-h-11" value="available">
-                  {t('Available', 'Tersedia')}
-                </SelectItem>
-                <SelectItem className="min-h-11" value="unavailable">
-                  {t('Unavailable', 'Belum tersedia')}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-            <Button
-              variant="outline"
-              className="min-h-11 shrink-0 whitespace-nowrap md:hidden"
-              aria-label={
-                t('Sort modules by name', 'Urutkan modul menurut nama') +
-                ', ' +
-                (sort === 'name-asc'
-                  ? t('ascending', 'naik')
-                  : t('descending', 'turun'))
-              }
-              onClick={toggleSort}
-            >
-              {t('Name', 'Nama')}
-              <SortIcon className="size-4 shrink-0" />
-            </Button>
-            {(search || filter !== 'all' || scopeFilter !== 'all') && (
+          <AccessToolbar
+            search={search}
+            onSearch={setSearch}
+            placeholder={t('Search modules', 'Cari modul')}
+            filters={[
+              {
+                label: t('Scope filter', 'Filter cakupan'),
+                value: scopeFilter,
+                options: [
+                  { value: 'all', label: t('All scopes', 'Semua cakupan') },
+                  { value: 'global', label: t('Global', 'Global') },
+                  {
+                    value: 'team_shared',
+                    label: t('Team shared', 'Bersama tim'),
+                  },
+                  { value: 'own', label: t('Own', 'Milik sendiri') },
+                ],
+                onChange: setScopeFilter,
+              },
+              {
+                label: t('Availability filter', 'Filter ketersediaan'),
+                value: filter,
+                options: [
+                  {
+                    value: 'all',
+                    label: t('All availability', 'Semua ketersediaan'),
+                  },
+                  { value: 'available', label: t('Available', 'Tersedia') },
+                  {
+                    value: 'unavailable',
+                    label: t('Unavailable', 'Belum tersedia'),
+                  },
+                ],
+                onChange: setFilter,
+              },
+            ]}
+            canClear={!!search || filter !== 'all' || scopeFilter !== 'all'}
+            onClear={() => {
+              setSearch('')
+              setFilter('all')
+              setScopeFilter('all')
+            }}
+            actions={
               <Button
-                variant="ghost"
-                className="min-h-11 shrink-0"
-                onClick={() => {
-                  setSearch('')
-                  setFilter('all')
-                  setScopeFilter('all')
-                }}
+                variant="outline"
+                className="min-h-11 shrink-0 whitespace-nowrap md:hidden"
+                aria-label={
+                  t('Sort modules by name', 'Urutkan modul menurut nama') +
+                  ', ' +
+                  (sort === 'name-asc'
+                    ? t('ascending', 'naik')
+                    : t('descending', 'turun'))
+                }
+                onClick={toggleSort}
               >
-                {t('Clear', 'Bersihkan')}
+                {t('Name', 'Nama')}
+                <SortIcon className="size-4 shrink-0" />
               </Button>
-            )}
-          </div>
+            }
+          />
           <section
             className="min-w-0 overflow-hidden rounded-xl border bg-card"
             aria-label={t('Modules', 'Modul')}

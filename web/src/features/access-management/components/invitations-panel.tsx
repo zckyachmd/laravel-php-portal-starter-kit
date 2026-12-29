@@ -1,3 +1,4 @@
+import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { MailPlus } from 'lucide-react'
@@ -331,6 +332,7 @@ function ScopedInvitationsPanel({
   }
   const common = {
     accountId,
+    authorityReady: fresh,
     teamId,
     teamName,
     transport,
@@ -434,13 +436,17 @@ function ScopedInvitationsPanel({
         </p>
       )}
       <AccessLoadState
-        loading={query.isPending || search !== debounced}
-        error={query.error}
+        loading={false}
+        error={accessDenied(query.error) ? query.error : null}
         onRetry={() => void query.refetch()}
       >
-        {query.data && (
+        {
           <DataTable
-            rows={query.data.items}
+            rows={query.data?.items ?? []}
+            loading={query.isPending || search !== debounced}
+            refreshing={query.isFetching}
+            error={query.isError}
+            onRetry={() => void query.refetch()}
             rowId={(r) => r.id}
             rowLabel={(r) => r.recipient_name}
             columns={columns}
@@ -480,13 +486,13 @@ function ScopedInvitationsPanel({
             }}
             navigation={{
               mode: 'pagination',
-              page: query.data.page,
-              pageSize: query.data.per_page,
-              total: query.data.total,
+              page: query.data?.page ?? page,
+              pageSize: query.data?.per_page ?? 20,
+              total: query.data?.total ?? 0,
               onPageChange: setPage,
             }}
           />
-        )}
+        }
       </AccessLoadState>
       {!denied && action?.kind === 'issue' && (
         <InviteFlow

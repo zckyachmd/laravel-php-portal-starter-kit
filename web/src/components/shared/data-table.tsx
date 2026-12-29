@@ -137,6 +137,7 @@ interface DataTableProps<T> {
   selection?: DataTableSelection
   navigation: TableNavigation
   loading?: boolean
+  refreshing?: boolean
   error?: boolean
   onRetry?: () => void
   emptyTitle?: string
@@ -148,11 +149,13 @@ function RowActions<T>({
   actions,
   label,
   locale,
+  disabled,
 }: {
   row: T
   actions: readonly DataRowAction<T>[]
   label: string
   locale: 'en' | 'id'
+  disabled?: boolean
 }) {
   if (!actions.length) return null
   return (
@@ -162,6 +165,7 @@ function RowActions<T>({
           variant="ghost"
           size="icon-sm"
           className="max-md:size-11"
+          disabled={disabled}
           aria-label={
             (locale === 'id' ? 'Tindakan untuk ' : 'Actions for ') + label
           }
@@ -177,7 +181,10 @@ function RowActions<T>({
               !actions[index - 1]?.destructive && <DropdownMenuSeparator />}
             <DropdownMenuItem
               className={action.destructive ? 'text-destructive' : undefined}
-              onSelect={() => action.onSelect(row)}
+              disabled={disabled}
+              onSelect={() => {
+                if (!disabled) action.onSelect(row)
+              }}
             >
               {action.label}
             </DropdownMenuItem>
@@ -201,6 +208,7 @@ export function DataTable<T>({
   sort,
   navigation,
   loading,
+  refreshing,
   error,
   onRetry,
   emptyTitle,
@@ -263,53 +271,55 @@ export function DataTable<T>({
     if (selection && !selection.disabled)
       selection.onChange(toggleVisible(selection.selected, visibleIds))
   }
-  if (loading)
-    return (
-      <div
-        role="status"
-        aria-label={tr('Loading records', 'Memuat data')}
-        className="rounded-xl border p-4 space-y-4"
-      >
-        {[0, 1, 2, 3].map((index) => (
-          <div className="flex items-center gap-4" key={index}>
-            <Skeleton className="size-9 rounded-full" />
-            <Skeleton className="h-3 flex-1" />
-            <Skeleton className="h-3 w-20" />
-          </div>
-        ))}
-      </div>
-    )
-  if (error)
-    return (
-      <div className="rounded-xl border p-8 text-center">
-        <p className="font-medium">
-          {tr('Could not load records', 'Data tidak dapat dimuat')}
-        </p>
-        {onRetry && (
-          <Button variant="outline" className="mt-3" onClick={onRetry}>
-            {tr('Retry', 'Coba lagi')}
-          </Button>
-        )}
-      </div>
-    )
-  if (!rows.length)
-    return (
-      <div className="rounded-xl border p-8 text-center">
-        <Search className="mx-auto mb-3 size-6 text-muted-foreground" />
-        <p className="font-medium">
-          {emptyTitle ?? tr('No matching records', 'Tidak ada data yang cocok')}
-        </p>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {emptyDescription ??
-            tr(
-              'Adjust your search or filters to try again.',
-              'Sesuaikan pencarian atau filter untuk mencoba lagi.',
-            )}
-        </p>
-      </div>
-    )
+  const busy = !!(loading || refreshing || error)
+  const showRows = !loading && !error
+  const skeletonCount = Math.min(5, Math.max(1, rows.length || 5))
+  const emptyState = (
+    <div className="p-8 text-center">
+      <Search className="mx-auto mb-3 size-6 text-muted-foreground" />
+      <p className="font-medium">
+        {emptyTitle ?? tr('No matching records', 'Tidak ada data yang cocok')}
+      </p>
+      <p className="mt-1 text-sm text-muted-foreground">
+        {emptyDescription ??
+          tr(
+            'Adjust your search or filters to try again.',
+            'Sesuaikan pencarian atau filter untuk mencoba lagi.',
+          )}
+      </p>
+    </div>
+  )
+  const errorState = (
+    <div className="p-8 text-center">
+      <p className="font-medium">
+        {tr('Could not load records', 'Data tidak dapat dimuat')}
+      </p>
+      {onRetry && (
+        <Button variant="outline" className="mt-3 min-h-11" onClick={onRetry}>
+          {tr('Retry', 'Coba lagi')}
+        </Button>
+      )}
+    </div>
+  )
   return (
-    <div className="min-w-0 overflow-hidden rounded-xl border">
+    <div
+      className="min-w-0 overflow-hidden rounded-xl border"
+      aria-busy={!!(loading || refreshing)}
+    >
+      {loading && (
+        <span
+          role="status"
+          aria-label={tr('Loading records', 'Memuat data')}
+          className="sr-only"
+        >
+          {tr('Loading records', 'Memuat data')}
+        </span>
+      )}
+      {refreshing && !loading && (
+        <span role="status" className="sr-only">
+          {tr('Updating records', 'Memperbarui data')}
+        </span>
+      )}
       <div className="hidden md:block">
         <Table>
           <TableHeader>
@@ -319,7 +329,7 @@ export function DataTable<T>({
                   <Checkbox
                     aria-label="Select all visible records"
                     checked={selectAllChecked}
-                    disabled={selection.disabled}
+                    disabled={busy || selection.disabled}
                     onCheckedChange={toggleAll}
                   />
                 </TableHead>
@@ -340,6 +350,7 @@ export function DataTable<T>({
                     <button
                       type="button"
                       className="flex min-h-9 items-center gap-2 font-medium"
+                      disabled={busy}
                       onClick={() => sort.onChange(column.id)}
                     >
                       {column.label}
@@ -366,73 +377,119 @@ export function DataTable<T>({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.map((row) => {
-              const id = rowId(row)
-              const rowActions = actions.filter(
-                (action) => !action.available || action.available(row),
-              )
-              const rowElement = (
-                <TableRow
-                  key={id}
-                  data-state={
-                    selection?.selected.includes(id) ? 'selected' : undefined
-                  }
-                  tabIndex={rowActions.length ? 0 : undefined}
-                >
+            {loading &&
+              Array.from({ length: skeletonCount }, (_, i) => (
+                <TableRow key={'skeleton-' + i} aria-hidden="true">
                   {selection && (
                     <TableCell>
-                      <Checkbox
-                        aria-label={'Select record ' + id}
-                        checked={selection.selected.includes(id)}
-                        disabled={selection.disabled}
-                        onCheckedChange={() => toggleSelection(id)}
-                      />
+                      <Skeleton className="size-4" />
                     </TableCell>
                   )}
-                  {visible.map((column) => (
-                    <TableCell key={column.id} className="whitespace-nowrap">
-                      {column.cell(row)}
+                  {visible.map((col, index) => (
+                    <TableCell key={col.id} className="h-[56px]">
+                      {index === 0 ? (
+                        <div className="flex items-center gap-3">
+                          <Skeleton className="size-9 rounded-full" />
+                          <Skeleton className="h-4 w-28" />
+                        </div>
+                      ) : (
+                        <Skeleton className="h-4 w-16" />
+                      )}
                     </TableCell>
                   ))}
                   {actions.length > 0 && (
-                    <TableCell className="text-right">
-                      <RowActions
-                        row={row}
-                        actions={rowActions}
-                        label={rowLabel(row)}
-                        locale={locale}
-                      />
+                    <TableCell>
+                      <Skeleton className="ml-auto size-8" />
                     </TableCell>
                   )}
                 </TableRow>
-              )
-              return rowActions.length ? (
-                <ContextMenu key={id}>
-                  <ContextMenuTrigger asChild>{rowElement}</ContextMenuTrigger>
-                  <ContextMenuContent>
-                    {rowActions.map((action, index) => (
-                      <Fragment key={action.label}>
-                        {action.destructive &&
-                          index > 0 &&
-                          !rowActions[index - 1]?.destructive && (
-                            <ContextMenuSeparator />
-                          )}
-                        <ContextMenuItem
-                          className={
-                            action.destructive ? 'text-destructive' : undefined
-                          }
-                          onSelect={() => action.onSelect(row)}
-                        >
-                          {action.label}
-                        </ContextMenuItem>
-                      </Fragment>
+              ))}
+            {!loading && (error || !rows.length) && (
+              <TableRow>
+                <TableCell
+                  colSpan={
+                    visible.length +
+                    Number(!!selection) +
+                    Number(actions.length > 0)
+                  }
+                >
+                  {error ? errorState : emptyState}
+                </TableCell>
+              </TableRow>
+            )}
+            {showRows &&
+              rows.map((row) => {
+                const id = rowId(row)
+                const rowActions = actions.filter(
+                  (action) => !action.available || action.available(row),
+                )
+                const rowElement = (
+                  <TableRow
+                    key={id}
+                    data-state={
+                      selection?.selected.includes(id) ? 'selected' : undefined
+                    }
+                    tabIndex={!busy && rowActions.length ? 0 : undefined}
+                  >
+                    {selection && (
+                      <TableCell>
+                        <Checkbox
+                          aria-label={'Select record ' + id}
+                          checked={selection.selected.includes(id)}
+                          disabled={busy || selection.disabled}
+                          onCheckedChange={() => toggleSelection(id)}
+                        />
+                      </TableCell>
+                    )}
+                    {visible.map((column) => (
+                      <TableCell key={column.id} className="whitespace-nowrap">
+                        {column.cell(row)}
+                      </TableCell>
                     ))}
-                  </ContextMenuContent>
-                </ContextMenu>
-              ) : (
-                rowElement
-              )
-            })}
+                    {actions.length > 0 && (
+                      <TableCell className="text-right">
+                        <RowActions
+                          row={row}
+                          actions={rowActions}
+                          disabled={busy}
+                          label={rowLabel(row)}
+                          locale={locale}
+                        />
+                      </TableCell>
+                    )}
+                  </TableRow>
+                )
+                return !busy && rowActions.length ? (
+                  <ContextMenu key={id}>
+                    <ContextMenuTrigger asChild>
+                      {rowElement}
+                    </ContextMenuTrigger>
+                    <ContextMenuContent>
+                      {rowActions.map((action, index) => (
+                        <Fragment key={action.label}>
+                          {action.destructive &&
+                            index > 0 &&
+                            !rowActions[index - 1]?.destructive && (
+                              <ContextMenuSeparator />
+                            )}
+                          <ContextMenuItem
+                            className={
+                              action.destructive
+                                ? 'text-destructive'
+                                : undefined
+                            }
+                            onSelect={() => action.onSelect(row)}
+                          >
+                            {action.label}
+                          </ContextMenuItem>
+                        </Fragment>
+                      ))}
+                    </ContextMenuContent>
+                  </ContextMenu>
+                ) : (
+                  rowElement
+                )
+              })}
           </TableBody>
         </Table>
       </div>
@@ -442,7 +499,7 @@ export function DataTable<T>({
             <Checkbox
               aria-label="Select all visible records"
               checked={selectAllChecked}
-              disabled={selection.disabled}
+              disabled={busy || selection.disabled}
               onCheckedChange={toggleAll}
             />
             Select all {visibleIds.length} shown
@@ -470,6 +527,7 @@ export function DataTable<T>({
               }}
             >
               <SelectTrigger
+                disabled={busy}
                 className="w-full"
                 size="lg"
                 aria-label={compactMobile.sortLabel}
@@ -524,6 +582,7 @@ export function DataTable<T>({
                             : 'descending')
                         : '')
                     }
+                    disabled={busy}
                     onClick={() => sort.onChange(column.id)}
                   >
                     {column.label}
@@ -541,81 +600,100 @@ export function DataTable<T>({
             </div>
           )
         )}
-        {rows.map((row) => {
-          const id = rowId(row)
-          const isExpanded = expanded.includes(id)
-          const rowActions = actions.filter(
-            (action) => !action.available || action.available(row),
-          )
-          const mobileIdentity =
-            compactMobile?.identity?.(row) ?? identity?.cell(row) ?? id
-          return (
-            <div key={id} className="p-3">
-              <div className="flex items-center gap-2">
-                {selection && (
-                  <Checkbox
-                    aria-label={'Select record ' + id}
-                    checked={selection.selected.includes(id)}
-                    disabled={selection.disabled}
-                    onCheckedChange={() => toggleSelection(id)}
-                  />
-                )}
-                {visible.length > 1 ? (
-                  <button
-                    type="button"
-                    className="flex min-w-0 flex-1 items-center gap-3 text-left min-h-11"
-                    aria-expanded={isExpanded}
-                    onClick={() =>
-                      setExpanded((value) =>
-                        isExpanded
-                          ? value.filter((key) => key !== id)
-                          : [...value, id],
-                      )
-                    }
-                  >
+        {loading &&
+          Array.from({ length: skeletonCount }, (_, i) => (
+            <div
+              key={'skeleton-' + i}
+              className="flex min-h-[68px] items-center gap-3 p-3"
+              aria-hidden="true"
+            >
+              <Skeleton className="size-9 rounded-full" />
+              <Skeleton className="h-4 min-w-0 flex-1" />
+              <Skeleton className="size-10" />
+            </div>
+          ))}
+        {!loading &&
+          (error || !rows.length) &&
+          (error ? errorState : emptyState)}
+        {showRows &&
+          rows.map((row) => {
+            const id = rowId(row)
+            const isExpanded = expanded.includes(id)
+            const rowActions = actions.filter(
+              (action) => !action.available || action.available(row),
+            )
+            const mobileIdentity =
+              compactMobile?.identity?.(row) ?? identity?.cell(row) ?? id
+            return (
+              <div key={id} className="p-3">
+                <div className="flex items-center gap-2">
+                  {selection && (
+                    <Checkbox
+                      aria-label={'Select record ' + id}
+                      checked={selection.selected.includes(id)}
+                      disabled={busy || selection.disabled}
+                      onCheckedChange={() => toggleSelection(id)}
+                    />
+                  )}
+                  {visible.length > 1 ? (
+                    <button
+                      type="button"
+                      className="flex min-w-0 flex-1 items-center gap-3 text-left min-h-11"
+                      aria-expanded={isExpanded}
+                      onClick={() =>
+                        setExpanded((value) =>
+                          isExpanded
+                            ? value.filter((key) => key !== id)
+                            : [...value, id],
+                        )
+                      }
+                    >
+                      <span className="min-w-0 flex-1 break-words font-medium">
+                        {mobileIdentity}
+                      </span>
+                      <ChevronDown
+                        className={cn(
+                          'size-4 shrink-0 transition-transform',
+                          isExpanded && 'rotate-180',
+                        )}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  ) : (
                     <span className="min-w-0 flex-1 break-words font-medium">
                       {mobileIdentity}
                     </span>
-                    <ChevronDown
-                      className={cn(
-                        'size-4 shrink-0 transition-transform',
-                        isExpanded && 'rotate-180',
-                      )}
-                      aria-hidden="true"
+                  )}
+                  {rowActions.length > 0 && (
+                    <RowActions
+                      row={row}
+                      actions={rowActions}
+                      disabled={busy}
+                      label={rowLabel(row)}
+                      locale={locale}
                     />
-                  </button>
-                ) : (
-                  <span className="min-w-0 flex-1 break-words font-medium">
-                    {mobileIdentity}
-                  </span>
-                )}
-                {rowActions.length > 0 && (
-                  <RowActions
-                    row={row}
-                    actions={rowActions}
-                    label={rowLabel(row)}
-                    locale={locale}
-                  />
+                  )}
+                </div>
+                {isExpanded && visible.length > 1 && (
+                  <dl className="mt-2 grid gap-3 rounded-lg bg-muted p-3">
+                    {visible.slice(1).map((column) => (
+                      <div
+                        key={column.id}
+                        className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] gap-3 text-sm"
+                      >
+                        <dt className="text-muted-foreground">
+                          {column.label}
+                        </dt>
+                        <dd className="break-words text-right">
+                          {column.cell(row)}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
                 )}
               </div>
-              {isExpanded && visible.length > 1 && (
-                <dl className="mt-2 grid gap-3 rounded-lg bg-muted p-3">
-                  {visible.slice(1).map((column) => (
-                    <div
-                      key={column.id}
-                      className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] gap-3 text-sm"
-                    >
-                      <dt className="text-muted-foreground">{column.label}</dt>
-                      <dd className="break-words text-right">
-                        {column.cell(row)}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
-            </div>
-          )
-        })}
+            )
+          })}
       </div>
       {navigation.mode === 'pagination' ? (
         <div
@@ -629,11 +707,11 @@ export function DataTable<T>({
                 className="min-w-0 break-words text-sm leading-5 text-muted-foreground"
               >
                 <span className="font-medium tabular-nums text-foreground">
-                  {pagination.first}–{pagination.last}
+                  {loading ? '—' : `${pagination.first}–${pagination.last}`}
                 </span>{' '}
                 {tr('of', 'dari')}{' '}
                 <span className="font-medium tabular-nums text-foreground">
-                  {navigation.total}
+                  {loading ? '—' : navigation.total}
                 </span>{' '}
                 {tr('records', 'data')}
               </p>
@@ -641,6 +719,7 @@ export function DataTable<T>({
                 <label className="flex shrink-0 items-center gap-2 border-l border-border/75 pl-3 text-sm font-medium text-foreground">
                   {tr('Per page', 'Per halaman')}
                   <Select
+                    disabled={busy}
                     value={String(navigation.pageSize)}
                     onValueChange={(value) =>
                       navigation.onPageSizeChange?.(Number(value))
@@ -676,7 +755,7 @@ export function DataTable<T>({
                 </span>{' '}
                 {tr('of', 'dari')}{' '}
                 <span className="font-medium tabular-nums text-foreground">
-                  {pagination.totalPages}
+                  {loading ? '—' : pagination.totalPages}
                 </span>
               </p>
               <div className="flex shrink-0 items-center gap-2">
@@ -684,7 +763,7 @@ export function DataTable<T>({
                   variant="outline"
                   size="icon-sm"
                   aria-label={tr('Previous page', 'Halaman sebelumnya')}
-                  disabled={navigation.page <= 1}
+                  disabled={busy || navigation.page <= 1}
                   onClick={() => navigation.onPageChange(navigation.page - 1)}
                 >
                   <ChevronLeft />
@@ -693,7 +772,7 @@ export function DataTable<T>({
                   variant="outline"
                   size="icon-sm"
                   aria-label={tr('Next page', 'Halaman berikutnya')}
-                  disabled={navigation.page >= pagination.totalPages}
+                  disabled={busy || navigation.page >= pagination.totalPages}
                   onClick={() => navigation.onPageChange(navigation.page + 1)}
                 >
                   <ChevronRight />

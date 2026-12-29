@@ -78,7 +78,7 @@ export function RoleEditorDialog({
       <DialogContent
         size={mobile ? 'full' : 'wide'}
         layout="scroll"
-        className="max-w-[min(720px,calc(100%-2rem))] max-sm:max-w-full"
+        className="max-w-[min(720px,calc(100%-2rem))] max-sm:max-w-full sm:max-h-[min(842px,calc(100dvh-32px))]"
         showCloseButton={!busy}
         onEscapeKeyDown={(e) => {
           if (busy) e.preventDefault()

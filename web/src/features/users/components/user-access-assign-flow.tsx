@@ -12,11 +12,13 @@ import { UserAppRoleFlow } from './user-app-role-flow'
 import type { UserDetail } from '../api/users-client'
 export function UserAccessAssignFlow({
   accountId,
+  authorityReady = true,
   detail,
   onClose,
   onSaved,
 }: {
   accountId: string
+  authorityReady?: boolean
   detail: UserDetail
   onClose: () => void
   onSaved: () => void | Promise<void>
@@ -69,6 +71,7 @@ export function UserAccessAssignFlow({
     return (
       <UserAppRoleFlow
         accountId={accountId}
+        authorityReady={authorityReady}
         detail={detail}
         onClose={onClose}
         onSaved={onSaved}
@@ -84,6 +87,7 @@ export function UserAccessAssignFlow({
     return (
       <TeamMemberFlow
         accountId={accountId}
+        authorityReady={authorityReady && !team.isFetching && !teams.isFetching}
         team={team.data}
         recipient={{
           id: detail.user.id,
@@ -105,7 +109,11 @@ export function UserAccessAssignFlow({
       submitLabel={t('Continue', 'Lanjutkan')}
       busy={false}
       error={teams.error ?? team.error}
-      disabled={!eligible}
+      disabled={
+        !eligible ||
+        !authorityReady ||
+        (scope === 'team' && (team.isFetching || teams.isFetching))
+      }
       onClose={onClose}
       onSubmit={() => setStage(true)}
     >

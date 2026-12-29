@@ -6,11 +6,13 @@ import { useAuthLanguage } from '@/features/auth'
 import { saveAppRoles, type UserDetail } from '../api/users-client'
 export function UserAppRoleFlow({
   accountId,
+  authorityReady = true,
   detail,
   onClose,
   onSaved,
 }: {
   accountId: string
+  authorityReady?: boolean
   detail: UserDetail
   onClose: () => void
   onSaved: () => void | Promise<void>
@@ -37,6 +39,7 @@ export function UserAppRoleFlow({
     return (
       <AccessProofDialog
         accountId={accountId}
+        authorityReady={authorityReady}
         title={title}
         description={t(
           'Confirm the exact account and application role set.',
@@ -70,7 +73,7 @@ export function UserAppRoleFlow({
       submitLabel={t('Continue', 'Lanjutkan')}
       busy={false}
       error={error}
-      disabled={!change}
+      disabled={!change || !authorityReady}
       onClose={onClose}
       onSubmit={() => {
         setError(null)

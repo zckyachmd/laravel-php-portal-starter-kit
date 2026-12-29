@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -45,6 +46,11 @@ export function UserDetailDrawer({
     staleTime: 0,
     refetchOnWindowFocus: 'always',
   })
+  const denied = accessDenied(query.error)
+  useEffect(() => {
+    if (denied) queueMicrotask(onClose)
+  }, [denied, onClose])
+  if (denied) return null
   return (
     <Sheet
       open
@@ -76,6 +82,7 @@ export function UserDetailDrawer({
               <UserDetailContent
                 key={userId}
                 detail={query.data}
+                authorityReady={query.isSuccess && !query.isFetching}
                 accountId={accountId}
                 onOpenTeam={onOpenTeam}
                 onSaved={async () => {
@@ -96,11 +103,13 @@ export function UserDetailDrawer({
 }
 function UserDetailContent({
   detail,
+  authorityReady,
   accountId,
   onOpenTeam,
   onSaved,
 }: {
   detail: UserDetail
+  authorityReady: boolean
   accountId: string
   onOpenTeam?: (id: string) => void
   onSaved: () => Promise<void>
@@ -128,6 +137,10 @@ function UserDetailContent({
         session.capabilities.includes('teams.view') &&
         session.capabilities.includes('teams.members.manage') &&
         session.capabilities.includes('admin.console.enter'))
+  const lostAction = action === 'roles' ? !assign : !!action && !manage
+  useEffect(() => {
+    if (lostAction) queueMicrotask(() => setAction(null))
+  }, [lostAction])
   return (
     <div className="min-w-0 space-y-4">
       <AccessIdentity
@@ -187,6 +200,7 @@ function UserDetailContent({
             <Button
               variant={user.status === 'active' ? 'outline' : 'default'}
               className="min-h-11 whitespace-nowrap"
+              disabled={!authorityReady}
               onClick={() =>
                 setAction(user.status === 'active' ? 'deactivate' : 'activate')
               }
@@ -207,6 +221,7 @@ function UserDetailContent({
                 <Button
                   variant="outline"
                   className="min-h-11 whitespace-nowrap"
+                  disabled={!authorityReady}
                   onClick={() => setAction('roles')}
                 >
                   {t('Assign access', 'Tetapkan akses')}
@@ -287,6 +302,7 @@ function UserDetailContent({
             <Button
               variant="outline"
               className="min-h-11 whitespace-nowrap"
+              disabled={!authorityReady}
               onClick={() => setAction('revoke')}
             >
               {t('Revoke sessions', 'Cabut sesi')}
@@ -297,6 +313,7 @@ function UserDetailContent({
       {action === 'roles' && assign && (
         <UserAccessAssignFlow
           accountId={accountId}
+          authorityReady={authorityReady}
           detail={detail}
           onClose={close}
           onSaved={saved}
@@ -305,6 +322,7 @@ function UserDetailContent({
       {action && action !== 'roles' && manage && (
         <TeamStateFlow
           accountId={accountId}
+          authorityReady={authorityReady}
           title={
             action === 'revoke'
               ? t('Revoke sessions', 'Cabut sesi')

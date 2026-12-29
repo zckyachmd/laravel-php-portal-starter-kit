@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { accessDenied } from '@/features/access-management/api/use-access-list'
+import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -61,7 +62,11 @@ export function TeamsPage({
     retry: false,
     refetchOnWindowFocus: 'always',
   })
-  if (!view) return <SettingsError code={403} />
+  const denied = accessDenied(query.error)
+  useEffect(() => {
+    if (denied || !manage) queueMicrotask(() => setCreate(false))
+  }, [denied, manage])
+  if (!view || denied) return <SettingsError code={403} />
   const columns: DataColumn<TeamSummary>[] = [
     {
       id: 'name',
@@ -139,12 +144,20 @@ export function TeamsPage({
                     ]
               }
             />
-          ) : undefined
+          ) : (
+            <span
+              className="inline-block h-4 align-middle w-32 animate-pulse rounded bg-muted"
+              aria-hidden="true"
+            />
+          )
         }
         actions={
           manage && (
             <Button
               className="min-h-11 whitespace-nowrap"
+              disabled={
+                !query.isSuccess || query.isFetching || search !== debounced
+              }
               onClick={() => setCreate(true)}
             >
               <Plus aria-hidden />
@@ -190,13 +203,17 @@ export function TeamsPage({
           }}
         />
         <AccessLoadState
-          loading={query.isPending || search !== debounced}
-          error={query.error}
+          loading={false}
+          error={accessDenied(query.error) ? query.error : null}
           onRetry={() => void query.refetch()}
         >
-          {query.data && (
+          {
             <DataTable
-              rows={query.data.items}
+              rows={query.data?.items ?? []}
+              loading={query.isPending || search !== debounced}
+              refreshing={query.isFetching}
+              error={query.isError}
+              onRetry={() => void query.refetch()}
               rowId={(row) => row.id}
               rowLabel={(row) => row.name}
               columns={columns}
@@ -230,16 +247,16 @@ export function TeamsPage({
               }}
               navigation={{
                 mode: 'pagination',
-                page: query.data.page,
-                pageSize: query.data.per_page,
-                total: query.data.total,
+                page: query.data?.page ?? page,
+                pageSize: query.data?.per_page ?? 20,
+                total: query.data?.total ?? 0,
                 onPageChange: setPage,
               }}
             />
-          )}
+          }
         </AccessLoadState>
       </section>
-      {create && manage && (
+      {create && manage && !accessDenied(query.error) && (
         <TeamEditFlow
           accountId={accountId}
           onClose={() => setCreate(false)}

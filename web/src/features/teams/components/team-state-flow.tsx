@@ -10,6 +10,7 @@ export function TeamStateFlow({
   description,
   target,
   destructive,
+  authorityReady = true,
   onClose,
   onCommit,
   onSaved,
@@ -19,6 +20,7 @@ export function TeamStateFlow({
   description: string
   target: string
   destructive: boolean
+  authorityReady?: boolean
   onClose: () => void
   onCommit: (reason: string) => Promise<unknown>
   onSaved: () => void | Promise<void>
@@ -32,6 +34,7 @@ export function TeamStateFlow({
     return (
       <AccessProofDialog
         accountId={accountId}
+        authorityReady={authorityReady}
         title={title}
         description={description}
         summary={
@@ -58,7 +61,7 @@ export function TeamStateFlow({
       destructive={destructive}
       busy={false}
       error={error}
-      disabled={!reason.trim()}
+      disabled={!reason.trim() || !authorityReady}
       onClose={onClose}
       onSubmit={() => {
         setError(null)

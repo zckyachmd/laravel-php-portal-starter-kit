@@ -1,17 +1,10 @@
-import { useMemo, useState } from 'react'
+import { accessDenied } from '@/features/access-management/api/use-access-list'
+import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useBlocker } from '@tanstack/react-router'
-import { Lock, Plus, Search } from 'lucide-react'
+import { Lock, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,6 +20,8 @@ import {
   type DataColumn,
   type DataRowAction,
 } from '@/components/shared/data-table'
+import { AccessToolbar } from '@/features/access-management/components/access-presentation'
+import { useDebouncedSearch } from '@/features/access-management/api/use-access-list'
 import { notifyPortal } from '@/components/shared/notify-portal'
 import {
   AuthError,
@@ -106,9 +101,15 @@ function RolesWorkspace({
     [detailBusy, setDetailBusy] = useState(false),
     [stale, setStale] = useState(false),
     [confirm, setConfirm] = useState<'discard' | 'reload' | null>(null)
+  const debouncedSearch = useDebouncedSearch(filters.search)
+  const queryFilters = { ...filters, search: debouncedSearch }
+  const pendingSearch = filters.search !== debouncedSearch
   const query = useQuery({
-    queryKey: ['roles', accountId, 'list', filters],
-    queryFn: ({ signal }) => getRoles(filters, signal),
+    queryKey: ['roles', accountId, 'list', queryFilters],
+    queryFn: ({ signal }) => getRoles(queryFilters, signal),
+    enabled: !pendingSearch,
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === accountId ? previous : undefined,
     retry: false,
     staleTime: 0,
     refetchOnWindowFocus: 'always',
@@ -117,9 +118,36 @@ function RolesWorkspace({
     () => query.data?.permission_groups ?? [],
     [query.data?.permission_groups],
   )
-  const canManage = manageCapability && query.data?.can_manage === true
+  const denied = accessDenied(query.error)
+  const fresh =
+    query.isSuccess &&
+    !query.isFetching &&
+    !query.isPlaceholderData &&
+    !pendingSearch
+  const canManage = manageCapability && fresh && query.data?.can_manage === true
+  const showManage =
+    manageCapability && !denied && (!fresh || query.data?.can_manage === true)
   const canAssignments =
-    assignmentsCapability && query.data?.can_view_assignments === true
+    assignmentsCapability && fresh && query.data?.can_view_assignments === true
+  const lostManage =
+    denied || !manageCapability || (fresh && query.data?.can_manage !== true)
+  const lostAssignments =
+    denied ||
+    !assignmentsCapability ||
+    (fresh && query.data?.can_view_assignments !== true)
+  useEffect(() => {
+    if (lostManage || lostAssignments || denied)
+      queueMicrotask(() => {
+        if (lostManage) {
+          setEditor(null)
+          setOperation(null)
+          setConfirm(null)
+          setStale(false)
+        }
+        if (lostAssignments) setAssigned(null)
+        if (denied) setView(null)
+      })
+  }, [lostManage, lostAssignments, denied])
   const catalog = useMemo(() => permissionMap(groups), [groups])
   const assignmentQuery = useQuery({
     queryKey: [
@@ -190,7 +218,7 @@ function RolesWorkspace({
     role: AppRole,
     mode: 'view' | 'edit' | 'duplicate' | 'archive' | 'restore',
   ) {
-    if (detailBusy) return
+    if (detailBusy || !fresh) return
     setDetailBusy(true)
     setError(null)
     try {
@@ -443,8 +471,7 @@ function RolesWorkspace({
       onSelect: (r) => void select(r, 'archive'),
     },
   ]
-  if (query.error instanceof ApiHttpError && query.error.status === 403)
-    return <SettingsError code={403} />
+  if (denied) return <SettingsError code={403} />
   const selectedOperation =
     operation?.kind === 'archive' || operation?.kind === 'restore'
       ? operation.role
@@ -466,55 +493,38 @@ function RolesWorkspace({
             {t('Define application permissions.', 'Tentukan izin aplikasi.')}
           </p>
         </div>
-        {canManage && (
-          <Button className="min-h-11" onClick={openCreate}>
+        {showManage && (
+          <Button
+            className="min-h-11"
+            disabled={!canManage}
+            onClick={openCreate}
+          >
             <Plus />
             {t('Create role', 'Buat peran')}
           </Button>
         )}
       </header>
-      <div className="flex flex-wrap gap-2">
-        <div className="relative min-w-0 flex-[1_0_100%] sm:max-w-sm sm:flex-[1_1_240px]">
-          <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            className="min-h-11 pl-9"
-            maxLength={120}
-            value={filters.search}
-            onChange={(e) => filter({ search: e.target.value })}
-            placeholder={t('Search roles…', 'Cari peran…')}
-            aria-label={t('Search roles', 'Cari peran')}
-          />
-        </div>
-        <Select
-          value={filters.status}
-          onValueChange={(value) => {
-            if (value === 'active' || value === 'archived')
-              filter({ status: value })
-          }}
-        >
-          <SelectTrigger
-            className="min-h-11 w-full sm:w-auto"
-            aria-label={t('Role status', 'Status peran')}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="active">{t('Active', 'Aktif')}</SelectItem>
-            <SelectItem value="archived">
-              {t('Archived', 'Diarsipkan')}
-            </SelectItem>
-          </SelectContent>
-        </Select>
-        {filters.search && (
-          <Button
-            variant="ghost"
-            className="min-h-11"
-            onClick={() => filter({ search: '' })}
-          >
-            {t('Clear', 'Bersihkan')}
-          </Button>
-        )}
-      </div>
+      <AccessToolbar
+        search={filters.search}
+        onSearch={(value) => filter({ search: value.slice(0, 120) })}
+        placeholder={t('Search roles…', 'Cari peran…')}
+        filters={[
+          {
+            label: t('Role status', 'Status peran'),
+            value: filters.status,
+            options: [
+              { value: 'active', label: t('Active', 'Aktif') },
+              { value: 'archived', label: t('Archived', 'Diarsipkan') },
+            ],
+            onChange: (value) => {
+              if (value === 'active' || value === 'archived')
+                filter({ status: value })
+            },
+          },
+        ]}
+        canClear={!!filters.search || filters.status !== 'active'}
+        onClear={() => filter({ search: '', status: 'active' })}
+      />
       {error != null && !editor && <AuthError error={error} />}
       <DataTable
         rows={query.data?.items ?? []}
@@ -566,8 +576,9 @@ function RolesWorkspace({
           total: query.data?.total ?? 0,
           onPageChange: (page) => filter({ page }),
         }}
-        loading={query.isLoading}
-        error={query.isError && !query.data}
+        loading={query.isPending || query.isPlaceholderData || pendingSearch}
+        refreshing={query.isFetching}
+        error={query.isError}
         onRetry={() => void query.refetch()}
         emptyTitle={t('No matching roles', 'Tidak ada peran yang cocok')}
       />
@@ -578,11 +589,11 @@ function RolesWorkspace({
           'Peran dilindungi dikelola aplikasi.',
         )}
       </p>
-      {editor && (
+      {editor && !lostManage && (
         <RoleEditorDialog
           editor={editor}
           groups={groups}
-          busy={!!operation || detailBusy}
+          busy={!!operation || detailBusy || !fresh}
           conflict={!!conflict}
           error={error}
           onChange={(draft) => {
@@ -606,7 +617,7 @@ function RolesWorkspace({
           }
         />
       )}
-      {assigned && canAssignments && (
+      {assigned && !lostAssignments && (
         <RoleAssignmentsDialog
           name={assigned.name}
           protectedRole={assigned.protected}
@@ -623,9 +634,10 @@ function RolesWorkspace({
           onClose={() => setAssigned(null)}
         />
       )}
-      {operation && (
+      {operation && !lostManage && (
         <RoleProofDialog
           accountId={accountId}
+          authorityReady={fresh}
           title={proofTitle}
           description={selectedOperation?.name ?? editor?.draft.name ?? ''}
           destructive={operation.kind === 'archive'}
@@ -678,7 +690,16 @@ function RolesWorkspace({
             )
           }
           onClose={() => setOperation(null)}
-          onCommit={commit}
+          onCommit={async () => {
+            if (!fresh)
+              throw new Error(
+                t(
+                  'Refresh role access before continuing.',
+                  'Perbarui akses peran sebelum melanjutkan.',
+                ),
+              )
+            await commit()
+          }}
           onError={onProofError}
         />
       )}

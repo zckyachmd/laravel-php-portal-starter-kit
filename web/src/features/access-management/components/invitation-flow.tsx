@@ -34,6 +34,7 @@ export type InvitationScope = {
 }
 type CommonProps = InvitationScope & {
   accountId: string
+  authorityReady?: boolean
   onClose: () => void
   onReceipt: (receipt: InvitationReceipt) => void
   onAmbiguous: () => void
@@ -78,6 +79,7 @@ function ScopeSummary({ teamId, teamName }: InvitationScope) {
 }
 export function InviteFlow({
   accountId,
+  authorityReady = true,
   teamId,
   teamName,
   transport = 'console',
@@ -199,6 +201,7 @@ export function InviteFlow({
   })
   const role = roles.data?.find((item) => item.id === roleId)
   const valid = !!(
+    authorityReady &&
     scopeReady &&
     lookup &&
     search.trim() === lookup &&
@@ -235,6 +238,7 @@ export function InviteFlow({
     return (
       <AccessProofDialog
         accountId={accountId}
+        authorityReady={authorityReady}
         title={title}
         description={t(
           'Confirm the exact recipient, role, and delivery method. No membership is granted until the recipient accepts.',
@@ -543,6 +547,7 @@ export function InviteFlow({
 }
 export function InvitationChangeFlow({
   accountId,
+  authorityReady = true,
   teamId,
   teamName,
   transport = 'console',
@@ -582,6 +587,7 @@ export function InvitationChangeFlow({
     return (
       <AccessProofDialog
         accountId={accountId}
+        authorityReady={authorityReady}
         title={title}
         description={description}
         summary={
@@ -630,7 +636,7 @@ export function InvitationChangeFlow({
       submitLabel={t('Continue', 'Lanjutkan')}
       busy={false}
       error={error}
-      disabled={!allowed || (revoke && !reason.trim())}
+      disabled={!authorityReady || !allowed || (revoke && !reason.trim())}
       destructive={revoke}
       onClose={onClose}
       onSubmit={() => {

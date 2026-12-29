@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { accessDenied } from '@/features/access-management/api/use-access-list'
+import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -61,6 +62,11 @@ export function AccessRequestsPanel({
     staleTime: 0,
     refetchOnWindowFocus: 'always',
   })
+  const denied = accessDenied(query.error)
+  const fresh = query.isSuccess && !query.isFetching
+  useEffect(() => {
+    if (denied) queueMicrotask(() => setAction(null))
+  }, [denied])
   const label = (r: AccessRequest) => r.user_name ?? r.user_email ?? r.user_id
   const status = (r: AccessRequest) => {
     const names: Record<AccessRequest['state'], [string, string]> = {
@@ -101,7 +107,8 @@ export function AccessRequestsPanel({
     },
     {
       label: t('Review request', 'Tinjau permintaan'),
-      available: (r) => r.state === 'pending' && r.user_id !== accountId,
+      available: (r) =>
+        fresh && r.state === 'pending' && r.user_id !== accountId,
       onSelect: (request) => setAction({ kind: 'review', request }),
     },
   ]
@@ -123,13 +130,17 @@ export function AccessRequestsPanel({
   return (
     <section className="space-y-3 min-w-0">
       <AccessLoadState
-        loading={query.isPending}
-        error={query.error}
+        loading={false}
+        error={accessDenied(query.error) ? query.error : null}
         onRetry={() => void query.refetch()}
       >
-        {query.data && (
+        {
           <DataTable
-            rows={query.data.items}
+            rows={query.data?.items ?? []}
+            loading={query.isPending}
+            refreshing={query.isFetching}
+            error={query.isError}
+            onRetry={() => void query.refetch()}
             emptyTitle={t('No access requests', 'Tidak ada permintaan akses')}
             emptyDescription={t(
               'Requests will appear here when submitted.',
@@ -143,15 +154,15 @@ export function AccessRequestsPanel({
             locale={language}
             navigation={{
               mode: 'pagination',
-              page: query.data.page,
-              pageSize: query.data.per_page,
-              total: query.data.total,
+              page: query.data?.page ?? page,
+              pageSize: query.data?.per_page ?? 20,
+              total: query.data?.total ?? 0,
               onPageChange: setPage,
             }}
           />
-        )}
+        }
       </AccessLoadState>
-      {action?.kind === 'view' && (
+      {!denied && action?.kind === 'view' && (
         <AccessActionDialog
           title={t('Access request', 'Permintaan akses')}
           description={label(action.request)}
@@ -174,9 +185,10 @@ export function AccessRequestsPanel({
           )}
         </AccessActionDialog>
       )}
-      {action?.kind === 'review' && (
+      {!denied && action?.kind === 'review' && (
         <RequestReview
           accountId={accountId}
+          authorityReady={fresh}
           request={action.request}
           teamId={teamId}
           loadRoles={loadRoles}
@@ -190,6 +202,7 @@ export function AccessRequestsPanel({
 }
 function RequestReview({
   accountId,
+  authorityReady,
   request,
   teamId,
   loadRoles,
@@ -198,6 +211,7 @@ function RequestReview({
   onSaved,
 }: {
   accountId: string
+  authorityReady: boolean
   request: AccessRequest
   teamId: string | null
   loadRoles?: RequestRoleLoader
@@ -244,6 +258,7 @@ function RequestReview({
     return (
       <AccessProofDialog
         accountId={accountId}
+        authorityReady={authorityReady && valid && !roles.isFetching}
         title={title}
         description={
           decision === 'reject'
@@ -284,7 +299,7 @@ function RequestReview({
       submitLabel={t('Continue', 'Lanjutkan')}
       busy={false}
       error={error ?? (decision === 'approve' ? roles.error : null)}
-      disabled={!valid}
+      disabled={!valid || !authorityReady || roles.isFetching}
       onClose={onClose}
       onSubmit={() => {
         setError(null)

@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { accessDenied } from '@/features/access-management/api/use-access-list'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { UserPlus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -71,7 +72,17 @@ export function TeamMembersPanel({
     staleTime: 0,
     refetchOnWindowFocus: 'always',
   })
+  const denied = accessDenied(query.error)
+  const fresh = query.isSuccess && !query.isFetching && search === debounced
   const manage = team.active && team.capabilities.manage_members
+  const lostAction =
+    denied ||
+    (action?.kind === 'reset-email'
+      ? !team.capabilities.request_reset_email
+      : !manage)
+  useEffect(() => {
+    if (lostAction) queueMicrotask(() => setAction(null))
+  }, [lostAction])
   const change = (row: TeamMember) =>
     !!(
       manage &&
@@ -199,6 +210,7 @@ export function TeamMembersPanel({
           manage && (
             <Button
               className="min-h-11 whitespace-nowrap"
+              disabled={!fresh}
               onClick={() => setAction({ kind: 'assign' })}
             >
               <UserPlus aria-hidden />
@@ -208,13 +220,17 @@ export function TeamMembersPanel({
         }
       />
       <AccessLoadState
-        loading={query.isPending || search !== debounced}
-        error={query.error}
+        loading={false}
+        error={accessDenied(query.error) ? query.error : null}
         onRetry={() => void query.refetch()}
       >
-        {query.data && (
+        {
           <DataTable
-            rows={query.data.items}
+            rows={query.data?.items ?? []}
+            loading={query.isPending || search !== debounced}
+            refreshing={query.isFetching}
+            error={query.isError}
+            onRetry={() => void query.refetch()}
             rowId={(row) => row.id}
             rowLabel={(row) => row.name}
             columns={columns}
@@ -238,29 +254,33 @@ export function TeamMembersPanel({
             locale={language}
             navigation={{
               mode: 'pagination',
-              page: query.data.page,
-              pageSize: query.data.per_page,
-              total: query.data.total,
+              page: query.data?.page ?? page,
+              pageSize: query.data?.per_page ?? 20,
+              total: query.data?.total ?? 0,
               onPageChange: setPage,
             }}
           />
-        )}
+        }
       </AccessLoadState>
-      {(action?.kind === 'assign' || action?.kind === 'edit') && manage && (
-        <TeamMemberFlow
-          accountId={accountId}
-          team={team}
-          member={action.member}
-          onClose={close}
-          onSaved={saved}
-          scope={scope}
-          globalDirectory={
-            scope === 'console' &&
-            session.capabilities.includes('teams.members.manage')
-          }
-        />
-      )}
-      {action?.kind === 'reset-email' &&
+      {!lostAction &&
+        (action?.kind === 'assign' || action?.kind === 'edit') &&
+        manage && (
+          <TeamMemberFlow
+            accountId={accountId}
+            authorityReady={fresh}
+            team={team}
+            member={action.member}
+            onClose={close}
+            onSaved={saved}
+            scope={scope}
+            globalDirectory={
+              scope === 'console' &&
+              session.capabilities.includes('teams.members.manage')
+            }
+          />
+        )}
+      {!lostAction &&
+        action?.kind === 'reset-email' &&
         action.member &&
         canReset(action.member) &&
         query.data?.items.some(
@@ -268,6 +288,7 @@ export function TeamMembersPanel({
         ) && (
           <AccessProofDialog
             accountId={accountId}
+            authorityReady={fresh}
             title={t(
               'Request password reset email',
               'Minta email pengaturan ulang kata sandi',
@@ -305,31 +326,35 @@ export function TeamMembersPanel({
             onError={() => undefined}
           />
         )}
-      {action?.kind === 'remove' && action.member && remove(action.member) && (
-        <TeamStateFlow
-          accountId={accountId}
-          title={t('Remove member', 'Hapus anggota')}
-          description={t(
-            'Remove only the membership in this team. The account itself remains.',
-            'Hapus hanya keanggotaan di tim ini. Akun tetap ada.',
-          )}
-          target={action.member.name}
-          destructive
-          onClose={close}
-          onCommit={(reason) =>
-            removeTeamMember(
-              team.id,
-              action.member!.id,
-              {
-                version: team.version,
-                reason,
-              },
-              scope,
-            )
-          }
-          onSaved={saved}
-        />
-      )}
+      {!lostAction &&
+        action?.kind === 'remove' &&
+        action.member &&
+        remove(action.member) && (
+          <TeamStateFlow
+            accountId={accountId}
+            authorityReady={fresh}
+            title={t('Remove member', 'Hapus anggota')}
+            description={t(
+              'Remove only the membership in this team. The account itself remains.',
+              'Hapus hanya keanggotaan di tim ini. Akun tetap ada.',
+            )}
+            target={action.member.name}
+            destructive
+            onClose={close}
+            onCommit={(reason) =>
+              removeTeamMember(
+                team.id,
+                action.member!.id,
+                {
+                  version: team.version,
+                  reason,
+                },
+                scope,
+              )
+            }
+            onSaved={saved}
+          />
+        )}
     </section>
   )
 }
