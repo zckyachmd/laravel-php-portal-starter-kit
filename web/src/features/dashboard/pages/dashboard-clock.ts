@@ -1,3 +1,5 @@
+import { greetingPeriod } from '../../../lib/local-greeting.ts'
+
 export const defaultDashboardTimezone = 'Asia/Jakarta'
 
 const zoneLabels: Record<string, string> = {
@@ -27,7 +29,7 @@ export function dashboardClock(
     zoneLabels[timezone] ??
     parts.find((part) => part.type === 'timeZoneName')?.value ??
     timezone
-  const greeting = hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening'
+  const greeting = greetingPeriod(hour)
   return {
     greeting,
     hour,

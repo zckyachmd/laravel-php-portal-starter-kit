@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { useNavigate, useRouterState } from '@tanstack/react-router'
+import { useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   LayoutGrid,
@@ -28,6 +28,7 @@ import { draftBrandUrl } from '@/features/settings/components/brand-assets'
 import { useTheme } from '@/lib/theme-context'
 import { revealAppearance } from '@/lib/appearance-transition'
 import { notifyPortal } from '@/components/shared/notify-portal'
+import { requestContextSwitch } from './context-switch-feedback'
 import { PortalReleaseHealth } from '@/features/health'
 import type { AccountPreferences } from '@/services/api/generated/accountPreferences'
 import { eligibleWorkspace, type WorkspaceMembership } from './workspace-state'
@@ -56,6 +57,7 @@ export function TeamContextShell({
   const accountId = session.user?.id ?? ''
   const client = useQueryClient()
   const navigate = useNavigate()
+  const router = useRouter()
   const path = useRouterState({
     select: (state) =>
       state.matches.at(-1)?.pathname ?? state.location.pathname,
@@ -238,14 +240,27 @@ export function TeamContextShell({
               options,
               onChange: (id) => {
                 if (id === 'console' && session.state === 'authenticated') {
-                  void navigate({ to: '/dashboard' })
+                  void requestContextSwitch(
+                    accountId,
+                    'console',
+                    '/dashboard',
+                    () => navigate({ to: '/dashboard' }),
+                    () => router.state.location.pathname,
+                  )
                   return
                 }
                 if (eligibleWorkspace(teams, id))
-                  void navigate({
-                    to: '/workspace/$teamId',
-                    params: { teamId: id },
-                  })
+                  void requestContextSwitch(
+                    accountId,
+                    id,
+                    '/workspace/' + id,
+                    () =>
+                      navigate({
+                        to: '/workspace/$teamId',
+                        params: { teamId: id },
+                      }),
+                    () => router.state.location.pathname,
+                  )
               },
             }
           : undefined

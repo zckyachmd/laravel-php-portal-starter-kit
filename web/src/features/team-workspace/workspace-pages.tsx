@@ -1,4 +1,4 @@
-import { useState, lazy, Suspense } from 'react'
+import { useEffect, useState, lazy, Suspense } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Navigate, useNavigate, useParams } from '@tanstack/react-router'
 import {
@@ -50,6 +50,8 @@ import { ApiHttpError } from '@/services/api/client'
 import { eligibleWorkspace, type WorkspaceMembership } from './workspace-state'
 import { useWorkspaceList } from './workspace-queries'
 import { TeamContextShell } from './team-context-shell'
+import { contextSwitchTracker } from './context-switch-feedback'
+import { notifyPortal } from '@/components/shared/notify-portal'
 const ScopedLogs = lazy(() =>
   import('@/features/operations/pages/logs-page').then((m) => ({
     default: m.LogsPanel,
@@ -275,6 +277,7 @@ export function WorkspaceIndexPage() {
 }
 
 export function WorkspaceDetailPage() {
+  const { t } = useAuthLanguage()
   const { teamId } = useParams({ strict: false })
   const session = useSessionIdentity()
   const client = useQueryClient()
@@ -290,6 +293,45 @@ export function WorkspaceDetailPage() {
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',
   })
+  useEffect(() => {
+    if (
+      !teamId ||
+      list.isPending ||
+      list.isFetching ||
+      (own && (detail.isPending || detail.isFetching))
+    )
+      return
+    if (
+      !own ||
+      list.isError ||
+      detail.isError ||
+      !detail.data ||
+      !detail.data.active
+    ) {
+      contextSwitchTracker.reject(id, teamId)
+      return
+    }
+    if (contextSwitchTracker.consume(id, teamId)) {
+      notifyPortal({
+        operationId: 'workspace.switch',
+        title: t('Switched to ', 'Beralih ke ') + detail.data.name,
+        variant: 'success',
+        dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
+      })
+    }
+  }, [
+    teamId,
+    id,
+    own,
+    list.isPending,
+    list.isFetching,
+    list.isError,
+    detail.isPending,
+    detail.isFetching,
+    detail.isError,
+    detail.data,
+    t,
+  ])
   if (list.isPending || (own && detail.isPending)) return <WorkspaceLoading />
   if (!own || detail.isError || !detail.data || !list.data)
     return (

@@ -2,7 +2,7 @@ import { PolicyRealtimeBridge } from '@/features/realtime/policy-realtime-bridge
 import { TeamAccountShell } from '@/features/team-workspace/team-context-shell'
 import { validTeamId } from '@/features/access-management/route-state'
 import { isWorkspacePath } from '@/features/team-workspace/workspace-state'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { PreferencesSync, AuthenticatedPortalShell } from '@/features/account'
 import {
   Link,
@@ -22,6 +22,8 @@ import { AuthLanguageProvider } from './auth-language'
 import { useAuthLanguage } from './auth-language-context'
 import { LogoutProvider, sessionContext } from './auth-session-context'
 import { logout } from '../api/auth-client'
+import { signInGreetingTracker } from '../api/sign-in-greeting'
+import { contextSwitchTracker } from '@/features/team-workspace/context-switch-feedback'
 import { notifyPortal } from '@/components/shared/notify-portal'
 import {
   recoveryReceiptContext,
@@ -125,6 +127,8 @@ function AuthFlowPage() {
   async function signout() {
     if (exitInProgress.current) return
     exitInProgress.current = true
+    signInGreetingTracker.clear()
+    contextSwitchTracker.clear()
     setSigningOut(true)
     try {
       // A failed request is ambiguous: reconcile with the server before restoring any private UI.
@@ -160,6 +164,12 @@ function AuthFlowPage() {
     }
   }
   const session = query.data
+  useEffect(() => {
+    if (session && !query.isError) {
+      signInGreetingTracker.observe(session)
+      contextSwitchTracker.observe(session.user?.id ?? null)
+    }
+  }, [session, query.isError])
   const confirmedIdentity = useRef<string | null>(null)
   const observedIdentity =
     !query.isError && session
@@ -338,6 +348,7 @@ function AuthFlowPage() {
                   <PreferencesSync
                     key={session.user?.id}
                     fallback={workspaceLoading}
+                    greetingReady={!checking}
                   >
                     <TeamAccountShell contextId={lastContext}>
                       <Outlet />
@@ -355,6 +366,7 @@ function AuthFlowPage() {
                   <PreferencesSync
                     key={session.user?.id}
                     fallback={workspaceLoading}
+                    greetingReady={!checking}
                   >
                     <Outlet />
                   </PreferencesSync>
@@ -368,6 +380,7 @@ function AuthFlowPage() {
                   <PreferencesSync
                     key={session.user?.id}
                     fallback={workspaceLoading}
+                    greetingReady={!checking}
                   >
                     <AuthenticatedPortalShell>
                       <Outlet />

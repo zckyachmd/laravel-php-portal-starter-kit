@@ -4,8 +4,14 @@ import {
   workspaceSubtitle,
 } from '@/features/team-workspace/workspace-queries'
 import { isTeamDetailPath } from '@/features/access-management/route-state'
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { useRouterState, useNavigate } from '@tanstack/react-router'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
+import { useRouterState, useNavigate, useRouter } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { UserRound, SlidersHorizontal, ShieldCheck, LogOut } from 'lucide-react'
 import { PortalShell } from '@/components/shared/portal-shell'
@@ -24,6 +30,10 @@ import {
   useSessionIdentity,
 } from '@/features/auth'
 import { notifyPortal } from '@/components/shared/notify-portal'
+import {
+  contextSwitchTracker,
+  requestContextSwitch,
+} from '@/features/team-workspace/context-switch-feedback'
 import { PortalReleaseHealth } from '@/features/health'
 import { useTheme } from '@/lib/theme-context'
 import { BrandMark } from '@/features/settings/components/branding-media'
@@ -63,6 +73,21 @@ export function AuthenticatedPortalShell({
       state.matches.at(-1)?.pathname ?? state.location.pathname,
   })
   const navigate = useNavigate()
+  const router = useRouter()
+  useEffect(() => {
+    if (
+      path === '/dashboard' &&
+      session.state === 'authenticated' &&
+      contextSwitchTracker.consume(id, 'console')
+    ) {
+      notifyPortal({
+        operationId: 'workspace.switch',
+        title: t('Switched to Admin Console', 'Beralih ke Konsol Admin'),
+        variant: 'success',
+        dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
+      })
+    }
+  }, [path, session.state, id, t])
   const inbox = useAccountInbox(
     id,
     activeIdentity,
@@ -215,10 +240,17 @@ export function AuthenticatedPortalShell({
               ],
               onChange: (id) => {
                 if (workspaceOptions.some((team) => team.id === id))
-                  void navigate({
-                    to: '/workspace/$teamId',
-                    params: { teamId: id },
-                  })
+                  void requestContextSwitch(
+                    session.user?.id ?? '',
+                    id,
+                    '/workspace/' + id,
+                    () =>
+                      navigate({
+                        to: '/workspace/$teamId',
+                        params: { teamId: id },
+                      }),
+                    () => router.state.location.pathname,
+                  )
               },
             }
           : undefined

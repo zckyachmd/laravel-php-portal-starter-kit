@@ -17,6 +17,7 @@ import {
   CardHeader,
   CardTitle,
   CardDescription,
+  CardAction,
   CardContent,
 } from '@/components/ui/card'
 import { notifyPortal } from '@/components/shared/notify-portal'
@@ -35,7 +36,7 @@ import { ApiHttpError } from '@/services/api/client'
 import { useAccountPasskeys } from '../api/account-queries'
 import {
   removePasskey,
-  useAlternativePasskeySignIn,
+  useAlternativePasskeySignIn as convertLegacyPasskeyPurpose,
 } from '../api/account-client'
 import { AccountPending } from './account-layout'
 import { AccountFactorProof } from './account-factor-proof'
@@ -109,7 +110,7 @@ export function PasskeySettings({
       return
     void purposeAction.run(async () => {
       await verifyPasskey('confirm')
-      await useAlternativePasskeySignIn()
+      await convertLegacyPasskeyPurpose()
       await refresh()
       await onPurposeChanged()
       setPurposeOpen(false)
@@ -311,25 +312,31 @@ export function PasskeySettings({
   return (
     <>
       <Card className="min-w-0">
-        <CardHeader className="flex flex-wrap justify-between items-start gap-3">
-          <div>
-            <CardTitle>{t('Passkeys', 'Passkey')}</CardTitle>
-            <CardDescription>
+        <CardHeader className="block!">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5">
+            <CardTitle className="col-start-1 row-start-1 min-w-0 self-center sm:self-start">
+              {t('Passkeys', 'Passkey')}
+            </CardTitle>
+            <CardDescription className="col-span-full col-start-1 row-start-2 min-w-0 break-words sm:col-span-1">
               {t(
                 'Use a passkey or your password to sign in. Required authentication policies still apply.',
                 'Gunakan passkey atau kata sandi untuk masuk. Kebijakan autentikasi wajib tetap berlaku.',
               )}
             </CardDescription>
+            {browser && keys.data && !keys.isError && (
+              <CardAction className="col-start-2 row-span-1 row-start-1 self-center sm:row-span-2 sm:self-start">
+                <Button
+                  className="account-action-control min-h-11!"
+                  onClick={(event) =>
+                    open({ kind: 'add' }, event.currentTarget)
+                  }
+                >
+                  <Plus aria-hidden="true" />
+                  {t('Add passkey', 'Tambah passkey')}
+                </Button>
+              </CardAction>
+            )}
           </div>
-          {browser && keys.data && !keys.isError && (
-            <Button
-              className="account-action-control"
-              onClick={(event) => open({ kind: 'add' }, event.currentTarget)}
-            >
-              <Plus aria-hidden="true" />
-              {t('Add passkey', 'Tambah passkey')}
-            </Button>
-          )}
         </CardHeader>
         <CardContent>
           {passkeyFactorRequired && (

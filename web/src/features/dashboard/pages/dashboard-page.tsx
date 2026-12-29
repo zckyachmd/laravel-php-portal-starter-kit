@@ -15,6 +15,8 @@ import { usePortalAccess } from '@/features/access'
 import { useAccountPreferences } from '@/features/account/api/account-queries'
 import { useApplicationDescriptor } from '@/features/settings/api/application-settings-client'
 import { dashboardClock, defaultDashboardTimezone } from './dashboard-clock'
+import { greetingLabel } from '@/lib/local-greeting'
+import './dashboard-clock.css'
 
 function DashboardHeader({
   name,
@@ -36,15 +38,7 @@ function DashboardHeader({
     return () => clearTimeout(timeout)
   }, [])
   const clock = dashboardClock(now, timezone, language)
-  const greeting =
-    clock.greeting === 'morning'
-      ? t('Good morning', 'Selamat pagi')
-      : clock.greeting === 'afternoon'
-        ? t(
-            'Good afternoon',
-            clock.hour < 15 ? 'Selamat siang' : 'Selamat sore',
-          )
-        : t('Good evening', 'Selamat malam')
+  const greeting = greetingLabel(clock.hour, language)
   return (
     <header className="portal-dashboard-header">
       <div className="min-w-0">
@@ -60,9 +54,14 @@ function DashboardHeader({
         <time
           dateTime={now.toISOString()}
           title={timezone}
+          aria-label={clock.time}
           className="text-xl font-semibold tracking-tight tabular-nums text-sidebar-primary sm:text-2xl"
         >
-          {clock.time}
+          <span aria-hidden="true">
+            {clock.time.slice(0, 2)}
+            <span className="portal-dashboard-clock-colon">:</span>
+            {clock.time.slice(3)}
+          </span>
         </time>
         <span className="text-xs text-muted-foreground">{clock.date}</span>
       </div>

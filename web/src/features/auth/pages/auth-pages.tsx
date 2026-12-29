@@ -29,6 +29,7 @@ import {
   resendVerification,
 } from '../api/auth-client'
 import { useAuthOptions, useSessionRefresh } from '../api/use-auth-session'
+import { signInGreetingTracker } from '../api/sign-in-greeting'
 import { useApplicationDescriptor } from '@/features/settings/api/application-settings-client'
 import { useSessionIdentity } from '../components/auth-session-context'
 import { PasskeyErrorNotice, PasskeyVisual } from '../components/passkey-action'
@@ -80,9 +81,10 @@ export function LoginPage() {
   function submit(event: FormEvent) {
     event.preventDefault()
     void action.run(async () => {
+      signInGreetingTracker.clear()
       await login(identifier, password)
       setPassword('')
-      await refresh()
+      signInGreetingTracker.begin(await refresh())
     })
   }
   return (
@@ -203,8 +205,9 @@ export function LoginPage() {
             className="w-full min-h-11"
             onClick={() =>
               void passkey.run(async () => {
+                signInGreetingTracker.clear()
                 await verifyPasskey('login')
-                await refresh()
+                signInGreetingTracker.begin(await refresh())
               })
             }
           >
@@ -301,8 +304,9 @@ export function ChallengePage() {
           const nextSession = await getSession()
           if (!nextSession.user)
             throw new Error('Recovery sign-in not confirmed')
+          signInGreetingTracker.completeChallenge(nextSession)
           showReceipt({ ...receipt, userId: nextSession.user.id })
-        } else await refresh()
+        } else signInGreetingTracker.completeChallenge(await refresh())
       },
       () => {
         // Never retain or automatically retry a rejected/ambiguous TOTP.
@@ -321,6 +325,7 @@ export function ChallengePage() {
         onClick={() =>
           void action.run(async () => {
             await cancelChallenge()
+            signInGreetingTracker.clear()
             setValue('')
             await refresh()
           })
