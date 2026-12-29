@@ -1,4 +1,4 @@
-import { Eye } from 'lucide-react'
+import { Eye, Plus, LogOut, UserRoundCheck, UserRoundX } from 'lucide-react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { MailPlus } from 'lucide-react'
@@ -27,18 +27,27 @@ import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
 import { SettingsError } from '@/features/settings/components/settings-error'
 import { getUsers, type UserSummary, type UserQuery } from '../api/users-client'
 import { UserDetailDrawer } from '../components/user-detail-drawer'
+import {
+  type UserShortcutAction,
+  canAssignUserAccess,
+} from '../user-action-availability'
+import type { UsersTab } from '@/features/access-management/route-state'
 import { UserDirectoryExportMenu } from '../components/user-directory-export-menu'
 import { AccessRequestsPanel } from '@/features/access-management/components/access-requests-panel'
 import { InvitationsPanel } from '@/features/access-management/components/invitations-panel'
 import { getRequestRoles } from '@/features/access-management/api/admission-client'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 export function UsersPage({
+  requestedTab,
+  onTabChange,
   selectedUserId,
   onSelectUser,
   onOpenTeam,
   renderInvitations,
   renderRequests,
 }: {
+  requestedTab?: UsersTab
+  onTabChange?: (tab: UsersTab, replace: boolean) => void
   selectedUserId?: string
   onSelectUser?: (id: string | null) => void
   onOpenTeam?: (id: string) => void
@@ -50,6 +59,7 @@ export function UsersPage({
     accountId = session.user?.id ?? '',
     format = useAccessDate()
   const returnFocusLabel = useRef<string | null>(null)
+  const seenShortcut = useRef<string | null>(null)
   const canView = session.capabilities.includes('users.view')
   const inviteAllowed = session.capabilities.includes(
     'users.invitations.manage',
@@ -90,7 +100,21 @@ export function UsersPage({
     [size, setSize] = useState(20),
     [selected, setSelected] = useState<string | null>(null),
     [hiddenColumns, setHiddenColumns] = useState<string[]>([]),
-    [tab, setTab] = useState('users')
+    [localTab, setLocalTab] = useState<UsersTab>('users'),
+    [shortcut, setShortcut] = useState<{
+      id: string
+      action: UserShortcutAction
+    } | null>(null)
+  const activeId = onSelectUser ? selectedUserId : selected
+  useEffect(() => {
+    if (!shortcut) {
+      seenShortcut.current = null
+      return
+    }
+    if (activeId === shortcut.id) seenShortcut.current = shortcut.id
+    else if (seenShortcut.current === shortcut.id) setShortcut(null)
+  }, [activeId, shortcut])
+  const tab = onTabChange ? (requestedTab ?? 'users') : localTab
   const debounced = useDebouncedSearch(search)
   const input = {
     q: debounced,
@@ -119,8 +143,27 @@ export function UsersPage({
         if (selectedUserId) onSelectUser?.(null)
       })
   }, [denied, canView, onSelectUser, selectedUserId])
+  const requestAllowed =
+    session.capabilities.includes('users.requests.manage') &&
+    query.data?.teams_enabled === false
+  const requested = selectedUserId ? 'users' : tab
+  const activeTab =
+    (requested === 'invitations' && !inviteAllowed) ||
+    (requested === 'requests' && !requestAllowed)
+      ? 'users'
+      : requested
+  useEffect(() => {
+    if (
+      onTabChange &&
+      requestedTab !== activeTab &&
+      !selectedUserId &&
+      (requestedTab !== 'requests' || !query.isPending)
+    )
+      onTabChange(activeTab, true)
+  }, [onTabChange, requestedTab, activeTab, selectedUserId, query.isPending])
   if (!canView || denied) return <SettingsError code={403} />
-  const pick = (id: string | null) => {
+  const pick = (id: string | null, action?: UserShortcutAction) => {
+    setShortcut(id && action ? { id, action } : null)
     if (id) {
       const row = query.data?.items.find((row) => row.id === id)
       returnFocusLabel.current = row
@@ -130,7 +173,6 @@ export function UsersPage({
     if (onSelectUser) onSelectUser(id)
     else setSelected(id)
   }
-  const activeId = onSelectUser ? selectedUserId : selected
   const columns: DataColumn<UserSummary>[] = [
     {
       id: 'name',
@@ -191,6 +233,45 @@ export function UsersPage({
       icon: Eye,
       onSelect: (row) => pick(row.id),
     },
+    {
+      label: t('Assign access', 'Tetapkan akses'),
+      icon: Plus,
+      available: (row) =>
+        canAssignUserAccess(
+          row,
+          row.can_assign,
+          accountId,
+          session.capabilities,
+        ),
+      onSelect: (row) => pick(row.id, 'roles'),
+    },
+    {
+      label: t('Activate account', 'Aktifkan akun'),
+      icon: UserRoundCheck,
+      available: (row) =>
+        row.can_manage &&
+        session.capabilities.includes('users.manage') &&
+        row.status === 'inactive',
+      onSelect: (row) => pick(row.id, 'activate'),
+    },
+    {
+      label: t('Deactivate account', 'Nonaktifkan akun'),
+      icon: UserRoundX,
+      destructive: true,
+      available: (row) =>
+        row.can_manage &&
+        session.capabilities.includes('users.manage') &&
+        row.status === 'active',
+      onSelect: (row) => pick(row.id, 'deactivate'),
+    },
+    {
+      label: t('Revoke sessions', 'Cabut sesi'),
+      icon: LogOut,
+      destructive: true,
+      available: (row) =>
+        row.can_manage && session.capabilities.includes('users.manage'),
+      onSelect: (row) => pick(row.id, 'revoke'),
+    },
   ]
   function sortBy(id: string, next: 'asc' | 'desc') {
     if (id !== 'name' && id !== 'last_sign_in') return
@@ -198,14 +279,6 @@ export function UsersPage({
     setDirection(next)
     setPage(1)
   }
-  const requestAllowed =
-    session.capabilities.includes('users.requests.manage') &&
-    query.data?.teams_enabled === false
-  const activeTab =
-    (tab === 'invitations' && !inviteAllowed) ||
-    (tab === 'requests' && !requestAllowed)
-      ? 'users'
-      : tab
   return (
     <main className="min-w-0 space-y-5">
       <AccessPageHeader
@@ -216,7 +289,6 @@ export function UsersPage({
           'Kelola akun terdaftar dan akses aplikasi.',
         )}
         actions={
-          activeTab === 'users' &&
           inviteAllowed &&
           !renderInvitations &&
           invitationAvailability.isSuccess &&
@@ -226,7 +298,6 @@ export function UsersPage({
               disabled={invitationAvailability.isFetching}
               onClick={() => {
                 setRequestIssue(true)
-                setTab('invitations')
               }}
             >
               <MailPlus aria-hidden />
@@ -263,8 +334,14 @@ export function UsersPage({
       <Tabs
         value={activeTab}
         onValueChange={(value) => {
-          setTab(value)
-          if (value !== 'invitations') clearIssueRequest()
+          if (
+            value !== 'users' &&
+            value !== 'invitations' &&
+            value !== 'requests'
+          )
+            return
+          if (onTabChange) onTabChange(value, false)
+          else setLocalTab(value)
         }}
       >
         <div className="min-w-0 overflow-x-auto border-b">
@@ -493,12 +570,17 @@ export function UsersPage({
           </AccessLoadState>
         </TabsContent>
         {inviteAllowed && (
-          <TabsContent value="invitations" className="mt-3 min-w-0">
+          <TabsContent
+            value="invitations"
+            forceMount
+            className={activeTab === 'invitations' ? 'mt-3 min-w-0' : 'hidden'}
+          >
             {renderInvitations ? (
               renderInvitations()
             ) : (
               <InvitationsPanel
                 teamId={null}
+                externalIssueAction
                 issueRequested={requestIssue}
                 onIssueRequestHandled={clearIssueRequest}
                 onOpenTeam={onOpenTeam}
@@ -525,7 +607,11 @@ export function UsersPage({
       {activeId && !accessDenied(query.error) && (
         <UserDetailDrawer
           userId={activeId}
+          shortcutAction={
+            shortcut?.id === activeId ? shortcut.action : undefined
+          }
           accountId={accountId}
+          onShortcutHandled={() => setShortcut(null)}
           onClose={() => pick(null)}
           onRestoreFocus={() => {
             const label = returnFocusLabel.current

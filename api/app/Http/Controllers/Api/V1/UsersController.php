@@ -49,6 +49,16 @@ final class UsersController
         $page = min((int) ($filters['page'] ?? 1), $lastPage);
         $rows = $this->directory->ordered($query, $filters)->forPage($page, $perPage)->get($this->directory->summaryColumns());
         $summaries = $this->directory->summaries($rows->all(), includePresence: true);
+        $actions = $this->actions($actor);
+        $targets = ($actions['can_manage'] || $actions['can_assign'])
+            ? User::query()->useWritePdo()->with(['roles.permissions', 'permissions'])->whereIn('id', $rows->pluck('id'))->get()->keyBy('id')
+            : collect();
+        $protected = $this->protectedAccounts([$actor->getKey(), ...$rows->pluck('id')->all()]);
+        $summaries = array_map(function (array $summary) use ($actor, $actions, $targets, $protected): array {
+            $target = $targets->get($summary['id']);
+
+            return [...$summary, ...$this->accountActions($actor, $target, $actions, $protected)];
+        }, $summaries);
         $counts = DB::table('users')->useWritePdo()->selectRaw('COUNT(*) AS total, COUNT(deactivated_at) AS inactive')->first();
         abort_unless($counts !== null, 503);
         $roleOptions = DB::table('roles')->useWritePdo()
@@ -208,17 +218,33 @@ final class UsersController
         abort_unless($this->hasAccountAuthority($actor, $target), 403, 'This account is outside your administrative authority.');
     }
 
-    private function hasAccountAuthority(User $actor, User $target): bool
+    private function protectedAccounts(array $ids): array
+    {
+        return DB::table('model_has_roles as assignment')->useWritePdo()
+            ->join('app_role_definitions as definition', 'definition.role_id', '=', 'assignment.role_id')
+            ->whereIn('assignment.model_id', $ids)->where('assignment.model_type', User::class)
+            ->whereNotNull('definition.system_kind')->whereNull('definition.archived_at')
+            ->distinct()->pluck('assignment.model_id')->mapWithKeys(fn ($id) => [(string) $id => true])->all();
+    }
+
+    private function hasAccountAuthority(User $actor, User $target, ?array $protected = null): bool
     {
         if (array_diff($this->portal->grantedCapabilities($target), $this->portal->grantedCapabilities($actor)) !== []) {
             return false;
         }
-        $protected = fn (User $account) => DB::table('model_has_roles as assignment')->useWritePdo()
-            ->join('app_role_definitions as definition', 'definition.role_id', '=', 'assignment.role_id')
-            ->where('assignment.model_id', $account->getKey())->where('assignment.model_type', User::class)
-            ->whereNotNull('definition.system_kind')->whereNull('definition.archived_at')->exists();
+        $protected ??= $this->protectedAccounts([$actor->getKey(), $target->getKey()]);
 
-        return ! $protected($target) || $protected($actor);
+        return ! isset($protected[(string) $target->getKey()]) || isset($protected[(string) $actor->getKey()]);
+    }
+
+    /** @return array{can_manage:bool,can_assign:bool} */
+    private function accountActions(User $actor, ?User $target, array $actions, ?array $protected = null): array
+    {
+        $authority = $target !== null && ! $actor->is($target)
+            && ($actions['can_manage'] || $actions['can_assign'])
+            && $this->hasAccountAuthority($actor, $target, $protected);
+
+        return ['can_manage' => $actions['can_manage'] && $authority, 'can_assign' => $actions['can_assign'] && $authority];
     }
 
     private function revokeSessionsLocked(User $target): void
@@ -274,15 +300,7 @@ final class UsersController
                 ->orderBy('teams.name')->orderBy('teams.id')->get(['teams.id', 'teams.name', 'membership.team_admin'])
                 ->map(fn ($team) => ['id' => (string) $team->id, 'name' => (string) $team->name, 'team_admin' => (bool) $team->team_admin])->values()->all();
         }
-        $actions = $this->actions($actor);
-        if ((string) $actor->getKey() === (string) $id) {
-            $actions = ['can_manage' => false, 'can_assign' => false];
-        } elseif ($actions['can_manage'] || $actions['can_assign']) {
-            $target = User::query()->useWritePdo()->findOrFail($id);
-            $authority = $this->hasAccountAuthority($actor, $target);
-            $actions['can_manage'] = $actions['can_manage'] && $authority;
-            $actions['can_assign'] = $actions['can_assign'] && $authority;
-        }
+        $actions = $this->accountActions($actor, User::query()->useWritePdo()->findOrFail($id), $this->actions($actor));
         $assignable = [];
         if ($actions['can_assign'] && $summary['status'] === 'active' && $summary['email_verified']) {
             $permissions = $this->portal->grantedCapabilities($actor);
@@ -305,7 +323,7 @@ final class UsersController
         }
 
         return response()->json([
-            'user' => [...$summary, 'created_at' => Carbon::parse($row->created_at, 'UTC')->toISOString(),
+            'user' => [...$summary, ...$actions, 'created_at' => Carbon::parse($row->created_at, 'UTC')->toISOString(),
                 'memberships' => $memberships,
                 'security' => ['mfa_enrolled' => $row->two_factor_confirmed_at !== null,
                     'passkey_count' => DB::table('passkeys')->useWritePdo()->where('user_id', $id)->count()]],

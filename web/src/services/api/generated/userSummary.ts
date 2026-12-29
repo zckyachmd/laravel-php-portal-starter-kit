@@ -30,4 +30,6 @@ export interface UserSummary {
      * @nullable
      */
   team_count: number | null;
+  can_manage: boolean;
+  can_assign: boolean;
 }

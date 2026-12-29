@@ -4726,7 +4726,7 @@ components:
     UserSummary:
       type: "object"
       additionalProperties: false
-      required: ["id", "name", "username", "email", "email_verified", "status", "last_sign_in_at", "presence", "access_revision", "app_roles", "team_count"]
+      required: ["id", "name", "username", "email", "email_verified", "status", "last_sign_in_at", "presence", "access_revision", "app_roles", "team_count", "can_manage", "can_assign"]
       properties:
         id: {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}
         name: {"type": "string"}
@@ -4739,10 +4739,12 @@ components:
         access_revision: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
         app_roles: {"type": "array", "items": {"$ref": "#/components/schemas/UserRoleSummary"}}
         team_count: {"type": ["integer", "null"], "minimum": 0}
+        can_manage: {"type": "boolean"}
+        can_assign: {"type": "boolean"}
     UserDetail:
       type: "object"
       additionalProperties: false
-      required: ["id", "name", "username", "email", "email_verified", "status", "last_sign_in_at", "presence", "access_revision", "app_roles", "team_count", "created_at", "memberships", "security"]
+      required: ["id", "name", "username", "email", "email_verified", "status", "last_sign_in_at", "presence", "access_revision", "app_roles", "team_count", "can_manage", "can_assign", "created_at", "memberships", "security"]
       properties:
         id: {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}
         name: {"type": "string"}
@@ -4755,6 +4757,8 @@ components:
         access_revision: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
         app_roles: {"type": "array", "items": {"$ref": "#/components/schemas/UserRoleSummary"}}
         team_count: {"type": ["integer", "null"], "minimum": 0}
+        can_manage: {"type": "boolean"}
+        can_assign: {"type": "boolean"}
         created_at: {"type": ["string", "null"], "format": "date-time"}
         memberships: {"type": "array", "items": {"$ref": "#/components/schemas/UserMembershipSummary"}}
         security: {"$ref": "#/components/schemas/UserSecuritySummary"}

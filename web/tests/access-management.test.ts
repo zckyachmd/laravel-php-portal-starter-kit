@@ -82,6 +82,8 @@ const user = {
   access_revision: 1,
   app_roles: [],
   team_count: null,
+  can_manage: false,
+  can_assign: false,
 }
 test('unknown presence stays unknown and invalid user stats do not display', () => {
   assert.equal(decodeUserSummary(user).presence, 'unknown')

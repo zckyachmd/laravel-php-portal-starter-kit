@@ -1,4 +1,8 @@
-import { useEffect, useState } from 'react'
+import {
+  canAssignUserAccess,
+  type UserShortcutAction,
+} from '../user-action-availability'
+import { useEffect, useRef, useState } from 'react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
@@ -32,12 +36,16 @@ import { UserAccessAssignFlow } from './user-access-assign-flow'
 import { TeamStateFlow } from '@/features/teams/components/team-state-flow'
 export function UserDetailDrawer({
   userId,
+  shortcutAction,
+  onShortcutHandled,
   accountId,
   onClose,
   onOpenTeam,
   onRestoreFocus,
 }: {
   userId: string
+  shortcutAction?: UserShortcutAction
+  onShortcutHandled?: () => void
   accountId: string
   onClose: () => void
   onOpenTeam?: (id: string) => void
@@ -50,6 +58,7 @@ export function UserDetailDrawer({
     queryFn: ({ signal }) => getUser(userId, signal),
     retry: false,
     staleTime: 0,
+    refetchOnMount: 'always',
     refetchOnWindowFocus: 'always',
   })
   const denied = accessDenied(query.error)
@@ -88,7 +97,11 @@ export function UserDetailDrawer({
           <UserDetailContent
             key={userId}
             detail={query.data}
-            authorityReady={query.isSuccess && !query.isFetching}
+            authorityReady={
+              query.isSuccess && query.isFetchedAfterMount && !query.isFetching
+            }
+            shortcutAction={shortcutAction}
+            onShortcutHandled={onShortcutHandled}
             accountId={accountId}
             onOpenTeam={onOpenTeam}
             onSaved={async () => {
@@ -107,12 +120,16 @@ export function UserDetailDrawer({
 }
 function UserDetailContent({
   detail,
+  shortcutAction,
+  onShortcutHandled,
   authorityReady,
   accountId,
   onOpenTeam,
   onSaved,
 }: {
   detail: UserDetail
+  shortcutAction?: UserShortcutAction
+  onShortcutHandled?: () => void
   authorityReady: boolean
   accountId: string
   onOpenTeam?: (id: string) => void
@@ -122,25 +139,49 @@ function UserDetailContent({
     session = useSessionIdentity(),
     format = useAccessDate(),
     user = detail.user
-  const [action, setAction] = useState<
-    'roles' | 'activate' | 'deactivate' | 'revoke' | null
-  >(null)
+  const [action, setAction] = useState<UserShortcutAction | null>(null)
+  const [tab, setTab] = useState(
+    shortcutAction === 'roles'
+      ? 'access'
+      : shortcutAction === 'revoke'
+        ? 'security'
+        : 'overview',
+  )
+  const consumed = useRef(false)
   const close = () => setAction(null)
   const saved = async () => {
     close()
     await onSaved()
   }
   const manage =
-      detail.can_manage && session.capabilities.includes('users.manage'),
-    assign =
-      (detail.can_assign && session.capabilities.includes('users.assign')) ||
-      (detail.user.id !== accountId &&
-        detail.user.team_count !== null &&
-        detail.user.email_verified &&
-        detail.user.status === 'active' &&
-        session.capabilities.includes('teams.view') &&
-        session.capabilities.includes('teams.members.manage') &&
-        session.capabilities.includes('admin.console.enter'))
+    detail.can_manage && session.capabilities.includes('users.manage')
+  const assign = canAssignUserAccess(
+    user,
+    detail.can_assign,
+    accountId,
+    session.capabilities,
+  )
+  useEffect(() => {
+    if (!shortcutAction || consumed.current || !authorityReady) return
+    consumed.current = true
+    onShortcutHandled?.()
+    const allowed =
+      shortcutAction === 'roles'
+        ? assign
+        : manage &&
+          (shortcutAction === 'revoke' ||
+            (shortcutAction === 'activate'
+              ? user.status === 'inactive'
+              : user.status === 'active'))
+    if (allowed) queueMicrotask(() => setAction(shortcutAction))
+  }, [
+    shortcutAction,
+    authorityReady,
+    assign,
+    manage,
+    user.status,
+    onShortcutHandled,
+  ])
   const lostAction = action === 'roles' ? !assign : !!action && !manage
   useEffect(() => {
     if (lostAction) queueMicrotask(() => setAction(null))
@@ -148,7 +189,8 @@ function UserDetailContent({
   return (
     <div className="min-w-0 space-y-4">
       <Tabs
-        defaultValue="overview"
+        value={tab}
+        onValueChange={setTab}
         onPointerDownCapture={(e) => {
           e.currentTarget.dataset.inputModality = 'pointer'
         }}

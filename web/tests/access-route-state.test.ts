@@ -114,3 +114,16 @@ test('role editor search accepts only canonical create, edit and duplicate with 
   assert.deepEqual(validateRolesSearch({ editor: 'view', role: '7' }), {})
   assert.deepEqual(validateRolesSearch({ editor: 'edit', role: '../7' }), {})
 })
+
+test('Users directory tabs accept known IDs and account deep-links remain in Directory', () => {
+  assert.deepEqual(validateUsersSearch({ tab: 'invitations' }), {
+    tab: 'invitations',
+  })
+  assert.deepEqual(validateUsersSearch({ tab: 'requests' }), {
+    tab: 'requests',
+  })
+  assert.deepEqual(validateUsersSearch({ tab: 'invalid' }), {})
+  assert.deepEqual(validateUsersSearch({ tab: 'invitations', user: '42' }), {
+    user: '42',
+  })
+})

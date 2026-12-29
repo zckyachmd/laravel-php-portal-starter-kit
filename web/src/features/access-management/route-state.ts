@@ -10,8 +10,10 @@ export function validUserId(id: unknown): id is string {
     (id.length < maxSignedBigInt.length || id <= maxSignedBigInt)
   )
 }
+export type UsersTab = 'users' | 'invitations' | 'requests'
 export function validateUsersSearch(input: Record<string, unknown>): {
   user?: string
+  tab?: UsersTab
 } {
   // The router may parse an unquoted decimal URL query as a number; accept only
   // exact safe integers. Larger account IDs must remain strings to avoid rounding.
@@ -19,7 +21,18 @@ export function validateUsersSearch(input: Record<string, unknown>): {
     typeof input.user === 'number' && Number.isSafeInteger(input.user)
       ? String(input.user)
       : input.user
-  return validUserId(value) ? { user: value } : {}
+  const tab =
+    input.tab === 'users' ||
+    input.tab === 'invitations' ||
+    input.tab === 'requests'
+      ? input.tab
+      : undefined
+  // A direct account link belongs to Directory, not an unrelated invite/request tab.
+  return validUserId(value)
+    ? { user: value, ...(tab === 'users' ? { tab } : {}) }
+    : tab
+      ? { tab }
+      : {}
 }
 export function isTeamDetailPath(path: string) {
   return /^\/teams\/[^/]+$/.test(path)

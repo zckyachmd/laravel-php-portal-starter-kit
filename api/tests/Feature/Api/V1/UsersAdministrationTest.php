@@ -184,3 +184,25 @@ it('supersedes only a matching pending app request after actual direct app entry
     $this->assertDatabaseHas('portal_access_requests', ['id' => $otherPending, 'state' => 'pending', 'version' => 1]);
     $this->assertDatabaseHas('portal_admission_events', ['resource_id' => $pending, 'action' => 'superseded', 'actor_user_id' => $actor->id]);
 });
+
+it('projects exact row shortcut authority without granting broader access', function (): void {
+    $actor = usersActor(['users.view', 'users.manage', 'users.assign']);
+    $allowed = User::factory()->create();
+    $denied = usersActor(['modules.view']);
+    $protected = User::factory()->create();
+    $protected->assignRole(usersRole('Protected fixture', ['users.view'], 'super_admin'));
+    $rows = $this->withSession(usersLogin($actor))->actingAs($actor, 'web')->getJson('/api/v1/users?per_page=100')->assertOk()->json('data');
+    $byId = collect($rows)->keyBy('id');
+    foreach ([$actor, $allowed, $denied, $protected] as $target) {
+        $detail = $this->getJson('/api/v1/users/'.$target->id)->assertOk();
+        $row = $byId->get((string) $target->id);
+        expect($row['can_manage'])->toBe($detail->json('can_manage'));
+        expect($row['can_assign'])->toBe($detail->json('can_assign'));
+    }
+    expect($byId->get((string) $allowed->id)['can_manage'])->toBeTrue();
+    expect($byId->get((string) $allowed->id)['can_assign'])->toBeTrue();
+    foreach ([$actor, $denied, $protected] as $target) {
+        expect($byId->get((string) $target->id)['can_manage'])->toBeFalse();
+        expect($byId->get((string) $target->id)['can_assign'])->toBeFalse();
+    }
+});

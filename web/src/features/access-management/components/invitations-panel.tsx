@@ -71,6 +71,7 @@ export function InvitationsPanel(
     allowTeamScope?: boolean
     canPersonalInvitations?: boolean
     canJoinCodes?: boolean
+    externalIssueAction?: boolean
     issueRequested?: boolean
     onIssueRequestHandled?: () => void
     onOpenTeam?: (id: string) => void
@@ -148,12 +149,14 @@ function ScopedInvitationsPanel({
   language,
   allowTeamScope,
   issueRequested,
+  externalIssueAction,
   onIssueRequestHandled,
   onOpenTeam,
   modeSelect,
 }: InvitationScope & {
   allowTeamScope?: boolean
   issueRequested?: boolean
+  externalIssueAction?: boolean
   onIssueRequestHandled?: () => void
   onOpenTeam?: (id: string) => void
   accountId: string
@@ -459,16 +462,18 @@ function ScopedInvitationsPanel({
         actions={
           <>
             {modeSelect}
-            <Button
-              type="button"
-              size="sm"
-              className="min-h-(--portal-control-height-sm) flex-1 whitespace-nowrap sm:flex-none"
-              disabled={!canIssue}
-              onClick={() => open({ kind: 'issue' })}
-            >
-              <MailPlus aria-hidden />
-              {t('Invite user', 'Undang pengguna')}
-            </Button>
+            {!externalIssueAction && (
+              <Button
+                type="button"
+                size="sm"
+                className="min-h-(--portal-control-height-sm) flex-1 whitespace-nowrap sm:flex-none"
+                disabled={!canIssue}
+                onClick={() => open({ kind: 'issue' })}
+              >
+                <MailPlus aria-hidden />
+                {t('Invite user', 'Undang pengguna')}
+              </Button>
+            )}
           </>
         }
       />

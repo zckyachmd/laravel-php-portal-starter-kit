@@ -48,6 +48,8 @@ export function decodeUserSummary(value: unknown): UserSummary {
       }
     }),
     team_count: r.team_count === null ? null : int(r.team_count),
+    can_manage: bool(r.can_manage),
+    can_assign: bool(r.can_assign),
   }
 }
 export function decodeUserDetail(value: unknown): UserDetail {
