@@ -8,6 +8,10 @@
 export interface AccountSecurity {
   totp_enabled: boolean;
   password_enabled: boolean;
+  /** Existing account-specific passkey factor intent, independent of applicable installation MFA policy. */
+  passkey_factor_required: boolean;
+  /** Whether current account-specific intent can be reviewed under current policy after fresh passkey confirmation. */
+  can_convert_passkey_purpose: boolean;
   /** Recovery issuance pending for this current authenticated account enrollment only. */
   totp_recovery_pending: boolean;
   /** Whether enrolled TOTP may be removed under current sign-in policy after fresh proof. */

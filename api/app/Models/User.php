@@ -21,7 +21,7 @@ use Laravel\Passkeys\PasskeyAuthenticatable;
 use Spatie\Permission\Traits\HasRoles;
 
 #[Fillable(['name', 'username', 'email', 'password'])]
-#[Hidden(['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes', 'two_factor_recovery_code_total', 'two_factor_enrollment_owner', 'two_factor_enrollment_verified_at', 'auth_security_version', 'password_change_required', 'password_changed_at', 'pending_email_nonce', 'pending_email', 'pending_email_expires_at'])]
+#[Hidden(['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes', 'two_factor_recovery_code_total', 'two_factor_enrollment_owner', 'two_factor_enrollment_verified_at', 'auth_security_version', 'passkey_factor_required', 'password_change_required', 'password_changed_at', 'pending_email_nonce', 'pending_email', 'pending_email_expires_at'])]
 class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 {
     /** @use HasFactory<UserFactory> */
@@ -137,6 +137,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             'password_change_required' => 'boolean',
             'password_changed_at' => 'datetime',
             'auth_security_version' => 'integer',
+            'passkey_factor_required' => 'boolean',
             'deactivated_at' => 'datetime',
             'last_sign_in_at' => 'datetime',
             'access_revision' => 'integer',

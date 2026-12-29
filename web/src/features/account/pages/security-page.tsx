@@ -125,11 +125,15 @@ export function SecurityPage() {
       timeStyle: 'short',
       timeZone: preferences.data?.timezone ?? 'Asia/Jakarta',
     }).format(new Date(value))
+  const enrolledPasskey = !passkeys.isError && !!passkeys.data?.passkeys.length
   const protectionConfigured =
     security.data?.totp_enabled === true ||
-    (!passkeys.isError && !!passkeys.data?.passkeys.length)
+    security.data?.passkey_factor_required === true ||
+    (session.mfa_required && enrolledPasskey)
+  const alternativePasskey = enrolledPasskey && !protectionConfigured
   const protectionKnown =
     protectionConfigured ||
+    enrolledPasskey ||
     (!options.isError &&
       !!options.data &&
       (!options.data.passkeys_enabled ||
@@ -193,7 +197,15 @@ export function SecurityPage() {
                     'Additional sign-in protection configured',
                     'Perlindungan masuk tambahan terpasang',
                   )
-                : t('Add a verification method', 'Tambahkan metode verifikasi')}
+                : alternativePasskey
+                  ? t(
+                      'Passkey sign-in configured',
+                      'Masuk dengan passkey sudah diatur',
+                    )
+                  : t(
+                      'Add a verification method',
+                      'Tambahkan metode verifikasi',
+                    )}
           </AlertTitle>
           <AlertDescription
             className={
@@ -219,10 +231,20 @@ export function SecurityPage() {
                       'Review your enrolled methods and keep recovery options safe.',
                       'Tinjau metode terdaftar dan simpan opsi pemulihan dengan aman.',
                     )
-                  : t(
-                      'An authenticator adds a second verification step to password sign-in. MFA is optional for this portal.',
-                      'Autentikator menambah langkah verifikasi ketika masuk dengan kata sandi. MFA bersifat opsional di portal ini.',
-                    )}
+                  : alternativePasskey
+                    ? security.data.password_enabled
+                      ? t(
+                          'You can sign in with your password or a registered passkey. An authenticator can add a second verification step.',
+                          'Anda dapat masuk dengan kata sandi atau passkey terdaftar. Autentikator dapat menambah langkah verifikasi.',
+                        )
+                      : t(
+                          'Use your registered passkey to sign in.',
+                          'Gunakan passkey terdaftar untuk masuk.',
+                        )
+                    : t(
+                        'An authenticator adds a second verification step to password sign-in. MFA is optional for this portal.',
+                        'Autentikator menambah langkah verifikasi ketika masuk dengan kata sandi. MFA bersifat opsional di portal ini.',
+                      )}
           </AlertDescription>
         </Alert>
       )}
@@ -309,6 +331,11 @@ export function SecurityPage() {
                   id={id}
                   timezone={preferences.data?.timezone ?? 'Asia/Jakarta'}
                   passwordEnabled={security.data.password_enabled}
+                  passkeyFactorRequired={security.data.passkey_factor_required}
+                  canConvertPasskeyPurpose={
+                    security.data.can_convert_passkey_purpose
+                  }
+                  onPurposeChanged={() => security.refetch()}
                 />
               )}
             </>

@@ -37,7 +37,7 @@ it('stages recovery codes after fresh proof and rotates only on finish, retainin
     $login = ['identifier' => $user->email, 'password' => 'original-password-test'];
     $this->postJson('/api/v1/auth/login', $login)->assertExactJson(['two_factor' => true]);
     $this->postJson('/api/v1/auth/two-factor-challenge', ['recovery_code' => 'original-code-a'])->assertOk()->assertExactJson(['remaining' => 1, 'total' => 2]);
-    $this->getJson('/api/v1/account/security')->assertExactJson(['totp_enabled' => true, 'totp_recovery_pending' => false, 'password_enabled' => true, 'can_disable_totp' => false, 'totp_disable_requires_passkey_confirmation' => false, 'recovery_codes_remaining' => 1, 'recovery_codes_total' => 2]);
+    $this->getJson('/api/v1/account/security')->assertExactJson(['totp_enabled' => true, 'totp_recovery_pending' => false, 'password_enabled' => true, 'passkey_factor_required' => false, 'can_convert_passkey_purpose' => false, 'can_disable_totp' => false, 'totp_disable_requires_passkey_confirmation' => false, 'recovery_codes_remaining' => 1, 'recovery_codes_total' => 2]);
     $this->postJson('/api/v1/auth/user/two-factor-recovery-codes')->assertStatus(423);
     $this->postJson('/api/v1/auth/user/confirm-password', ['password' => $login['password']])->assertCreated();
     $this->getJson('/api/v1/auth/user/two-factor-recovery-codes')->assertForbidden();

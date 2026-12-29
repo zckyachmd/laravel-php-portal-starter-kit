@@ -1740,6 +1740,39 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/account/passkeys/use-alternative:
+    post:
+      operationId: useAlternativePasskeySignIn
+      summary: Review legacy passkey sign-in requirement
+      description: Exact verified own account, fresh passkey confirmation, and current policy eligibility only. Retain the enrolled passkeys and revoke other sessions; no identifiers or body accepted.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "204":
+          description: Legacy requirement changed to an alternative sign-in method.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Portal-Url-Prefix:
+              $ref: "#/components/headers/PortalUrlPrefix"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "423":
+          $ref: "#/components/responses/PasswordProofRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /api/v1/account/passkeys/{id}:
     delete:
       operationId: deleteAccountPasskey
@@ -5836,12 +5869,18 @@ components:
     AccountSecurity:
       type: object
       additionalProperties: false
-      required: [totp_enabled, password_enabled, totp_recovery_pending, can_disable_totp, totp_disable_requires_passkey_confirmation, recovery_codes_remaining, recovery_codes_total]
+      required: [totp_enabled, password_enabled, passkey_factor_required, can_convert_passkey_purpose, totp_recovery_pending, can_disable_totp, totp_disable_requires_passkey_confirmation, recovery_codes_remaining, recovery_codes_total]
       properties:
         totp_enabled:
           type: boolean
         password_enabled:
           type: boolean
+        passkey_factor_required:
+          type: boolean
+          description: Existing account-specific passkey factor intent, independent of applicable installation MFA policy.
+        can_convert_passkey_purpose:
+          type: boolean
+          description: Whether current account-specific intent can be reviewed under current policy after fresh passkey confirmation.
         totp_recovery_pending:
           type: boolean
           description: Recovery issuance pending for this current authenticated account enrollment only.

@@ -2,10 +2,15 @@
 
 use App\Installation\ProductProfile;
 use App\Models\User;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use PragmaRX\Google2FA\Google2FA;
 use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
 
 uses(RefreshDatabase::class);
 
@@ -86,6 +91,20 @@ it('advertises passkeys only with one valid trusted deployment origin', function
     $this->getJson('/api/v1/auth/passkeys/login/options')->assertOk()->assertJsonPath('options.rpId', 'localhost');
 });
 
+it('backfills required intent only for existing enrolled accounts without altering credentials', function (): void {
+    $enrolled = User::factory()->create();
+    $ordinary = User::factory()->create();
+    $key = $enrolled->passkeys()->create(['name' => 'Existing migration fixture', 'credential_id' => passkeyB64(random_bytes(24)), 'credential' => []]);
+    $before = (array) DB::table('passkeys')->where('id', $key->id)->first();
+    Schema::table('users', fn (Blueprint $table) => $table->dropColumn('passkey_factor_required'));
+    $migration = require database_path('migrations/2026_12_29_000033_separate_passkey_sign_in_purpose.php');
+    $migration->up();
+    expect($enrolled->fresh()->passkey_factor_required)->toBeTrue()
+        ->and($ordinary->fresh()->passkey_factor_required)->toBeFalse()
+        ->and((array) DB::table('passkeys')->where('id', $key->id)->first())->toBe($before);
+    expect(User::factory()->create()->fresh()->passkey_factor_required)->toBeFalse();
+});
+
 it('fails closed by default and exposes single use UV-required options only when enabled', function (): void {
     $this->getJson('/api/v1/auth/passkeys/login/options')->assertForbidden()->assertHeader('Cache-Control', 'no-store, private');
     enablePasskeyTestOrigin();
@@ -120,6 +139,7 @@ it('verifies genuine synthetic EC registration and assertions, not credential ex
     $new = $this->postJson('/api/v1/auth/user/passkeys', ['name' => 'Synthetic security device', 'credential' => $registration])
         ->assertOk()->assertJsonPath('status', 'passkey-registered')->json('id');
     $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'authenticated');
+    expect($user->refresh()->passkey_factor_required)->toBeTrue(); // Explicit required enrollment.
     $this->getJson('/api/v1/account/passkeys')->assertOk()->assertJsonPath('passkeys.0.id', $new)
         ->assertJsonMissingPath('passkeys.0.credential')->assertJsonMissingPath('passkeys.0.credential_id');
     $this->postJson('/api/v1/auth/user/confirm-password', ['password' => $login['password']])->assertCreated();
@@ -174,6 +194,112 @@ it('verifies genuine synthetic EC registration and assertions, not credential ex
     expect($other->passkeys()->whereKey($foreign->id)->exists())->toBeTrue();
     $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'guest');
     $this->getJson('/api/v1/access')->assertUnauthorized();
+});
+
+it('uses alternative passkeys for new sign-in and preserves explicit legacy purpose until a freshly verified conversion', function (): void {
+    enablePasskeyTestOrigin();
+    setForceMfaFixture(false);
+    $user = User::factory()->create(['password' => Hash::make('alternative-passkey-password')]);
+    $user->givePermissionTo(Permission::findOrCreate('admin.console.enter', 'web'));
+    $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
+    $id = random_bytes(24);
+    $password = ['password' => 'alternative-passkey-password'];
+    $login = ['identifier' => $user->email, ...$password];
+    $this->postJson('/api/v1/auth/login', $login)->assertOk();
+    $this->postJson('/api/v1/auth/user/confirm-password', $password)->assertCreated();
+    $options = $this->getJson('/api/v1/auth/user/passkeys/options')->assertOk()->json('options');
+    $this->postJson('/api/v1/auth/user/passkeys', ['name' => 'Alternative fixture', 'credential' => syntheticRegistration($options, $key, $id)])->assertOk();
+    expect($user->refresh()->passkey_factor_required)->toBeFalse();
+    $this->getJson('/api/v1/account/security')->assertJsonPath('passkey_factor_required', false)->assertJsonPath('can_convert_passkey_purpose', false);
+    $this->postJson('/api/v1/auth/logout')->assertNoContent();
+
+    $this->postJson('/api/v1/auth/login', $login)->assertOk();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'authenticated');
+    $this->getJson('/api/v1/access')->assertOk();
+    config(['passkeys.relying_party_id' => 'invalid.example.test']);
+    $this->getJson('/api/v1/auth/options')->assertJsonPath('passkeys_enabled', false);
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'authenticated');
+    $this->getJson('/api/v1/access')->assertOk();
+    config(['passkeys.relying_party_id' => 'portal.example.test']);
+    $role = Role::findOrCreate('Alternative passkey targeted fixture', 'web');
+    $user->assignRole($role);
+    DB::table('portal_mfa_rules')->insert(['id' => (string) Str::uuid7(), 'target_key' => 'app_role:'.$role->id, 'kind' => 'app_role', 'app_role_id' => $role->id, 'created_at' => now(), 'updated_at' => now()]);
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'passkey_challenge_required')->assertJsonPath('capabilities', []);
+    $this->getJson('/api/v1/access')->assertForbidden();
+    DB::table('portal_mfa_rules')->where('target_key', 'app_role:'.$role->id)->delete();
+    setForceMfaFixture(true);
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'passkey_challenge_required')->assertJsonPath('capabilities', []);
+    $this->getJson('/api/v1/access')->assertForbidden();
+    $this->getJson('/api/v1/auth/user/passkeys/options')->assertStatus(423);
+    $this->postJson('/api/v1/auth/user/confirm-password', $password)->assertCreated();
+    $this->getJson('/api/v1/auth/user/passkeys/options')->assertForbidden();
+    $options = $this->getJson('/api/v1/auth/passkeys/confirm/options')->assertOk()->json('options');
+    $this->postJson('/api/v1/auth/passkeys/confirm', ['credential' => syntheticAssertion($options, $key, $id, passkeyB64($user->getPasskeyUserHandle()), 1)])->assertOk();
+    $this->getJson('/api/v1/access')->assertOk();
+    setForceMfaFixture(false);
+    $user->refresh()->forceFill(['passkey_factor_required' => true])->save(); // Conservative migrated legacy marker.
+    $this->postJson('/api/v1/auth/logout')->assertNoContent();
+    $this->postJson('/api/v1/auth/login', $login)->assertOk();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'passkey_challenge_required');
+    $this->getJson('/api/v1/access')->assertForbidden();
+    $this->postJson('/api/v1/account/passkeys/use-alternative')->assertForbidden();
+    $this->travel(1)->minutes();
+    $options = $this->getJson('/api/v1/auth/passkeys/confirm/options')->assertOk()->json('options');
+    $this->postJson('/api/v1/auth/passkeys/confirm', ['credential' => syntheticAssertion($options, $key, $id, passkeyB64($user->getPasskeyUserHandle()), 2)])->assertOk();
+    $this->getJson('/api/v1/account/security')->assertJsonPath('passkey_factor_required', true)->assertJsonPath('can_convert_passkey_purpose', true);
+    $user->refresh()->forceFill(['two_factor_enrollment_owner' => hash('sha256', 'synthetic-pending-enrollment')])->save();
+    $this->getJson('/api/v1/account/security')->assertJsonPath('can_convert_passkey_purpose', false);
+    $this->postJson('/api/v1/account/passkeys/use-alternative')->assertStatus(409);
+    $user->refresh()->forceFill(['two_factor_enrollment_owner' => null])->save();
+    setForceMfaFixture(true);
+    $this->postJson('/api/v1/account/passkeys/use-alternative')->assertStatus(409);
+    setForceMfaFixture(false);
+    DB::table('portal_mfa_rules')->insert(['id' => (string) Str::uuid7(), 'target_key' => 'app_role:'.$role->id, 'kind' => 'app_role', 'app_role_id' => $role->id, 'created_at' => now(), 'updated_at' => now()]);
+    $this->getJson('/api/v1/account/security')->assertJsonPath('can_convert_passkey_purpose', false);
+    $this->postJson('/api/v1/account/passkeys/use-alternative')->assertStatus(409);
+    DB::table('portal_mfa_rules')->where('target_key', 'app_role:'.$role->id)->delete();
+    $this->travel(6)->minutes();
+    $this->postJson('/api/v1/auth/user/confirm-password', $password)->assertCreated();
+    $this->postJson('/api/v1/account/passkeys/use-alternative')->assertStatus(423);
+    $options = $this->getJson('/api/v1/auth/passkeys/confirm/options')->assertOk()->json('options');
+    $this->postJson('/api/v1/auth/passkeys/confirm', ['credential' => syntheticAssertion($options, $key, $id, passkeyB64($user->getPasskeyUserHandle()), 3)])->assertOk();
+    $this->postJson('/api/v1/account/passkeys/use-alternative', ['user_id' => $user->id])->assertUnprocessable();
+    $this->postJson('/api/v1/account/passkeys/use-alternative')->assertNoContent();
+    expect($user->refresh()->passkey_factor_required)->toBeFalse()
+        ->and($user->passkeys()->count())->toBe(1);
+    $this->assertDatabaseHas('account_security_event_audit', ['actor_user_id' => $user->id, 'event' => 'passkey_alternative_enabled']);
+    $this->getJson('/api/v1/access')->assertOk();
+    $this->postJson('/api/v1/auth/logout')->assertNoContent();
+    $this->postJson('/api/v1/auth/login', $login)->assertOk();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'authenticated');
+    $this->getJson('/api/v1/access')->assertOk();
+    $this->postJson('/api/v1/auth/user/confirm-password', $password)->assertCreated();
+    $this->deleteJson('/api/v1/account/passkeys/'.$user->passkeys()->firstOrFail()->id)->assertOk();
+    expect($user->passkeys()->count())->toBe(0);
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'authenticated');
+});
+
+it('never removes a passwordless account last passkey even with a confirmed authenticator', function (): void {
+    enablePasskeyTestOrigin();
+    setForceMfaFixture(false);
+    $user = User::factory()->create(['password' => Hash::make('synthetic-passwordless-fixture')]);
+    $user->givePermissionTo(Permission::findOrCreate('admin.console.enter', 'web'));
+    $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
+    $id = random_bytes(24);
+    $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'synthetic-passwordless-fixture'])->assertOk();
+    $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'synthetic-passwordless-fixture'])->assertCreated();
+    $options = $this->getJson('/api/v1/auth/user/passkeys/options')->assertOk()->json('options');
+    $passkey = $this->postJson('/api/v1/auth/user/passkeys', ['name' => 'Synthetic remaining credential', 'credential' => syntheticRegistration($options, $key, $id)])->assertOk()->json('id');
+    $this->postJson('/api/v1/auth/logout')->assertNoContent();
+    // Isolated fixture simulates a credential-only deployment without weakening an actual account.
+    DB::table('users')->where('id', $user->id)->update(['password' => '', 'two_factor_secret' => encrypt(app(Google2FA::class)->generateSecretKey()), 'two_factor_confirmed_at' => now()]);
+    $options = $this->getJson('/api/v1/auth/passkeys/login/options')->assertOk()->json('options');
+    $this->postJson('/api/v1/auth/passkeys/login', ['credential' => syntheticAssertion($options, $key, $id, passkeyB64($user->getPasskeyUserHandle()), 1)])->assertOk();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'authenticated');
+    $options = $this->getJson('/api/v1/auth/passkeys/confirm/options')->assertOk()->json('options');
+    $this->postJson('/api/v1/auth/passkeys/confirm', ['credential' => syntheticAssertion($options, $key, $id, passkeyB64($user->getPasskeyUserHandle()), 2)])->assertOk();
+    $this->deleteJson('/api/v1/account/passkeys/'.$passkey)->assertStatus(409);
+    expect($user->passkeys()->count())->toBe(1);
 });
 
 it('keeps a passkey-authenticated account shell during TOTP enrollment and safely disables TOTP with the proved passkey retained', function (): void {

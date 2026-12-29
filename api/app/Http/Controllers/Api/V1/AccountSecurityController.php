@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Access\AccessMutationLock;
 use App\Auth\DatabaseSessions;
 use App\Auth\PasskeyCeremony;
 use App\Auth\PasswordLifecycle;
@@ -86,12 +87,15 @@ final class AccountSecurityController
     {
         $user = $this->requireUser();
         DB::transaction(function () use ($request, $user, $disable, $ceremony): void {
+            AccessMutationLock::acquire();
             $locked = $this->lockAuthorizedUser($request, $user);
             abort_unless($this->portal->hasConfirmedFactor($locked), 409, 'No confirmed authenticator is enrolled.');
             abort_if($request->session()->has('portal.recovery_pending'), 409, 'Complete current recovery-code setup first.');
             abort_unless($this->portal->canDisableTotp($locked), 409, 'Keep at least one eligible authentication factor.');
             if ($locked->hasPasskeysEnabled()) {
                 $ceremony->configure();
+                // Preserve the explicitly retained factor when removing the authenticator.
+                $locked->forceFill(['passkey_factor_required' => true])->save();
             }
             $this->sessions->revoke($locked, $request->session()->getId());
             $disable($locked);

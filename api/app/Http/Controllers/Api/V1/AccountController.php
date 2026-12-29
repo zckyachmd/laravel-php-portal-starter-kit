@@ -84,6 +84,8 @@ final class AccountController
             'totp_enabled' => $enabled,
             'totp_recovery_pending' => $pending,
             'password_enabled' => filled($user->getAuthPassword()),
+            'passkey_factor_required' => $user->passkey_factor_required === true,
+            'can_convert_passkey_purpose' => $this->portal->canConvertPasskeyPurpose($user),
             'can_disable_totp' => $canDisableTotp,
             'totp_disable_requires_passkey_confirmation' => $canDisableTotp && $user->hasPasskeysEnabled() && ! $this->portal->validPasskeyProof($request, $user),
             'recovery_codes_remaining' => $counts['remaining'] ?? null,

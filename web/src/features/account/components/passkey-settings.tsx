@@ -33,7 +33,10 @@ import {
 } from '@/components/ui/dialog'
 import { ApiHttpError } from '@/services/api/client'
 import { useAccountPasskeys } from '../api/account-queries'
-import { removePasskey } from '../api/account-client'
+import {
+  removePasskey,
+  useAlternativePasskeySignIn,
+} from '../api/account-client'
 import { AccountPending } from './account-layout'
 import { AccountFactorProof } from './account-factor-proof'
 import {
@@ -47,10 +50,16 @@ export function PasskeySettings({
   id,
   timezone,
   passwordEnabled,
+  passkeyFactorRequired,
+  canConvertPasskeyPurpose,
+  onPurposeChanged,
 }: {
   id: string
   timezone: string
   passwordEnabled: boolean
+  passkeyFactorRequired: boolean
+  canConvertPasskeyPurpose: boolean
+  onPurposeChanged: () => Promise<unknown>
 }) {
   const { t, language } = useAuthLanguage()
   const options = useAuthOptions()
@@ -60,6 +69,8 @@ export function PasskeySettings({
   const enabled = !options.isError && options.data?.passkeys_enabled === true
   const keys = useAccountPasskeys(id, enabled)
   const action = useAuthAction()
+  const purposeAction = useAuthAction()
+  const [purposeOpen, setPurposeOpen] = useState(false)
   const refresh = useSessionRefresh()
   const [operation, setOperation] = useState<Operation | null>(null)
   const triggerRef = useRef<HTMLElement | null>(null)
@@ -88,6 +99,31 @@ export function PasskeySettings({
     (!browser && !keys.isError && keys.data?.passkeys.length === 0)
   )
     return null
+  function reviewPurpose() {
+    if (
+      !purposeOpen ||
+      !canConvertPasskeyPurpose ||
+      !browser ||
+      purposeAction.busy
+    )
+      return
+    void purposeAction.run(async () => {
+      await verifyPasskey('confirm')
+      await useAlternativePasskeySignIn()
+      await refresh()
+      await onPurposeChanged()
+      setPurposeOpen(false)
+      notifyPortal({
+        operationId: 'account.passkey.purpose',
+        title: t(
+          'Passkeys are now an alternative sign-in method',
+          'Passkey sekarang menjadi metode masuk alternatif',
+        ),
+        variant: 'success',
+        dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
+      })
+    })
+  }
   function reset() {
     setOperation(null)
     setPassword('')
@@ -280,8 +316,8 @@ export function PasskeySettings({
             <CardTitle>{t('Passkeys', 'Passkey')}</CardTitle>
             <CardDescription>
               {t(
-                'Use your device to sign in securely.',
-                'Gunakan perangkat untuk masuk secara aman.',
+                'Use a passkey or your password to sign in. Required authentication policies still apply.',
+                'Gunakan passkey atau kata sandi untuk masuk. Kebijakan autentikasi wajib tetap berlaku.',
               )}
             </CardDescription>
           </div>
@@ -296,6 +332,39 @@ export function PasskeySettings({
           )}
         </CardHeader>
         <CardContent>
+          {passkeyFactorRequired && (
+            <div className="mb-3 space-y-2 rounded-lg border bg-muted/30 p-3">
+              <p className="text-sm font-medium">
+                {t(
+                  'Previous passkey factor requirement',
+                  'Persyaratan faktor passkey sebelumnya',
+                )}
+              </p>
+              <p className="text-sm text-muted-foreground">
+                {canConvertPasskeyPurpose
+                  ? t(
+                      'Your earlier enrollment requires a passkey. Review this requirement to use your password or passkey instead.',
+                      'Pendaftaran sebelumnya mewajibkan passkey. Tinjau persyaratan ini untuk menggunakan kata sandi atau passkey.',
+                    )
+                  : t(
+                      'Your current security requirements must be kept. A passkey remains required where applicable.',
+                      'Persyaratan keamanan saat ini harus dipertahankan. Passkey tetap diwajibkan jika berlaku.',
+                    )}
+              </p>
+              {canConvertPasskeyPurpose && browser && (
+                <Button
+                  variant="outline"
+                  className="account-action-control"
+                  onClick={() => {
+                    purposeAction.clear()
+                    setPurposeOpen(true)
+                  }}
+                >
+                  {t('Review sign-in requirement', 'Tinjau persyaratan masuk')}
+                </Button>
+              )}
+            </div>
+          )}
           {!keys.data || keys.isError ? (
             <AccountPending
               error={keys.error}
@@ -359,6 +428,45 @@ export function PasskeySettings({
           )}
         </CardContent>
       </Card>
+      <Dialog
+        open={purposeOpen}
+        onOpenChange={(open) => {
+          if (!purposeAction.busy) setPurposeOpen(open)
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {t('Use password or passkey', 'Gunakan kata sandi atau passkey')}
+            </DialogTitle>
+            <DialogDescription>
+              {t(
+                'Keep your registered passkeys. You will be able to use either method when no additional authentication is required. Other signed-in devices will be signed out.',
+                'Passkey terdaftar tetap disimpan. Anda dapat menggunakan salah satu metode bila autentikasi tambahan tidak diwajibkan. Perangkat lain yang sedang masuk akan dikeluarkan.',
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <PasskeyErrorNotice error={purposeAction.error} />
+          <DialogFooter className="account-action-row">
+            <Button
+              variant="outline"
+              className="min-h-11"
+              disabled={purposeAction.busy}
+              onClick={() => setPurposeOpen(false)}
+            >
+              {t('Cancel', 'Batal')}
+            </Button>
+            <WorkingButton
+              className="min-h-11"
+              busy={purposeAction.busy}
+              disabled={!canConvertPasskeyPurpose || !browser}
+              onClick={reviewPurpose}
+            >
+              {t('Verify with passkey', 'Verifikasi dengan passkey')}
+            </WorkingButton>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={!!operation}
         onOpenChange={(open) => {

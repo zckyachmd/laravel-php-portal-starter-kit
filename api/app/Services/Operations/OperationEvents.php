@@ -23,6 +23,7 @@ final class OperationEvents
             'account_sessions_revoked' => ['Sessions revoked', 'succeeded', true, true],
         ],
         'account' => [
+            'passkey_alternative_enabled' => ['Passkey sign-in purpose changed', 'succeeded', true, true],
             'sessions_revoked_others' => ['Other sessions ended', 'succeeded', true, true],
             'recovery_codes_viewed' => ['Recovery codes viewed', 'succeeded', false, true],
         ],

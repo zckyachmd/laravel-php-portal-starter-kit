@@ -16,6 +16,7 @@ Route::prefix('account')->name('api.v1.account.')->middleware([PortalAuthBoundar
     Route::get('/passkeys', [PasskeyController::class, 'index'])->name('passkeys.index');
     Route::get('/preferences', [AccountPreferenceController::class, 'show'])->name('preferences.show');
     Route::get('/security', [AccountController::class, 'security'])->name('security.show');
+    Route::post('/passkeys/use-alternative', [PasskeyController::class, 'useAlternativeSignIn'])->middleware(['password.confirm', 'throttle:portal-passkeys'])->block(10, 10)->name('passkeys.use-alternative');
     Route::delete('/passkeys/{id}', [PasskeyController::class, 'destroy'])->middleware(['password.confirm', 'throttle:portal-passkeys'])->whereNumber('id')->block(10, 10)->name('passkeys.destroy');
     Route::get('/notifications', [AccountNotificationController::class, 'index'])->name('notifications.index');
     Route::post('/notifications/read-all', [AccountNotificationController::class, 'markAllRead'])->middleware('throttle:30,1,account-notices')->name('notifications.read-all');

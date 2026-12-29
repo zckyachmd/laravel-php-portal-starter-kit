@@ -116,6 +116,12 @@ export function decodeSecurity(value: unknown): AccountSecurity {
   if (
     !record(value) ||
     typeof value.password_enabled !== 'boolean' ||
+    typeof value.passkey_factor_required !== 'boolean' ||
+    typeof value.can_convert_passkey_purpose !== 'boolean' ||
+    (value.can_convert_passkey_purpose &&
+      (!value.passkey_factor_required ||
+        !value.password_enabled ||
+        value.totp_enabled === true)) ||
     typeof value.totp_enabled !== 'boolean' ||
     typeof value.totp_recovery_pending !== 'boolean' ||
     typeof value.can_disable_totp !== 'boolean' ||
@@ -146,6 +152,8 @@ export function decodeSecurity(value: unknown): AccountSecurity {
     throw new ApiResponseError('Invalid account security')
   return {
     password_enabled: value.password_enabled,
+    passkey_factor_required: value.passkey_factor_required,
+    can_convert_passkey_purpose: value.can_convert_passkey_purpose,
     totp_enabled: value.totp_enabled,
     totp_recovery_pending: value.totp_recovery_pending,
     can_disable_totp: value.can_disable_totp,
@@ -260,6 +268,14 @@ export function decodePasskeys(value: unknown): AccountPasskeys {
 }
 export function getPasskeys(signal?: AbortSignal) {
   return getJson('/api/v1/account/passkeys', decodePasskeys, signal, 'no-store')
+}
+export async function useAlternativePasskeySignIn() {
+  await sessionMutation(
+    '/api/v1/account/passkeys/use-alternative',
+    'POST',
+    undefined,
+    [204],
+  )
 }
 export async function removePasskey(id: string) {
   const response = await sessionMutation(

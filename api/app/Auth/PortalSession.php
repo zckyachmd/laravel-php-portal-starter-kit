@@ -51,6 +51,24 @@ final class PortalSession
             && hash_equals($this->factorFingerprint($user), $proof);
     }
 
+    public function requiresEnrolledPasskey(User $user): bool
+    {
+        return $user->passkey_factor_required === true
+            || ($user->hasPasskeysEnabled() && ($this->mfaRequired($user) || blank($user->getAuthPassword())));
+    }
+
+    public function canConvertPasskeyPurpose(User $user): bool
+    {
+        return $user->passkey_factor_required === true
+            && $user->hasPasskeysEnabled()
+            && filled($user->getAuthPassword())
+            && ! $this->hasConfirmedFactor($user)
+            && blank($user->two_factor_enrollment_owner)
+            && $user->two_factor_enrollment_verified_at === null
+            && ! $this->mfaRequired($user)
+            && app(PasskeyAvailability::class)->enabled();
+    }
+
     public function canDisableTotp(User $user): bool
     {
         if (! $this->hasConfirmedFactor($user)) {
@@ -60,7 +78,7 @@ final class PortalSession
         $hasPasskeys = $user->hasPasskeysEnabled();
 
         return ($hasPasskeys && app(PasskeyAvailability::class)->enabled())
-            || (! $hasPasskeys && ! $this->mfaRequired($user) && filled($user->getAuthPassword()));
+            || (! $hasPasskeys && $user->passkey_factor_required !== true && ! $this->mfaRequired($user) && filled($user->getAuthPassword()));
     }
 
     public function recordFactorProof(Request $request, User $user): void
@@ -209,13 +227,13 @@ final class PortalSession
             return 'password_change_required';
         }
         $passkeyProof = $this->validPasskeyProof($request, $user);
-        $hasPasskeys = $user->hasPasskeysEnabled();
+        $requiresPasskey = $this->requiresEnrolledPasskey($user);
         if ($this->hasVerifiedTotpEnrollment($request, $user)
             && ! ($request->session()->get('portal.account_enrollment') === $user->getKey()
-                && (! $this->mfaRequired($user) || $passkeyProof) && (! $hasPasskeys || $passkeyProof))) {
+                && (! $this->mfaRequired($user) || $passkeyProof) && (! $requiresPasskey || $passkeyProof))) {
             return 'mfa_recovery_required';
         }
-        if ($hasPasskeys && ! $this->hasConfirmedFactor($user) && ! $passkeyProof) {
+        if ($requiresPasskey && ! $this->hasConfirmedFactor($user) && ! $passkeyProof) {
             return 'passkey_challenge_required';
         }
         if ($this->mfaRequired($user) && ! $this->hasConfirmedFactor($user) && ! $passkeyProof) {

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Access\AccessMutationLock;
 use App\Auth\AuthenticationSettings;
 use App\Auth\PortalSession;
 use App\Models\User;
@@ -34,6 +35,7 @@ final class AuthenticationSettingsController
             'rules.*.team_role_id' => ['present', 'nullable', 'uuid'],
         ]);
         $current = DB::transaction(function () use ($request, $actor, $validated): array {
+            AccessMutationLock::acquire();
             $locked = User::query()->whereKey($actor->getKey())->lockForUpdate()->firstOrFail();
             $actor->refresh();
             $actor->unsetRelations();
