@@ -214,6 +214,47 @@ it('sorts bounded directory by real members, effective admins and creation date 
     $this->getJson($uri.'?sort=not-a-column')->assertUnprocessable();
 });
 
+it('clamps the filtered directory and active member page after archive or removal', function (): void {
+    if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
+        $this->markTestSkipped('TeamWorkspace required.');
+    }
+    $actor = teamApiActor([TeamAccess::VIEW, TeamAccess::MANAGE, TeamAccess::MEMBERS, TeamAccess::ADMINS]);
+    $actor->update(['name' => 'Admin First']);
+    $teams = [];
+    for ($index = 0; $index < 21; $index++) {
+        $teams[] = teamFixture($actor, sprintf('Paged Team %02d', $index));
+    }
+    $otherTeam = teamFixture($actor, 'Outside Filter');
+    $team = $teams[0];
+    $member = null;
+    for ($index = 1; $index <= 20; $index++) {
+        $user = User::factory()->create(['name' => sprintf('Member %02d', $index)]);
+        $member = TeamMembership::create(['team_id' => $team->getKey(), 'user_id' => $user->getKey(), 'active' => true, 'team_admin' => false]);
+    }
+    $unrelated = User::factory()->create(['name' => 'Unrelated Member']);
+    TeamMembership::create(['team_id' => $otherTeam->getKey(), 'user_id' => $unrelated->getKey(), 'active' => true, 'team_admin' => false]);
+    $this->actingAs($actor, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor), 'auth.password_confirmed_at' => now()->timestamp]);
+
+    $directory = '/api/v1/teams?search=Paged&status=active&sort=name&direction=asc&page=2';
+    $this->getJson($directory)->assertOk()->assertJsonPath('page', 2)->assertJsonPath('total', 21)
+        ->assertJsonCount(1, 'items')->assertJsonPath('items.0.name', 'Paged Team 20');
+    $this->postJson('/api/v1/teams/'.$teams[20]->getKey().'/archive', ['version' => 1, 'reason' => 'Retire workspace'])->assertOk();
+    $this->getJson($directory)->assertOk()->assertJsonPath('page', 1)->assertJsonPath('total', 20)
+        ->assertJsonPath('counts.total', 22)->assertJsonPath('counts.active', 21)->assertJsonPath('counts.archived', 1)
+        ->assertJsonCount(20, 'items')->assertJsonPath('items.0.name', 'Paged Team 00')->assertJsonPath('items.19.name', 'Paged Team 19');
+    $this->getJson('/api/v1/teams?search=no-match&page=99')->assertOk()->assertJsonPath('page', 1)->assertJsonPath('total', 0)->assertJsonCount(0, 'items');
+
+    $members = '/api/v1/teams/'.$team->getKey().'/members?status=active&page=2';
+    $this->getJson($members)->assertOk()->assertJsonPath('page', 2)->assertJsonPath('total', 21)
+        ->assertJsonCount(1, 'items')->assertJsonPath('items.0.name', 'Member 20');
+    $this->withSession(['auth.password_confirmed_at' => now()->timestamp])
+        ->postJson('/api/v1/teams/'.$team->getKey().'/members/'.$member->getKey().'/remove', ['version' => 1, 'reason' => 'End membership'])->assertOk();
+    $this->getJson($members)->assertOk()->assertJsonPath('page', 1)->assertJsonPath('total', 20)
+        ->assertJsonCount(20, 'items')->assertJsonPath('items.0.name', 'Admin First')->assertJsonPath('items.19.name', 'Member 19');
+    $this->getJson('/api/v1/teams/'.$team->getKey().'/members?status=active&search=Unrelated&page=99')->assertOk()
+        ->assertJsonPath('page', 1)->assertJsonPath('total', 0)->assertJsonCount(0, 'items');
+});
+
 it('never grants inactive accounts, exposes only delegated roles, and advances recipient access revision', function (): void {
     if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
         $this->markTestSkipped('TeamWorkspace required.');

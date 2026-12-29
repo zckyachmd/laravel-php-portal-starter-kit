@@ -6,6 +6,7 @@ use App\Access\AppAdminInvariant;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -39,7 +40,7 @@ final class TeamReadModel
             $query->orderByRaw('LOWER(teams.name) '.($direction === 'desc' ? 'DESC' : 'ASC'));
         }
         $query->orderBy('teams.id');
-        $result = $query->paginate(20, page: $page);
+        $result = $this->clampedPage($query, $page);
 
         return ['items' => array_map(fn ($row) => $this->summary($row, (int) $row->member_count, (int) $row->admin_count), $result->items()),
             'counts' => ['total' => DB::table('teams')->useWritePdo()->count(), 'active' => DB::table('teams')->useWritePdo()->where('active', true)->count(), 'archived' => DB::table('teams')->useWritePdo()->where('active', false)->count()],
@@ -75,7 +76,7 @@ final class TeamReadModel
                 $q->whereRaw("LOWER(account.name) LIKE ? ESCAPE '!'", [$pattern])->orWhereRaw("LOWER(account.username) LIKE ? ESCAPE '!'", [$pattern]);
             });
         }
-        $result = $query->orderByRaw('LOWER(account.name)')->orderBy('membership.id')->paginate(20, page: $page);
+        $result = $this->clampedPage($query->orderByRaw('LOWER(account.name)')->orderBy('membership.id'), $page);
         $ids = array_column($result->items(), 'id');
         $console = AppAdminInvariant::eligibleConsoleAccounts()->whereIn('users.id', array_column($result->items(), 'user_id'))->pluck('users.id')->map(fn ($id) => (string) $id)->all();
         $roles = DB::table('team_role_assignments as assignment')->useWritePdo()
@@ -165,6 +166,16 @@ final class TeamReadModel
             'version' => (int) $team->version, 'members' => $team->active ? $members : null, 'effective_admins' => $team->active ? $admins : null,
             'created_at' => $this->timestamp($team->created_at), 'updated_at' => $this->timestamp($team->updated_at),
         ];
+    }
+
+    /** @return LengthAwarePaginator<int, \stdClass> */
+    private function clampedPage(Builder $query, int $page): LengthAwarePaginator
+    {
+        $perPage = 20;
+        $total = $query->getCountForPagination();
+        $lastPage = max(1, (int) ceil($total / $perPage));
+
+        return $query->paginate($perPage, page: min($page, $lastPage), total: $total);
     }
 
     private function eligibleMembers(): Builder
