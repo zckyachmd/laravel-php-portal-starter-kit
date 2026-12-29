@@ -1,0 +1,14 @@
+/* Inset keyboard focus stays visible inside horizontally scrolling tablists.
+   Keep native/Radix focus; pointer-origin programmatic focus only loses its outline. */
+[data-slot='tabs-trigger'][role='tab']:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -3px;
+}
+[data-slot='tabs-trigger'][role='tab'][data-pointer-focus='true']:focus-visible {
+  outline: none;
+}
+@media (forced-colors: active) {
+  [data-slot='tabs-trigger'][role='tab']:focus-visible {
+    outline-color: Highlight;
+  }
+}
