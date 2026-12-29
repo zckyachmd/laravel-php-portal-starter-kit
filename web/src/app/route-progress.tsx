@@ -1,13 +1,64 @@
-import { useEffect, useState } from 'react'
-import { useRouterState } from '@tanstack/react-router'
+import { useLayoutEffect, useState } from 'react'
 import { router } from './router'
+import { useDocumentLanguage } from './document-language'
 import './route-progress.css'
 
-function DelayedProgress() {
+const minimumVisibleMs = 160
+
+export function RouteProgress() {
   const [visible, setVisible] = useState(false)
-  useEffect(() => {
-    const timer = window.setTimeout(() => setVisible(true), 120)
-    return () => window.clearTimeout(timer)
+  const language = useDocumentLanguage()
+  useLayoutEffect(() => {
+    let target: string | null = null
+    let shownAt = 0
+    let timer: number | undefined
+    function begin(href: string) {
+      window.clearTimeout(timer)
+      target = href
+      if (!shownAt) {
+        shownAt = performance.now()
+        setVisible(true)
+      }
+    }
+    function finish(href: string) {
+      if (target !== href) return
+      target = null
+      timer = window.setTimeout(
+        () => {
+          if (target !== null) return
+          shownAt = 0
+          setVisible(false)
+        },
+        Math.max(0, minimumVisibleMs - (performance.now() - shownAt)),
+      )
+    }
+    const unsubscribeStart = router.subscribe(
+      'onBeforeNavigate',
+      ({ fromLocation, toLocation }) => {
+        if (
+          target !== null ||
+          !fromLocation ||
+          fromLocation.pathname !== toLocation.pathname ||
+          fromLocation.searchStr !== toLocation.searchStr
+        ) {
+          begin(toLocation.href)
+        }
+      },
+    )
+    const unsubscribeFinish = router.subscribe('onResolved', ({ toLocation }) =>
+      finish(toLocation.href),
+    )
+    // On a hard reload a lazy initial route may already have started.
+    if (
+      router.state.status === 'pending' &&
+      router.state.location.href !== router.state.resolvedLocation?.href
+    )
+      begin(router.state.location.href)
+    return () => {
+      unsubscribeStart()
+      unsubscribeFinish()
+      window.clearTimeout(timer)
+    }
   }, [])
   if (!visible) return null
   return (
@@ -15,23 +66,7 @@ function DelayedProgress() {
       data-route-progress
       className="portal-route-progress"
       role="progressbar"
-      aria-label={
-        document.documentElement.lang === 'id'
-          ? 'Memuat halaman'
-          : 'Loading page'
-      }
+      aria-label={language === 'id' ? 'Memuat halaman' : 'Loading page'}
     />
   )
-}
-
-export function RouteProgress() {
-  const pendingLocation = useRouterState({
-    router,
-    select: (state) =>
-      (state.isLoading || state.status === 'pending') &&
-      state.location.href !== state.resolvedLocation?.href
-        ? state.location.href
-        : null,
-  })
-  return pendingLocation ? <DelayedProgress key={pendingLocation} /> : null
 }

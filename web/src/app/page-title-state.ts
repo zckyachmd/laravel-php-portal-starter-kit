@@ -1,0 +1,70 @@
+type Language = 'en' | 'id'
+type Label = readonly [string, string]
+const labels: Record<string, Label> = {
+  '/': ['Sign in', 'Masuk'],
+  '/login': ['Sign in', 'Masuk'],
+  '/register': ['Create account', 'Buat akun'],
+  '/forgot-password': ['Forgot password', 'Lupa kata sandi'],
+  '/reset-password': ['Reset password', 'Atur ulang kata sandi'],
+  '/verify-email': ['Verify email', 'Verifikasi email'],
+  '/two-factor-challenge': ['Two-factor verification', 'Verifikasi dua faktor'],
+  '/passkey-challenge': ['Passkey verification', 'Verifikasi passkey'],
+  '/required-password': ['Change password', 'Ubah kata sandi'],
+  '/mfa-enrollment': ['Set up MFA', 'Siapkan MFA'],
+  '/mfa-recovery': ['Recovery codes', 'Kode pemulihan'],
+  '/access-required': ['Request access', 'Ajukan akses'],
+  '/access-request': ['Request access', 'Ajukan akses'],
+  '/invitation': ['Invitation', 'Undangan'],
+  '/dashboard': ['Dashboard', 'Dasbor'],
+  '/modules': ['Modules', 'Modul'],
+  '/roles': ['Roles', 'Peran'],
+  '/teams': ['Teams', 'Tim'],
+  '/users': ['Users', 'Pengguna'],
+  '/settings/application': ['Application settings', 'Pengaturan aplikasi'],
+  '/settings/authentication': ['Authentication', 'Autentikasi'],
+  '/settings/access-registration': ['Authentication', 'Autentikasi'],
+  '/account/profile': ['My account', 'Akun saya'],
+  '/account/profile/edit': ['Edit profile', 'Edit profil'],
+  '/account/preferences': ['Preferences', 'Preferensi'],
+  '/account/security': ['Security', 'Keamanan'],
+  '/account/security/totp': ['Set up authenticator', 'Siapkan autentikator'],
+  '/account/security/passkeys/add': ['Add passkey', 'Tambah passkey'],
+  '/guide': ['Guide', 'Panduan'],
+  '/help': ['Help', 'Bantuan'],
+  '/health': ['API health', 'Status API'],
+  '/workspace': ['Choose workspace', 'Pilih ruang kerja'],
+}
+const tabs: Record<string, Label> = {
+  mfa: ['MFA', 'MFA'],
+  registration: ['Registration', 'Pendaftaran'],
+  recovery: ['Recovery', 'Pemulihan'],
+}
+
+export function pageTitle(
+  path: string,
+  search: Record<string, unknown>,
+  language: Language,
+  appName: string,
+) {
+  const normalized = path === '/' ? '/' : path.replace(/\/+$/, '')
+  const index = language === 'id' ? 1 : 0
+  let label = labels[normalized]
+  if (/^\/teams\/[^/]+$/.test(normalized))
+    label = ['Team details', 'Detail tim']
+  if (/^\/workspace\/[^/]+$/.test(normalized))
+    label = ['Team workspace', 'Ruang kerja tim']
+  if (normalized === '/preview' || normalized.startsWith('/preview/'))
+    label = ['Preview', 'Pratinjau']
+  const title = (label ?? ['Page not found', 'Halaman tidak ditemukan'])[index]
+  const tab =
+    normalized === '/settings/authentication' &&
+    typeof search.tab === 'string' &&
+    Object.hasOwn(tabs, search.tab)
+      ? tabs[search.tab]
+      : undefined
+  return (
+    (tab ? title + ' / ' + tab[index] : title) +
+    ' · ' +
+    (appName.trim() || 'Portal')
+  )
+}
