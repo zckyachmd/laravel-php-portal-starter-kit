@@ -312,33 +312,31 @@ export function PasskeySettings({
   return (
     <>
       <Card className="min-w-0">
-        <CardHeader className="block!">
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5">
-            <CardTitle className="col-start-1 row-start-1 min-w-0 self-center sm:self-start">
-              {t('Passkeys', 'Passkey')}
-            </CardTitle>
-            <CardDescription className="col-span-full col-start-1 row-start-2 min-w-0 break-words sm:col-span-1">
-              {t(
-                'Use a passkey or your password to sign in. Required authentication policies still apply.',
-                'Gunakan passkey atau kata sandi untuk masuk. Kebijakan autentikasi wajib tetap berlaku.',
-              )}
-            </CardDescription>
-            {browser && keys.data && !keys.isError && (
-              <CardAction className="col-start-2 row-span-1 row-start-1 self-center sm:row-span-2 sm:self-start">
-                <Button
-                  className="account-action-control min-h-11!"
-                  onClick={(event) =>
-                    open({ kind: 'add' }, event.currentTarget)
-                  }
-                >
-                  <Plus aria-hidden="true" />
-                  {t('Add passkey', 'Tambah passkey')}
-                </Button>
-              </CardAction>
+        <CardHeader className="gap-x-3 gap-y-1.5 has-data-[slot=card-action]:grid-cols-[minmax(0,1fr)_auto]">
+          <CardTitle className="col-start-1 row-start-1 min-w-0 self-center">
+            {t('Passkeys', 'Passkey')}
+          </CardTitle>
+          {browser && keys.data && !keys.isError && (
+            <CardAction className="col-start-2 row-span-1 row-start-1 self-center">
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-11 min-h-11 sm:h-9 sm:min-h-9"
+                onClick={(event) => open({ kind: 'add' }, event.currentTarget)}
+              >
+                <Plus aria-hidden="true" />
+                {t('Add passkey', 'Tambah passkey')}
+              </Button>
+            </CardAction>
+          )}
+          <CardDescription className="col-span-full row-start-2 min-w-0 break-words">
+            {t(
+              'Use a passkey or your password to sign in. Required authentication policies still apply.',
+              'Gunakan passkey atau kata sandi untuk masuk. Kebijakan autentikasi wajib tetap berlaku.',
             )}
-          </div>
+          </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="@container/passkeys">
           {passkeyFactorRequired && (
             <div className="mb-3 space-y-2 rounded-lg border bg-muted/30 p-3">
               <p className="text-sm font-medium">
@@ -399,9 +397,9 @@ export function PasskeySettings({
               {keys.data.passkeys.map((key) => (
                 <div
                   key={key.id}
-                  className="flex flex-wrap items-center justify-between gap-3 py-4 first:pt-0"
+                  className="grid min-w-0 items-center gap-2 py-3 first:pt-0 last:pb-0 @min-[340px]/passkeys:grid-cols-[minmax(0,1fr)_auto] @min-[340px]/passkeys:gap-3"
                 >
-                  <div className="flex gap-3 flex-1 min-w-0 items-start">
+                  <div className="flex min-w-0 items-start gap-3">
                     <span className="grid size-10 rounded-xl bg-accent place-items-center shrink-0">
                       <KeyRound aria-hidden="true" className="size-4" />
                     </span>
@@ -421,7 +419,7 @@ export function PasskeySettings({
                   <Button
                     variant="outline"
                     size="sm"
-                    className="account-action-control"
+                    className="h-11 min-h-11 justify-self-end sm:h-9 sm:min-h-9"
                     onClick={(event) =>
                       open({ kind: 'remove', target: key }, event.currentTarget)
                     }

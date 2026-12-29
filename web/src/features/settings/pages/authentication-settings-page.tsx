@@ -1,3 +1,4 @@
+import { SecuritySectionNav } from '../components/security-section-nav'
 import { SecurityPolicyFields } from '../components/security-policy-fields'
 import { useState } from 'react'
 import { useBlocker } from '@tanstack/react-router'
@@ -65,7 +66,7 @@ export function AuthenticationPolicyPanel() {
   )
     return <SettingsError code={500} retry={() => void query.refetch()} />
   return (
-    <div className="min-w-0 space-y-5">
+    <div data-security-policy className="min-w-0 space-y-5">
       {query.isError && !query.data ? (
         <Card>
           <CardContent className="space-y-4">
@@ -227,38 +228,11 @@ function PolicyEditor({
           </AlertDescription>
         </Alert>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">
-          {t('Security policy', 'Kebijakan keamanan')}
-        </h2>
-        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
-          {(
-            [
-              ['security-mfa', t('MFA', 'MFA')],
-              ['security-password', t('Passwords', 'Kata sandi')],
-              ['security-username', t('Username', 'Nama pengguna')],
-              ['security-passkeys', t('Passkeys', 'Passkey')],
-            ] as const
-          ).map(([id, label]) => (
-            <Button
-              key={id}
-              variant="outline"
-              className="min-h-11"
-              onClick={() => {
-                const target = document.getElementById(id)
-                target?.scrollIntoView({ block: 'start' })
-                target?.focus({ preventScroll: true })
-              }}
-            >
-              {label}
-            </Button>
-          ))}
-        </div>
-      </div>
+      <SecuritySectionNav />
       <Card
         id="security-mfa"
         tabIndex={-1}
-        className="gap-0 settings-panel scroll-mt-20"
+        className="gap-0 settings-panel scroll-mt-[var(--security-section-offset,80px)]"
       >
         <CardHeader className="border-b bg-muted/30 pb-3">
           <div className="flex flex-wrap items-start justify-between gap-3">

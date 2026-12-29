@@ -76,7 +76,7 @@ export function SecurityPolicyFields({
       <Card
         id="security-password"
         tabIndex={-1}
-        className="gap-0 settings-panel scroll-mt-20"
+        className="gap-0 settings-panel scroll-mt-[var(--security-section-offset,80px)]"
       >
         <CardHeader className="border-b bg-muted/30 pb-3">
           <CardTitle>
@@ -177,7 +177,7 @@ export function SecurityPolicyFields({
       <Card
         id="security-username"
         tabIndex={-1}
-        className="gap-0 settings-panel scroll-mt-20 xl:col-span-2"
+        className="gap-0 settings-panel scroll-mt-[var(--security-section-offset,80px)] xl:col-span-2"
       >
         <CardHeader className="border-b bg-muted/30 pb-3">
           <CardTitle>{t('Username', 'Nama pengguna')}</CardTitle>
@@ -354,7 +354,7 @@ export function SecurityPolicyFields({
       <Card
         id="security-passkeys"
         tabIndex={-1}
-        className="gap-0 settings-panel xl:col-span-2 scroll-mt-20"
+        className="gap-0 settings-panel xl:col-span-2 scroll-mt-[var(--security-section-offset,80px)]"
       >
         <CardHeader className="border-b bg-muted/30 pb-3">
           <CardTitle>{t('Passkeys', 'Passkey')}</CardTitle>
