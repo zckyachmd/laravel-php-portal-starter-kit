@@ -1,4 +1,10 @@
-import { ArrowUpRight, Pencil, Plus } from 'lucide-react'
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowUpRight,
+  Pencil,
+  Plus,
+} from 'lucide-react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -21,8 +27,14 @@ import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
 import { SettingsError } from '@/features/settings/components/settings-error'
 import { Badge } from '@/components/ui/badge'
 import { useAccessDate } from '@/features/access-management/components/access-date'
-import { getTeams, type TeamSummary, type TeamQuery } from '../api/teams-client'
+import {
+  getTeams,
+  setTeamState,
+  type TeamSummary,
+  type TeamQuery,
+} from '../api/teams-client'
 import { TeamEditFlow } from '../components/team-edit-flow'
+import { TeamStateFlow } from '../components/team-state-flow'
 export function TeamStatus({ active }: { active: boolean }) {
   const { t } = useAuthLanguage()
   return (
@@ -62,9 +74,11 @@ export function TeamsPage({
     [direction, setDirection] = useState<TeamQuery['direction']>('asc'),
     [page, setPage] = useState(1),
     [create, setCreate] = useState(false),
-    [edit, setEdit] = useState<{ accountId: string; team: TeamSummary } | null>(
-      null,
-    )
+    [rowMutation, setRowMutation] = useState<{
+      accountId: string
+      team: TeamSummary
+      kind: 'edit' | 'archive' | 'restore'
+    } | null>(null)
   const debounced = useDebouncedSearch(search)
   const input = { search: debounced, status, sort, direction, page }
   const query = useQuery({
@@ -78,18 +92,28 @@ export function TeamsPage({
     refetchOnWindowFocus: 'always',
   })
   const denied = accessDenied(query.error)
-  const editAvailable =
-    !!edit &&
+  const rowMutationAvailable =
+    !!rowMutation &&
     manageTeam &&
     !denied &&
-    edit.accountId === accountId &&
-    !query.data?.items.some((row) => row.id === edit.team.id && !row.active)
+    rowMutation.accountId === accountId &&
+    !query.data?.items.some(
+      (row) =>
+        row.id === rowMutation.team.id &&
+        row.active !== rowMutation.team.active,
+    )
+  const authorityReady =
+    query.isSuccess &&
+    !query.isFetching &&
+    !query.isPlaceholderData &&
+    search === debounced
   useEffect(() => {
     if (denied || !manage) queueMicrotask(() => setCreate(false))
   }, [denied, manage])
   useEffect(() => {
-    if (edit && !editAvailable) queueMicrotask(() => setEdit(null))
-  }, [edit, editAvailable])
+    if (rowMutation && !rowMutationAvailable)
+      queueMicrotask(() => setRowMutation(null))
+  }, [rowMutation, rowMutationAvailable])
   if (!view || denied) return <SettingsError code={403} />
   const columns: DataColumn<TeamSummary>[] = [
     {
@@ -144,21 +168,35 @@ export function TeamsPage({
       label: t('Edit team', 'Edit tim'),
       icon: Pencil,
       available: (row) => manageTeam && row.active,
-      onSelect: (row) => {
-        if (
-          manageTeam &&
-          row.active &&
-          query.isSuccess &&
-          !query.isFetching &&
-          !query.isPlaceholderData &&
-          search === debounced
-        ) {
-          setCreate(false)
-          setEdit({ accountId, team: row })
-        }
-      },
+      onSelect: (row) => openRowMutation(row, 'edit'),
+    },
+    {
+      label: t('Archive team', 'Arsipkan tim'),
+      icon: Archive,
+      destructive: true,
+      available: (row) => manageTeam && row.active,
+      onSelect: (row) => openRowMutation(row, 'archive'),
+    },
+    {
+      label: t('Restore team', 'Pulihkan tim'),
+      icon: ArchiveRestore,
+      available: (row) => manageTeam && !row.active,
+      onSelect: (row) => openRowMutation(row, 'restore'),
     },
   ]
+  function openRowMutation(
+    team: TeamSummary,
+    kind: 'edit' | 'archive' | 'restore',
+  ) {
+    if (!manageTeam || !authorityReady || team.active !== (kind !== 'restore'))
+      return
+    setCreate(false)
+    setRowMutation({ accountId, team, kind })
+  }
+  async function afterRowMutation() {
+    setRowMutation(null)
+    await client.invalidateQueries({ queryKey: ['team-admin', accountId] })
+  }
   function selectSort(id: string, next: 'asc' | 'desc') {
     if (!['name', 'members', 'effective_admins', 'created'].includes(id)) return
     setSort(id as TeamQuery['sort'])
@@ -336,18 +374,47 @@ export function TeamsPage({
           }
         </AccessLoadState>
       </section>
-      {edit && editAvailable && (
+      {rowMutation?.kind === 'edit' && rowMutationAvailable && (
         <TeamEditFlow
-          key={edit.team.id}
+          key={rowMutation.team.id}
           accountId={accountId}
-          team={edit.team}
-          onClose={() => setEdit(null)}
-          onSaved={async () => {
-            setEdit(null)
-            await client.invalidateQueries({
-              queryKey: ['team-admin', accountId],
-            })
-          }}
+          team={rowMutation.team}
+          onClose={() => setRowMutation(null)}
+          onSaved={afterRowMutation}
+        />
+      )}
+      {rowMutation && rowMutation.kind !== 'edit' && rowMutationAvailable && (
+        <TeamStateFlow
+          key={rowMutation.team.id + ':' + rowMutation.kind}
+          accountId={accountId}
+          authorityReady={authorityReady}
+          title={
+            rowMutation.kind === 'archive'
+              ? t('Archive team', 'Arsipkan tim')
+              : t('Restore team', 'Pulihkan tim')
+          }
+          description={
+            rowMutation.kind === 'archive'
+              ? t(
+                  'Team members lose access to this workspace while it is archived.',
+                  'Anggota kehilangan akses ke ruang kerja ini selama diarsipkan.',
+                )
+              : t(
+                  'Restore the workspace if its membership is still eligible.',
+                  'Pulihkan ruang kerja jika keanggotaannya masih memenuhi syarat.',
+                )
+          }
+          target={rowMutation.team.name}
+          destructive={rowMutation.kind === 'archive'}
+          onClose={() => setRowMutation(null)}
+          onCommit={(reason) =>
+            setTeamState(
+              rowMutation.team.id,
+              rowMutation.kind === 'archive' ? 'archive' : 'restore',
+              { version: rowMutation.team.version, reason },
+            )
+          }
+          onSaved={afterRowMutation}
         />
       )}
       {create && manage && !accessDenied(query.error) && (
