@@ -1,24 +1,24 @@
+import { usePasskeySupport } from '../api/use-passkey-support'
 import { AuthLayout, AuthHeading } from '../components/auth-layout'
 import { useAuthLanguage } from '../components/auth-language-context'
 import { WorkingButton } from '../components/auth-action'
 import { useAuthAction } from '../components/auth-action-state'
 import { SignOutButton } from '../components/sign-out-button'
 import { PasskeyErrorNotice, PasskeyVisual } from '../components/passkey-action'
-import {
-  browserPasskeysAvailable,
-  PasskeyUnavailable,
-  verifyPasskey,
-} from '../api/passkey-client'
+import { PasskeyUnavailable, verifyPasskey } from '../api/passkey-client'
 import { useSessionRefresh, useAuthOptions } from '../api/use-auth-session'
 export function PasskeyChallengePage() {
   const { t } = useAuthLanguage()
   const session = useSessionRefresh()
   const options = useAuthOptions()
+  const devicePasskeysSupported = usePasskeySupport(
+    !options.isError && options.data?.passkeys_enabled === true,
+  )
   const action = useAuthAction()
   const eligible =
     options.data?.passkeys_enabled &&
     !options.isError &&
-    browserPasskeysAvailable() &&
+    devicePasskeysSupported &&
     !(action.error instanceof PasskeyUnavailable)
   return (
     <AuthLayout>
@@ -60,10 +60,15 @@ export function PasskeyChallengePage() {
         <p className="text-sm text-muted-foreground">
           {options.isPending
             ? t('Checking availability…', 'Memeriksa ketersediaan…')
-            : t(
-                'Passkey is not available here. Sign out and try on a supported device.',
-                'Passkey tidak tersedia di sini. Keluar dan coba pada perangkat yang mendukung.',
-              )}
+            : options.data?.passkeys_enabled === false
+              ? t(
+                  'Your registered passkey is required, but this portal cannot use passkeys right now. Contact support or try again after service is restored.',
+                  'Passkey terdaftar Anda diperlukan, tetapi portal ini belum dapat menggunakan passkey. Hubungi bantuan atau coba lagi setelah layanan dipulihkan.',
+                )
+              : t(
+                  'Passkey is not available here. Sign out and try on a supported device.',
+                  'Passkey tidak tersedia di sini. Keluar dan coba pada perangkat yang mendukung.',
+                )}
         </p>
       )}
       <SignOutButton variant="outline" />

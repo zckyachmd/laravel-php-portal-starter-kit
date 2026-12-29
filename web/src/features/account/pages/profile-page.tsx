@@ -1,3 +1,4 @@
+import { usePasskeySupport } from '@/features/auth/api/use-passkey-support'
 import { AccountFactorProof } from '../components/account-factor-proof'
 import {
   resolveAccountProofMethod,
@@ -24,7 +25,6 @@ import {
   confirmPassword,
   useAuthOptions,
   verifyPasskey,
-  browserPasskeysAvailable,
   PasskeyErrorNotice,
 } from '@/features/auth'
 import {
@@ -160,6 +160,9 @@ function useProfileContext() {
   const profile = useAccountProfile(id)
   const security = useAccountSecurity(id)
   const options = useAuthOptions()
+  const devicePasskeysSupported = usePasskeySupport(
+    !options.isError && options.data?.passkeys_enabled === true,
+  )
   const passkeys = useAccountPasskeys(
     id,
     !options.isError && options.data?.passkeys_enabled === true,
@@ -173,7 +176,7 @@ function useProfileContext() {
       options.data?.passkeys_enabled === true &&
       !passkeys.isError &&
       !!passkeys.data?.passkeys.length &&
-      browserPasskeysAvailable(),
+      devicePasskeysSupported,
     timezone: prefs.data?.timezone ?? 'Asia/Jakarta',
     security: security.isError ? undefined : security.data,
     preferences: prefs.isError ? undefined : prefs.data,

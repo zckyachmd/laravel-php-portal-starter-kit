@@ -1,3 +1,4 @@
+import { usePasskeySupport } from '../api/use-passkey-support'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Check, Copy, KeyRound, ShieldCheck } from 'lucide-react'
 import './mfa-enrollment.css'
@@ -32,10 +33,7 @@ import {
   getTotpQr,
 } from '../api/auth-client'
 import { Input } from '@/components/ui/input'
-import {
-  browserPasskeysAvailable,
-  registerPasskey,
-} from '../api/passkey-client'
+import { registerPasskey } from '../api/passkey-client'
 import { PasskeyErrorNotice, PasskeyVisual } from '../components/passkey-action'
 import { safeQrSource } from '../api/session-state'
 import { useAuthOptions, useSessionRefresh } from '../api/use-auth-session'
@@ -174,13 +172,16 @@ export function MfaEnrollmentPage() {
   const copy = useAuthAction()
   const passkey = useAuthAction()
   const options = useAuthOptions()
+  const devicePasskeysSupported = usePasskeySupport(
+    !options.isError && options.data?.passkeys_enabled === true,
+  )
   const [method, setMethod] = useState<'totp' | 'passkey'>('totp')
   const [keyName, setKeyName] = useState('')
   const [keyPassword, setKeyPassword] = useState('')
   const passkeysEligible =
     !options.isError &&
     options.data?.passkeys_enabled &&
-    browserPasskeysAvailable()
+    devicePasskeysSupported
   const refresh = useSessionRefresh()
   const [setup, setSetup] = useState<{ qr: string; key: string } | null>(null)
   const [cancelOpen, setCancelOpen] = useState(false)

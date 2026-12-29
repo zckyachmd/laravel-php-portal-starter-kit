@@ -1,3 +1,4 @@
+import { usePasskeySupport } from '@/features/auth/api/use-passkey-support'
 import { useRef, useState, type FormEvent } from 'react'
 import { KeyRound, Plus, Trash2 } from 'lucide-react'
 import {
@@ -6,7 +7,6 @@ import {
   useAuthAction,
   useAuthLanguage,
   useAuthOptions,
-  browserPasskeysAvailable,
   verifyPasskey,
   registerPasskey,
   confirmPassword,
@@ -54,6 +54,9 @@ export function PasskeySettings({
 }) {
   const { t, language } = useAuthLanguage()
   const options = useAuthOptions()
+  const devicePasskeysSupported = usePasskeySupport(
+    !options.isError && options.data?.passkeys_enabled === true,
+  )
   const enabled = !options.isError && options.data?.passkeys_enabled === true
   const keys = useAccountPasskeys(id, enabled)
   const action = useAuthAction()
@@ -66,7 +69,7 @@ export function PasskeySettings({
   const [preferredProof, setPreferredProof] =
     useState<AccountProofMethod>('password')
   const [devicePending, setDevicePending] = useState(false)
-  const browser = browserPasskeysAvailable()
+  const browser = devicePasskeysSupported
   const passkeyEligible =
     browser && !keys.isError && !!keys.data?.passkeys.length
   const proofMethod = resolveAccountProofMethod(
@@ -80,7 +83,11 @@ export function PasskeySettings({
     action.error instanceof ApiHttpError &&
     action.error.status === 422 &&
     action.error.validationFields.includes('password')
-  if (!enabled) return null
+  if (
+    !enabled ||
+    (!browser && !keys.isError && keys.data?.passkeys.length === 0)
+  )
+    return null
   function reset() {
     setOperation(null)
     setPassword('')
@@ -289,14 +296,6 @@ export function PasskeySettings({
           )}
         </CardHeader>
         <CardContent>
-          {!browser && (
-            <p className="text-sm text-muted-foreground mb-4">
-              {t(
-                'This browser cannot register a passkey. Registered passkeys can still be managed.',
-                'Browser ini tidak dapat mendaftarkan passkey. Passkey terdaftar masih dapat dikelola.',
-              )}
-            </p>
-          )}
           {!keys.data || keys.isError ? (
             <AccountPending
               error={keys.error}

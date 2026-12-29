@@ -7,20 +7,15 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\ValidationException;
 use Laravel\Passkeys\Passkeys;
-use LogicException;
 
 final class PasskeyCeremony
 {
-    public function __construct(private readonly PortalSession $portal, private readonly VerificationLink $origin) {}
+    public function __construct(private readonly PortalSession $portal, private readonly PasskeyAvailability $availability) {}
 
     public function configure(): void
     {
-        abort_unless(config('portal.passkeys_enabled') === true, 403, 'Passkeys are disabled.');
-        $origin = $this->origin->publicOrigin();
-        $host = parse_url($origin, PHP_URL_HOST);
-        if (! is_string($host) || $host !== Passkeys::relyingPartyId()) {
-            throw new LogicException('Passkey relying party ID must equal the trusted application host.');
-        }
+        $origin = $this->availability->trustedOrigin();
+        abort_unless($origin !== null, 403, 'Passkeys are unavailable.');
 
         Passkeys::allowedOriginsUsing(fn (): array => [$origin]);
     }

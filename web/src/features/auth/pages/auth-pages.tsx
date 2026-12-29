@@ -1,3 +1,4 @@
+import { usePasskeySupport } from '../api/use-passkey-support'
 import { recoveryAvailability } from '../api/recovery-availability'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
@@ -31,18 +32,13 @@ import { useAuthOptions, useSessionRefresh } from '../api/use-auth-session'
 import { useApplicationDescriptor } from '@/features/settings/api/application-settings-client'
 import { useSessionIdentity } from '../components/auth-session-context'
 import { PasskeyErrorNotice, PasskeyVisual } from '../components/passkey-action'
-import {
-  browserPasskeysAvailable,
-  PasskeyUnavailable,
-  verifyPasskey,
-} from '../api/passkey-client'
+import { PasskeyUnavailable, verifyPasskey } from '../api/passkey-client'
 import { PasswordField } from '../components/password-field'
 import { SignOutButton } from '../components/sign-out-button'
 import {
   clearInvitation,
   invitationAvailable,
 } from '@/features/invitations/api/invitation-client'
-let confirmedPasskeySupport = false
 
 export function LoginPage() {
   const { t } = useAuthLanguage()
@@ -54,24 +50,9 @@ export function LoginPage() {
   const passkey = useAuthAction()
   const refresh = useSessionRefresh()
   const options = useAuthOptions()
-  const [passkeySupported, setPasskeySupported] = useState(
-    () => confirmedPasskeySupport && browserPasskeysAvailable(),
+  const passkeySupported = usePasskeySupport(
+    !options.isError && options.data?.passkeys_enabled === true,
   )
-  useEffect(() => {
-    let active = true
-    if (browserPasskeysAvailable()) {
-      void import('@laravel/passkeys').then(
-        ({ Passkeys }) => {
-          confirmedPasskeySupport = Passkeys.isSupported()
-          if (active) setPasskeySupported(confirmedPasskeySupport)
-        },
-        () => undefined,
-      )
-    }
-    return () => {
-      active = false
-    }
-  }, [])
   const showOptionalPasskey =
     !options.isError &&
     options.data?.passkeys_enabled === true &&

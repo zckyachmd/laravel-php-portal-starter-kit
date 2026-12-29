@@ -56,6 +56,36 @@ function enablePasskeyTestOrigin(): void
         'passkeys.relying_party_id' => 'portal.example.test', 'passkeys.allowed_origins' => ['https://portal.example.test']]);
 }
 
+it('advertises passkeys only with one valid trusted deployment origin', function (): void {
+    enablePasskeyTestOrigin();
+    $this->getJson('/api/v1/auth/options')->assertOk()->assertJsonPath('passkeys_enabled', true);
+    foreach ([
+        ['portal.passkeys_enabled' => false],
+        ['app.url' => 'http://portal.example.test'],
+        ['app.url' => 'https://portal.example.test/path'],
+        ['passkeys.relying_party_id' => 'other.example.test'],
+        ['passkeys.allowed_origins' => ['https://other.example.test']],
+        ['passkeys.allowed_origins' => ['https://portal.example.test', 'https://other.example.test']],
+        ['passkeys.user_handle_secret' => ''],
+        ['passkeys.guard' => 'other'],
+        ['passkeys.timeout' => 0],
+    ] as $invalid) {
+        $previous = [];
+        foreach ($invalid as $key => $value) {
+            $previous[$key] = config($key);
+        }
+        config($invalid);
+        $this->getJson('/api/v1/auth/options')->assertOk()->assertJsonPath('passkeys_enabled', false);
+        $this->getJson('/api/v1/auth/passkeys/login/options')->assertForbidden();
+        config($previous);
+        $this->travel(1)->minutes();
+    }
+    config(['app.url' => 'http://localhost:5173', 'passkeys.relying_party_id' => 'localhost',
+        'passkeys.allowed_origins' => ['http://localhost:5173']]);
+    $this->getJson('/api/v1/auth/options')->assertOk()->assertJsonPath('passkeys_enabled', true);
+    $this->getJson('/api/v1/auth/passkeys/login/options')->assertOk()->assertJsonPath('options.rpId', 'localhost');
+});
+
 it('fails closed by default and exposes single use UV-required options only when enabled', function (): void {
     $this->getJson('/api/v1/auth/passkeys/login/options')->assertForbidden()->assertHeader('Cache-Control', 'no-store, private');
     enablePasskeyTestOrigin();
@@ -103,6 +133,14 @@ it('verifies genuine synthetic EC registration and assertions, not credential ex
     $this->postJson('/api/v1/auth/user/confirm-password', ['password' => $login['password']])->assertCreated();
     $this->getJson('/api/v1/auth/user/passkeys/options')->assertForbidden();
     $this->postJson('/api/v1/auth/user/two-factor-authentication')->assertForbidden();
+    config(['passkeys.relying_party_id' => 'invalid.example.test']);
+    $this->getJson('/api/v1/auth/options')->assertJsonPath('passkeys_enabled', false);
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'passkey_challenge_required')->assertJsonPath('capabilities', []);
+    $this->getJson('/api/v1/auth/passkeys/confirm/options')->assertForbidden();
+    $this->getJson('/api/v1/access')->assertForbidden();
+    expect($user->passkeys()->count())->toBe(1);
+    config(['passkeys.relying_party_id' => 'portal.example.test']);
+    $this->travel(1)->minutes();
     $options = $this->getJson('/api/v1/auth/passkeys/confirm/options')->assertOk()->json('options');
     $assertion = syntheticAssertion($options, $key, $id, passkeyB64($user->getPasskeyUserHandle()), 1);
     $this->postJson('/api/v1/auth/passkeys/confirm', ['credential' => $assertion])->assertOk()->assertExactJson(['redirect' => '/']);

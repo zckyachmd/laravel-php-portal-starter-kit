@@ -1,3 +1,4 @@
+import { usePasskeySupport } from '@/features/auth/api/use-passkey-support'
 import { AccountFactorProof } from '../components/account-factor-proof'
 import {
   resolveAccountProofMethod,
@@ -12,7 +13,6 @@ import {
   ShieldCheck,
   ShieldAlert,
   KeyRound,
-  Fingerprint,
 } from 'lucide-react'
 import {
   WorkingButton,
@@ -22,7 +22,6 @@ import {
   confirmPassword,
   useAuthOptions,
   verifyPasskey,
-  browserPasskeysAvailable,
   PasskeyErrorNotice,
 } from '@/features/auth'
 import {
@@ -69,6 +68,9 @@ export function SecurityPage() {
   const devices = useAccountSessions(id)
   const preferences = useAccountPreferences(id)
   const options = useAuthOptions()
+  const devicePasskeysSupported = usePasskeySupport(
+    !options.isError && options.data?.passkeys_enabled === true,
+  )
   const passkeys = useAccountPasskeys(
     id,
     !options.isError && options.data?.passkeys_enabled === true,
@@ -78,7 +80,7 @@ export function SecurityPage() {
     options.data?.passkeys_enabled === true &&
     !passkeys.isError &&
     !!passkeys.data?.passkeys.length &&
-    browserPasskeysAvailable()
+    devicePasskeysSupported
   const allAction = useAuthAction()
   const [allOpen, setAllOpen] = useState(false)
   const [allPassword, setAllPassword] = useState('')
@@ -300,22 +302,6 @@ export function SecurityPage() {
                       void navigate({ to: '/account/security/totp' })
                     }
                   />
-                  {options.data?.passkeys_enabled === false &&
-                    !options.isError && (
-                      <AccountMethodRow
-                        icon={Fingerprint}
-                        title={t('Passkeys', 'Passkey')}
-                        description={t(
-                          'This sign-in method is not enabled for this portal.',
-                          'Metode masuk ini tidak diaktifkan pada portal ini.',
-                        )}
-                        status={
-                          <Badge variant="outline">
-                            {t('Unavailable', 'Tidak tersedia')}
-                          </Badge>
-                        }
-                      />
-                    )}
                 </CardContent>
               </Card>
               {options.data?.passkeys_enabled === true && !options.isError && (

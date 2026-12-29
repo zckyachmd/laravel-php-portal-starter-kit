@@ -1,3 +1,4 @@
+import { usePasskeySupport } from '@/features/auth/api/use-passkey-support'
 import { AccountFactorProof } from './account-factor-proof'
 import {
   resolveAccountProofMethod,
@@ -41,7 +42,6 @@ import {
   useAuthLanguage,
   useSessionRefresh,
   WorkingButton,
-  browserPasskeysAvailable,
   verifyPasskey,
   PasskeyErrorNotice,
   confirmPassword,
@@ -142,7 +142,8 @@ export function TotpSettings({
     action.error.status === 422 &&
     (action.error.validationFields.includes('code') ||
       action.error.validationFields.length === 0)
-  const passkeyAvailable = passkeyEnabled && browserPasskeysAvailable()
+  const devicePasskeysSupported = usePasskeySupport(passkeyEnabled)
+  const passkeyAvailable = passkeyEnabled && devicePasskeysSupported
   const proofMethod = resolveAccountProofMethod(
     preferredProof,
     passwordEnabled,

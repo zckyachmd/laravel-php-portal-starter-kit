@@ -1,3 +1,4 @@
+import { usePasskeySupport } from '@/features/auth/api/use-passkey-support'
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Fingerprint, KeyRound } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -15,7 +16,6 @@ import {
   WorkingButton,
   PasswordField,
   PasskeyErrorNotice,
-  browserPasskeysAvailable,
   confirmPassword,
   verifyPasskey,
   useAuthAction,
@@ -65,11 +65,14 @@ export function AccessProofDialog({
     )
   const passwordEligible =
     security.data?.password_enabled === true && !security.isError
+  const devicePasskeysSupported = usePasskeySupport(
+    !options.isError && options.data?.passkeys_enabled === true,
+  )
   const passkeyEligible =
     !passkeys.isError &&
     options.data?.passkeys_enabled === true &&
     !!passkeys.data?.passkeys.length &&
-    browserPasskeysAvailable()
+    devicePasskeysSupported
   const activeMethod =
     passwordEligible && passkeyEligible
       ? method

@@ -1,3 +1,4 @@
+import { usePasskeySupport } from '@/features/auth/api/use-passkey-support'
 import { useState } from 'react'
 import { Navigate, useNavigate } from '@tanstack/react-router'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -6,7 +7,6 @@ import {
   useAuthOptions,
   useSessionIdentity,
   useSessionRefresh,
-  browserPasskeysAvailable,
 } from '@/features/auth'
 import { AccountLayout, AccountPending } from '../components/account-layout'
 import { TotpSettings } from '../components/totp-settings'
@@ -17,6 +17,9 @@ function useSecurityContext() {
   const id = session.user?.id ?? ''
   const security = useAccountSecurity(id)
   const options = useAuthOptions()
+  const devicePasskeysSupported = usePasskeySupport(
+    !options.isError && options.data?.passkeys_enabled === true,
+  )
   const passkeys = useAccountPasskeys(
     id,
     !options.isError && options.data?.passkeys_enabled === true,
@@ -30,7 +33,7 @@ function useSecurityContext() {
       options.data?.passkeys_enabled === true &&
       !passkeys.isError &&
       !!passkeys.data?.passkeys.length &&
-      browserPasskeysAvailable(),
+      devicePasskeysSupported,
   }
 }
 export function AuthenticatorSetupPage() {

@@ -1,3 +1,4 @@
+import { usePasskeySupport } from '@/features/auth/api/use-passkey-support'
 import { useState } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -59,7 +60,6 @@ import {
   PasswordField,
   confirmPassword,
   verifyPasskey,
-  browserPasskeysAvailable,
   PasskeyErrorNotice,
 } from '@/features/auth'
 import { blocksAccountDraftNavigation } from '@/features/account/components/account-draft-navigation'
@@ -162,6 +162,9 @@ function Editor({
   const client = useQueryClient()
   const refresh = useSessionRefresh()
   const options = useAuthOptions()
+  const devicePasskeysSupported = usePasskeySupport(
+    !options.isError && options.data?.passkeys_enabled === true,
+  )
   const security = useAccountSecurity(id)
   const passkeys = useAccountPasskeys(
     id,
@@ -173,7 +176,7 @@ function Editor({
     !passkeys.isError &&
     options.data?.passkeys_enabled === true &&
     !!passkeys.data?.passkeys.length &&
-    browserPasskeysAvailable()
+    devicePasskeysSupported
   const [brandDraft, setBrandDraft] = useState<BrandImages>({})
   const [draft, setDraft] = useState<ApplicationSettings | null>(null)
   const [stale, setStale] = useState(false),

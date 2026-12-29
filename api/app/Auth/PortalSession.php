@@ -59,7 +59,7 @@ final class PortalSession
 
         $hasPasskeys = $user->hasPasskeysEnabled();
 
-        return ($hasPasskeys && config('portal.passkeys_enabled') === true)
+        return ($hasPasskeys && app(PasskeyAvailability::class)->enabled())
             || (! $hasPasskeys && ! $this->mfaRequired($user) && filled($user->getAuthPassword()));
     }
 
@@ -77,7 +77,7 @@ final class PortalSession
     {
         $id = $request->session()->get('portal.passkey_proof');
 
-        return config('portal.passkeys_enabled') === true && is_string($id)
+        return app(PasskeyAvailability::class)->enabled() && is_string($id)
             && $user->passkeys()->whereKey($id)->exists();
     }
 

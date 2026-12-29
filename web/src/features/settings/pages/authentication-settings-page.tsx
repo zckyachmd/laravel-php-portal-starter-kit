@@ -1,3 +1,4 @@
+import { usePasskeySupport } from '@/features/auth/api/use-passkey-support'
 import { useState } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -31,7 +32,6 @@ import {
   WorkingButton,
   PasswordField,
   PasskeyErrorNotice,
-  browserPasskeysAvailable,
   confirmPassword,
   verifyPasskey,
   useAuthAction,
@@ -142,6 +142,9 @@ function PolicyEditor({
   const client = useQueryClient()
   const refresh = useSessionRefresh()
   const options = useAuthOptions()
+  const devicePasskeysSupported = usePasskeySupport(
+    !options.isError && options.data?.passkeys_enabled === true,
+  )
   const security = useAccountSecurity(id)
   const passkeys = useAccountPasskeys(
     id,
@@ -153,7 +156,7 @@ function PolicyEditor({
     !passkeys.isError &&
     options.data?.passkeys_enabled === true &&
     !!passkeys.data?.passkeys.length &&
-    browserPasskeysAvailable()
+    devicePasskeysSupported
   const [draft, setDraft] = useState<AuthenticationSettings | null>(null)
   const [stale, setStale] = useState(false)
   const [confirm, setConfirm] = useState(false)

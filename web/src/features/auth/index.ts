@@ -41,3 +41,5 @@ export { safeQrSource, validNewPassword } from './api/session-state'
 
 export { LanguageSelect } from './components/auth-language'
 export { logout } from './api/auth-client'
+
+export { usePasskeySupport } from './api/use-passkey-support'
