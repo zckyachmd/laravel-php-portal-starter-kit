@@ -40,6 +40,7 @@ import {
   PopoverContent,
 } from '@/components/ui/popover'
 import { useIsMobile } from '@/hooks/use-mobile'
+import { DirectoryLoadingSkeleton } from '@/components/shared/page-loading-skeleton'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import {
@@ -102,7 +103,13 @@ export function ModulesPage() {
   if (!canView || accessDenied(query.error)) return <SettingsError code={403} />
   return (
     <div className="min-w-0 space-y-5">
-      {!query.data && <ModulesHeader />}
+      {!query.data && (
+        <ModulesHeader
+          loading={
+            query.isPending && session.capabilities.includes('modules.manage')
+          }
+        />
+      )}
       {query.isError && !query.data ? (
         <div className="space-y-3 rounded-xl border bg-card p-4">
           <AuthError error={query.error} />
@@ -111,16 +118,10 @@ export function ModulesPage() {
           </Button>
         </div>
       ) : !query.data ? (
-        <div
-          role="status"
-          aria-label={t('Loading modules', 'Memuat modul')}
-          className="space-y-3 rounded-xl border bg-card p-4"
-        >
-          <Skeleton className="h-10 w-full" />
-          {Array.from({ length: 5 }, (_, i) => (
-            <Skeleton key={i} className="h-14 w-full" />
-          ))}
-        </div>
+        <DirectoryLoadingSkeleton
+          label={t('Loading modules', 'Memuat modul')}
+          filters={2}
+        />
       ) : (
         <RegistryEditor
           key={
@@ -153,7 +154,9 @@ function ModulesHeader({
   onManage,
   manageRef,
   disabled,
+  loading = false,
 }: {
+  loading?: boolean
   onManage?: () => void
   manageRef?: React.Ref<HTMLButtonElement>
   disabled?: boolean
@@ -172,6 +175,9 @@ function ModulesHeader({
           )}
         </p>
       </div>
+      {loading && (
+        <Skeleton aria-hidden="true" className="h-11 w-full sm:w-44" />
+      )}
       {onManage && (
         <Button
           ref={manageRef}

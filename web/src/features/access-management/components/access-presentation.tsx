@@ -36,7 +36,7 @@ import { SearchableOptionSelect } from '@/components/shared/option-select'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { Search, X } from 'lucide-react'
 import { useAuthLanguage } from '@/features/auth'
-import { Skeleton } from '@/components/ui/skeleton'
+import { DirectoryLoadingSkeleton } from '@/components/shared/page-loading-skeleton'
 import { AuthError } from '@/features/auth'
 import { cn } from '@/lib/utils'
 import { SettingsError } from '@/features/settings/components/settings-error'
@@ -563,11 +563,13 @@ export function AccessLoadState({
   error,
   onRetry,
   children,
+  fallback,
 }: {
   loading: boolean
   error: unknown
   onRetry: () => void
   children: ReactNode
+  fallback?: ReactNode
 }) {
   const { t } = useAuthLanguage()
   if (accessDenied(error)) return <SettingsError code={403} />
@@ -582,20 +584,12 @@ export function AccessLoadState({
     )
   if (loading)
     return (
-      <section
-        role="status"
-        aria-label={t('Loading records', 'Memuat data')}
-        className="space-y-3 rounded-xl border bg-card p-4"
-      >
-        <Skeleton className="h-11 w-full" />
-        {Array.from({ length: 5 }, (_, i) => (
-          <div className="flex items-center gap-3" key={i}>
-            <Skeleton className="size-9 rounded-full" />
-            <Skeleton className="h-4 min-w-0 flex-1" />
-            <Skeleton className="h-4 w-16" />
-          </div>
-        ))}
-      </section>
+      fallback ?? (
+        <DirectoryLoadingSkeleton
+          label={t('Loading records', 'Memuat data')}
+          identity
+        />
+      )
     )
   return children
 }

@@ -41,7 +41,10 @@ import {
   CardDescription,
   CardContent,
 } from '@/components/ui/card'
-import { Skeleton } from '@/components/ui/skeleton'
+import {
+  DirectoryLoadingSkeleton,
+  AnalyticsLoadingSkeleton,
+} from '@/components/shared/page-loading-skeleton'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert'
 import { getTeam, type TeamDetail } from '@/features/teams/api/teams-client'
@@ -514,7 +517,14 @@ function WorkspaceContent({
               'Lihat aktivitas di tim ini.',
             ),
             body: (
-              <Suspense fallback={<Skeleton className="h-48 w-full" />}>
+              <Suspense
+                fallback={
+                  <DirectoryLoadingSkeleton
+                    label={t('Loading activity', 'Memuat aktivitas')}
+                    filters={3}
+                  />
+                }
+              >
                 <ScopedLogs kind="activity" scope={opsScope} />
               </Suspense>
             ),
@@ -532,7 +542,14 @@ function WorkspaceContent({
               'Lihat jejak audit tim.',
             ),
             body: (
-              <Suspense fallback={<Skeleton className="h-48 w-full" />}>
+              <Suspense
+                fallback={
+                  <DirectoryLoadingSkeleton
+                    label={t('Loading audit', 'Memuat audit')}
+                    filters={3}
+                  />
+                }
+              >
                 <ScopedLogs kind="audit" scope={opsScope} />
               </Suspense>
             ),
@@ -550,7 +567,14 @@ function WorkspaceContent({
               'Lihat penggunaan agregat untuk tim ini.',
             ),
             body: (
-              <Suspense fallback={<Skeleton className="h-48 w-full" />}>
+              <Suspense
+                fallback={
+                  <AnalyticsLoadingSkeleton
+                    label={t('Loading analytics', 'Memuat analitik')}
+                    chrome
+                  />
+                }
+              >
                 <ScopedAnalytics scope={opsScope} />
               </Suspense>
             ),
@@ -596,7 +620,10 @@ function WorkspaceContent({
           </div>
         </header>
         {waitingForOperations ? (
-          <Skeleton className="h-48 w-full" />
+          <DirectoryLoadingSkeleton
+            label={t('Loading team workspace', 'Memuat ruang kerja tim')}
+            filters={1}
+          />
         ) : (
           <Tabs value={selected} onValueChange={setTab}>
             <div className="min-w-0 overflow-x-auto border-b">

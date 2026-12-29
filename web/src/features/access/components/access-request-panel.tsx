@@ -24,7 +24,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { Skeleton } from '@/components/ui/skeleton'
+import { AccessRequestLoadingSkeleton } from '@/components/shared/page-loading-skeleton'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Card, CardContent } from '@/components/ui/card'
 import {
@@ -305,18 +305,9 @@ export function AccessRequestPanel({
           </div>
         )}
       {(own.isPending || (targets.isPending && !item)) && (
-        <div
-          role="status"
-          aria-label={t(
-            'Checking request status',
-            'Memeriksa status permintaan',
-          )}
-          className="space-y-3"
-        >
-          <Skeleton className="h-5 w-2/3" />
-          <Skeleton className="h-20 w-full" />
-          <Skeleton className="h-11 w-full" />
-        </div>
+        <AccessRequestLoadingSkeleton
+          label={t('Checking request status', 'Memeriksa status permintaan')}
+        />
       )}
       <AuthError
         error={

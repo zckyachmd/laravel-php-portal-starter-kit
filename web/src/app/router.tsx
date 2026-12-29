@@ -1,5 +1,6 @@
 import { validateTeamTabSearch } from '@/features/teams/team-tab-state'
 import { RouteUnexpectedError } from './route-unexpected-error'
+import { ColdRoutePending } from './cold-route-pending'
 import { queryClient } from './query-client'
 import { WorkspaceRoutePending } from '@/features/team-workspace/workspace-route-pending'
 import {
@@ -579,6 +580,8 @@ const routeTree = rootRoute.addChildren([
 export const router = createRouter({
   routeTree,
   defaultErrorComponent: RouteUnexpectedError,
+  defaultPendingComponent: ColdRoutePending,
+  defaultPendingMinMs: 0,
   basepath: import.meta.env.BASE_URL,
   scrollRestoration: true,
   scrollToTopSelectors: ['[data-scroll-restoration-id="portal-content"]'],

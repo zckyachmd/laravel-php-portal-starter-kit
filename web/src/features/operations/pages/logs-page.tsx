@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, Info } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Skeleton } from '@/components/ui/skeleton'
+import { DirectoryLoadingSkeleton } from '@/components/shared/page-loading-skeleton'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import {
   DataTable,
@@ -85,10 +85,11 @@ export function LogsPage() {
           </Button>
         </div>
       ) : access.isPending ? (
-        <div role="status" aria-label={t('Checking access', 'Memeriksa akses')}>
-          <Skeleton className="h-11 w-44" />
-          <Skeleton className="mt-3 h-64 w-full" />
-        </div>
+        <DirectoryLoadingSkeleton
+          label={t('Checking access', 'Memeriksa akses')}
+          tabs={2}
+          filters={3}
+        />
       ) : (
         <LogsTabs
           key={session.user?.id}
@@ -170,13 +171,10 @@ export function LogsPanel({
     )
   if (!timezone)
     return (
-      <div
-        role="status"
-        aria-label={t('Loading preferences', 'Memuat preferensi')}
-      >
-        <Skeleton className="h-11 w-full" />
-        <Skeleton className="mt-3 h-64 w-full" />
-      </div>
+      <DirectoryLoadingSkeleton
+        label={t('Loading preferences', 'Memuat preferensi')}
+        filters={3}
+      />
     )
   if (!scope && !session.capabilities.includes(kind + '.view'))
     return <SettingsError code={403} />

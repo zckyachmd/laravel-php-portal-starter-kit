@@ -1,4 +1,5 @@
 import { resolveTeamTab, type TeamTab } from '../team-tab-state'
+import { TeamDetailLoadingSkeleton } from '@/components/shared/page-loading-skeleton'
 import {
   RowActionMenuContent,
   RowActionMenuItem,
@@ -49,6 +50,7 @@ export function TeamDetailPage({
   renderInvitations?: (team: TeamDetail) => ReactNode
   renderRequests?: (team: TeamDetail) => ReactNode
 }) {
+  const { t } = useAuthLanguage()
   const session = useSessionIdentity(),
     client = useQueryClient(),
     accountId = session.user?.id ?? ''
@@ -64,6 +66,9 @@ export function TeamDetailPage({
   return (
     <AccessLoadState
       loading={query.isPending}
+      fallback={
+        <TeamDetailLoadingSkeleton label={t('Loading team', 'Memuat tim')} />
+      }
       error={query.error}
       onRetry={() => void query.refetch()}
     >
