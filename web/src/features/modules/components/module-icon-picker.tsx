@@ -77,7 +77,7 @@ export function ModuleIconPicker({
               · {allCount.toLocaleString()} {t('icons', 'ikon')}
             </DialogDescription>
           </DialogHeader>
-          <div className="min-h-0 space-y-3 overflow-y-auto px-4 pb-1">
+          <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-4 pb-2">
             <Input
               className="min-h-11"
               value={search}
@@ -127,25 +127,30 @@ export function ModuleIconPicker({
             <div
               ref={grid}
               data-module-icon-grid
-              className="grid max-h-[260px] grid-cols-[repeat(auto-fill,minmax(44px,1fr))] gap-1.5 overflow-y-auto p-1 sm:max-h-[288px]"
+              className="grid max-h-[min(16rem,34dvh)] grid-cols-[repeat(auto-fill,minmax(44px,1fr))] gap-1.5 overflow-y-auto overscroll-contain p-1 sm:max-h-[min(19rem,38dvh)] sm:grid-cols-[repeat(auto-fill,minmax(48px,1fr))]"
             >
               {displayed.names.map((name) => {
                 const key = 'lucide:' + name
                 return (
                   <Button
                     key={key}
-                    variant="outline"
+                    variant="ghost"
+                    size="icon"
                     aria-pressed={selected === name}
                     aria-label={name}
                     title={name}
                     data-icon-key={key}
-                    className="relative aspect-square h-auto min-h-11 min-w-11 w-full p-0"
+                    className="relative aspect-square h-auto min-h-11 min-w-11 w-full rounded-md border-border/70 bg-card p-0 text-foreground hover:border-foreground/30 aria-pressed:border-primary/70 aria-pressed:bg-accent aria-pressed:text-accent-foreground"
                     onClick={() => {
                       onChange(key)
                       setOpen(false)
                     }}
                   >
-                    <ModuleIcon name={key} className="size-5 shrink-0" />
+                    <ModuleIcon
+                      name={key}
+                      className="size-[22px] shrink-0"
+                      picker
+                    />
                     {selected === name && (
                       <Check
                         aria-hidden="true"
@@ -156,37 +161,38 @@ export function ModuleIconPicker({
                 )
               })}
             </div>
-            {matches.length > 0 && (
-              <div className="flex items-center justify-center gap-4">
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="size-11 shrink-0"
-                  disabled={displayed.index === 0}
-                  onClick={() => changePage(displayed.index - 1)}
-                  aria-label={t(
-                    'Previous icon page',
-                    'Halaman ikon sebelumnya',
-                  )}
-                >
-                  <ChevronLeft />
-                </Button>
-                <span className="text-xs tabular-nums text-muted-foreground">
-                  {displayed.index + 1} / {displayed.pageCount}
-                </span>
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="size-11 shrink-0"
-                  disabled={displayed.index === displayed.pageCount - 1}
-                  onClick={() => changePage(displayed.index + 1)}
-                  aria-label={t('Next icon page', 'Halaman ikon berikutnya')}
-                >
-                  <ChevronRight />
-                </Button>
-              </div>
-            )}
           </div>
+          {matches.length > 0 && (
+            <nav
+              aria-label={t('Icon pages', 'Halaman ikon')}
+              data-module-icon-pagination
+              className="flex shrink-0 items-center justify-center gap-2 border-t px-4 py-2"
+            >
+              <Button
+                variant="outline"
+                size="icon"
+                className="size-11 shrink-0 rounded-lg sm:size-9"
+                disabled={displayed.index === 0}
+                onClick={() => changePage(displayed.index - 1)}
+                aria-label={t('Previous icon page', 'Halaman ikon sebelumnya')}
+              >
+                <ChevronLeft />
+              </Button>
+              <span className="min-w-[5.5rem] text-center text-xs font-medium tabular-nums text-muted-foreground">
+                {displayed.index + 1} / {displayed.pageCount}
+              </span>
+              <Button
+                variant="outline"
+                size="icon"
+                className="size-11 shrink-0 rounded-lg sm:size-9"
+                disabled={displayed.index === displayed.pageCount - 1}
+                onClick={() => changePage(displayed.index + 1)}
+                aria-label={t('Next icon page', 'Halaman ikon berikutnya')}
+              >
+                <ChevronRight />
+              </Button>
+            </nav>
+          )}
           <DialogFooter className="p-4">
             <Button
               variant="outline"

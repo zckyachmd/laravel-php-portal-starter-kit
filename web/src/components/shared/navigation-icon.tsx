@@ -40,8 +40,9 @@ function loadIcon(key: string) {
       for (const callback of subscribers) callback()
     })
     .catch(() => {
-      // Preserve the stable fallback if a chunk is temporarily unavailable.
+      // Preserve the stable fallback; a later mount can retry.
     })
+    .finally(() => pending.delete(batch))
   pending.set(batch, request)
 }
 function serverSnapshot() {
@@ -54,7 +55,7 @@ export function NavigationIcon({
   ...props
 }: LucideProps & {
   iconKey: string | null | undefined
-  fallback?: LucideIcon
+  fallback?: LucideIcon | null
 }) {
   const canonical = canonicalNavigationIconKey(iconKey)
   const dynamicIcon = useSyncExternalStore(
@@ -66,5 +67,5 @@ export function NavigationIcon({
     if (canonical) loadIcon(iconKey)
   }, [canonical, iconKey])
   const Icon = iconChoice(iconKey ?? null)?.Icon ?? dynamicIcon ?? fallback
-  return createElement(Icon, { ...props, 'aria-hidden': true })
+  return Icon ? createElement(Icon, { ...props, 'aria-hidden': true }) : null
 }

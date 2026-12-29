@@ -9,6 +9,7 @@ import {
   ArrowUp,
   ArrowDown,
   Ellipsis,
+  Eye,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -196,30 +197,32 @@ function ModuleRowActions({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem className="min-h-11" onSelect={onDetails}>
+          <Eye aria-hidden="true" />
           {t('View details', 'Lihat detail')}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
 }
-function PermissionInfo() {
-  const { t } = useAuthLanguage(),
-    mobile = useIsMobile()
-  const description = t(
-    'Scope and permissions are defined by the application and cannot be changed here.',
-    'Cakupan dan izin ditentukan aplikasi dan tidak bisa diubah di sini.',
-  )
+function ModuleInfo({
+  label,
+  description,
+  kind,
+}: {
+  label: string
+  description: string
+  kind: 'permission' | 'navigation'
+}) {
+  const mobile = useIsMobile()
   const trigger = (
     <Button
       variant="ghost"
       size="icon"
-      className="size-11 shrink-0 sm:size-8"
-      aria-label={t(
-        'About module scope and required permission',
-        'Tentang cakupan modul dan izin yang diperlukan',
-      )}
+      className="size-11 shrink-0 text-muted-foreground sm:size-7"
+      aria-label={label}
+      data-module-info={kind}
     >
-      <Info className="size-4 shrink-0" />
+      <Info className="size-4 shrink-0" aria-hidden="true" />
     </Button>
   )
   if (mobile)
@@ -227,9 +230,11 @@ function PermissionInfo() {
       <Popover modal>
         <PopoverTrigger asChild>{trigger}</PopoverTrigger>
         <PopoverContent
-          data-module-permission-info
+          role="tooltip"
+          data-module-permission-info={kind === 'permission' || undefined}
+          data-module-navigation-info={kind === 'navigation' || undefined}
           side="bottom"
-          align="start"
+          align="end"
           collisionPadding={12}
           className="w-auto max-w-[min(20rem,calc(100vw-2rem))] bg-foreground p-2.5 text-xs text-background"
         >
@@ -250,6 +255,22 @@ function PermissionInfo() {
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>
+  )
+}
+function PermissionInfo() {
+  const { t } = useAuthLanguage()
+  return (
+    <ModuleInfo
+      kind="permission"
+      label={t(
+        'About module scope and required permission',
+        'Tentang cakupan modul dan izin yang diperlukan',
+      )}
+      description={t(
+        'Scope and permissions are defined by the application and cannot be changed here.',
+        'Cakupan dan izin ditentukan aplikasi dan tidak bisa diubah di sini.',
+      )}
+    />
   )
 }
 function RegistryEditor({
@@ -708,11 +729,10 @@ function RegistryEditor({
                     className={
                       module.permission_any_of
                         ? 'col-span-2 min-w-0'
-                        : 'min-w-0 max-[359px]:col-span-2'
+                        : 'min-w-0 max-[479px]:col-span-2'
                     }
                   >
                     <dt className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-                      <PermissionInfo />
                       <span className="min-w-0 break-words">
                         {module.permission_any_of
                           ? t(
@@ -721,8 +741,9 @@ function RegistryEditor({
                             )
                           : t('Required permission', 'Izin yang diperlukan')}
                       </span>
+                      <PermissionInfo />
                     </dt>
-                    <dd className="break-all font-medium max-[359px]:pl-12">
+                    <dd className="break-all font-medium">
                       {module.permission_any_of ? (
                         <ul className="space-y-1">
                           {module.permission_any_of.map((permission) => (
@@ -737,17 +758,25 @@ function RegistryEditor({
                 </dl>
               </section>
               <section className="space-y-3 border-t pt-4">
-                <h3 className="font-semibold">{t('Navigation', 'Navigasi')}</h3>
-                {(module.protected ||
-                  module.availability === 'unavailable') && (
-                  <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <Lock className="size-4 shrink-0" />
-                    {t(
-                      'This navigation is protected or unavailable.',
-                      'Navigasi ini dilindungi atau belum tersedia.',
-                    )}
-                  </p>
-                )}
+                <div className="flex min-h-11 items-center gap-1 sm:min-h-7">
+                  <h3 className="font-semibold">
+                    {t('Navigation', 'Navigasi')}
+                  </h3>
+                  {(module.protected ||
+                    module.availability === 'unavailable') && (
+                    <ModuleInfo
+                      kind="navigation"
+                      label={t(
+                        'About navigation availability',
+                        'Tentang ketersediaan navigasi',
+                      )}
+                      description={t(
+                        'This navigation is protected or unavailable.',
+                        'Navigasi ini dilindungi atau belum tersedia.',
+                      )}
+                    />
+                  )}
+                </div>
                 <div className="flex items-start justify-between gap-3 rounded-md border p-3">
                   <div>
                     <Label htmlFor="module-shown">
@@ -760,8 +789,22 @@ function RegistryEditor({
                       )}
                     </p>
                   </div>
+                  {(module.protected ||
+                    module.availability === 'unavailable') && (
+                    <span id="module-navigation-reason" className="sr-only">
+                      {t(
+                        'This navigation is protected or unavailable.',
+                        'Navigasi ini dilindungi atau belum tersedia.',
+                      )}
+                    </span>
+                  )}
                   <Switch
                     id="module-shown"
+                    aria-describedby={
+                      module.protected || module.availability === 'unavailable'
+                        ? 'module-navigation-reason'
+                        : undefined
+                    }
                     checked={node?.shown ?? module.shown}
                     disabled={
                       !canManage || !node || node.locked || busy || conflict

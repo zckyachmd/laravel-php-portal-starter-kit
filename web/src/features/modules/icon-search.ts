@@ -1,37 +1,14 @@
 import manifest from '../../components/shared/lucide-icon-manifest.json' with { type: 'json' }
 
-const names = new Set(manifest.names)
-const legacy: Record<string, string> = {
-  book: 'book-open',
-  records: 'file-text',
-  tasks: 'list-checks',
-  dashboard: 'layout-dashboard',
-  teams: 'users-round',
-  roles: 'shield-check',
-  users: 'user-round',
-  modules: 'grid-2x2',
-  settings: 'settings-2',
-  folder: 'folder',
-  group: 'layers',
-  cog: 'settings',
-  shield: 'shield',
-  'user-plus': 'user-plus',
-}
+import { canonicalNavigationIconName } from '../../components/shared/navigation-icon-catalog.ts'
+
 const aliasesByName = new Map<string, string[]>()
 for (const [alias, canonical] of Object.entries(manifest.aliases)) {
   aliasesByName.set(canonical, [...(aliasesByName.get(canonical) ?? []), alias])
 }
 export const ICON_PAGE_SIZE = 48
 
-export function canonicalIconName(key: string | null): string | null {
-  if (!key) return null
-  const name = key.startsWith('lucide:')
-    ? key.slice(7)
-    : Object.hasOwn(legacy, key)
-      ? legacy[key]
-      : null
-  return name && names.has(name) ? name : null
-}
+export const canonicalIconName = canonicalNavigationIconName
 export function moduleIconMatches(
   allowed: readonly string[],
   search: string,
