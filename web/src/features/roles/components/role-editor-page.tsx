@@ -2,6 +2,7 @@ import { ArrowLeft, Info, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { useAuthLanguage, AuthError } from '@/features/auth'
@@ -198,13 +199,16 @@ export function RoleEditorPage({
           <p
             aria-live="polite"
             data-slot="role-selected-count"
-            className="inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
+            aria-atomic="true"
+            className="flex min-w-0 flex-col gap-0.5 text-xs text-muted-foreground"
           >
+            <span className="text-xl leading-tight font-semibold tabular-nums text-foreground">
+              {draft.permissions.length}
+            </span>
             <span>
-              <span className="font-semibold tabular-nums text-foreground">
-                {draft.permissions.length}
-              </span>{' '}
-              {t('permissions selected', 'izin dipilih')}
+              {draft.permissions.length === 1
+                ? t('permission selected', 'izin dipilih')
+                : t('permissions selected', 'izin dipilih')}
             </span>
           </p>
           <div className="ml-auto flex w-full min-w-0 gap-2 sm:w-auto sm:justify-end">
@@ -227,6 +231,106 @@ export function RoleEditorPage({
                   ? t('Create duplicate', 'Buat duplikat')
                   : t('Save changes', 'Simpan perubahan')}
             </Button>
+          </div>
+        </div>
+      </footer>
+    </section>
+  )
+}
+
+export function RoleEditorSkeleton({
+  mode,
+}: {
+  mode?: RoleEditorState['mode']
+}) {
+  const { t } = useAuthLanguage()
+  const title =
+    mode === 'duplicate'
+      ? t('Duplicate role', 'Duplikat peran')
+      : mode === 'create'
+        ? t('Create role', 'Buat peran')
+        : t('Edit role', 'Edit peran')
+  return (
+    <section
+      className="min-w-0 space-y-4"
+      data-slot="role-editor-skeleton"
+      role="status"
+      aria-label={t('Loading role editor', 'Memuat editor peran')}
+      aria-busy="true"
+    >
+      <header className="space-y-1.5 border-b pb-4">
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+          {title}
+        </h1>
+        <p className="text-sm text-muted-foreground">
+          {t(
+            'Define the application permissions this role can grant.',
+            'Tentukan izin aplikasi yang dapat diberikan peran ini.',
+          )}
+        </p>
+      </header>
+      <div
+        className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(16rem,0.85fr)_minmax(0,2fr)]"
+        aria-hidden="true"
+      >
+        <section className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs">
+          <header className="space-y-2 border-b bg-muted/40 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Skeleton className="h-5 w-28" />
+              <Skeleton className="h-6 w-28" />
+            </div>
+            <Skeleton className="h-4 w-full max-w-56" />
+          </header>
+          <div className="space-y-4 p-4">
+            <div className="space-y-1.5">
+              <Skeleton className="h-4 w-16" />
+              <Skeleton className="h-11 w-full" />
+            </div>
+            <div className="space-y-1.5">
+              <Skeleton className="h-4 w-32" />
+              <Skeleton className="h-20 w-full" />
+            </div>
+            <div className="space-y-2 border-t pt-3">
+              <Skeleton className="h-3 w-full" />
+              <Skeleton className="h-3 w-3/4" />
+            </div>
+          </div>
+        </section>
+        <section className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs">
+          <header className="space-y-2 border-b bg-muted/40 p-4">
+            <Skeleton className="h-5 w-40" />
+            <Skeleton className="h-4 w-full max-w-sm" />
+          </header>
+          <div className="space-y-3 p-3 sm:p-4">
+            <Skeleton className="h-11 w-full" />
+            {Array.from({ length: 5 }, (_, index) => (
+              <div
+                key={index}
+                className="flex min-h-14 items-center gap-3 rounded-lg border px-3"
+              >
+                <Skeleton className="size-4 shrink-0" />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <Skeleton className="h-4 w-2/5" />
+                  <Skeleton className="h-3 w-3/5" />
+                </div>
+                <Skeleton className="size-4 shrink-0" />
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+      <footer
+        className="sticky bottom-0 z-10 -mx-1 min-w-0 rounded-xl border bg-card/95 p-3 shadow-sm backdrop-blur supports-backdrop-filter:bg-card/90"
+        aria-hidden="true"
+      >
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <div className="space-y-1">
+            <Skeleton className="h-6 w-9" />
+            <Skeleton className="h-3 w-28" />
+          </div>
+          <div className="ml-auto flex w-full min-w-0 gap-2 sm:w-auto">
+            <Skeleton className="h-11 min-w-0 flex-1 sm:w-20 sm:flex-none" />
+            <Skeleton className="h-11 min-w-0 flex-1 sm:w-32 sm:flex-none" />
           </div>
         </div>
       </footer>

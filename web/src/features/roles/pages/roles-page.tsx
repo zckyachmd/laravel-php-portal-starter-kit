@@ -58,6 +58,7 @@ import {
 } from '../api/roles-client'
 import {
   RoleEditorPage,
+  RoleEditorSkeleton,
   type RoleDraft,
   type RoleEditorState,
 } from '../components/role-editor-page'
@@ -853,7 +854,7 @@ function RolesWorkspace({
           <div className="space-y-4">
             <Button
               variant="ghost"
-              className="min-h-11"
+              className="min-h-11 px-0 text-muted-foreground hover:text-foreground"
               onClick={() => clearEditor()}
             >
               <ArrowLeft aria-hidden />
@@ -864,9 +865,7 @@ function RolesWorkspace({
             ) : selectedRole.isError ? (
               <AuthError error={selectedRole.error} />
             ) : (
-              <p role="status" className="text-sm text-muted-foreground">
-                {t('Loading role…', 'Memuat peran…')}
-              </p>
+              <RoleEditorSkeleton mode={route.editor} />
             )}
           </div>
         )}
