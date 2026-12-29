@@ -1,3 +1,7 @@
+import {
+  RowActionMenuContent,
+  RowActionMenuItem,
+} from '@/components/shared/action-menu'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useRef, useState } from 'react'
 import './modules-layout.css'
@@ -18,8 +22,6 @@ import { AccessToolbar } from '@/features/access-management/components/access-pr
 import {
   DropdownMenu,
   DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuItem,
 } from '@/components/ui/dropdown-menu'
 import {
   Tooltip,
@@ -202,15 +204,15 @@ function ModuleRowActions({
           <Ellipsis />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem
+      <RowActionMenuContent>
+        <RowActionMenuItem
+          label={t('View details', 'Lihat detail')}
           className="min-h-11"
           onSelect={() => onDetails(triggerRef.current)}
         >
           <Eye aria-hidden="true" />
-          {t('View details', 'Lihat detail')}
-        </DropdownMenuItem>
-      </DropdownMenuContent>
+        </RowActionMenuItem>
+      </RowActionMenuContent>
     </DropdownMenu>
   )
 }

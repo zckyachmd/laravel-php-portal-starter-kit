@@ -1,7 +1,8 @@
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useRef } from 'react'
 import type { ReactNode } from 'react'
-import { BadgeCheck, UsersRound, ListFilter } from 'lucide-react'
+import { UsersRound, ListFilter } from 'lucide-react'
+import { VerifiedEmailMark } from '@/components/shared/verified-email-mark'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import {
   TooltipProvider,
@@ -277,14 +278,7 @@ export function AccessIdentity({
             {name}
           </span>
           {verified && (
-            <span
-              className="inline-flex shrink-0 items-center"
-              role="img"
-              aria-label={verifiedLabel}
-              title={verifiedLabel}
-            >
-              <BadgeCheck className="size-4 text-primary" aria-hidden="true" />
-            </span>
+            <VerifiedEmailMark label={verifiedLabel} focusable={!compact} />
           )}
         </div>
         {secondary && (

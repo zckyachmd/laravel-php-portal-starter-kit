@@ -45,12 +45,7 @@ import {
   AlertAction,
 } from '@/components/ui/alert'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
+import { VerifiedEmailMark } from '@/components/shared/verified-email-mark'
 import { notifyPortal } from '@/components/shared/notify-portal'
 import {
   AlertDialog,
@@ -85,46 +80,6 @@ import {
 import type { AccountSecurity } from '@/services/api/generated/accountSecurity'
 import type { AccountPreferences } from '@/services/api/generated/accountPreferences'
 
-function VerifiedEmailMark({ label }: { label: string }) {
-  return (
-    <TooltipProvider delayDuration={150}>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <button
-            type="button"
-            className="account-verified-mark"
-            aria-label={label}
-          >
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M12 2.3c1.35 0 2.29 1.56 3.3 2.02 1.02.45 2.74.03 3.67.97.94.94.52 2.66.98 3.67.45 1.02 2.01 1.95 2.01 3.3s-1.56 2.29-2.01 3.3c-.46 1.02-.04 2.74-.98 3.68-.93.93-2.65.51-3.67.97C14.29 20.66 13.35 22 12 22s-2.29-1.34-3.3-1.79c-1.02-.46-2.74-.04-3.67-.97-.94-.94-.52-2.66-.98-3.68C3.6 14.55 2.04 13.61 2.04 12.26s1.56-2.28 2.01-3.3c.46-1.01.04-2.73.98-3.67.93-.94 2.65-.52 3.67-.97C9.71 3.86 10.65 2.3 12 2.3Z"
-                fill="var(--portal-highlight-surface)"
-                stroke="#344d73"
-                strokeWidth=".7"
-              />
-              <path
-                d="M12 3.6c1.12 0 2 1.41 2.93 1.82.9.42 2.54.03 3.36.85"
-                stroke="#a4b5d0"
-                strokeWidth=".8"
-                strokeLinecap="round"
-              />
-              <path
-                d="m7.7 12.13 2.87 2.87 5.8-5.8"
-                stroke="white"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
-        </TooltipTrigger>
-        <TooltipContent side="top" sideOffset={5}>
-          {label}
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
-  )
-}
 function IdentityAvatar({
   name,
   className = '',
@@ -382,6 +337,7 @@ function ProfileSummary({
                 </h2>
                 {profile.email_verified && (
                   <VerifiedEmailMark
+                    profile
                     label={t('Email verified', 'Email terverifikasi')}
                   />
                 )}

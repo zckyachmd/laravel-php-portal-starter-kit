@@ -1,3 +1,7 @@
+import {
+  RowActionMenuContent,
+  RowActionMenuItem,
+} from '@/components/shared/action-menu'
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import {
   DndContext,
@@ -56,8 +60,6 @@ import {
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import {
   DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useAuthLanguage } from '@/features/auth'
@@ -1015,52 +1017,52 @@ function TreeRow({
                     <Ellipsis />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem
+                <RowActionMenuContent>
+                  <RowActionMenuItem
+                    label={t('Move up', 'Pindah ke atas')}
                     className="min-h-11"
                     disabled={upDisabled}
                     onSelect={actions.up}
                   >
                     <ArrowUp />
-                    {t('Move up', 'Pindah ke atas')}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
+                  </RowActionMenuItem>
+                  <RowActionMenuItem
+                    label={t('Move down', 'Pindah ke bawah')}
                     className="min-h-11"
                     disabled={downDisabled}
                     onSelect={actions.down}
                   >
                     <ArrowDown />
-                    {t('Move down', 'Pindah ke bawah')}
-                  </DropdownMenuItem>
+                  </RowActionMenuItem>
                   {node.kind !== 'group' && (
-                    <DropdownMenuItem
+                    <RowActionMenuItem
+                      label={t('Move to…', 'Pindahkan ke…')}
                       className="min-h-11"
                       onSelect={actions.move}
                     >
                       <ArrowRightLeft />
-                      {t('Move to…', 'Pindahkan ke…')}
-                    </DropdownMenuItem>
+                    </RowActionMenuItem>
                   )}
                   {container && (
                     <>
-                      <DropdownMenuItem
+                      <RowActionMenuItem
+                        label={t('Rename', 'Ubah nama')}
                         className="min-h-11"
                         onSelect={actions.edit}
                       >
                         <Pencil />
-                        {t('Rename', 'Ubah nama')}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
+                      </RowActionMenuItem>
+                      <RowActionMenuItem
+                        label={t('Delete empty', 'Hapus kosong')}
                         className="min-h-11"
                         disabled={count > 0}
                         onSelect={actions.remove}
                       >
                         <Trash2 />
-                        {t('Delete empty', 'Hapus kosong')}
-                      </DropdownMenuItem>
+                      </RowActionMenuItem>
                     </>
                   )}
-                </DropdownMenuContent>
+                </RowActionMenuContent>
               </DropdownMenu>
             </>
           )}

@@ -17,8 +17,6 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
@@ -62,6 +60,12 @@ import {
 } from '@/components/ui/drawer'
 import { ExpandableDrawerContent } from './expandable-drawer'
 import { useExpandableDrawer } from './use-expandable-drawer'
+import {
+  RowActionMenuContent,
+  RowActionMenuItem,
+  RowActionContextContent,
+  RowActionContextItem,
+} from './action-menu'
 import { ExportMenu, type ExportMenuProps } from './export-menu'
 import {
   hasOptionalTableColumns,
@@ -324,14 +328,15 @@ function RowActions<T>({
           <Ellipsis />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <RowActionMenuContent>
         {actions.map((action, index) => (
           <Fragment key={action.label}>
             {action.destructive &&
               index > 0 &&
               !actions[index - 1]?.destructive && <DropdownMenuSeparator />}
-            <DropdownMenuItem
-              className={action.destructive ? 'text-destructive' : undefined}
+            <RowActionMenuItem
+              label={action.label}
+              variant={action.destructive ? 'destructive' : 'default'}
               disabled={disabled}
               onSelect={() => {
                 if (!disabled) action.onSelect(row)
@@ -340,11 +345,10 @@ function RowActions<T>({
               {action.icon && (
                 <action.icon aria-hidden="true" className="size-4" />
               )}
-              {action.label}
-            </DropdownMenuItem>
+            </RowActionMenuItem>
           </Fragment>
         ))}
-      </DropdownMenuContent>
+      </RowActionMenuContent>
     </DropdownMenu>
   )
 }
@@ -618,7 +622,7 @@ export function DataTable<T>({
                     <ContextMenuTrigger asChild>
                       {rowElement}
                     </ContextMenuTrigger>
-                    <ContextMenuContent>
+                    <RowActionContextContent>
                       {rowActions.map((action, index) => (
                         <Fragment key={action.label}>
                           {action.destructive &&
@@ -626,19 +630,23 @@ export function DataTable<T>({
                             !rowActions[index - 1]?.destructive && (
                               <ContextMenuSeparator />
                             )}
-                          <ContextMenuItem
-                            className={
-                              action.destructive
-                                ? 'text-destructive'
-                                : undefined
+                          <RowActionContextItem
+                            label={action.label}
+                            variant={
+                              action.destructive ? 'destructive' : 'default'
                             }
                             onSelect={() => action.onSelect(row)}
                           >
-                            {action.label}
-                          </ContextMenuItem>
+                            {action.icon && (
+                              <action.icon
+                                aria-hidden="true"
+                                className="size-4"
+                              />
+                            )}
+                          </RowActionContextItem>
                         </Fragment>
                       ))}
-                    </ContextMenuContent>
+                    </RowActionContextContent>
                   </ContextMenu>
                 ) : (
                   rowElement

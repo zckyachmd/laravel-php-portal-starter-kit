@@ -1,3 +1,7 @@
+import {
+  RowActionMenuContent,
+  RowActionMenuItem,
+} from '@/components/shared/action-menu'
 import { useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -10,8 +14,6 @@ import {
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -260,16 +262,16 @@ function TeamDetailContent({
                       <Ellipsis aria-hidden />
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-auto min-w-44">
-                    <DropdownMenuItem
+                  <RowActionMenuContent>
+                    <RowActionMenuItem
+                      label={t('Archive team', 'Arsipkan tim')}
                       className="min-h-11 gap-2"
                       variant="destructive"
                       onSelect={() => setAction('archive')}
                     >
                       <Archive aria-hidden />
-                      {t('Archive team', 'Arsipkan tim')}
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
+                    </RowActionMenuItem>
+                  </RowActionMenuContent>
                 </DropdownMenu>
               ) : (
                 <Button
