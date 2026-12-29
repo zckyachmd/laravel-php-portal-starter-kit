@@ -1,4 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
+import {
+  matchesPreparedRead,
+  preparedReadFreshness,
+  type PreparedRead,
+} from './prepared-read.ts'
 import { useSessionIdentity } from '@/features/auth'
 import {
   getWorkspaces,
@@ -6,7 +11,7 @@ import {
   type WorkspaceMembership,
 } from './workspace-state'
 
-export function useWorkspaceList(observeOnly = false) {
+export function useWorkspaceList(observeOnly = false, prepared?: PreparedRead) {
   const session = useSessionIdentity()
   return useQuery({
     queryKey: workspaceKey(session.user?.id ?? ''),
@@ -15,7 +20,9 @@ export function useWorkspaceList(observeOnly = false) {
       !observeOnly &&
       (session.state === 'team_workspace' || session.state === 'authenticated'),
     retry: false,
-    staleTime: 0,
+    retryOnMount: !prepared,
+    refetchOnMount: (query) => !matchesPreparedRead(query.state, prepared),
+    staleTime: (query) => preparedReadFreshness(query.state, prepared),
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',
   })

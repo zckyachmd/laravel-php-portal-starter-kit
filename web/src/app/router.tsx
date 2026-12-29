@@ -1,4 +1,6 @@
 import { RouteUnexpectedError } from './route-unexpected-error'
+import { queryClient } from './query-client'
+import { WorkspaceRoutePending } from '@/features/team-workspace/workspace-route-pending'
 import {
   createRootRoute,
   createRoute,
@@ -195,6 +197,20 @@ const workspaceIndexRoute = createRoute({
 const workspaceDetailRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/workspace/$teamId',
+  loader: {
+    staleReloadMode: 'blocking',
+    handler: async ({ params, abortController }) => {
+      const { prepareWorkspaceRoute } =
+        await import('@/features/team-workspace/route-read-preparation')
+      return prepareWorkspaceRoute(
+        queryClient,
+        params.teamId,
+        abortController.signal,
+      )
+    },
+  },
+  pendingMinMs: 0,
+  pendingComponent: WorkspaceRoutePending,
   component: lazyRouteComponent(
     () => import('@/features/team-workspace/workspace-pages'),
     'WorkspaceDetailPage',
@@ -313,6 +329,15 @@ const operationsSettingsRoute = createRoute({
 const dashboardRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/dashboard',
+  loader: {
+    staleReloadMode: 'blocking',
+    handler: async ({ abortController }) => {
+      const { prepareConsoleRoute } =
+        await import('@/features/team-workspace/route-read-preparation')
+      return prepareConsoleRoute(queryClient, abortController.signal)
+    },
+  },
+  pendingMinMs: 0,
   component: lazyRouteComponent(
     () => import('@/features/dashboard/pages/dashboard-page'),
     'DashboardPage',

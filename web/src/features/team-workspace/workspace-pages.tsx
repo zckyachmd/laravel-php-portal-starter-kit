@@ -1,6 +1,11 @@
 import { useEffect, useState, lazy, Suspense } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Navigate, useNavigate, useParams } from '@tanstack/react-router'
+import {
+  Navigate,
+  useLoaderData,
+  useNavigate,
+  useParams,
+} from '@tanstack/react-router'
 import {
   ChevronRight,
   Check,
@@ -23,6 +28,7 @@ import {
   useSessionIdentity,
   useSessionRefresh,
 } from '@/features/auth'
+import { PortalSessionPending } from '@/components/shared/portal-session-pending'
 import { PortalErrorPanel } from '@/components/shared/portal-error-panel'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -50,6 +56,15 @@ import { ApiHttpError } from '@/services/api/client'
 import { eligibleWorkspace, type WorkspaceMembership } from './workspace-state'
 import { useWorkspaceList } from './workspace-queries'
 import { TeamContextShell } from './team-context-shell'
+import {
+  workspacePreparation,
+  workspaceDetailKey,
+} from './route-read-preparation'
+import {
+  matchesPreparedRead,
+  preparedReadFreshness,
+  type PreparedRead,
+} from './prepared-read.ts'
 import { contextSwitchTracker } from './context-switch-feedback'
 import { notifyPortal } from '@/components/shared/notify-portal'
 const ScopedLogs = lazy(() =>
@@ -77,20 +92,9 @@ function initials(name: string) {
 function WorkspaceLoading() {
   const { t } = useAuthLanguage()
   return (
-    <AuthLayout gate hideHelp hidePreferences>
-      <div
-        className="space-y-4"
-        role="status"
-        aria-label={t(
-          'Checking workspace access',
-          'Memeriksa akses ruang kerja',
-        )}
-      >
-        <Skeleton className="h-7 w-2/3" />
-        <Skeleton className="h-16 w-full" />
-        <Skeleton className="h-16 w-full" />
-      </div>
-    </AuthLayout>
+    <PortalSessionPending
+      label={t('Checking workspace access', 'Memeriksa akses ruang kerja')}
+    />
   )
 }
 
@@ -286,17 +290,34 @@ export function WorkspaceDetailPage() {
   const session = useSessionIdentity()
   const client = useQueryClient()
   const id = session.user?.id ?? ''
-  const list = useWorkspaceList()
+  const prepared = workspacePreparation(
+    useLoaderData({ strict: false }),
+    session,
+    teamId,
+  )
+  const list = useWorkspaceList(false, prepared?.list)
   const own = !list.isError && list.data && eligibleWorkspace(list.data, teamId)
   const detail = useQuery({
-    queryKey: ['team-workspace', id, teamId, 'detail'],
+    queryKey: workspaceDetailKey(id, teamId ?? ''),
     queryFn: ({ signal }) => getTeam(own ? own.id : '', signal, 'workspace'),
     enabled: !!own,
     retry: false,
-    staleTime: 0,
+    retryOnMount: !prepared?.detail,
+    refetchOnMount: (query) =>
+      !matchesPreparedRead(query.state, prepared?.detail),
+    staleTime: (query) => preparedReadFreshness(query.state, prepared?.detail),
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',
   })
+  const entryKey = id + ':' + (teamId ?? '')
+  const [entry, setEntry] = useState({ key: entryKey, ready: false })
+  const entryReady = entry.key === entryKey && entry.ready
+  const settled =
+    !list.isPending &&
+    !list.isFetching &&
+    (!own || (!detail.isPending && !detail.isFetching))
+  if (entry.key !== entryKey || (!entryReady && settled))
+    setEntry({ key: entryKey, ready: settled })
   useEffect(() => {
     if (
       !teamId ||
@@ -310,6 +331,7 @@ export function WorkspaceDetailPage() {
       list.isError ||
       detail.isError ||
       !detail.data ||
+      detail.data.id !== own.id ||
       !detail.data.active
     ) {
       contextSwitchTracker.reject(id, teamId)
@@ -336,8 +358,16 @@ export function WorkspaceDetailPage() {
     detail.data,
     t,
   ])
-  if (list.isPending || (own && detail.isPending)) return <WorkspaceLoading />
-  if (!own || detail.isError || !detail.data || !list.data)
+  if (!entryReady || list.isPending || (own && detail.isPending))
+    return <WorkspaceLoading />
+  if (
+    !own ||
+    detail.isError ||
+    !detail.data ||
+    detail.data.id !== own.id ||
+    !detail.data.active ||
+    !list.data
+  )
     return (
       <WorkspaceUnavailable
         error={list.error ?? detail.error}
@@ -352,6 +382,7 @@ export function WorkspaceDetailPage() {
       team={detail.data}
       membership={own}
       teams={list.data}
+      operationsPrepared={prepared?.operations}
       onSaved={async () => {
         await client.invalidateQueries({ queryKey: ['team-workspace', id] })
       }}
@@ -363,11 +394,13 @@ function WorkspaceContent({
   team,
   membership,
   teams,
+  operationsPrepared,
   onSaved,
 }: {
   team: TeamDetail
   membership: WorkspaceMembership
   teams: WorkspaceMembership[]
+  operationsPrepared?: PreparedRead
   onSaved: () => Promise<void>
 }) {
   const { t } = useAuthLanguage()
@@ -380,7 +413,11 @@ function WorkspaceContent({
     queryKey: [...operationsKey(accountId, opsScope), 'access'],
     queryFn: ({ signal }) => getOperationsAccess(opsScope, signal),
     retry: false,
-    staleTime: 0,
+    retryOnMount: !operationsPrepared,
+    refetchOnMount: (query) =>
+      !matchesPreparedRead(query.state, operationsPrepared),
+    staleTime: (query) =>
+      preparedReadFreshness(query.state, operationsPrepared),
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',
   })

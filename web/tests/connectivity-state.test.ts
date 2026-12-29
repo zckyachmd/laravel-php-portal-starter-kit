@@ -57,7 +57,7 @@ test('API and browser availability dominate real private subscription state', ()
       api: 'available',
       realtime: 'connecting',
     }),
-    'delayed',
+    'checking',
   )
   assert.equal(
     connectivityState({

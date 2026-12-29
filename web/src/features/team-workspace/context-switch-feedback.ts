@@ -21,6 +21,9 @@ export function createContextSwitchTracker() {
     clear() {
       current = null
     },
+    pending(accountId: string, targetId: string) {
+      return current?.accountId === accountId && current.targetId === targetId
+    },
     consume(accountId: string, targetId: string) {
       if (current?.accountId !== accountId || current.targetId !== targetId)
         return false

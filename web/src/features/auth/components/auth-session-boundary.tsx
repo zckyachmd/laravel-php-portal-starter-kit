@@ -8,6 +8,7 @@ import { PortalUpdateFeedback } from '@/features/health/components/portal-update
 import { ConnectionFeedback } from '@/features/health/components/connection-feedback'
 import { ConnectionUnavailable } from '@/features/health/components/connection-unavailable'
 import { RetryAction } from '@/components/shared/retry-action'
+import { PortalSessionPending } from '@/components/shared/portal-session-pending'
 import { PortalErrorPanel } from '@/components/shared/portal-error-panel'
 import { PolicyRealtimeBridge } from '@/features/realtime/policy-realtime-bridge'
 import { TeamAccountShell } from '@/features/team-workspace/team-context-shell'
@@ -60,54 +61,6 @@ export function AuthSessionBoundary() {
     <AuthLanguageProvider>
       <AuthFlowPage />
     </AuthLanguageProvider>
-  )
-}
-
-function PortalSessionPending({ label }: { label: string }) {
-  return (
-    <div
-      className="portal-shell portal-session-pending"
-      role="status"
-      aria-busy="true"
-      aria-label={label}
-    >
-      <aside className="portal-sidebar" aria-hidden="true">
-        <div className="portal-sidebar-inner">
-          <div className="portal-brand">
-            <Skeleton className="size-9 shrink-0" />
-            <Skeleton className="h-5 w-28" />
-          </div>
-          <Skeleton className="h-9 w-full" />
-          <div className="space-y-3 pt-4">
-            <Skeleton className="h-8 w-full" />
-            <Skeleton className="h-8 w-3/4" />
-            <Skeleton className="h-8 w-5/6" />
-          </div>
-        </div>
-      </aside>
-      <div className="portal-workspace-panel" aria-hidden="true">
-        <header className="portal-topbar">
-          <div className="flex items-center gap-3">
-            <Skeleton className="size-8 shrink-0" />
-            <Skeleton className="h-4 w-20 sm:w-32" />
-          </div>
-          <div className="flex gap-2">
-            <Skeleton className="size-8" />
-            <Skeleton className="size-8" />
-          </div>
-        </header>
-        <main className="portal-main space-y-5">
-          <div className="space-y-3 rounded-xl border bg-card p-5">
-            <Skeleton className="h-7 w-40 max-w-full" />
-            <Skeleton className="h-4 w-56 max-w-full" />
-          </div>
-        </main>
-        <footer className="portal-content-footer">
-          <Skeleton className="h-3 w-32" />
-          <Skeleton className="h-3 w-12" />
-        </footer>
-      </div>
-    </div>
   )
 }
 
@@ -203,8 +156,12 @@ function AuthFlowPage() {
   }, [connectionBlocked])
   const { pathname, search } = useLocation()
   const committedPath = useRouterState({
-    select: (state) =>
-      state.matches.at(-1)?.pathname ?? state.location.pathname,
+    select: (state) => {
+      const match = state.matches.at(-1)
+      return match?.status === 'pending'
+        ? (state.resolvedLocation?.pathname ?? state.location.pathname)
+        : (match?.pathname ?? state.location.pathname)
+    },
   })
   const invitationContinuation = hasInvitationContinuation(pathname, search)
   const navigate = useNavigate()
@@ -280,9 +237,11 @@ function AuthFlowPage() {
     owner: string | null
     teamId?: string
   }>({ owner: null })
-  const pathTeam = pathname.match(/^\/workspace\/([^/]+)$/)?.[1]
+  const pathTeam = committedPath.match(/^\/workspace\/([^/]+)$/)?.[1]
   const personalPath =
-    isSelfAccountPath(pathname) || pathname === '/guide' || pathname === '/help'
+    isSelfAccountPath(committedPath) ||
+    committedPath === '/guide' ||
+    committedPath === '/help'
   const contextOwner = observedIdentity || null
   const lastContext =
     contextOwner && validTeamId(pathTeam)
@@ -308,18 +267,35 @@ function AuthFlowPage() {
     confirmedIdentity.current = observedIdentity
   }, [observedIdentity, setAccountTheme, setAccountLanguage])
   const [receipt, setReceipt] = useState<RecoveryReceipt | null>(null)
+  const requestedTeam = pathname.match(/^\/workspace\/([^/]+)$/)?.[1]
+  const requestedPersonal =
+    isSelfAccountPath(pathname) || pathname === '/guide' || pathname === '/help'
+  const committedScope =
+    lastContext ?? (isWorkspacePath(committedPath) ? 'workspace' : 'app')
+  const requestedScope = validTeamId(requestedTeam)
+    ? requestedTeam
+    : requestedPersonal
+      ? (lastContext ?? 'app')
+      : isWorkspacePath(pathname)
+        ? 'workspace'
+        : 'app'
+  const switchingScope =
+    admittedForFeedback &&
+    pathname !== committedPath &&
+    requestedScope !== committedScope
+
   const checking =
     (session?.state === 'authenticated' ||
       session?.state === 'team_workspace') &&
     query.isFetching
   useLayoutEffect(() => {
-    if (checking || signingOut)
+    if (checking || signingOut || switchingScope)
       document.documentElement.dataset.portalCheckingSession = 'true'
     else delete document.documentElement.dataset.portalCheckingSession
     return () => {
       delete document.documentElement.dataset.portalCheckingSession
     }
-  }, [checking, signingOut])
+  }, [checking, signingOut, switchingScope])
   if (signingOut)
     return (
       <SessionExitPending
@@ -476,12 +452,7 @@ function AuthFlowPage() {
     <LogoutProvider value={() => void signout()}>
       <recoveryReceiptContext.Provider value={setReceipt}>
         <sessionContext.Provider value={session}>
-          <PolicyRealtimeBridge
-            session={session}
-            context={
-              lastContext ?? (isWorkspacePath(pathname) ? 'workspace' : 'app')
-            }
-          >
+          <PolicyRealtimeBridge session={session}>
             {admitted && (
               <>
                 <ConnectionFeedback blocked={connectionBlocked} />
@@ -496,10 +467,19 @@ function AuthFlowPage() {
                 retained
               />
             )}
-            <div hidden={connectionBlocked} inert={connectionBlocked}>
+            {!connectionBlocked && switchingScope && (
+              <PortalSessionPending
+                label={t('Changing workspace', 'Memuat ruang kerja')}
+              />
+            )}
+            <div
+              hidden={connectionBlocked || switchingScope}
+              inert={connectionBlocked || switchingScope}
+            >
               {(session.state === 'team_workspace' ||
                 (session.state === 'authenticated' && !!lastContext)) &&
-              (isSelfAccountPath(pathname) || pathname === '/guide') ? (
+              (isSelfAccountPath(committedPath) ||
+                committedPath === '/guide') ? (
                 <>
                   {checking && workspaceLoading}
                   <div hidden={checking} inert={checking}>
@@ -516,8 +496,8 @@ function AuthFlowPage() {
                 </>
               ) : (session.state === 'team_workspace' ||
                   (session.state === 'authenticated' &&
-                    isWorkspacePath(pathname))) &&
-                isWorkspacePath(pathname) ? (
+                    isWorkspacePath(committedPath))) &&
+                isWorkspacePath(committedPath) ? (
                 <>
                   {checking && workspaceLoading}
                   <div hidden={checking} inert={checking}>
@@ -531,7 +511,7 @@ function AuthFlowPage() {
                   </div>
                 </>
               ) : session.state === 'authenticated' &&
-                pathname !== '/invitation' ? (
+                committedPath !== '/invitation' ? (
                 <>
                   {checking && workspaceLoading}
                   <div hidden={checking} inert={checking}>

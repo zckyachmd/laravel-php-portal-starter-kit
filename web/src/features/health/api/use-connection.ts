@@ -20,17 +20,18 @@ export function useBrowserOnline() {
   )
 }
 
-export function useMeasuredConnection() {
+export function useConnectionSnapshot() {
   const health = useHealth(true)
   const browserOnline = useBrowserOnline()
   const realtime = usePolicyRealtimeStatus()
-  return connectivityState({
-    browserOnline,
-    api: health.isError
-      ? 'unavailable'
-      : health.isSuccess && health.fetchStatus !== 'paused'
-        ? 'available'
-        : 'checking',
-    realtime,
-  })
+  const api = health.isError
+    ? 'unavailable'
+    : health.isSuccess && health.fetchStatus !== 'paused'
+      ? 'available'
+      : 'checking'
+  return { browserOnline, api, realtime } as const
+}
+
+export function useMeasuredConnection() {
+  return connectivityState(useConnectionSnapshot())
 }

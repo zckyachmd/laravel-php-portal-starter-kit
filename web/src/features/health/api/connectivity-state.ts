@@ -15,7 +15,7 @@ export function connectivityState({
   if (!browserOnline) return 'offline'
   if (api === 'unavailable') return 'unavailable'
   if (api === 'checking') return 'checking'
-  if (realtime === 'checking') return 'checking'
+  if (realtime === 'checking' || realtime === 'connecting') return 'checking'
   if (realtime === 'connected') return 'connected'
   if (realtime === 'not-applicable') return 'online'
   return 'delayed'

@@ -10,6 +10,17 @@ export const sessionStates = Object.values(AuthState)
 export type SessionState = AuthState
 export type Session = AuthSession
 
+export const sessionKey = ['auth', 'session'] as const
+export function authBoundaryIdentity(session: Session | undefined) {
+  return session
+    ? session.state +
+        ':' +
+        (session.user?.id ?? '') +
+        ':' +
+        [...session.capabilities].sort().join(',')
+    : ''
+}
+
 export const sessionRoutes = {
   guest: '/login',
   two_factor_challenge: '/two-factor-challenge',

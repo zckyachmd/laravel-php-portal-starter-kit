@@ -1,9 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
 import { getAuthOptions, getSession } from './auth-client'
-import { isPrivateQueryKey, type Session } from './session-state'
+import {
+  authBoundaryIdentity,
+  isPrivateQueryKey,
+  sessionKey,
+  type Session,
+} from './session-state'
 
-export const sessionKey = ['auth', 'session'] as const
+export { authBoundaryIdentity, sessionKey } from './session-state'
 
 export function useAuthSession() {
   return useQuery({
@@ -16,16 +21,6 @@ export function useAuthSession() {
     refetchOnReconnect: 'always',
     gcTime: 0,
   })
-}
-
-export function authBoundaryIdentity(session: Session | undefined) {
-  return session
-    ? session.state +
-        ':' +
-        (session.user?.id ?? '') +
-        ':' +
-        [...session.capabilities].sort().join(',')
-    : ''
 }
 
 export function useAuthBoundary(session?: Session, generation = 0) {

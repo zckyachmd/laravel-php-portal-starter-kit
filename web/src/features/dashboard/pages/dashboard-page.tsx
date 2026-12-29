@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useLoaderData } from '@tanstack/react-router'
 import { ShieldCheck } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -11,6 +12,9 @@ import {
   useSessionRefresh,
   useSessionIdentity,
 } from '@/features/auth'
+import { consolePreparation } from '@/features/team-workspace/route-read-preparation'
+import { contextSwitchTracker } from '@/features/team-workspace/context-switch-feedback'
+import { notifyPortal } from '@/components/shared/notify-portal'
 import { usePortalAccess } from '@/features/access'
 import { useAccountPreferences } from '@/features/account/api/account-queries'
 import { useApplicationDescriptor } from '@/features/settings/api/application-settings-client'
@@ -73,7 +77,22 @@ export function DashboardPage() {
   const session = useSessionIdentity()
   const { t } = useAuthLanguage()
   const id = session.user?.id ?? ''
-  const access = usePortalAccess(id)
+  const prepared = consolePreparation(useLoaderData({ strict: false }), session)
+  const access = usePortalAccess(id, prepared?.access)
+  useEffect(() => {
+    if (
+      session.state === 'authenticated' &&
+      access.isSuccess &&
+      !access.isFetching &&
+      contextSwitchTracker.consume(id, 'console')
+    )
+      notifyPortal({
+        operationId: 'workspace.switch',
+        title: t('Switched to Admin Console', 'Beralih ke Konsol Admin'),
+        variant: 'success',
+        dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
+      })
+  }, [session.state, access.isSuccess, access.isFetching, id, t])
   const preferences = useAccountPreferences(id)
   const descriptor = useApplicationDescriptor()
   const refresh = useSessionRefresh()

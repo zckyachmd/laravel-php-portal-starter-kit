@@ -2,6 +2,11 @@ import { isTeamDetailPath } from '../../access-management/route-state.ts'
 import { availableAuthenticationSettingsTabs } from '../../settings/authentication-route-state.ts'
 import { useQuery } from '@tanstack/react-query'
 import {
+  matchesPreparedRead,
+  preparedReadFreshness,
+  type PreparedRead,
+} from '../../team-workspace/prepared-read.ts'
+import {
   ScrollText,
   ChartNoAxesCombined,
   SlidersHorizontal,
@@ -410,7 +415,10 @@ export function registeredNavigationLabel(
 export const authorizedNavigationKey = (accountId: string) =>
   ['account', accountId, 'navigation'] as const
 
-export function useAuthorizedNavigation(accountId: string) {
+export function useAuthorizedNavigation(
+  accountId: string,
+  prepared?: PreparedRead,
+) {
   return useQuery({
     queryKey: authorizedNavigationKey(accountId),
     queryFn: ({ signal }) =>
@@ -422,7 +430,9 @@ export function useAuthorizedNavigation(accountId: string) {
       ),
     enabled: Boolean(accountId),
     retry: false,
-    staleTime: 0,
+    retryOnMount: !prepared,
+    refetchOnMount: (query) => !matchesPreparedRead(query.state, prepared),
+    staleTime: (query) => preparedReadFreshness(query.state, prepared),
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',
   })

@@ -39,11 +39,9 @@ function sessionIdentity(s: Session | undefined) {
 /** Status describes the existing private subscription only. HTTP owns authorization. */
 export function PolicyRealtimeBridge({
   session,
-  context,
   children,
 }: {
   session: Session
-  context: string
   children: ReactNode
 }) {
   const client = useQueryClient()
@@ -56,7 +54,10 @@ export function PolicyRealtimeBridge({
     Object.values(POLICY_PERMISSION).some((permission) =>
       session.capabilities.includes(permission),
     )
-  const scopeKey = JSON.stringify([identity, context])
+  // Realtime discovery and private channel authorization identify only the
+  // admitted account/session and granted global policy topics. Workspace
+  // navigation does not create a new channel or change its authority.
+  const scopeKey = identity
   const [observed, setObserved] = useState<{
     scope: string
     state: PolicyRealtimeStatus
@@ -417,7 +418,7 @@ export function PolicyRealtimeBridge({
       window.removeEventListener('offline', offline)
       closeConnection()
     }
-  }, [active, id, identity, capabilitiesKey, context, client, scopeKey])
+  }, [active, id, identity, capabilitiesKey, client, scopeKey])
   return (
     <PolicyRealtimeStatusContext.Provider value={status}>
       {children}
