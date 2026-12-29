@@ -148,8 +148,11 @@ final class NavigationTree
                     $module = $modules[$node['module_key'] ?? ''] ?? null;
                     // Teams workspace projection requires a separate scoped resolver.
                     if (! $node['shown'] || $module === null || $module['scope'] !== 'global' || $module['availability'] !== 'available'
-                        || $module['route_key'] === null || $module['permission'] === null
-                        || ! in_array($module['permission'], $capabilities, true)) {
+                        || $module['route_key'] === null) {
+                        continue;
+                    }
+                    $required = $module['permission_any_of'] ?? ($module['permission'] === null ? [] : [$module['permission']]);
+                    if (array_intersect($required, $capabilities) === []) {
                         continue;
                     }
                     $route = $module['route_key'];

@@ -19,6 +19,11 @@ export interface ModuleRegistryItem {
   route_key: string | null;
   /** @nullable */
   permission: string | null;
+  /**
+     * Alternative existing view permissions for a shared navigation destination. Present only when permission is null and any one listed permission is sufficient for navigation. Individual APIs retain their own authorization.
+     * @minItems 2
+     */
+  permission_any_of?: string[];
   icon: string;
   protected: boolean;
   shown: boolean;

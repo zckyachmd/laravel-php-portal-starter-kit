@@ -706,15 +706,34 @@ function RegistryEditor({
                     </dt>
                     <dd className="mt-1 break-all font-medium">{module.key}</dd>
                   </div>
-                  <div className="min-w-0 max-[359px]:col-span-2">
+                  <div
+                    className={
+                      module.permission_any_of
+                        ? 'col-span-2 min-w-0'
+                        : 'min-w-0 max-[359px]:col-span-2'
+                    }
+                  >
                     <dt className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
                       <PermissionInfo />
                       <span className="min-w-0 break-words">
-                        {t('Required permission', 'Izin yang diperlukan')}
+                        {module.permission_any_of
+                          ? t(
+                              'Required permission (any one)',
+                              'Izin yang diperlukan (salah satu)',
+                            )
+                          : t('Required permission', 'Izin yang diperlukan')}
                       </span>
                     </dt>
                     <dd className="break-all font-medium max-[359px]:pl-12">
-                      {module.permission ?? '—'}
+                      {module.permission_any_of ? (
+                        <ul className="space-y-1">
+                          {module.permission_any_of.map((permission) => (
+                            <li key={permission}>{permission}</li>
+                          ))}
+                        </ul>
+                      ) : (
+                        (module.permission ?? '—')
+                      )}
                     </dd>
                   </div>
                 </dl>

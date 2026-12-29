@@ -13,6 +13,7 @@ import {
 } from '@/features/preview/pages/preview-route-state'
 
 import { validateUsersSearch } from '@/features/access-management/route-state'
+import { validateAuthenticationSettingsSearch } from '@/features/settings/authentication-route-state'
 import {
   validateHelpSearch,
   validateResetSearch,
@@ -212,18 +213,23 @@ const applicationSettingsRoute = createRoute({
 const accessRegistrationSettingsRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/settings/access-registration',
-  component: lazyRouteComponent(
-    () => import('@/features/settings/pages/access-registration-settings-page'),
-    'AccessRegistrationSettingsPage',
-  ),
+  beforeLoad: () => {
+    throw redirect({
+      to: '/settings/authentication',
+      search: { tab: 'registration' },
+      replace: true,
+    })
+  },
 })
 
 const authenticationSettingsRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/settings/authentication',
+  validateSearch: validateAuthenticationSettingsSearch,
   component: lazyRouteComponent(
-    () => import('@/features/settings/pages/authentication-settings-page'),
-    'AuthenticationSettingsPage',
+    () =>
+      import('@/features/settings/pages/unified-authentication-settings-page'),
+    'UnifiedAuthenticationSettingsPage',
   ),
 })
 

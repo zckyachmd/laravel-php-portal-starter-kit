@@ -1,4 +1,5 @@
 import { isTeamDetailPath } from '../../access-management/route-state.ts'
+import { availableAuthenticationSettingsTabs } from '../../settings/authentication-route-state.ts'
 import { useQuery } from '@tanstack/react-query'
 import type { LucideIcon } from 'lucide-react'
 import {
@@ -181,13 +182,19 @@ export function decodeAuthorizedNavigation(
 const byPosition = (a: ProjectedNavigationNode, b: ProjectedNavigationNode) =>
   a.position - b.position
 
+function routePermitted(key: RouteKey, caps: ReadonlySet<string>): boolean {
+  if (key === 'settings-authentication')
+    return availableAuthenticationSettingsTabs([...caps]).length > 0
+  return caps.has(routes[key].capability)
+}
+
 function routeItem(
   key: RouteKey,
   caps: ReadonlySet<string>,
   t: Translate,
 ): PortalNavItem | undefined {
   const route = routes[key]
-  return caps.has(route.capability)
+  return routePermitted(key, caps)
     ? { id: route.path, label: t(route.en, route.id), icon: route.icon }
     : undefined
 }
@@ -202,6 +209,9 @@ export function projectAuthorizedNavigation(
   t: Translate,
 ): PortalNavGroup[] {
   const caps = new Set(capabilities)
+  const canonicalAuthenticationPresent = input.navigation.some(
+    (node) => node.route_key === 'settings-authentication',
+  )
   const childNodes = new Map<string | null, ProjectedNavigationNode[]>()
   for (const node of input.navigation) {
     const list = childNodes.get(node.parent_id) ?? []
@@ -214,8 +224,14 @@ export function projectAuthorizedNavigation(
     const name = t(node.label_en, node.label_id)
     if (node.kind === 'link') {
       if (!node.route_key || !knownRoute(node.route_key)) return undefined
+      if (!routePermitted(node.route_key, caps)) return undefined
+      // A pre-migration server may still project the protected legacy child.
+      // It maps to the same page for an access-only account, never two links.
+      if (node.route_key === 'settings-access-registration') {
+        if (canonicalAuthenticationPresent) return undefined
+        return routeItem('settings-authentication', caps, t)
+      }
       const route = routes[node.route_key]
-      if (!caps.has(route.capability)) return undefined
       return {
         id: route.path,
         label: name,
@@ -283,11 +299,7 @@ export function protectedNavigationFallback(
       items: [dashboard],
     })
   const settings = (
-    [
-      'settings-application',
-      'settings-authentication',
-      'settings-access-registration',
-    ] as const
+    ['settings-application', 'settings-authentication'] as const
   )
     .map((key) => routeItem(key, caps, t))
     .filter(defined)
@@ -335,8 +347,10 @@ export function canNavigateRegisteredPath(
   path: string,
   capabilities: readonly string[],
 ): boolean {
-  const route = Object.values(routes).find((route) => route.path === path)
-  return Boolean(route && capabilities.includes(route.capability))
+  const key = (Object.keys(routes) as RouteKey[]).find(
+    (key) => routes[key].path === path,
+  )
+  return key !== undefined && routePermitted(key, new Set(capabilities))
 }
 
 export function registeredNavigationLabel(
@@ -345,6 +359,8 @@ export function registeredNavigationLabel(
 ): string | undefined {
   if (isTeamDetailPath(path))
     return t('Teams / Team details', 'Tim / Detail tim')
+  if (path === '/settings/access-registration')
+    path = '/settings/authentication'
   const entry = Object.entries(routes).find(([, route]) => route.path === path)
   if (!entry) return undefined
   const [key, route] = entry

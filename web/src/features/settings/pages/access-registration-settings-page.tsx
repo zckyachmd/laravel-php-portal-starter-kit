@@ -49,7 +49,7 @@ import {
   useSessionIdentity,
   useSessionRefresh,
 } from '@/features/auth'
-import { blocksAccountDraftNavigation } from '@/features/account/components/account-draft-navigation'
+import { blocksAuthenticationDraftNavigation } from '../authentication-route-state'
 import { SettingsError } from '../components/settings-error'
 import { ApiHttpError } from '@/services/api/client'
 import type { AccessRegistrationSettings } from '@/services/api/generated/accessRegistrationSettings'
@@ -61,7 +61,13 @@ import {
   accessFlagKeys,
 } from '../api/access-registration-settings-client'
 
-export function AccessRegistrationSettingsPage() {
+type Section = 'registration' | 'recovery'
+
+export function AccessRegistrationPolicyPanel({
+  section,
+}: {
+  section: Section
+}) {
   const { t } = useAuthLanguage()
   const session = useSessionIdentity()
   const canView = session.capabilities.includes('settings.access.view')
@@ -86,17 +92,6 @@ export function AccessRegistrationSettingsPage() {
     return <SettingsError code={500} retry={() => void query.refetch()} />
   return (
     <div className="min-w-0 space-y-5">
-      <header className="space-y-2 border-b pb-4">
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-          {t('Access & registration', 'Akses & pendaftaran')}
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          {t(
-            'Manage account entry and password recovery options.',
-            'Kelola opsi masuk akun dan pemulihan kata sandi.',
-          )}
-        </p>
-      </header>
       {query.isError ? (
         <Card>
           <CardContent className="space-y-4">
@@ -120,6 +115,7 @@ export function AccessRegistrationSettingsPage() {
         </Card>
       ) : (
         <PolicyEditor
+          section={section}
           current={query.data}
           canManage={canManage}
           id={id}
@@ -133,11 +129,13 @@ export function AccessRegistrationSettingsPage() {
 }
 
 function PolicyEditor({
+  section,
   current,
   canManage,
   id,
   reload,
 }: {
+  section: Section
   current: AccessRegistrationSettings
   canManage: boolean
   id: string
@@ -170,6 +168,11 @@ function PolicyEditor({
   const conflict = stale || accessPolicyConflict(draft, current)
   const dirty = draft !== null
   const viewValue = draft ?? current
+  const visibleFlags = accessFlagKeys.filter((flag) =>
+    section === 'registration'
+      ? flag === 'registration_enabled'
+      : flag !== 'registration_enabled',
+  )
   const flags = {
     registration_enabled: {
       label: t('Public registration page', 'Halaman pendaftaran publik'),
@@ -195,7 +198,7 @@ function PolicyEditor({
   }
   const blocker = useBlocker({
     shouldBlockFn: ({ current: from, next }) =>
-      blocksAccountDraftNavigation(dirty, from.fullPath, next.fullPath),
+      blocksAuthenticationDraftNavigation(dirty, from, next),
     enableBeforeUnload: () => dirty,
     withResolver: true,
   })
@@ -262,13 +265,20 @@ function PolicyEditor({
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1 min-w-0">
               <CardTitle>
-                {t('Account entry options', 'Opsi masuk akun')}
+                {section === 'registration'
+                  ? t('Account registration', 'Pendaftaran akun')
+                  : t('Password recovery', 'Pemulihan kata sandi')}
               </CardTitle>
               <CardDescription>
-                {t(
-                  'Control registration and password recovery independently.',
-                  'Atur pendaftaran dan pemulihan kata sandi secara terpisah.',
-                )}
+                {section === 'registration'
+                  ? t(
+                      'Control how users create accounts.',
+                      'Atur cara pengguna membuat akun.',
+                    )
+                  : t(
+                      'Control self-service recovery and reset email independently.',
+                      'Atur pemulihan mandiri dan email reset secara terpisah.',
+                    )}
               </CardDescription>
             </div>
             <Badge variant="secondary">
@@ -277,7 +287,7 @@ function PolicyEditor({
           </div>
         </CardHeader>
         <CardContent className="space-y-4 py-4">
-          {accessFlagKeys.map((flag) => (
+          {visibleFlags.map((flag) => (
             <div
               key={flag}
               className="flex items-start justify-between gap-4 border-b pb-4 last:border-b-0 last:pb-0"
@@ -305,7 +315,7 @@ function PolicyEditor({
               />
             </div>
           ))}
-          {!viewValue.reset_email_enabled && (
+          {section === 'recovery' && !viewValue.reset_email_enabled && (
             <Alert>
               <ShieldAlert aria-hidden="true" />
               <AlertTitle>
@@ -319,17 +329,19 @@ function PolicyEditor({
               </AlertDescription>
             </Alert>
           )}
-          <div className="rounded-lg border p-3 bg-muted/30">
-            <p className="font-medium">
-              {t('User invitations', 'Undangan pengguna')}
-            </p>
-            <p className="text-sm text-muted-foreground">
-              {t(
-                'Invitation management and default access assignment are not available yet. No access is granted by these account entry settings.',
-                'Pengelolaan undangan dan penetapan akses default belum tersedia. Tidak ada pemberian akses melalui pengaturan masuk akun ini.',
-              )}
-            </p>
-          </div>
+          {section === 'registration' && (
+            <div className="rounded-lg border p-3 bg-muted/30">
+              <p className="font-medium">
+                {t('User invitations', 'Undangan pengguna')}
+              </p>
+              <p className="text-sm text-muted-foreground">
+                {t(
+                  'Invitation management and default access assignment are not available yet. No access is granted by these account entry settings.',
+                  'Pengelolaan undangan dan penetapan akses default belum tersedia. Tidak ada pemberian akses melalui pengaturan masuk akun ini.',
+                )}
+              </p>
+            </div>
+          )}
           <Alert className="bg-accent/35 border-accent p-3">
             <ShieldCheck aria-hidden="true" />
             <AlertTitle>
@@ -356,18 +368,21 @@ function PolicyEditor({
               <AlertTitle>
                 {t('Policy changed', 'Kebijakan berubah')}
               </AlertTitle>
-              <AlertDescription>
-                {t(
-                  'Your draft was not saved. Reload the current policy before editing again.',
-                  'Draf Anda tidak tersimpan. Muat ulang kebijakan saat ini sebelum mengedit kembali.',
-                )}
+              <AlertDescription className="min-w-0 space-y-3 text-pretty">
+                <span className="block">
+                  {t(
+                    'Your draft was not saved. Reload the current policy before editing again.',
+                    'Draf Anda tidak tersimpan. Muat ulang kebijakan saat ini sebelum mengedit kembali.',
+                  )}
+                </span>
+                <Button
+                  variant="outline"
+                  className="h-auto min-h-11 max-w-full whitespace-normal"
+                  onClick={() => void reload().then(discard)}
+                >
+                  {t('Reload current policy', 'Muat ulang kebijakan')}
+                </Button>
               </AlertDescription>
-              <Button
-                variant="outline"
-                onClick={() => void reload().then(discard)}
-              >
-                {t('Reload current policy', 'Muat ulang kebijakan')}
-              </Button>
             </Alert>
           )}
           {!confirm && !conflict && <AuthError error={action.error} />}
@@ -532,7 +547,11 @@ function PolicyEditor({
             </AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
-              onClick={() => blocker.status === 'blocked' && blocker.proceed()}
+              onClick={() => {
+                if (blocker.status !== 'blocked') return
+                discard()
+                blocker.proceed()
+              }}
             >
               {t('Discard changes', 'Buang perubahan')}
             </AlertDialogAction>

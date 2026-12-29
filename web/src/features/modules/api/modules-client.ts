@@ -5,6 +5,7 @@ import {
 } from '@/services/api/client'
 import { sessionMutation } from '@/services/api/session-mutation'
 import { orderedTree, type NavNode } from '../navigation-tree'
+import { validModulePermissions } from '../module-permissions'
 import type { ModuleRegistryItem } from '@/services/api/generated/moduleRegistryItem'
 import type { ModulesRegistry } from '@/services/api/generated/modulesRegistry'
 import type { NavigationUpdateInput } from '@/services/api/generated/navigationUpdateInput'
@@ -43,7 +44,7 @@ export function decodeRegistry(value: unknown): ModuleRegistry {
       !['global', 'team_shared', 'own'].includes(String(m.scope)) ||
       !['available', 'unavailable'].includes(String(m.availability)) ||
       !nullable(m.route_key) ||
-      !nullable(m.permission) ||
+      !validModulePermissions(m.permission, m.permission_any_of) ||
       !str(m.icon) ||
       !bool(m.protected) ||
       !bool(m.shown)

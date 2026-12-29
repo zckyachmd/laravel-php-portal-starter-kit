@@ -49,7 +49,7 @@ import {
   useSessionIdentity,
   useSessionRefresh,
 } from '@/features/auth'
-import { blocksAccountDraftNavigation } from '@/features/account/components/account-draft-navigation'
+import { blocksAuthenticationDraftNavigation } from '../authentication-route-state'
 import { SettingsError } from '../components/settings-error'
 import { ApiHttpError } from '@/services/api/client'
 import type { AuthenticationSettings } from '@/services/api/generated/authenticationSettings'
@@ -62,7 +62,7 @@ import {
 } from '../api/authentication-settings-client'
 import { MfaRuleEditor } from '../components/mfa-rule-editor'
 
-export function AuthenticationSettingsPage() {
+export function AuthenticationPolicyPanel() {
   const { t } = useAuthLanguage()
   const session = useSessionIdentity()
   const canView = session.capabilities.includes('settings.authentication.view')
@@ -87,17 +87,6 @@ export function AuthenticationSettingsPage() {
     return <SettingsError code={500} retry={() => void query.refetch()} />
   return (
     <div className="min-w-0 space-y-5">
-      <header className="space-y-2 border-b pb-4">
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-          {t('Authentication', 'Autentikasi')}
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          {t(
-            'Manage application-wide sign-in and multi-factor enrollment policy.',
-            'Kelola kebijakan masuk dan pendaftaran autentikasi multifaktor aplikasi.',
-          )}
-        </p>
-      </header>
       {query.isError ? (
         <Card>
           <CardContent className="space-y-4">
@@ -176,7 +165,7 @@ function PolicyEditor({
   const viewValue = draft ?? current
   const blocker = useBlocker({
     shouldBlockFn: ({ current: from, next }) =>
-      blocksAccountDraftNavigation(dirty, from.fullPath, next.fullPath),
+      blocksAuthenticationDraftNavigation(dirty, from, next),
     enableBeforeUnload: () => dirty,
     withResolver: true,
   })
@@ -374,18 +363,21 @@ function PolicyEditor({
               <AlertTitle>
                 {t('Policy changed', 'Kebijakan berubah')}
               </AlertTitle>
-              <AlertDescription>
-                {t(
-                  'Your draft was not saved. Reload the current policy before editing again.',
-                  'Draf Anda tidak tersimpan. Muat ulang kebijakan saat ini sebelum mengedit kembali.',
-                )}
+              <AlertDescription className="min-w-0 space-y-3 text-pretty">
+                <span className="block">
+                  {t(
+                    'Your draft was not saved. Reload the current policy before editing again.',
+                    'Draf Anda tidak tersimpan. Muat ulang kebijakan saat ini sebelum mengedit kembali.',
+                  )}
+                </span>
+                <Button
+                  variant="outline"
+                  className="h-auto min-h-11 max-w-full whitespace-normal"
+                  onClick={() => void reload().then(discard)}
+                >
+                  {t('Reload current policy', 'Muat ulang kebijakan')}
+                </Button>
               </AlertDescription>
-              <Button
-                variant="outline"
-                onClick={() => void reload().then(discard)}
-              >
-                {t('Reload current policy', 'Muat ulang kebijakan')}
-              </Button>
             </Alert>
           )}
           {!confirm && !conflict && <AuthError error={action.error} />}
@@ -567,7 +559,11 @@ function PolicyEditor({
             </AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
-              onClick={() => blocker.status === 'blocked' && blocker.proceed()}
+              onClick={() => {
+                if (blocker.status !== 'blocked') return
+                discard()
+                blocker.proceed()
+              }}
             >
               {t('Discard changes', 'Buang perubahan')}
             </AlertDialogAction>

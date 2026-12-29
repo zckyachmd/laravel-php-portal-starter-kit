@@ -3683,6 +3683,13 @@ components:
           type: [string, "null"]
         permission:
           type: [string, "null"]
+        permission_any_of:
+          description: Alternative existing view permissions for a shared navigation destination. Present only when permission is null and any one listed permission is sufficient for navigation. Individual APIs retain their own authorization.
+          type: array
+          minItems: 2
+          uniqueItems: true
+          items:
+            type: string
         icon:
           type: string
         protected:
