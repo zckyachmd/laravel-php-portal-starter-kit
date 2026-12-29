@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { AccountProfileCover } from './accountProfileCover';
+import type { UsernameProfilePolicy } from './usernameProfilePolicy';
 
 export interface AccountProfile {
   id: string;
@@ -28,4 +29,5 @@ export interface AccountProfile {
      */
   profile_updated_at: string | null;
   cover: AccountProfileCover;
+  username_policy: UsernameProfilePolicy;
 }

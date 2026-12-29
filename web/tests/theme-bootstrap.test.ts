@@ -65,6 +65,9 @@ test('verified account presentation hints are used only on known protected paths
     '/account/security/totp',
     '/account/security/passkeys/add',
     '/settings/application',
+    '/settings/operations',
+    '/logs',
+    '/analytics',
     '/settings/authentication',
     '/settings/access-registration',
   ]

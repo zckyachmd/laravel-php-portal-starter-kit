@@ -1,3 +1,7 @@
+import {
+  validPolicyPassword,
+  passwordPolicyHint,
+} from '@/features/auth/api/password-policy'
 import { useState } from 'react'
 import { notifyPortal } from '@/components/shared/notify-portal'
 import { Button } from '@/components/ui/button'
@@ -16,13 +20,15 @@ import {
   useAuthLanguage,
   useSessionRefresh,
   WorkingButton,
-  validNewPassword,
+  useAuthOptions,
 } from '@/features/auth'
 import { ApiHttpError } from '@/services/api/client'
 import { changePassword } from '../api/account-client'
 
 export function PasswordSettings() {
   const { t } = useAuthLanguage()
+  const options = useAuthOptions()
+  const policy = options.isError ? undefined : options.data?.password_policy
   const action = useAuthAction()
   const refresh = useSessionRefresh()
   const [open, setOpen] = useState(false)
@@ -148,10 +154,7 @@ export function PasswordSettings() {
               label={t('New password', 'Kata sandi baru')}
               disabled={action.busy}
               autoComplete="new-password"
-              description={t(
-                'At least 12 characters, up to 72 UTF-8 bytes.',
-                'Minimal 12 karakter, maksimal 72 byte UTF-8.',
-              )}
+              description={passwordPolicyHint(policy, t)}
             />
             <PasswordField
               id="change-confirm"
@@ -185,7 +188,7 @@ export function PasswordSettings() {
                   !current ||
                   invalidCurrent ||
                   invalidNew ||
-                  !validNewPassword(password) ||
+                  !validPolicyPassword(password, policy) ||
                   password !== confirm
                 }
               >

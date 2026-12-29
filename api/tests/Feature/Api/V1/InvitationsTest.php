@@ -513,7 +513,7 @@ it('provisions a new account from an exact unbound invitation with registration 
     $role = invitationRole('Onboarding role', [PortalSession::ENTRY_PERMISSION]);
     $email = 'new-invite@example.test';
     $base = '/api/v1/users/invitations';
-    DB::table('portal_authentication_settings')->where('id', 1)->update(['registration_enabled' => false]);
+    setRuntimeAuthFixture(['registration_enabled' => false]);
     $this->actingAs($limited, 'web')->withSession(invitationSession($limited))->getJson($base)->assertJsonPath('can_issue_new_account', false);
     $this->getJson($base.'/roles?recipient_kind=new_account&recipient_email='.rawurlencode($email))->assertForbidden();
     $this->postJson($base, newInvitationBody($email, $role))->assertForbidden();
@@ -586,10 +586,10 @@ it('invalidates unbound invitations on revoked permission, changed role, expiry,
     $this->postJson('/api/v1/invitations/prepare', ['code' => $offers['permission']['manual_code']])->assertNoContent();
     $this->postJson('/api/v1/invitations/register', invitedSignup('permission@example.test'))->assertNotFound();
     $issuer->givePermissionTo('users.invitations.provision');
-    DB::table('portal_authentication_settings')->where('id', 1)->update(['invitation_enabled' => false, 'invitation_epoch' => 2]);
+    setRuntimeAuthFixture(['invitation_enabled' => false, 'invitation_epoch' => 2]);
     $this->postJson('/api/v1/invitations/prepare', ['code' => $offers['disabled']['manual_code']])->assertNoContent();
     $this->postJson('/api/v1/invitations/register', invitedSignup('disabled@example.test'))->assertNotFound();
-    DB::table('portal_authentication_settings')->where('id', 1)->update(['invitation_enabled' => true, 'invitation_epoch' => 3]);
+    setRuntimeAuthFixture(['invitation_enabled' => true, 'invitation_epoch' => 3]);
     $this->postJson('/api/v1/invitations/prepare', ['code' => $offers['disabled']['manual_code']])->assertNoContent();
     $this->postJson('/api/v1/invitations/register', invitedSignup('disabled@example.test'))->assertNotFound();
     expect(User::whereIn('email', ['revoked@example.test', 'changed@example.test', 'expired@example.test', 'disabled@example.test', 'permission@example.test'])->count())->toBe(0);

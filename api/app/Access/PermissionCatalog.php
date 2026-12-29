@@ -46,6 +46,8 @@ final class PermissionCatalog
             'settings.authentication.view' => ['View authentication settings', 'Lihat pengaturan autentikasi', 'settings', []],
             'settings.authentication.manage' => ['Manage authentication settings', 'Kelola pengaturan autentikasi', 'settings', ['settings.authentication.view']],
             'settings.access.view' => ['View access settings', 'Lihat pengaturan akses', 'settings', []],
+            'settings.operations.view' => ['View operations settings', 'Lihat pengaturan operasi', 'settings', []],
+            'settings.operations.manage' => ['Manage operations settings', 'Kelola pengaturan operasi', 'settings', ['settings.operations.view']],
             'settings.access.manage' => ['Manage access settings', 'Kelola pengaturan akses', 'settings', ['settings.access.view']],
         ];
         $result = [];

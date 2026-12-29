@@ -18,6 +18,7 @@ return [
     */
 
     'url_prefix' => env('PORTAL_URL_PREFIX', ''),
+    'installation_bootstrap_version' => env('PORTAL_INSTALLATION_BOOTSTRAP_VERSION'),
 
     /*
     |--------------------------------------------------------------------------
@@ -62,7 +63,8 @@ return [
     |
     */
 
-    'passkeys_enabled' => env('PORTAL_PASSKEYS_ENABLED', false) === true,
+    'passkeys_enabled' => env('PORTAL_PASSKEYS_ENABLED', false) === true, // Legacy cutover input only.
+    'passkeys_capable' => env('PORTAL_PASSKEYS_CAPABLE', false) === true,
 
     /*
     |--------------------------------------------------------------------------

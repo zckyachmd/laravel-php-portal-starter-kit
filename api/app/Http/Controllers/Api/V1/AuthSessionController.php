@@ -4,9 +4,12 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Access\InvitationService;
 use App\Auth\AccessSettings;
-use App\Auth\PasskeyAvailability;
 use App\Auth\PasswordLifecycle;
 use App\Auth\PortalSession;
+use App\Services\Settings\PasskeyPolicy;
+use App\Services\Settings\PasswordPolicy;
+use App\Services\Settings\RuntimeSettings;
+use App\Settings\AuthenticationSettings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -23,7 +26,9 @@ final class AuthSessionController
             'reset_email_enabled' => $policy['reset_email_enabled'],
             'invitation_enabled' => $policy['invitation_enabled'],
             'invitation_available' => app(InvitationService::class)->available(),
-            'passkeys_enabled' => app(PasskeyAvailability::class)->enabled(),
+            'password_policy' => app(PasswordPolicy::class)->presentation(),
+            'allow_username_sign_in' => app(RuntimeSettings::class)->read(AuthenticationSettings::class)->allow_username_sign_in,
+            'passkeys_enabled' => app(PasskeyPolicy::class)->available(),
         ]);
     }
 

@@ -60,17 +60,14 @@ final class MfaPolicyRules
         // Read the global rule and target rows in one database snapshot. A
         // concurrent policy replacement cannot combine a former global value
         // with a different revision of target rules.
-        $rows = DB::table('portal_authentication_settings as policy')->useWritePdo()
-            ->leftJoin('portal_mfa_rules as rule', fn ($join) => $join->where('policy.id', 1))
-            ->where('policy.id', 1)->orderBy('rule.target_key')->limit(101)
-            ->get(['policy.force_mfa', 'rule.id', 'rule.kind', 'rule.target_key', 'rule.app_role_id', 'rule.team_id', 'rule.team_role_id']);
+        $rows = DB::table('settings as policy')->useWritePdo()
+            ->leftJoin('portal_mfa_rules as rule', fn ($join) => $join->where('policy.group', 'authentication'))
+            ->where('policy.group', 'authentication')->where('policy.name', 'force_mfa')->orderBy('rule.target_key')->limit(101)
+            ->get(['policy.payload', 'rule.id', 'rule.kind', 'rule.target_key', 'rule.app_role_id', 'rule.team_id', 'rule.team_role_id']);
         $first = $rows->first();
         abort_unless($first !== null && $rows->count() <= 100, 503, 'MFA policy is unavailable.');
-        $global = match ($first->force_mfa) {
-            true, 1, '1', 't', 'true' => true,
-            false, 0, '0', 'f', 'false' => false,
-            default => abort(503, 'MFA policy is unavailable.'),
-        };
+        $global = json_decode((string) $first->payload, true);
+        abort_unless(is_bool($global), 503, 'MFA policy is unavailable.');
         $rules = $this->decodeRows($rows->filter(fn (\stdClass $row): bool => $row->id !== null)->values());
         if ($global) {
             return true;

@@ -11,7 +11,7 @@ test('localized titles use the committed page and application display name', () 
   )
   assert.equal(
     pageTitle('/settings/authentication', { tab: 'mfa' }, 'en', 'Example'),
-    'Authentication / MFA · Example',
+    'Authentication / Security · Example',
   )
 })
 test('titles do not expose account, team, token, or unknown path details', () => {

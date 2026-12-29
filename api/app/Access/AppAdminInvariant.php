@@ -4,6 +4,7 @@ namespace App\Access;
 
 use App\Auth\PortalSession;
 use App\Models\User;
+use App\Services\Settings\PasskeyPolicy;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -34,7 +35,7 @@ final class AppAdminInvariant
             ->whereNull('deactivated_at')->whereNotNull('email_verified_at')
             ->where(function (Builder $query): void {
                 $query->where(fn (Builder $q) => $q->whereNotNull('users.password')->where('users.password', '<>', ''));
-                if (config('portal.passkeys_enabled') === true) {
+                if (app(PasskeyPolicy::class)->available()) {
                     $query->orWhereExists(fn (Builder $q) => $q->selectRaw('1')->from('passkeys')->whereColumn('passkeys.user_id', 'users.id'));
                 }
             });

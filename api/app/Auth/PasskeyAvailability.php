@@ -2,6 +2,8 @@
 
 namespace App\Auth;
 
+use App\Services\Settings\RuntimeSettings;
+use App\Settings\AuthenticationSettings;
 use Laravel\Passkeys\Passkeys;
 use LogicException;
 
@@ -16,7 +18,16 @@ final class PasskeyAvailability
 
     public function trustedOrigin(): ?string
     {
-        if (config('portal.passkeys_enabled') !== true || ! class_exists(Passkeys::class)
+        if (! app(RuntimeSettings::class)->read(AuthenticationSettings::class)->passkeys_enabled) {
+            return null;
+        }
+
+        return $this->trustedDeploymentOrigin();
+    }
+
+    public function trustedDeploymentOrigin(): ?string
+    {
+        if (config('portal.passkeys_capable') !== true || ! class_exists(Passkeys::class)
             || config('passkeys.guard') !== 'web'
             || ! is_string(config('passkeys.user_handle_secret')) || blank(config('passkeys.user_handle_secret'))
             || ! is_string(config('app.key')) || blank(config('app.key'))

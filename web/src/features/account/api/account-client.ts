@@ -1,3 +1,4 @@
+import { decodeUsernamePolicy } from './username-policy.ts'
 import { ApiResponseError, getJson } from '../../../services/api/client.ts'
 import { sessionMutation } from '../../../services/api/session-mutation.ts'
 import type { AccountProfile } from '@/services/api/generated/accountProfile'
@@ -69,6 +70,7 @@ export function decodeProfile(value: unknown): AccountProfile {
     pending_email_expires_at: value.pending_email_expires_at,
     profile_updated_at: value.profile_updated_at,
     cover: decodeProfileCover(value.cover),
+    username_policy: decodeUsernamePolicy(value.username_policy),
   }
 }
 export function validTimezone(value: string) {

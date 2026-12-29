@@ -291,6 +291,24 @@ const authenticationSettingsRoute = createRoute({
   ),
 })
 
+const operationsSettingsRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/settings/operations',
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { tab?: 'analytics' | 'logs' | 'exports' } => ({
+    tab:
+      search.tab === 'analytics' ||
+      search.tab === 'logs' ||
+      search.tab === 'exports'
+        ? search.tab
+        : undefined,
+  }),
+  component: lazyRouteComponent(
+    () => import('@/features/settings/pages/operations-settings-page'),
+    'OperationsSettingsPage',
+  ),
+})
 const dashboardRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/dashboard',
@@ -402,6 +420,7 @@ const authTree = authFlowRoute.addChildren([
   teamDetailRoute,
   usersRoute,
   applicationSettingsRoute,
+  operationsSettingsRoute,
   authenticationSettingsRoute,
   accessRegistrationSettingsRoute,
   accountProfileRoute,

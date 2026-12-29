@@ -5,6 +5,8 @@ namespace App\Auth;
 use App\Models\User;
 use App\Notifications\AccountEmailChanged;
 use App\Notifications\VerifyPendingEmailChange;
+use App\Services\Settings\RuntimeSettings;
+use App\Services\Settings\UsernamePolicy;
 use Illuminate\Auth\Passwords\PasswordBroker;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
@@ -23,6 +25,11 @@ final class PendingEmailChange
     {
         DB::transaction(function () use ($request, $user, $name, $username, $email, $cover): void {
             $locked = $this->lockUser($request, $user);
+            app(RuntimeSettings::class)->revision('authentication', true);
+            app(RuntimeSettings::class)->revision('application', true);
+            if ($username !== $locked->username) {
+                app(UsernamePolicy::class)->validate($username);
+            }
             if ($cover !== null && $this->covers->apply($locked, $cover)) {
                 $locked->forceFill(['profile_updated_at' => now()])->save();
             }

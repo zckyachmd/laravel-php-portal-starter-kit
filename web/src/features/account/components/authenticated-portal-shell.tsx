@@ -142,6 +142,7 @@ export function AuthenticatedPortalShell({
     switch (to) {
       case '/dashboard':
       case '/settings/application':
+      case '/settings/operations':
       case '/settings/authentication':
       case '/settings/access-registration':
       case '/modules':

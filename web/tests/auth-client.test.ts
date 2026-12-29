@@ -134,6 +134,15 @@ test('registration options are no-store and strict booleans, never inferred', as
         invitation_enabled: true,
         invitation_available: true,
         passkeys_enabled: false,
+        allow_username_sign_in: true,
+        password_policy: {
+          password_min_length: 12,
+          password_max_bytes: 72,
+          password_require_uppercase: false,
+          password_require_lowercase: false,
+          password_require_digit: false,
+          password_require_symbol: false,
+        },
       })
     },
   )
@@ -144,6 +153,15 @@ test('registration options are no-store and strict booleans, never inferred', as
     invitation_enabled: true,
     invitation_available: true,
     passkeys_enabled: false,
+    allow_username_sign_in: true,
+    password_policy: {
+      password_min_length: 12,
+      password_max_bytes: 72,
+      password_require_uppercase: false,
+      password_require_lowercase: false,
+      password_require_digit: false,
+      password_require_symbol: false,
+    },
   })
 })
 test('registration and password recovery use exact CSRF-protected operation and responses', async (t) => {

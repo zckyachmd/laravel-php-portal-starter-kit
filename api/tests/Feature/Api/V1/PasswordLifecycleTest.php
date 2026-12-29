@@ -19,7 +19,7 @@ it('preserves existing accounts and only applies explicit password-lifecycle pol
     $user->forceFill(['password_changed_at' => now()->subDays(100)])->save();
     config(['auth.password_lifecycle.expiry_days' => 30]);
     expect($lifecycle->reason($user))->toBeNull();
-    DB::table('portal_authentication_settings')->where('id', 1)->update(['password_expiry_days' => 30]);
+    setRuntimeAuthFixture(['password_expiry_days' => 30]);
     config(['auth.password_lifecycle.expiry_days' => null]);
     expect($lifecycle->reason($user->fresh()))->toBe('expired');
     $user->forceFill(['password_changed_at' => now()->subDays(29)])->save();
@@ -62,7 +62,7 @@ it('gates temporary password accounts before mandatory enrollment and releases o
 
 it('forces only an expired local credential and returns to permitted access when MFA policy is off', function (): void {
     setForceMfaFixture(false);
-    DB::table('portal_authentication_settings')->where('id', 1)->update(['password_expiry_days' => 30]);
+    setRuntimeAuthFixture(['password_expiry_days' => 30]);
     $user = User::factory()->create(['password' => Hash::make('expired-password-test')]);
     $user->givePermissionTo(Permission::findOrCreate('admin.console.enter', 'web'));
     $user->forceFill(['password_changed_at' => now()->subDays(31)])->save();

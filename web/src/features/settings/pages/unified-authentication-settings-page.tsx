@@ -18,11 +18,14 @@ export function UnifiedAuthenticationSettingsPage() {
   const navigate = useNavigate()
   const { tab: requested } = useSearch({ strict: false })
   const allowed = availableAuthenticationSettingsTabs(session.capabilities)
-  const tab = resolveAuthenticationSettingsTab(requested, session.capabilities)
+  const tab = resolveAuthenticationSettingsTab(
+    validateAuthenticationSettingsSearch({ tab: requested }).tab,
+    session.capabilities,
+  )
   const names = {
     mfa: {
-      wide: t('MFA & security', 'MFA & keamanan'),
-      compact: t('MFA', 'MFA'),
+      wide: t('Security', 'Keamanan'),
+      compact: t('Security', 'Keamanan'),
     },
     registration: {
       wide: t('Registration & access', 'Pendaftaran & akses'),

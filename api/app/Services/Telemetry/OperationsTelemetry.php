@@ -3,6 +3,8 @@
 namespace App\Services\Telemetry;
 
 use App\Models\User;
+use App\Services\Settings\RuntimeSettings;
+use App\Settings\OperationsSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -61,7 +63,11 @@ final class OperationsTelemetry
 
     public function enabled(): bool
     {
-        return config('operations.analytics_enabled') === true;
+        try {
+            return app(RuntimeSettings::class)->read(OperationsSettings::class)->analytics_enabled;
+        } catch (Throwable) {
+            return false;
+        }
     }
 
     public function collect(string $template, string $scope, User $actor, int $status, int $elapsedMs): void
@@ -70,27 +76,35 @@ final class OperationsTelemetry
             return;
         }
         try {
-            [$module, $operation] = self::ROUTES[$template];
-            $result = $status >= 500 ? 'server_error' : ($status >= 400 ? 'client_error' : ($status >= 200 && $status < 300 ? 'success' : 'other'));
-            $bucket = 60000;
-            foreach ([10, 25, 50, 100, 200, 400, 800, 1500, 3000, 6000, 10000, 30000, 60000] as $limit) {
-                if ($elapsedMs <= $limit) {
-                    $bucket = $limit;
-                    break;
+            DB::transaction(function () use ($template, $scope, $actor, $status, $elapsedMs): void {
+                // Shared readers are concurrent on PostgreSQL; an operator's
+                // exclusive policy update cannot race with a subsequent write.
+                DB::table('portal_settings_revisions')->useWritePdo()->where('domain', 'operations')->sharedLock()->firstOrFail();
+                if (! $this->enabled()) {
+                    return;
                 }
-            }
-            $now = CarbonImmutable::now('UTC');
-            $hour = $now->startOfHour();
-            DB::table('portal_analytics_buckets')->upsert([
-                'bucket_start' => $hour, 'scope_key' => $scope, 'module' => $module, 'operation' => $operation,
-                'duration_ms' => $bucket, 'result' => $result, 'requests' => 1, 'updated_at' => $now,
-            ], ['bucket_start', 'scope_key', 'module', 'operation', 'duration_ms', 'result'], ['requests' => DB::raw('portal_analytics_buckets.requests + 1'), 'updated_at']);
-            if ($result === 'success') {
-                // A scope-specific HMAC is not retained beyond the short cohort window.
-                // No cross-team identity joins; only minimum-size aggregate counts are returned.
-                $key = hash_hmac('sha256', 'operations-adoption|'.$scope.'|'.$actor->getKey(), (string) config('app.key'));
-                DB::table('portal_analytics_adoption')->insertOrIgnore(['bucket_start' => $hour, 'scope_key' => $scope, 'module' => $module, 'cohort_key' => $key]);
-            }
+                [$module, $operation] = self::ROUTES[$template];
+                $result = $status >= 500 ? 'server_error' : ($status >= 400 ? 'client_error' : ($status >= 200 && $status < 300 ? 'success' : 'other'));
+                $bucket = 60000;
+                foreach ([10, 25, 50, 100, 200, 400, 800, 1500, 3000, 6000, 10000, 30000, 60000] as $limit) {
+                    if ($elapsedMs <= $limit) {
+                        $bucket = $limit;
+                        break;
+                    }
+                }
+                $now = CarbonImmutable::now('UTC');
+                $hour = $now->startOfHour();
+                DB::table('portal_analytics_buckets')->upsert([
+                    'bucket_start' => $hour, 'scope_key' => $scope, 'module' => $module, 'operation' => $operation,
+                    'duration_ms' => $bucket, 'result' => $result, 'requests' => 1, 'updated_at' => $now,
+                ], ['bucket_start', 'scope_key', 'module', 'operation', 'duration_ms', 'result'], ['requests' => DB::raw('portal_analytics_buckets.requests + 1'), 'updated_at']);
+                if ($result === 'success') {
+                    // A scope-specific HMAC is not retained beyond the short cohort window.
+                    // No cross-team identity joins; only minimum-size aggregate counts are returned.
+                    $key = hash_hmac('sha256', 'operations-adoption|'.$scope.'|'.$actor->getKey(), (string) config('app.key'));
+                    DB::table('portal_analytics_adoption')->insertOrIgnore(['bucket_start' => $hour, 'scope_key' => $scope, 'module' => $module, 'cohort_key' => $key]);
+                }
+            });
         } catch (Throwable) {
             // Observability is deliberately non-blocking to domain request outcomes.
             // No raw exception, request, or identity is recorded or sent externally.
@@ -99,9 +113,10 @@ final class OperationsTelemetry
 
     public function pruneExpired(): void
     {
+        $days = app(RuntimeSettings::class)->read(OperationsSettings::class)->analytics_retention_days;
         $now = CarbonImmutable::now('UTC');
-        DB::table('portal_analytics_adoption')->where('bucket_start', '<', $now->subDays(self::ADOPTION_DAYS)->startOfHour())->delete();
-        DB::table('portal_analytics_buckets')->where('bucket_start', '<', $now->subDays(self::AGGREGATE_DAYS)->startOfHour())->delete();
+        DB::table('portal_analytics_adoption')->where('bucket_start', '<', $now->subDays(min(self::ADOPTION_DAYS, $days))->startOfHour())->delete();
+        DB::table('portal_analytics_buckets')->where('bucket_start', '<', $now->subDays($days)->startOfHour())->delete();
     }
 
     public static function label(string $operation): string

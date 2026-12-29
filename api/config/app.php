@@ -13,7 +13,7 @@ return [
     |
     */
 
-    'name' => env('APP_NAME', 'Laravel'),
+    'name' => env('APP_NAME', 'Portal Starter Kit'),
 
     /*
     |--------------------------------------------------------------------------
@@ -125,6 +125,7 @@ return [
 
     // Runtime server capabilities. The SPA uses the API's upload_available value
     // and must not assert capability independently of the installed image codecs.
+    'bootstrap_application_name' => env('PORTAL_BOOTSTRAP_APPLICATION_NAME'),
     'branding' => [
         'upload_enabled' => env('PORTAL_BRANDING_UPLOAD_ENABLED', true),
     ],

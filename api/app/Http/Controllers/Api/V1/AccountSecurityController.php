@@ -13,6 +13,7 @@ use App\Auth\RecoveryCodeRotation;
 use App\Inbox\AccountInbox;
 use App\Inbox\AccountNoticeType;
 use App\Models\User;
+use App\Services\Settings\RuntimeSettings;
 use Illuminate\Auth\Passwords\PasswordBroker;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\JsonResponse;
@@ -35,6 +36,7 @@ final class AccountSecurityController
     {
         $user = $this->requireUser();
         $candidate = DB::transaction(function () use ($request, $user, $rotation): array {
+            AccessMutationLock::acquire();
             $locked = $this->lockAuthorizedUser($request, $user);
             $this->requireActiveAuthenticator($request, $locked);
 
@@ -52,6 +54,7 @@ final class AccountSecurityController
         $user = $this->requireUser();
         $id = $request->validate(['candidate_id' => ['required', 'uuid']])['candidate_id'];
         DB::transaction(function () use ($request, $user, $rotation, $id): void {
+            AccessMutationLock::acquire();
             $locked = $this->lockAuthorizedUser($request, $user);
             $this->requireActiveAuthenticator($request, $locked);
             $rotation->finish($request, $locked, $id);
@@ -70,6 +73,7 @@ final class AccountSecurityController
         $user = $this->requireUser();
         $id = $request->validate(['candidate_id' => ['required', 'uuid']])['candidate_id'];
         DB::transaction(function () use ($request, $user, $rotation, $id): void {
+            AccessMutationLock::acquire();
             $locked = $this->lockAuthorizedUser($request, $user);
             $rotation->cancel($request, $locked, $id);
         });
@@ -126,6 +130,7 @@ final class AccountSecurityController
             'current_password' => ['required', 'string', 'regex:/\\A[^\\x00]{1,72}\\z/'],
         ]);
         $codes = DB::transaction(function () use ($request, $user, $validated): array {
+            AccessMutationLock::acquire();
             $locked = $this->lockAuthorizedUser($request, $user);
             $this->requireActiveAuthenticator($request, $locked);
             abort_unless(filled($locked->getAuthPassword()), 403, 'Password confirmation is unavailable.');
@@ -196,7 +201,10 @@ final class AccountSecurityController
             'password' => [...PasswordRules::newPassword(), 'different:current_password'],
         ]);
         DB::transaction(function () use ($request, $user, $validated, $expectedStates): void {
+            AccessMutationLock::acquire();
             $locked = $this->lockAuthorizedUser($request, $user, $expectedStates);
+            app(RuntimeSettings::class)->revision('authentication', true);
+            $request->validate(['password' => PasswordRules::newPassword()]);
             if (! Hash::check($validated['current_password'], $locked->getAuthPassword())) {
                 throw ValidationException::withMessages(['current_password' => ['The current password is incorrect.']]);
             }

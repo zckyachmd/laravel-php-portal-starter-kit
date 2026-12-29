@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Notifications\PortalMail;
 use App\Realtime\OriginRestrictedServer;
 use App\Realtime\PrivateChannelEventHandler;
+use App\Services\Settings\PasswordPolicy;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -51,8 +52,8 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        // Bcrypt limits input to 72 bytes, while Laravel max counts characters.
-        Password::defaults(fn (): Password => Password::min(12)->rules(['regex:/\\A[^\\x00]{1,72}\\z/']));
+        // One runtime credential policy for all password creation paths.
+        Password::defaults(fn (): Password => app(PasswordPolicy::class)->rule());
 
         Fortify::authenticateUsing(function (Request $request): ?User {
             $identifier = LoginIdentifier::fromRequest($request);

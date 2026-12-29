@@ -15,6 +15,7 @@ use App\Modules\NavigationCatalogActivation;
 use App\Modules\NavigationSettings;
 use App\Modules\NavigationTree;
 use App\Modules\OperationsNavigationActivation;
+use App\Modules\RuntimeSettingsNavigationActivation;
 use App\Modules\UnifiedAuthenticationNavigationRegistry;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -76,9 +77,9 @@ it('shows real registered modules and unavailable planned entries only to catalo
     expect($modules['settings-authentication']['permission'])->toBeNull();
     expect($modules['settings-authentication']['permission_any_of'])->toBe([AuthenticationSettings::VIEW, AccessSettings::VIEW]);
     expect($modules)->not->toHaveKey('settings-access-registration');
-    expect(array_column(array_filter($body['modules'], fn ($m) => $m['availability'] === 'available'), 'key'))->toBe(['dashboard', ...($teams ? ['teams'] : []), 'roles', 'users', 'modules', 'settings-application', 'settings-authentication', 'logs', 'analytics']);
+    expect(array_column(array_filter($body['modules'], fn ($m) => $m['availability'] === 'available'), 'key'))->toBe(['dashboard', ...($teams ? ['teams'] : []), 'roles', 'users', 'modules', 'settings-application', 'settings-authentication', 'logs', 'analytics', 'settings-operations']);
     $projected = $this->getJson('/api/v1/navigation')->assertOk()->json('navigation');
-    expect(array_column($projected, 'id'))->toBe(['workspace', 'dashboard', 'administration', 'modules', 'settings', 'settings-application']);
+    expect(array_column($projected, 'id'))->toBe(['workspace', 'dashboard', 'administration', 'modules', 'operations', 'settings', 'settings-application']);
     $this->patchJson('/api/v1/modules/navigation', ['version' => $body['version'], 'navigation' => $body['navigation']])->assertForbidden();
 });
 
@@ -254,7 +255,7 @@ it('accepts the installed canonical Lucide catalogue without rewriting legacy ke
 it('records the fresh exact system catalogue revision even with null default tree and no grants', function (): void {
     $row = DB::table('portal_navigation_settings')->where('id', 1)->first();
     expect($row->navigation)->toBeNull();
-    expect((int) $row->version)->toBe(4);
+    expect((int) $row->version)->toBe(5);
     $audit = DB::table('portal_navigation_catalog_changes')->orderBy('version')->get();
     expect($audit[0]->actor_kind)->toBe('system');
     expect($audit[0]->source)->toBe('activate_access_modules_v2');
@@ -273,10 +274,14 @@ it('records the fresh exact system catalogue revision even with null default tre
     expect((int) $audit[2]->previous_version)->toBe(3);
     expect((int) $audit[2]->version)->toBe(4);
     expect(json_decode($audit[2]->previous_navigation, true))->toBe(json_decode($audit[1]->navigation, true));
-    expect(json_decode($audit[2]->navigation, true))->toBe(app(NavigationSettings::class)->current()['navigation']);
+    expect($audit[3]->source)->toBe('activate_runtime_settings_v5');
+    expect((int) $audit[3]->previous_version)->toBe(4);
+    expect((int) $audit[3]->version)->toBe(5);
+    expect(json_decode($audit[3]->previous_navigation, true))->toBe(json_decode($audit[2]->navigation, true));
+    expect(json_decode($audit[3]->navigation, true))->toBe(app(NavigationSettings::class)->current()['navigation']);
     expect(array_column(json_decode($audit[1]->navigation, true), 'id'))->not->toContain('settings-access-registration');
     $this->assertDatabaseCount('portal_navigation_changes', 0);
-    $this->assertDatabaseCount('portal_navigation_catalog_changes', 3);
+    $this->assertDatabaseCount('portal_navigation_catalog_changes', 4);
     $this->assertDatabaseCount('model_has_permissions', 0);
     $this->assertDatabaseCount('model_has_roles', 0);
     $this->assertDatabaseCount('role_has_permissions', 0);
@@ -322,7 +327,8 @@ it('reconciles only exact historical protected placeholders and preserves custom
     DB::transaction(fn () => app(AuthenticationNavigationConsolidation::class)->apply());
     expect((int) DB::table('portal_navigation_settings')->where('id', 1)->value('version'))->toBe(7);
     DB::transaction(fn () => app(OperationsNavigationActivation::class)->apply());
-    expect(app(NavigationSettings::class)->current()['version'])->toBe(8);
+    DB::transaction(fn () => app(RuntimeSettingsNavigationActivation::class)->apply());
+    expect(app(NavigationSettings::class)->current()['version'])->toBe(9);
     $this->actingAs($actor, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor)]);
     $this->patchJson('/api/v1/modules/navigation', ['version' => 5, 'navigation' => $before])->assertConflict();
     $projection = $this->getJson('/api/v1/navigation')->assertOk()->json('navigation');
@@ -380,7 +386,7 @@ it('migrates a customized v2 navigation preserving all unrelated nodes positions
     $actor = moduleActor([ModuleRegistry::VIEW, ModuleRegistry::MANAGE, AccessSettings::VIEW]);
     $originalGrants = $actor->getAllPermissions()->pluck('name')->sort()->values()->all();
     $previousSystemAudit = DB::table('portal_navigation_catalog_changes')->where('source', 'activate_access_modules_v2')->first();
-    DB::table('portal_navigation_catalog_changes')->whereIn('source', ['unify_authentication_navigation_v3', 'activate_operations_navigation_v4'])->delete();
+    DB::table('portal_navigation_catalog_changes')->whereIn('source', ['unify_authentication_navigation_v3', 'activate_operations_navigation_v4', 'activate_runtime_settings_v5'])->delete();
     DB::table('portal_navigation_settings')->where('id', 1)->update(['version' => 8, 'navigation' => json_encode($before, JSON_THROW_ON_ERROR)]);
     DB::table('portal_navigation_changes')->insert(['id' => (string) Str::uuid7(), 'actor_user_id' => $actor->getKey(),
         'version' => 8, 'previous_navigation' => json_encode($legacy->defaults(), JSON_THROW_ON_ERROR), 'navigation' => json_encode($before, JSON_THROW_ON_ERROR), 'created_at' => now()]);
@@ -402,9 +408,15 @@ it('migrates a customized v2 navigation preserving all unrelated nodes positions
     $this->assertDatabaseCount('portal_navigation_catalog_changes', 2);
     $this->assertDatabaseCount('portal_navigation_changes', 1);
     DB::transaction(fn () => app(OperationsNavigationActivation::class)->apply());
+    DB::transaction(fn () => app(RuntimeSettingsNavigationActivation::class)->apply());
     $operations = app(NavigationSettings::class)->current();
-    expect($operations['version'])->toBe(10);
-    expect(array_values(array_filter($operations['navigation'], fn (array $node) => ! in_array($node['id'], ['operations', 'logs', 'analytics'], true))))->toBe($after['navigation']);
+    expect($operations['version'])->toBe(11);
+    $nodes = array_column($operations['navigation'], null, 'id');
+    expect($nodes['administration']['label_en'])->toBe('Management');
+    expect($nodes['operations']['label_en'])->toBe('System');
+    expect($nodes['settings']['parent_id'])->toBe('operations');
+    expect($nodes[$group['id']])->toBe(array_column($after['navigation'], null, 'id')[$group['id']]);
+    expect($nodes[$folder['id']])->toBe(array_column($after['navigation'], null, 'id')[$folder['id']]);
     $this->actingAs($actor, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor)]);
     $this->patchJson('/api/v1/modules/navigation', ['version' => 8, 'navigation' => $before])->assertConflict();
     expect(fn () => DB::transaction(fn () => app(AuthenticationNavigationConsolidation::class)->apply()))->toThrow(RuntimeException::class);
@@ -416,7 +428,7 @@ it('refuses an unexpected prior navigation or audit without partial consolidatio
     $before = $legacy->defaults();
     $index = array_search('settings-access-registration', array_column($before, 'id'), true);
     $before[$index]['label_en'] = 'Unexpected protected change';
-    DB::table('portal_navigation_catalog_changes')->whereIn('source', ['unify_authentication_navigation_v3', 'activate_operations_navigation_v4'])->delete();
+    DB::table('portal_navigation_catalog_changes')->whereIn('source', ['unify_authentication_navigation_v3', 'activate_operations_navigation_v4', 'activate_runtime_settings_v5'])->delete();
     $encoded = json_encode($before, JSON_THROW_ON_ERROR);
     DB::table('portal_navigation_settings')->where('id', 1)->update(['version' => 2, 'navigation' => $encoded]);
     expect(fn () => DB::transaction(fn () => app(AuthenticationNavigationConsolidation::class)->apply()))->toThrow(ValidationException::class);

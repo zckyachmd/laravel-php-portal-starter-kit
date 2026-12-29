@@ -37,8 +37,11 @@ it('seeds the approved access bootstrap defaults without granting privileges', f
         'invitation_enabled' => true,
         'invitation_available' => true,
         'passkeys_enabled' => false,
+        'allow_username_sign_in' => true,
+        'password_policy' => ['password_min_length' => 12, 'password_max_bytes' => 72, 'password_require_uppercase' => false, 'password_require_lowercase' => false, 'password_require_digit' => false, 'password_require_symbol' => false],
     ]);
-    $this->assertDatabaseHas('portal_authentication_settings', ['id' => 1, 'invitation_enabled' => true, 'version' => 1]);
+    expect(app(AccessSettings::class)->current()['invitation_enabled'])->toBeTrue();
+    $this->assertDatabaseHas('portal_settings_revisions', ['domain' => 'authentication', 'version' => 1]);
     $this->getJson('/api/v1/settings/access-registration')->assertUnauthorized()->assertHeader('Cache-Control', 'no-store, private');
     $user = accessPolicyActor(manage: true, view: false);
     $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'access-test-password'])->assertOk();
@@ -94,7 +97,7 @@ it('blocks new self-service recovery independently while preserving already-issu
     Notification::fake();
     $user = User::factory()->create();
     $token = Password::broker()->createToken($user);
-    DB::table('portal_authentication_settings')->where('id', 1)->update(['forgot_password_enabled' => false]);
+    setRuntimeAuthFixture(['forgot_password_enabled' => false]);
     $this->postJson('/api/v1/auth/forgot-password', ['email' => $user->email])->assertForbidden();
     $this->postJson('/api/v1/auth/reset-password', ['email' => $user->email, 'token' => $token, 'password' => 'new-test-password', 'password_confirmation' => 'new-test-password'])->assertNoContent();
     expect(Hash::check('new-test-password', $user->fresh()->getAuthPassword()))->toBeTrue();
@@ -124,9 +127,9 @@ it('versions invitation policy independently without reviving prior eligibility'
     $flags = ['registration_enabled' => true, 'forgot_password_enabled' => true, 'reset_email_enabled' => true];
     $path = '/api/v1/settings/access-registration';
     $this->patchJson($path, [...$flags, 'invitation_enabled' => false, 'version' => 1])->assertOk()->assertJsonPath('invitation_enabled', false)->assertJsonPath('version', 2);
-    $this->assertDatabaseHas('portal_authentication_settings', ['id' => 1, 'invitation_epoch' => 2, 'recovery_epoch' => 1]);
+    $this->assertDatabaseHas('portal_settings_revisions', ['domain' => 'authentication', 'invitation_epoch' => 2, 'recovery_epoch' => 1]);
     $this->withSession(['auth.password_confirmed_at' => now()->timestamp]);
     $this->patchJson($path, [...$flags, 'invitation_enabled' => true, 'version' => 2])->assertOk()->assertJsonPath('invitation_enabled', true)->assertJsonPath('version', 3);
-    $this->assertDatabaseHas('portal_authentication_settings', ['id' => 1, 'invitation_epoch' => 3, 'recovery_epoch' => 1]);
+    $this->assertDatabaseHas('portal_settings_revisions', ['domain' => 'authentication', 'invitation_epoch' => 3, 'recovery_epoch' => 1]);
     $this->assertDatabaseHas('portal_access_setting_changes', ['version' => 2, 'previous_invitation_enabled' => true, 'invitation_enabled' => false]);
 });

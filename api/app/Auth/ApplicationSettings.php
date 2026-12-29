@@ -3,11 +3,17 @@
 namespace App\Auth;
 
 use App\Models\User;
+use App\Realtime\Invalidation;
+use App\Realtime\InvalidationTopic;
+use App\Services\Settings\RuntimeSettings;
+use App\Settings\ApplicationSettings as ApplicationPolicy;
+use App\Settings\BrandingSettings;
+use App\Settings\ProfileSettings;
 use Illuminate\Support\Facades\DB;
 
 /**
  * @phpstan-type SettingValues array{name:string,tagline:string,support_email:?string,default_locale:string,default_timezone:string,default_appearance:string,locale_locked:bool,timezone_locked:bool}
- * @phpstan-type SettingSnapshot array{name:string,tagline:string,support_email:?string,default_locale:string,default_timezone:string,default_appearance:string,locale_locked:bool,timezone_locked:bool,version:int,brand:array{logo:?string,artwork:?string,upload_available:bool}}
+ * @phpstan-type SettingSnapshot array{name:string,tagline:string,support_email:?string,default_locale:string,default_timezone:string,default_appearance:string,locale_locked:bool,timezone_locked:bool,version:int,brand:array{logo:?string,artwork:?string,upload_available:bool},branding_upload_enabled:bool,branding_upload_capable:bool,profile_cover_upload_enabled:bool,profile_cover_upload_capable:bool,profile_cover_upload_available:bool}
  */
 final class ApplicationSettings
 {
@@ -15,83 +21,77 @@ final class ApplicationSettings
 
     public const MANAGE = 'settings.application.manage';
 
-    public function __construct(private readonly ApplicationBranding $branding) {}
+    public function __construct(private readonly ApplicationBranding $branding, private readonly RuntimeSettings $runtime, private readonly ProfileCover $cover) {}
 
     /** @return SettingSnapshot */
     public function current(bool $lock = false): array
     {
-        $query = DB::table('portal_application_settings')->useWritePdo()->where('id', 1);
-        $row = ($lock ? $query->lockForUpdate() : $query)->first([
-            'name', 'tagline', 'support_email', 'default_locale', 'default_timezone', 'default_appearance',
-            'locale_locked', 'timezone_locked', 'version', 'logo_revision', 'artwork_revision',
-        ]);
-        abort_unless($row !== null, 503, 'Application settings are unavailable.');
-        $version = (int) $row->version;
-        abort_unless($version >= 1 && $version <= 9007199254740990, 503);
-        abort_unless(is_string($row->name) && filled($row->name) && is_string($row->tagline)
-            && ($row->support_email === null || is_string($row->support_email))
-            && in_array($row->default_locale, ['en', 'id'], true)
-            && is_string($row->default_timezone) && in_array($row->default_timezone, timezone_identifiers_list(\DateTimeZone::ALL), true)
-            && in_array($row->default_appearance, ['system', 'light', 'dark'], true), 503);
+        $clock = $this->runtime->revision('application', $lock);
+        $application = $this->runtime->read(ApplicationPolicy::class);
+        $branding = $this->runtime->read(BrandingSettings::class);
+        $profile = $this->runtime->read(ProfileSettings::class);
+        abort_unless($lock || $clock === $this->runtime->revision('application'), 409, 'Application settings changed. Reload current settings.');
+        $brandCapable = $this->branding->capable();
+        $coverCapable = $this->cover->capable();
 
         return [
-            'name' => $row->name,
-            'tagline' => $row->tagline,
-            'support_email' => $row->support_email,
-            'default_locale' => $row->default_locale,
-            'default_timezone' => $row->default_timezone,
-            'default_appearance' => $row->default_appearance,
-            'locale_locked' => $this->boolean($row->locale_locked),
-            'timezone_locked' => $this->boolean($row->timezone_locked),
-            'version' => $version,
-            'brand' => [
-                'logo' => $row->logo_revision,
-                'artwork' => $row->artwork_revision,
-                'upload_available' => $this->branding->canUpload(),
-            ],
+            'name' => $application->name, 'tagline' => $application->tagline, 'support_email' => $application->support_email,
+            'default_locale' => $application->default_locale, 'default_timezone' => $application->default_timezone, 'default_appearance' => $application->default_appearance,
+            'locale_locked' => $application->locale_locked, 'timezone_locked' => $application->timezone_locked,
+            'version' => $clock['version'],
+            'brand' => ['logo' => $branding->logo_revision, 'artwork' => $branding->artwork_revision, 'upload_available' => $branding->upload_enabled && $brandCapable],
+            'branding_upload_enabled' => $branding->upload_enabled, 'branding_upload_capable' => $brandCapable,
+            'profile_cover_upload_enabled' => $profile->cover_upload_enabled, 'profile_cover_upload_capable' => $coverCapable, 'profile_cover_upload_available' => $profile->cover_upload_enabled && $coverCapable,
         ];
     }
 
     /** @param SettingValues $values @param array<string, string|null> $images @return SettingSnapshot */
-    public function change(User $actor, array $values, int $expectedVersion, array $images = []): array
+    public function change(User $actor, array $values, int $expectedVersion, array $images = [], ?bool $brandingEnabled = null, ?bool $coverEnabled = null): array
     {
         throw_unless(DB::transactionLevel() > 0, \LogicException::class, 'Application setting update requires a transaction.');
         $current = $this->current(lock: true);
         abort_unless($current['version'] === $expectedVersion, 409, 'Application settings changed. Reload the current settings.');
-        $previous = $current;
-        unset($previous['version']);
-        $ordinary = $previous;
-        unset($ordinary['brand']);
+        $brandingEnabled ??= $current['branding_upload_enabled'];
+        $coverEnabled ??= $current['profile_cover_upload_enabled'];
+        abort_if($brandingEnabled && ! $current['branding_upload_enabled'] && ! $current['branding_upload_capable'], 422, 'Brand image upload is unavailable.');
+        abort_if($coverEnabled && ! $current['profile_cover_upload_enabled'] && ! $current['profile_cover_upload_capable'], 422, 'Profile cover upload is unavailable.');
+        abort_if(! $brandingEnabled && count(array_filter($images, fn ($value) => $value !== null)) > 0, 403, 'Brand image upload is disabled.');
+        $profile = $this->runtime->read(ProfileSettings::class);
+        $images = $this->branding->prepare($images, $brandingEnabled);
         $media = $this->branding->updates($images, ['logo' => $current['brand']['logo'], 'artwork' => $current['brand']['artwork']]);
-        if ($values === $ordinary && $media === []) {
+        if ($values === array_intersect_key($current, $values) && $media === [] && $brandingEnabled === $current['branding_upload_enabled'] && $coverEnabled === $current['profile_cover_upload_enabled']) {
             return $current;
         }
-        abort_if($expectedVersion >= 9007199254740990, 503);
-        $version = $expectedVersion + 1;
-        $timestamp = now();
-        $updated = DB::table('portal_application_settings')->where('id', 1)->where('version', $expectedVersion)
-            ->update($values + $media + ['version' => $version, 'updated_at' => $timestamp]);
-        abort_unless($updated === 1, 409);
+        $version = $this->runtime->advance('application', $expectedVersion);
+        $this->runtime->save($this->runtime->read(ApplicationPolicy::class), $values);
+        $brand = $this->runtime->read(BrandingSettings::class);
+        $brandValues = ['upload_enabled' => $brandingEnabled];
+        foreach (['logo', 'favicon', 'artwork'] as $kind) {
+            if (! array_key_exists($kind.'_revision', $media)) {
+                continue;
+            }
+            $revision = $media[$kind.'_revision'];
+            if ($kind !== 'favicon') {
+                $brandValues[$kind.'_revision'] = $revision;
+            }
+            if ($revision === null) {
+                DB::table('portal_branding_media')->where('kind', $kind)->delete();
+            } else {
+                DB::table('portal_branding_media')->updateOrInsert(['kind' => $kind], ['revision' => $revision, 'image' => $media[$kind.'_image']]);
+            }
+        }
+        $this->runtime->save($brand, $brandValues);
+        $this->runtime->save($profile, ['cover_upload_enabled' => $coverEnabled]);
         $saved = $this->current();
         $audit = $saved;
-        unset($audit['version']);
+        $previous = $current;
+        unset($audit['version'], $previous['version']);
         DB::table('portal_application_setting_changes')->insert([
-            'actor_user_id' => $actor->getKey(),
-            'previous_values' => json_encode($previous, JSON_THROW_ON_ERROR),
-            'values' => json_encode($audit, JSON_THROW_ON_ERROR),
-            'version' => $version,
-            'created_at' => $timestamp,
+            'actor_user_id' => $actor->getKey(), 'previous_values' => json_encode($previous, JSON_THROW_ON_ERROR), 'values' => json_encode($audit, JSON_THROW_ON_ERROR), 'version' => $version, 'created_at' => now(),
         ]);
 
-        return $saved;
-    }
+        app(Invalidation::class)->afterCommit($actor, InvalidationTopic::ApplicationPolicy, $version);
 
-    private function boolean(mixed $value): bool
-    {
-        return match ($value) {
-            true, 1, '1', 't', 'true' => true,
-            false, 0, '0', 'f', 'false' => false,
-            default => abort(503, 'Application settings are unavailable.'),
-        };
+        return $saved;
     }
 }

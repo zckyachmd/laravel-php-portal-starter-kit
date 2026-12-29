@@ -5,6 +5,9 @@ namespace App\Services\Operations;
 use App\Access\AccessMutationLock;
 use App\Jobs\BuildOperationsExport;
 use App\Models\User;
+use App\Services\Settings\OperationsPolicy;
+use App\Services\Settings\RuntimeSettings;
+use App\Settings\OperationsSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Crypt;
@@ -25,7 +28,7 @@ final class OperationsExports
 
     public function available(): bool
     {
-        return config('operations.exports_enabled') === true && (! app()->environment('production') || config('queue.default') !== 'sync');
+        return app(RuntimeSettings::class)->read(OperationsSettings::class)->exports_enabled && app(OperationsPolicy::class)->exportsCapable();
     }
 
     /** @return array{id:string,state:string,expires_at:string} */
@@ -34,19 +37,20 @@ final class OperationsExports
         abort_unless($this->available(), 503);
         abort_unless($this->access->can($actor, $projection, $workspace, export: true), 403);
         $scope = $this->access->scope($actor, $workspace, $filters['scope'] ?? 'all');
-        $range = $this->access->range($actor, $filters, $projection === 'audit' ? OperationsLogs::AUDIT_DAYS : OperationsLogs::ACTIVITY_DAYS);
+        $range = $this->access->range($actor, $filters, OperationsLogs::visibilityDays($projection));
         $columns ??= $projection === 'audit' ? array_values(array_diff(self::COLUMNS, ['outcome'])) : self::COLUMNS;
         abort_if($projection === 'audit' && in_array('outcome', $columns, true), 422);
         $id = (string) Str::uuid7();
         DB::transaction(function () use ($actor, $projection, $workspace, $filters, $columns, $scope, $range, $id): void {
             AccessMutationLock::acquire();
+            abort_unless($this->available(), 503);
             $current = User::query()->whereKey($actor->getKey())->lockForUpdate()->firstOrFail();
             abort_unless($this->access->can($current, $projection, $workspace, export: true) && $this->access->scope($current, $workspace, $scope) === $scope, 403);
             abort_if(DB::table('portal_operations_exports')->where('actor_user_id', $actor->getKey())->whereIn('state', ['queued', 'generating'])->where('expires_at', '>', now())->exists(), 409, 'A log export is already processing.');
             DB::table('portal_operations_exports')->insert([
                 'id' => $id, 'actor_user_id' => $actor->getKey(), 'projection' => $projection, 'workspace_team_id' => $workspace, 'scope_key' => $scope,
                 'state' => 'queued', 'encrypted_filters' => Crypt::encryptString(json_encode(['filters' => [...$filters, 'scope' => $scope, 'from' => $range['from'], 'to' => $range['to'], '_timezone' => $range['timezone']], 'columns' => $columns], JSON_THROW_ON_ERROR)),
-                'expires_at' => now()->addHours(24), 'created_at' => now(), 'updated_at' => now(),
+                'expires_at' => now()->addHours(app(RuntimeSettings::class)->read(OperationsSettings::class)->export_expiry_hours), 'created_at' => now(), 'updated_at' => now(),
             ]);
             $this->event($id, $actor, $scope, 'queued');
         });

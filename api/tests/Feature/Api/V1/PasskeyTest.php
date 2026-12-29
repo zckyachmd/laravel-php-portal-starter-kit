@@ -57,7 +57,8 @@ function syntheticAssertion(array $options, OpenSSLAsymmetricKey $key, string $i
 
 function enablePasskeyTestOrigin(): void
 {
-    config(['portal.passkeys_enabled' => true, 'app.url' => 'https://portal.example.test',
+    setRuntimeFixture('authentication', ['passkeys_enabled' => true]);
+    config(['portal.passkeys_capable' => true, 'app.url' => 'https://portal.example.test',
         'passkeys.relying_party_id' => 'portal.example.test', 'passkeys.allowed_origins' => ['https://portal.example.test']]);
 }
 
@@ -65,7 +66,7 @@ it('advertises passkeys only with one valid trusted deployment origin', function
     enablePasskeyTestOrigin();
     $this->getJson('/api/v1/auth/options')->assertOk()->assertJsonPath('passkeys_enabled', true);
     foreach ([
-        ['portal.passkeys_enabled' => false],
+        ['portal.passkeys_capable' => false],
         ['app.url' => 'http://portal.example.test'],
         ['app.url' => 'https://portal.example.test/path'],
         ['passkeys.relying_party_id' => 'other.example.test'],
@@ -353,9 +354,11 @@ it('keeps a passkey-authenticated account shell during TOTP enrollment and safel
     $this->postJson('/api/v1/auth/two-factor-challenge', ['recovery_code' => $codes[0]])->assertOk()->assertExactJson(['remaining' => 7, 'total' => 8]);
     $this->travel(1)->minutes();
     $this->postJson('/api/v1/auth/user/confirm-password', $password)->assertCreated();
-    config(['portal.passkeys_enabled' => false]);
+    setRuntimeFixture('authentication', ['passkeys_enabled' => false]);
+    config(['portal.passkeys_capable' => false]);
     $this->deleteJson('/api/v1/auth/user/two-factor-authentication')->assertStatus(409);
-    config(['portal.passkeys_enabled' => true]);
+    setRuntimeFixture('authentication', ['passkeys_enabled' => true]);
+    config(['portal.passkeys_capable' => true]);
     $this->getJson('/api/v1/account/security')->assertJsonPath('totp_disable_requires_passkey_confirmation', true);
     $beforeSession = session()->getId();
     $beforeToken = session()->token();

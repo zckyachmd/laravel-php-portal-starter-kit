@@ -1,8 +1,15 @@
 import { ApiResponseError } from '../../services/api/client.ts'
 
-const TOPICS = ['access-policy', 'mfa-policy'] as const
+const TOPICS = [
+  'access-policy',
+  'mfa-policy',
+  'application-policy',
+  'operations-policy',
+] as const
 export type PolicyTopic = (typeof TOPICS)[number]
 export const POLICY_PERMISSION: Record<PolicyTopic, string> = {
+  'application-policy': 'settings.application.view',
+  'operations-policy': 'settings.operations.view',
   'access-policy': 'settings.access.view',
   'mfa-policy': 'settings.authentication.view',
 }
@@ -116,7 +123,13 @@ export function policyQueryKey(accountId: string, topic: PolicyTopic) {
   return [
     'settings',
     accountId,
-    topic === 'access-policy' ? 'access-registration' : 'authentication',
+    topic === 'access-policy'
+      ? 'access-registration'
+      : topic === 'mfa-policy'
+        ? 'authentication'
+        : topic === 'application-policy'
+          ? 'application'
+          : 'operations',
   ] as const
 }
 

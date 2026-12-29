@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Access\AccessMutationLock;
 use App\Auth\AccessSettings;
 use App\Auth\PortalSession;
 use App\Models\User;
@@ -31,6 +32,7 @@ final class AccessSettingsController
             'version' => ['required', 'integer:strict', 'min:1', 'max:9007199254740990'],
         ]);
         $current = DB::transaction(function () use ($request, $actor, $validated): array {
+            AccessMutationLock::acquire();
             $locked = User::query()->whereKey($actor->getKey())->lockForUpdate()->firstOrFail();
             $actor->refresh();
             $actor->unsetRelations();

@@ -2,6 +2,8 @@
 
 namespace App\Auth;
 
+use App\Services\Settings\RuntimeSettings;
+use App\Settings\BrandingSettings;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -20,8 +22,12 @@ final class ApplicationBranding
 
     public function canUpload(): bool
     {
-        return config('app.branding.upload_enabled') === true
-            && extension_loaded('gd')
+        return app(RuntimeSettings::class)->read(BrandingSettings::class)->upload_enabled && $this->capable();
+    }
+
+    public function capable(): bool
+    {
+        return extension_loaded('gd')
             && function_exists('imagecreatefromstring')
             && function_exists('imagepng')
             && function_exists('imagejpeg');
@@ -30,12 +36,12 @@ final class ApplicationBranding
     /** @param array<string, string|null> $input
      * @return array<string, string|null>
      */
-    public function prepare(array $input): array
+    public function prepare(array $input, ?bool $enabled = null): array
     {
         $result = [];
         foreach ($input as $kind => $image) {
             abort_unless(in_array($kind, ['logo', 'artwork'], true), 422);
-            $result[$kind] = $image === null ? null : $this->normalize($kind, $image);
+            $result[$kind] = $image === null ? null : $this->normalize($kind, $image, $enabled);
         }
 
         return $result;
@@ -69,10 +75,10 @@ final class ApplicationBranding
     public function image(string $kind, string $revision): array
     {
         abort_unless(isset(self::SPECS[$kind]) && Str::isUuid($revision), 404);
-        $row = DB::table('portal_application_settings')->useWritePdo()
-            ->where('id', 1)->where($kind.'_revision', $revision)
-            ->first([$kind.'_image']);
-        $encoded = $row?->{$kind.'_image'};
+        $row = DB::table('portal_branding_media')->useWritePdo()
+            ->where('kind', $kind)->where('revision', $revision)
+            ->first(['image']);
+        $encoded = $row?->image;
         abort_unless(is_string($encoded) && strlen($encoded) <= self::MAX_BASE64, 404);
         $bytes = base64_decode($encoded, true);
         abort_unless(is_string($bytes) && strlen($bytes) <= self::MAX_BYTES, 404);
@@ -80,9 +86,9 @@ final class ApplicationBranding
         return ['bytes' => $bytes, 'mime' => self::SPECS[$kind][2]];
     }
 
-    private function normalize(string $kind, string $encoded): string
+    private function normalize(string $kind, string $encoded, ?bool $enabled = null): string
     {
-        abort_unless($this->canUpload(), 403, 'Brand image uploads are unavailable.');
+        abort_unless(($enabled ?? $this->canUpload()) && $this->capable(), 403, 'Brand image uploads are unavailable.');
         [$width, $height, $mime] = self::SPECS[$kind];
         if (strlen($encoded) > self::MAX_BASE64) {
             $this->invalid($kind);

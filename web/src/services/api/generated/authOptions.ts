@@ -4,6 +4,7 @@
  * Portal API
  * OpenAPI spec version: 1.0.0
  */
+import type { PasswordPolicy } from './passwordPolicy';
 
 export interface AuthOptions {
   registration_enabled: boolean;
@@ -14,4 +15,7 @@ export interface AuthOptions {
   /** Invitation lifecycle is installed; still not an authorization grant or a claim-availability indicator. */
   invitation_available: boolean;
   passkeys_enabled: boolean;
+  /** Username sign-in enabled; verified account email sign-in remains supported. */
+  allow_username_sign_in: boolean;
+  password_policy: PasswordPolicy;
 }

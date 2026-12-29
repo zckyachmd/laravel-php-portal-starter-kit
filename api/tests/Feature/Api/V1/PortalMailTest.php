@@ -7,7 +7,6 @@ use App\Notifications\VerifyPendingEmailChange;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Mail\Transport\ArrayTransport;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Symfony\Component\Mime\Email;
@@ -35,7 +34,7 @@ it('renders the four existing mails in effective recipient locale with exact nat
     config(['app.url' => 'https://portal.example.test', 'auth.verification.expire' => 37, 'auth.passwords.users.expire' => 41, 'mail.default' => 'array']);
     $user = User::factory()->create(['email' => 'recipient@example.test']);
     $user->preferences()->create(['locale' => 'id']);
-    DB::table('portal_application_settings')->where('id', 1)->update([
+    setRuntimeApplicationFixture([
         'name' => 'Example <Portal>',
         'default_locale' => 'en',
         'locale_locked' => $locked,
@@ -83,7 +82,7 @@ it('uses the committed exact logo and app-default language when the account has 
     ob_start();
     imagepng($canvas);
     $png = ob_get_clean();
-    DB::table('portal_application_settings')->where('id', 1)->update([
+    setRuntimeApplicationFixture([
         'default_locale' => 'id',
         'logo_revision' => (string) Str::uuid(),
         'logo_image' => base64_encode($png),

@@ -4,6 +4,8 @@ namespace App\Services\Operations;
 
 use App\Access\PermissionCatalog;
 use App\Models\User;
+use App\Services\Settings\RuntimeSettings;
+use App\Settings\OperationsSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -36,10 +38,17 @@ final class OperationsLogs
         ];
     }
 
+    public static function visibilityDays(string $projection): int
+    {
+        $policy = app(RuntimeSettings::class)->read(OperationsSettings::class);
+
+        return $projection === 'audit' ? $policy->audit_visibility_days : $policy->activity_visibility_days;
+    }
+
     public function filtered(User $actor, string $projection, ?string $workspace, array $filters): Builder
     {
         $scope = $this->access->scope($actor, $workspace, $filters['scope'] ?? 'all');
-        $range = $this->access->range($actor, $filters, $projection === 'audit' ? self::AUDIT_DAYS : self::ACTIVITY_DAYS);
+        $range = $this->access->range($actor, $filters, self::visibilityDays($projection));
         $query = $this->query($projection, $scope, $range['start'], $range['end'], $filters['outcome'] ?? 'all');
         foreach (['module', 'action'] as $filter) {
             if (($filters[$filter] ?? 'all') !== 'all') {
@@ -61,7 +70,7 @@ final class OperationsLogs
     public function detail(User $actor, string $projection, ?string $workspace, string $id): array
     {
         abort_unless($this->access->can($actor, $projection, $workspace), 403);
-        $days = $projection === 'audit' ? self::AUDIT_DAYS : self::ACTIVITY_DAYS;
+        $days = self::visibilityDays($projection);
         $scope = $this->access->scope($actor, $workspace, 'all');
         $row = $this->query($projection, $scope, CarbonImmutable::now()->subDays($days), CarbonImmutable::now()->addSecond(), 'all')->where('id', $id)->first();
         abort_unless($row !== null, 404);
@@ -123,9 +132,10 @@ final class OperationsLogs
             $add(DB::table('app_role_events as e')->leftJoin('roles as target', 'target.id', '=', 'e.role_id'), 'role', 'e.event', "'roles'", "'role'", 'target.name', version: 'e.version');
             $add(DB::table('user_admin_events as e')->leftJoin('users as target', 'target.id', '=', 'e.target_user_id'), 'user', 'e.event', "'users'", "'account'", 'target.name');
             $add(DB::table('account_security_event_audit as e'), 'account', 'e.event', "'account'", "'account'", "'Own account'");
-            $add(DB::table('portal_authentication_setting_changes as e'), 'settings_auth', "'updated'", "'settings'", "'policy'", "'Authentication policy'", version: 'e.version');
+            $add(DB::table('portal_authentication_setting_changes as e')->whereNotExists(fn ($q) => $q->selectRaw('1')->from('portal_runtime_setting_changes as runtime')->where('runtime.domain', 'authentication')->whereColumn('runtime.version', 'e.version')), 'settings_auth', "'updated'", "'settings'", "'policy'", "'Authentication policy'", version: 'e.version');
             $add(DB::table('portal_access_setting_changes as e'), 'settings_access', "'updated'", "'settings'", "'policy'", "'Access policy'", version: 'e.version');
-            $add(DB::table('portal_mfa_rule_changes as e'), 'settings_mfa', "'updated'", "'settings'", "'policy'", "'MFA rules'", version: 'e.version');
+            $add(DB::table('portal_mfa_rule_changes as e')->whereNotExists(fn ($q) => $q->selectRaw('1')->from('portal_runtime_setting_changes as runtime')->where('runtime.domain', 'authentication')->whereColumn('runtime.version', 'e.version')), 'settings_mfa', "'updated'", "'settings'", "'policy'", "'MFA rules'", version: 'e.version');
+            $add(DB::table('portal_runtime_setting_changes as e'), 'settings_runtime', "'updated'", "'settings'", "'policy'", "CASE WHEN e.domain = 'operations' THEN 'Operations policy' ELSE 'Authentication policy' END", version: 'e.version');
             $add(DB::table('portal_application_setting_changes as e'), 'settings_app', "'updated'", "'settings'", "'settings'", "'Application'", version: 'e.version');
             $add(DB::table('portal_navigation_changes as e'), 'navigation', "'updated'", "'modules'", "'navigation'", "'Navigation'", version: 'e.version');
             $add(DB::table('portal_navigation_catalog_changes as e'), 'catalog', "'updated'", "'modules'", "'navigation'", "'Navigation catalogue'", version: 'e.version', actor: false);
@@ -247,8 +257,22 @@ final class OperationsLogs
             if ($row !== null) {
                 $before = $decode($row->previous_values);
                 $after = $decode($row->values);
-                foreach (['locale_locked', 'timezone_locked'] as $field) {
+                foreach (['locale_locked', 'timezone_locked', 'branding_upload_enabled', 'profile_cover_upload_enabled'] as $field) {
                     $append(ucfirst(str_replace('_', ' ', $field)), $boolean($before[$field] ?? null), $boolean($after[$field] ?? null));
+                }
+            }
+        } elseif ($event->source === 'settings_runtime') {
+            $row = DB::table('portal_runtime_setting_changes')->useWritePdo()->where('id', $id)->first();
+            if ($row !== null) {
+                $before = $decode($row->previous_values);
+                $after = $decode($row->values);
+                foreach (['force_mfa', 'passkeys_enabled', 'allow_username_sign_in', 'allow_username_edit', 'password_require_uppercase', 'password_require_lowercase', 'password_require_digit', 'password_require_symbol', 'analytics_enabled', 'exports_enabled'] as $field) {
+                    $append(ucfirst(str_replace('_', ' ', $field)), $boolean($before[$field] ?? null), $boolean($after[$field] ?? null));
+                }
+                foreach (['password_expiry_days', 'password_min_length', 'username_min_length', 'username_max_length', 'rules_count', 'analytics_retention_days', 'activity_visibility_days', 'audit_visibility_days', 'export_expiry_hours'] as $field) {
+                    if (array_key_exists($field, $before) && array_key_exists($field, $after)) {
+                        $append(ucfirst(str_replace('_', ' ', $field)), is_int($before[$field]) ? (string) $before[$field] : 'Off', is_int($after[$field]) ? (string) $after[$field] : 'Off');
+                    }
                 }
             }
         } elseif ($event->source === 'directory_export') {

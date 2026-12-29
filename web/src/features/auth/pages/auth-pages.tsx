@@ -59,6 +59,8 @@ export function LoginPage() {
     options.data?.passkeys_enabled === true &&
     passkeySupported &&
     !(passkey.error instanceof PasskeyUnavailable)
+  const usernameSignIn =
+    options.data?.allow_username_sign_in === true && !options.isError
   const recoveryPolicy = recoveryAvailability(options, 'request')
   const inviteOpen = !options.isError && invitationAvailable(options.data)
   const publicRegistration =
@@ -74,8 +76,12 @@ export function LoginPage() {
   const credentialError =
     action.error instanceof ApiHttpError && action.error.status === 422
       ? t(
-          'The email, username or password is incorrect.',
-          'Email, nama pengguna, atau kata sandi salah.',
+          usernameSignIn
+            ? 'The email, username or password is incorrect.'
+            : 'The email or password is incorrect.',
+          usernameSignIn
+            ? 'Email, nama pengguna, atau kata sandi salah.'
+            : 'Email atau kata sandi salah.',
         )
       : undefined
   function submit(event: FormEvent) {
@@ -110,16 +116,22 @@ export function LoginPage() {
         />
         <div className="space-y-2">
           <Label htmlFor="login-identifier">
-            {t('Email or username', 'Email atau nama pengguna')}
+            {usernameSignIn
+              ? t('Email or username', 'Email atau nama pengguna')
+              : t('Email address', 'Alamat email')}
           </Label>
           <Input
             id="login-identifier"
-            type="text"
+            type={usernameSignIn ? 'text' : 'email'}
             maxLength={255}
             autoCapitalize="none"
             spellCheck={false}
             autoComplete="username"
-            placeholder={t('Email or username', 'Email atau nama pengguna')}
+            placeholder={
+              usernameSignIn
+                ? t('Email or username', 'Email atau nama pengguna')
+                : t('Email address', 'Alamat email')
+            }
             value={identifier}
             onChange={(e) => {
               setIdentifier(e.target.value)

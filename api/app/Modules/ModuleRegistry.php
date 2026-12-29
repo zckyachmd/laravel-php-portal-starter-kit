@@ -15,7 +15,7 @@ class ModuleRegistry
     /** @return list<array{key:string,label_en:string,label_id:string,description_en:string,description_id:string,scope:string,availability:string,route_key:?string,permission:?string,permission_any_of?:list<string>,icon:string,protected:bool,shown:bool}> */
     public function modules(): array
     {
-        return (new OperationsNavigationRegistry)->modules();
+        return (new RuntimeSettingsNavigationRegistry)->modules();
     }
 
     /** @return array{key:string,label_en:string,label_id:string,description_en:string,description_id:string,scope:string,availability:string,route_key:?string,permission:?string,icon:string,protected:bool,shown:bool} */
@@ -29,14 +29,14 @@ class ModuleRegistry
     {
         $tree = [
             $this->container('workspace', 'group', null, 0, 'Workspace', 'Ruang kerja', null),
-            $this->container('administration', 'group', null, 1, 'Administration', 'Administrasi', null),
-            $this->container('settings', 'folder', 'administration', 4, 'Settings', 'Pengaturan', 'settings'),
-            $this->container('operations', 'group', null, 2, 'Operations', 'Operasi', null),
+            $this->container('administration', 'group', null, 1, 'Management', 'Manajemen', null),
+            $this->container('settings', 'folder', 'operations', 2, 'Settings', 'Pengaturan', 'settings'),
+            $this->container('operations', 'group', null, 2, 'System', 'Sistem', null),
         ];
         $parents = [
             'dashboard' => ['workspace', 0], 'teams' => ['administration', 0], 'roles' => ['administration', 1],
             'users' => ['administration', 2], 'modules' => ['administration', 3],
-            'settings-application' => ['settings', 0], 'settings-authentication' => ['settings', 1],
+            'settings-application' => ['settings', 0], 'settings-authentication' => ['settings', 1], 'settings-operations' => ['settings', 2],
             'logs' => ['operations', 0], 'analytics' => ['operations', 1],
         ];
         $nextWorkspacePosition = 1;

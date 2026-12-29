@@ -6,6 +6,7 @@ use App\Auth\PendingEmailChange;
 use App\Auth\PortalSession;
 use App\Auth\ProfileCover;
 use App\Models\User;
+use App\Services\Settings\UsernamePolicy;
 use Illuminate\Auth\Middleware\RequirePassword;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\JsonResponse;
@@ -124,7 +125,7 @@ final class AccountController
         return $user;
     }
 
-    /** @return array{id:string,name:string,username:string,email:string,email_verified:bool,pending_email:?string,pending_email_expires_at:?string,profile_updated_at:?string,cover:array{template:string,custom:bool,revision:?string,upload_available:bool}} */
+    /** @return array{id:string,name:string,username:string,email:string,email_verified:bool,pending_email:?string,pending_email_expires_at:?string,profile_updated_at:?string,cover:array{template:string,custom:bool,revision:?string,upload_available:bool},username_policy:array{allow_username_edit:bool,username_pattern:string,username_min_length:int,username_max_length:int,username_allowed_separators:list<string>}} */
     private function identity(User $user): array
     {
         return [
@@ -137,6 +138,7 @@ final class AccountController
             'pending_email_expires_at' => $user->pendingEmailExpiry()?->toISOString(),
             'profile_updated_at' => $user->profileUpdatedAt()?->toISOString(),
             'cover' => $this->covers->metadata($user),
+            'username_policy' => app(UsernamePolicy::class)->presentation(),
         ];
     }
 }

@@ -89,7 +89,71 @@ export function decodeAuthenticationSettings(
     new Set(targets.map(ruleKey)).size !== targets.length
   )
     throw new ApiResponseError('Duplicate MFA target')
+  const {
+    password_expiry_days,
+    passkeys_enabled,
+    passkeys_capable,
+    passkeys_available,
+    allow_username_sign_in,
+    allow_username_edit,
+    username_pattern,
+    username_min_length,
+    username_max_length,
+    username_allowed_separators,
+    password_min_length,
+    password_require_uppercase,
+    password_require_lowercase,
+    password_require_digit,
+    password_require_symbol,
+  } = value
+  const integer = (x: unknown, min: number, max: number): x is number =>
+    typeof x === 'number' && Number.isSafeInteger(x) && x >= min && x <= max
+  if (
+    (password_expiry_days !== null &&
+      !integer(password_expiry_days, 1, 36500)) ||
+    typeof passkeys_enabled !== 'boolean' ||
+    typeof passkeys_capable !== 'boolean' ||
+    typeof passkeys_available !== 'boolean' ||
+    passkeys_available !== (passkeys_enabled && passkeys_capable) ||
+    typeof allow_username_sign_in !== 'boolean' ||
+    typeof allow_username_edit !== 'boolean' ||
+    (username_pattern !== 'standard' &&
+      username_pattern !== 'alphanumeric' &&
+      username_pattern !== 'underscore' &&
+      username_pattern !== 'hyphen' &&
+      username_pattern !== 'custom') ||
+    !integer(username_min_length, 3, 32) ||
+    !integer(username_max_length, username_min_length, 32) ||
+    !Array.isArray(username_allowed_separators) ||
+    username_allowed_separators.length > 3 ||
+    new Set(username_allowed_separators).size !==
+      username_allowed_separators.length ||
+    !username_allowed_separators.every(
+      (x) => x === 'dot' || x === 'underscore' || x === 'hyphen',
+    ) ||
+    !integer(password_min_length, 12, 64) ||
+    typeof password_require_uppercase !== 'boolean' ||
+    typeof password_require_lowercase !== 'boolean' ||
+    typeof password_require_digit !== 'boolean' ||
+    typeof password_require_symbol !== 'boolean'
+  )
+    throw new ApiResponseError('Invalid security policy')
   return {
+    password_expiry_days,
+    passkeys_enabled,
+    passkeys_capable,
+    passkeys_available,
+    allow_username_sign_in,
+    allow_username_edit,
+    username_pattern,
+    username_min_length,
+    username_max_length,
+    username_allowed_separators,
+    password_min_length,
+    password_require_uppercase,
+    password_require_lowercase,
+    password_require_digit,
+    password_require_symbol,
     force_mfa: value.force_mfa,
     version: value.version,
     rules,
@@ -120,12 +184,13 @@ export function policyConflict(
 export function updateAuthenticationDraft(
   draft: AuthenticationSettings | null,
   current: AuthenticationSettings,
-  change: Partial<Pick<AuthenticationSettings, 'force_mfa' | 'rules'>>,
+  change: Partial<AuthenticationSettings>,
 ): AuthenticationSettings | null {
   const next = { ...(draft ?? current), ...change }
   const a = next.rules.map(ruleKey).sort()
   const b = current.rules.map(ruleKey).sort()
-  return next.force_mfa === current.force_mfa &&
+  return JSON.stringify({ ...next, rules: [] }) ===
+    JSON.stringify({ ...current, rules: [] }) &&
     a.length === b.length &&
     a.every((key, index) => key === b[index])
     ? null

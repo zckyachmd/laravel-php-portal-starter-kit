@@ -5,6 +5,8 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { AuthenticationSettingsTeamsMode } from './authenticationSettingsTeamsMode';
+import type { AuthenticationSettingsUsernameAllowedSeparatorsItem } from './authenticationSettingsUsernameAllowedSeparatorsItem';
+import type { AuthenticationSettingsUsernamePattern } from './authenticationSettingsUsernamePattern';
 import type { MfaRule } from './mfaRule';
 import type { MfaRuleTarget } from './mfaRuleTarget';
 
@@ -22,4 +24,38 @@ export interface AuthenticationSettings {
   /** Existing eligible app roles and, only for Teams-enabled products, active team/role targets. */
   targets: MfaRuleTarget[];
   teams_mode: AuthenticationSettingsTeamsMode;
+  /**
+     * Null disables age-based expiry; mandatory first-login change remains independent.
+     * @minimum 1
+     * @maximum 36500
+     * @nullable
+     */
+  password_expiry_days: number | null;
+  passkeys_enabled: boolean;
+  allow_username_sign_in: boolean;
+  passkeys_capable: boolean;
+  passkeys_available: boolean;
+  allow_username_edit: boolean;
+  username_pattern: AuthenticationSettingsUsernamePattern;
+  /**
+     * @minimum 3
+     * @maximum 32
+     */
+  username_min_length: number;
+  /**
+     * @minimum 3
+     * @maximum 32
+     */
+  username_max_length: number;
+  /** @maxItems 3 */
+  username_allowed_separators: AuthenticationSettingsUsernameAllowedSeparatorsItem[];
+  /**
+     * @minimum 12
+     * @maximum 64
+     */
+  password_min_length: number;
+  password_require_uppercase: boolean;
+  password_require_lowercase: boolean;
+  password_require_digit: boolean;
+  password_require_symbol: boolean;
 }

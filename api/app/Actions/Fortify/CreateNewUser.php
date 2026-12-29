@@ -5,6 +5,8 @@ namespace App\Actions\Fortify;
 use App\Auth\PasswordLifecycle;
 use App\Auth\PasswordRules;
 use App\Models\User;
+use App\Services\Settings\RuntimeSettings;
+use App\Services\Settings\UsernamePolicy;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -33,7 +35,12 @@ final class CreateNewUser implements CreatesNewUsers
             $username = $explicitUsername ?? 'user-'.Str::lower(Str::random(24));
 
             try {
-                return DB::transaction(function () use ($validated, $username): User {
+                return DB::transaction(function () use ($validated, $username, $input): User {
+                    app(RuntimeSettings::class)->revision('authentication', true);
+                    Validator::make($input, ['password' => PasswordRules::newPassword()])->validate();
+                    if (isset($validated['username'])) {
+                        app(UsernamePolicy::class)->validate($username);
+                    }
                     $user = new User([
                         'name' => $validated['name'],
                         'username' => $username,

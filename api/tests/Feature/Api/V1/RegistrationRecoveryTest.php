@@ -17,13 +17,13 @@ uses(RefreshDatabase::class);
 it('defaults registration on and creates a restricted user only when enabled', function (): void {
     Notification::fake();
     $data = ['name' => 'Synthetic User', 'username' => 'synthetic-user', 'email' => 'NEW@EXAMPLE.TEST', 'password' => 'a-long-test-password', 'password_confirmation' => 'a-long-test-password'];
-    $this->getJson('/api/v1/auth/options')->assertExactJson(['registration_enabled' => true, 'forgot_password_enabled' => true, 'reset_email_enabled' => true, 'invitation_enabled' => true, 'invitation_available' => true, 'passkeys_enabled' => false]);
-    DB::table('portal_authentication_settings')->where('id', 1)->update(['registration_enabled' => false]);
+    $this->getJson('/api/v1/auth/options')->assertExactJson(['registration_enabled' => true, 'forgot_password_enabled' => true, 'reset_email_enabled' => true, 'invitation_enabled' => true, 'invitation_available' => true, 'passkeys_enabled' => false, 'allow_username_sign_in' => true, 'password_policy' => ['password_min_length' => 12, 'password_max_bytes' => 72, 'password_require_uppercase' => false, 'password_require_lowercase' => false, 'password_require_digit' => false, 'password_require_symbol' => false]]);
+    setRuntimeAuthFixture(['registration_enabled' => false]);
     $this->getJson('/api/v1/auth/options')->assertJsonPath('registration_enabled', false);
     $this->postJson('/api/v1/auth/register', $data)->assertForbidden();
     expect(User::count())->toBe(0);
-    DB::table('portal_authentication_settings')->where('id', 1)->update(['registration_enabled' => true]);
-    $this->getJson('/api/v1/auth/options')->assertExactJson(['registration_enabled' => true, 'forgot_password_enabled' => true, 'reset_email_enabled' => true, 'invitation_enabled' => true, 'invitation_available' => true, 'passkeys_enabled' => false]);
+    setRuntimeAuthFixture(['registration_enabled' => true]);
+    $this->getJson('/api/v1/auth/options')->assertExactJson(['registration_enabled' => true, 'forgot_password_enabled' => true, 'reset_email_enabled' => true, 'invitation_enabled' => true, 'invitation_available' => true, 'passkeys_enabled' => false, 'allow_username_sign_in' => true, 'password_policy' => ['password_min_length' => 12, 'password_max_bytes' => 72, 'password_require_uppercase' => false, 'password_require_lowercase' => false, 'password_require_digit' => false, 'password_require_symbol' => false]]);
     $this->postJson('/api/v1/auth/register', $data + ['is_admin' => true, 'role' => 'Super Admin'])->assertCreated();
     $user = User::where('email', 'new@example.test')->sole();
     expect($user->hasVerifiedEmail())->toBeFalse();
@@ -106,7 +106,7 @@ it('returns the same invalid token response for unknown email and expired token'
 
 it('validates passwords using character minimum and the bcrypt byte boundary', function (): void {
     Notification::fake();
-    DB::table('portal_authentication_settings')->where('id', 1)->update(['registration_enabled' => true]);
+    setRuntimeAuthFixture(['registration_enabled' => true]);
     $valid = str_repeat('é', 36);
     $invalid = str_repeat('é', 37);
     $data = ['name' => 'Synthetic User', 'username' => 'synthetic-user', 'email' => 'bytes@example.test'];
@@ -121,7 +121,7 @@ it('validates passwords using character minimum and the bcrypt byte boundary', f
 });
 
 it('normalizes registration username and rejects duplicate or malformed handles', function (): void {
-    DB::table('portal_authentication_settings')->where('id', 1)->update(['registration_enabled' => true]);
+    setRuntimeAuthFixture(['registration_enabled' => true]);
     User::factory()->create(['username' => 'existing-handle']);
     $data = ['name' => 'Synthetic User', 'email' => 'registered@example.test', 'password' => 'new-password-test', 'password_confirmation' => 'new-password-test'];
     $this->postJson('/api/v1/auth/register', $data + ['username' => 'EXISTING-HANDLE'])->assertUnprocessable()->assertJsonValidationErrors('username');
@@ -133,7 +133,7 @@ it('normalizes registration username and rejects duplicate or malformed handles'
 });
 
 it('returns a field error for a unique username collision after validation', function (): void {
-    DB::table('portal_authentication_settings')->where('id', 1)->update(['registration_enabled' => true]);
+    setRuntimeAuthFixture(['registration_enabled' => true]);
     User::creating(function (User $user): void {
         if ($user->username === 'race-handle') {
             DB::table('users')->insert(['name' => 'Race fixture', 'username' => 'race-handle', 'email' => 'racer@example.test', 'password' => $user->password]);

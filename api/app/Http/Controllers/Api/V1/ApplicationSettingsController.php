@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Access\AccessMutationLock;
 use App\Auth\ApplicationBranding;
 use App\Auth\ApplicationSettings;
 use App\Auth\PortalSession;
@@ -10,6 +11,7 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
@@ -20,7 +22,7 @@ final class ApplicationSettingsController
     public function descriptor(): JsonResponse
     {
         // Public allowlist only; not the admin audit or mutation endpoint.
-        return response()->json($this->settings->current())->withHeaders([
+        return response()->json(Arr::only($this->settings->current(), ['name', 'tagline', 'support_email', 'default_locale', 'default_timezone', 'default_appearance', 'locale_locked', 'timezone_locked', 'version', 'brand']))->withHeaders([
             'Cache-Control' => 'no-store, private',
             'X-Portal-Url-Prefix' => PortalUrl::header(),
         ]);
@@ -59,12 +61,15 @@ final class ApplicationSettingsController
             'default_appearance' => ['required', Rule::in(['system', 'light', 'dark'])],
             'locale_locked' => ['required', 'boolean:strict'],
             'timezone_locked' => ['required', 'boolean:strict'],
+            'branding_upload_enabled' => ['sometimes', 'boolean:strict'],
+            'profile_cover_upload_enabled' => ['sometimes', 'boolean:strict'],
             'brand_images' => ['sometimes', 'array:logo,artwork'],
             'brand_images.logo' => ['sometimes', 'nullable', 'string', 'max:'.ApplicationBranding::MAX_BASE64],
             'brand_images.artwork' => ['sometimes', 'nullable', 'string', 'max:'.ApplicationBranding::MAX_BASE64],
             'version' => ['required', 'integer:strict', 'min:1', 'max:9007199254740990'],
         ]);
         $current = DB::transaction(function () use ($request, $actor, $validated): array {
+            AccessMutationLock::acquire();
             $locked = User::query()->whereKey($actor->getKey())->lockForUpdate()->firstOrFail();
             $actor->refresh();
             $actor->unsetRelations();
@@ -83,7 +88,7 @@ final class ApplicationSettingsController
                 'default_appearance' => $validated['default_appearance'],
                 'locale_locked' => $validated['locale_locked'],
                 'timezone_locked' => $validated['timezone_locked'],
-            ], $validated['version'], $this->branding->prepare($validated['brand_images'] ?? []));
+            ], $validated['version'], $validated['brand_images'] ?? [], $validated['branding_upload_enabled'] ?? null, $validated['profile_cover_upload_enabled'] ?? null);
         });
         $request->session()->forget('auth.password_confirmed_at');
 

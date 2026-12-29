@@ -34,4 +34,6 @@ export interface ApplicationSettingsInput {
   version: number;
   /** Only supplied assets change; null removes an asset, absent retains it. Favicon is derived from logo. */
   brand_images?: ApplicationSettingsInputBrandImages;
+  branding_upload_enabled?: boolean;
+  profile_cover_upload_enabled?: boolean;
 }

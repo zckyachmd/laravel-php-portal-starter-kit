@@ -5,6 +5,9 @@ namespace App\Auth;
 use App\Models\User;
 use App\Realtime\Invalidation;
 use App\Realtime\InvalidationTopic;
+use App\Services\Settings\RuntimeSettings;
+use App\Settings\AdmissionSettings;
+use App\Settings\AuthenticationSettings;
 use Illuminate\Support\Facades\DB;
 
 final class AccessSettings
@@ -16,22 +19,18 @@ final class AccessSettings
     /** @return array{registration_enabled: bool, forgot_password_enabled: bool, reset_email_enabled: bool, invitation_enabled: bool, version: int, recovery_epoch: int, invitation_epoch: int} */
     public function current(bool $lock = false): array
     {
-        $query = DB::table('portal_authentication_settings')->useWritePdo()->where('id', 1);
-        $row = ($lock ? $query->lockForUpdate() : $query)->first();
-        abort_unless($row !== null, 503, 'Access policy is unavailable.');
-        $version = (int) $row->version;
-        $epoch = (int) $row->recovery_epoch;
-        $invitationEpoch = (int) $row->invitation_epoch;
-        abort_unless($version >= 1 && $version <= 9007199254740990 && $epoch >= 1 && $epoch <= 9007199254740990 && $invitationEpoch >= 1 && $invitationEpoch <= 9007199254740990, 503, 'Access policy is unavailable.');
+        $runtime = app(RuntimeSettings::class);
+        $clock = $runtime->revision('authentication', $lock);
+        $auth = $runtime->read(AuthenticationSettings::class);
+        $admission = $runtime->read(AdmissionSettings::class);
+        abort_unless($lock || $clock === $runtime->revision('authentication'), 409, 'Access policy changed. Reload current settings.');
 
         return [
-            'registration_enabled' => $this->boolean($row->registration_enabled),
-            'forgot_password_enabled' => $this->boolean($row->forgot_password_enabled),
-            'reset_email_enabled' => $this->boolean($row->reset_email_enabled),
-            'invitation_enabled' => $this->boolean($row->invitation_enabled),
-            'version' => $version,
-            'recovery_epoch' => $epoch,
-            'invitation_epoch' => $invitationEpoch,
+            'registration_enabled' => $admission->registration_enabled,
+            'forgot_password_enabled' => $auth->forgot_password_enabled,
+            'reset_email_enabled' => $auth->reset_email_enabled,
+            'invitation_enabled' => $admission->invitation_enabled,
+            ...$clock,
         ];
     }
 
@@ -42,15 +41,6 @@ final class AccessSettings
         unset($settings['recovery_epoch'], $settings['invitation_epoch']);
 
         return $settings;
-    }
-
-    private function boolean(mixed $value): bool
-    {
-        return match ($value) {
-            true, 1, '1', 't', 'true' => true,
-            false, 0, '0', 'f', 'false' => false,
-            default => abort(503, 'Access policy is unavailable.'),
-        };
     }
 
     /** @return array{registration_enabled: bool, forgot_password_enabled: bool, reset_email_enabled: bool, invitation_enabled: bool, version: int} */
@@ -70,10 +60,10 @@ final class AccessSettings
         $timestamp = now();
         $values = ['registration_enabled' => $registration, 'forgot_password_enabled' => $forgot, 'reset_email_enabled' => $reset, 'invitation_enabled' => $invitation, 'version' => $version];
 
-        $changed = DB::table('portal_authentication_settings')->where('id', 1)->where('version', $expectedVersion)
-            ->update([...$values, 'recovery_epoch' => $epoch,
-                'invitation_epoch' => $invitationEpoch, 'updated_at' => $timestamp]);
-        abort_unless($changed === 1, 409, 'Access policy changed. Reload the current settings.');
+        $runtime = app(RuntimeSettings::class);
+        $runtime->advance('authentication', $expectedVersion, ['recovery_epoch' => $epoch, 'invitation_epoch' => $invitationEpoch]);
+        $runtime->save($runtime->read(AuthenticationSettings::class), ['forgot_password_enabled' => $forgot, 'reset_email_enabled' => $reset]);
+        $runtime->save($runtime->read(AdmissionSettings::class), ['registration_enabled' => $registration, 'invitation_enabled' => $invitation]);
 
         if ($old['reset_email_enabled'] !== $reset) {
             // Invalidate the entire configured broker token set on either transition.
@@ -92,6 +82,7 @@ final class AccessSettings
         ]);
 
         app(Invalidation::class)->afterCommit($actor, InvalidationTopic::AccessPolicy, $version);
+        app(Invalidation::class)->afterCommit($actor, InvalidationTopic::MfaPolicy, $version);
 
         return $values;
     }

@@ -48,6 +48,13 @@ test('account response decoders reject invalid identity and preference data', ()
       pending_email_expires_at: null,
       profile_updated_at: null,
       cover: defaultCover,
+      username_policy: {
+        allow_username_edit: true,
+        username_pattern: 'standard',
+        username_min_length: 3,
+        username_max_length: 32,
+        username_allowed_separators: ['dot', 'underscore', 'hyphen'],
+      },
     }).email_verified,
     true,
   )
@@ -257,6 +264,13 @@ test('pending email remains separate from verified identity and nullable timesta
     pending_email_expires_at: '2026-12-23T08:00:00Z',
     profile_updated_at: null,
     cover: defaultCover,
+    username_policy: {
+      allow_username_edit: true,
+      username_pattern: 'standard',
+      username_min_length: 3,
+      username_max_length: 32,
+      username_allowed_separators: ['dot', 'underscore', 'hyphen'],
+    },
   }
   const result = decodeProfile(base)
   assert.equal(result.email, 'current@example.test')

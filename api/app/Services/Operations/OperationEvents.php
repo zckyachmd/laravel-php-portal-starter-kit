@@ -64,6 +64,7 @@ final class OperationEvents
             'cancelled' => ['Access request cancelled', 'cancelled', true, true],
             'superseded' => ['Access request superseded', 'cancelled', true, true],
         ],
+        'settings_runtime' => ['updated' => ['Runtime policy updated', 'succeeded', true, true]],
         'settings_auth' => ['updated' => ['Authentication policy updated', 'succeeded', true, true]],
         'settings_access' => ['updated' => ['Access policy updated', 'succeeded', true, true]],
         'settings_mfa' => ['updated' => ['MFA rules updated', 'succeeded', true, true]],

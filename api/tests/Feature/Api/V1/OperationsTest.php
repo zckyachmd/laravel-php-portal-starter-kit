@@ -164,7 +164,7 @@ it('collects only opt-in aggregate allowlisted templates, suppresses small cohor
     $this->getJson($base)->assertOk()->assertHeader('Cache-Control', 'no-store, private')->assertHeader('X-Portal-Url-Prefix')->assertJsonPath('collection_status', 'disabled')->assertJsonPath('summary.actions', null)->assertJsonPath('summary.p95_ms', null)->assertJsonPath('summary.error_rate', null);
     $this->getJson('/api/v1/users')->assertOk();
     $this->assertDatabaseCount('portal_analytics_buckets', 0);
-    config(['operations.analytics_enabled' => true]);
+    setRuntimeFixture('operations', ['analytics_enabled' => true]);
     $this->getJson($base)->assertOk()->assertJsonPath('collection_status', 'no_samples')->assertJsonPath('summary.actions', null);
     $this->getJson('/api/v1/users')->assertOk();
     $this->getJson($base)->assertOk()->assertJsonPath('collection_status', 'collecting')->assertJsonPath('summary.actions', 1)->assertJsonPath('summary.active_accounts', null);
@@ -200,7 +200,7 @@ it('probes only opt-in local transport reachability and an actual queue heartbea
     $health->probe();
     Queue::assertNothingPushed();
     $this->assertDatabaseCount('portal_operations_health', 0);
-    config(['operations.analytics_enabled' => true]);
+    setRuntimeFixture('operations', ['analytics_enabled' => true]);
     $socket = stream_socket_server('tcp://127.0.0.1:0');
     expect(is_resource($socket))->toBeTrue();
     $port = (int) substr((string) stream_socket_get_name($socket, false), strrpos((string) stream_socket_get_name($socket, false), ':') + 1);
@@ -220,7 +220,7 @@ it('probes only opt-in local transport reachability and an actual queue heartbea
         $report = array_column($health->report(), null, 'service');
         expect($report['Queue']['status'])->toBe('unavailable');
         expect($report['Mail']['status'])->toBe('unavailable');
-        config(['operations.analytics_enabled' => false]);
+        setRuntimeFixture('operations', ['analytics_enabled' => false]);
         $health->probe();
         Queue::assertPushed(OperationsQueueHeartbeat::class, 1);
         expect(array_column($health->report(), null, 'service')['Mail']['checked_at'])->toBeNull();

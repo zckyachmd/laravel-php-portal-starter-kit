@@ -8,6 +8,7 @@ use App\Auth\PortalSession;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 
 final class AuthenticationSettingsController
@@ -25,6 +26,20 @@ final class AuthenticationSettingsController
     {
         $actor = $this->authorize($request, manage: true);
         $validated = $request->validate([
+            'password_expiry_days' => ['sometimes', 'nullable', 'integer:strict', 'min:1', 'max:36500'],
+            'allow_username_edit' => ['sometimes', 'boolean:strict'],
+            'username_pattern' => ['sometimes', 'in:standard,alphanumeric,underscore,hyphen,custom'],
+            'username_min_length' => ['sometimes', 'integer:strict', 'min:3', 'max:32'],
+            'username_max_length' => ['sometimes', 'integer:strict', 'min:3', 'max:32'],
+            'username_allowed_separators' => ['sometimes', 'array', 'list', 'max:3'],
+            'username_allowed_separators.*' => ['required', 'distinct:strict', 'in:dot,underscore,hyphen'],
+            'password_min_length' => ['sometimes', 'integer:strict', 'min:12', 'max:64'],
+            'password_require_uppercase' => ['sometimes', 'boolean:strict'],
+            'password_require_lowercase' => ['sometimes', 'boolean:strict'],
+            'password_require_digit' => ['sometimes', 'boolean:strict'],
+            'password_require_symbol' => ['sometimes', 'boolean:strict'],
+            'allow_username_sign_in' => ['sometimes', 'boolean:strict'],
+            'passkeys_enabled' => ['sometimes', 'boolean:strict'],
             'force_mfa' => ['required', 'boolean:strict'],
             'version' => ['required', 'integer:strict', 'min:1', 'max:9007199254740990'],
             'rules' => ['sometimes', 'array', 'list', 'max:100'],
@@ -45,7 +60,7 @@ final class AuthenticationSettingsController
             $now = now()->timestamp;
             abort_unless(is_int($confirmed) && $confirmed <= $now && $now - $confirmed < 300, 423, 'Fresh identity verification is required.');
 
-            return $this->settings->change($locked, $validated['force_mfa'], (int) $validated['version'], $validated['rules'] ?? null);
+            return $this->settings->change($locked, $validated['force_mfa'], (int) $validated['version'], $validated['rules'] ?? null, Arr::only($validated, ['password_expiry_days', 'passkeys_enabled', 'allow_username_sign_in', 'allow_username_edit', 'username_pattern', 'username_min_length', 'username_max_length', 'username_allowed_separators', 'password_min_length', 'password_require_uppercase', 'password_require_lowercase', 'password_require_digit', 'password_require_symbol']));
         });
         $request->session()->forget('auth.password_confirmed_at');
 

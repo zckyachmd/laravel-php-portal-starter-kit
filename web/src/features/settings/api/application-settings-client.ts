@@ -6,6 +6,7 @@ import {
 } from '../../../services/api/client.ts'
 import { sessionMutation } from '../../../services/api/session-mutation.ts'
 import type { ApplicationSettingsInputBrandImages } from '@/services/api/generated/applicationSettingsInputBrandImages'
+import type { ApplicationManagementSettings } from '@/services/api/generated/applicationManagementSettings'
 import type { ApplicationSettings } from '@/services/api/generated/applicationSettings'
 
 export const applicationDescriptorKey = ['application', 'presentation'] as const
@@ -96,13 +97,19 @@ export function useApplicationDescriptor() {
 }
 const path = '/api/v1/settings/application' as const
 export function getApplicationSettings(signal?: AbortSignal) {
-  return getJson(path, decodeApplicationSettings, signal, 'no-store')
+  return getJson(path, decodeApplicationManagementSettings, signal, 'no-store')
 }
 export async function updateApplicationSettings(
-  input: ApplicationSettings,
+  input: ApplicationManagementSettings,
   images?: ApplicationSettingsInputBrandImages,
 ) {
-  const { brand: _brand, ...fields } = input
+  const {
+    brand: _brand,
+    branding_upload_capable: _branding,
+    profile_cover_upload_capable: _cover,
+    profile_cover_upload_available: _available,
+    ...fields
+  } = input
   const response = await sessionMutation(
     path,
     'PATCH',
@@ -110,5 +117,39 @@ export async function updateApplicationSettings(
     [200],
   )
   assertPortalPrefix(response)
-  return decodeApplicationSettings(await response.json())
+  return decodeApplicationManagementSettings(await response.json())
+}
+
+export function decodeApplicationManagementSettings(
+  value: unknown,
+): ApplicationManagementSettings {
+  const base = decodeApplicationSettings(value)
+  const fields = value as Record<string, unknown>
+  const {
+    branding_upload_enabled,
+    branding_upload_capable,
+    profile_cover_upload_enabled,
+    profile_cover_upload_capable,
+    profile_cover_upload_available,
+  } = fields
+  if (
+    typeof branding_upload_enabled !== 'boolean' ||
+    typeof branding_upload_capable !== 'boolean' ||
+    typeof profile_cover_upload_enabled !== 'boolean' ||
+    typeof profile_cover_upload_capable !== 'boolean' ||
+    typeof profile_cover_upload_available !== 'boolean' ||
+    base.brand.upload_available !==
+      (branding_upload_enabled && branding_upload_capable) ||
+    profile_cover_upload_available !==
+      (profile_cover_upload_enabled && profile_cover_upload_capable)
+  )
+    throw new ApiResponseError('Invalid application policy')
+  return {
+    ...base,
+    branding_upload_enabled,
+    branding_upload_capable,
+    profile_cover_upload_enabled,
+    profile_cover_upload_capable,
+    profile_cover_upload_available,
+  }
 }

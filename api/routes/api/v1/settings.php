@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\AccessSettingsController;
 use App\Http\Controllers\Api\V1\ApplicationSettingsController;
 use App\Http\Controllers\Api\V1\AuthenticationSettingsController;
+use App\Http\Controllers\Api\V1\OperationsSettingsController;
 use App\Http\Middleware\PortalAuthBoundary;
 use App\Http\Middleware\RequirePortalAccess;
 use Illuminate\Support\Facades\Route;
@@ -11,6 +12,8 @@ Route::get('/application/brand/{kind}', [ApplicationSettingsController::class, '
 Route::get('/application', [ApplicationSettingsController::class, 'descriptor'])->name('api.v1.application');
 
 Route::prefix('settings')->name('api.v1.settings.')->middleware([PortalAuthBoundary::class, 'auth:sanctum', RequirePortalAccess::class])->group(function (): void {
+    Route::get('/operations', [OperationsSettingsController::class, 'show'])->name('operations.show');
+    Route::patch('/operations', [OperationsSettingsController::class, 'update'])->middleware('throttle:6,1,operations-settings')->block(10, 10)->name('operations.update');
     Route::get('/application', [ApplicationSettingsController::class, 'show'])->name('application.show');
     Route::patch('/application', [ApplicationSettingsController::class, 'update'])->middleware('throttle:6,1,application-settings')->block(10, 10)->name('application.update');
     Route::get('/authentication', [AuthenticationSettingsController::class, 'show'])->name('authentication.show');

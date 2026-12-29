@@ -6,14 +6,20 @@ import { useAuthLanguage } from '../components/auth-language-context'
 import { useRejectedFormFocus } from '../components/use-rejected-form-focus'
 import { PasswordField } from '../components/password-field'
 import { SignOutButton } from '../components/sign-out-button'
-import { useAuthSession, useSessionRefresh } from '../api/use-auth-session'
-import { validNewPassword } from '../api/session-state'
+import {
+  useAuthSession,
+  useSessionRefresh,
+  useAuthOptions,
+} from '../api/use-auth-session'
+import { validPolicyPassword, passwordPolicyHint } from '../api/password-policy'
 import { sessionMutation } from '@/services/api/session-mutation'
 import { ApiHttpError } from '@/services/api/client'
 
 export function RequiredPasswordPage() {
   const { t } = useAuthLanguage()
   const session = useAuthSession()
+  const options = useAuthOptions()
+  const policy = options.isError ? undefined : options.data?.password_policy
   const refresh = useSessionRefresh()
   const action = useAuthAction()
   const formRef = useRejectedFormFocus(action.error)
@@ -28,7 +34,7 @@ export function RequiredPasswordPage() {
   const valid =
     current !== '' &&
     password !== current &&
-    validNewPassword(password) &&
+    validPolicyPassword(password, policy) &&
     confirmation === password
   const expired = session.data?.password_change_reason === 'expired'
   function submit(event: FormEvent) {
@@ -111,10 +117,7 @@ export function RequiredPasswordPage() {
                 setPassword(v)
                 action.clear()
               }}
-              description={t(
-                'Use at least 12 characters, up to 72 UTF-8 bytes.',
-                'Gunakan minimal 12 karakter, maksimal 72 byte UTF-8.',
-              )}
+              description={passwordPolicyHint(policy, t)}
               error={
                 password !== '' && password === current
                   ? t(

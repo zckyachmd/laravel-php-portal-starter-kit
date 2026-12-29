@@ -16,10 +16,13 @@ const labels: Record<string, Label> = {
   '/access-request': ['Request access', 'Ajukan akses'],
   '/invitation': ['Invitation', 'Undangan'],
   '/dashboard': ['Dashboard', 'Dasbor'],
+  '/logs': ['Logs', 'Log'],
+  '/analytics': ['Analytics', 'Analitik'],
   '/modules': ['Modules', 'Modul'],
   '/roles': ['Roles', 'Peran'],
   '/teams': ['Teams', 'Tim'],
   '/users': ['Users', 'Pengguna'],
+  '/settings/operations': ['Operations', 'Operasi'],
   '/settings/application': ['Application settings', 'Pengaturan aplikasi'],
   '/settings/authentication': ['Authentication', 'Autentikasi'],
   '/settings/access-registration': ['Authentication', 'Autentikasi'],
@@ -35,7 +38,10 @@ const labels: Record<string, Label> = {
   '/workspace': ['Choose workspace', 'Pilih ruang kerja'],
 }
 const tabs: Record<string, Label> = {
-  mfa: ['MFA', 'MFA'],
+  mfa: ['Security', 'Keamanan'],
+  analytics: ['Analytics', 'Analitik'],
+  logs: ['History', 'Riwayat'],
+  exports: ['Exports', 'Ekspor'],
   registration: ['Registration', 'Pendaftaran'],
   recovery: ['Recovery', 'Pemulihan'],
 }
@@ -57,7 +63,8 @@ export function pageTitle(
     label = ['Preview', 'Pratinjau']
   const title = (label ?? ['Page not found', 'Halaman tidak ditemukan'])[index]
   const tab =
-    normalized === '/settings/authentication' &&
+    (normalized === '/settings/authentication' ||
+      normalized === '/settings/operations') &&
     typeof search.tab === 'string' &&
     Object.hasOwn(tabs, search.tab)
       ? tabs[search.tab]

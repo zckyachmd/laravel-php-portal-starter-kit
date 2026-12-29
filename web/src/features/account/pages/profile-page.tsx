@@ -7,7 +7,7 @@ import {
 } from '../components/account-factor-proof-state'
 import { useState, useRef, useEffect, type FormEvent } from 'react'
 import './account-presentation.css'
-import { validUsername } from '../../auth/api/session-state'
+import { validPolicyUsername } from '../api/username-policy'
 import { blocksAccountDraftNavigation } from '../components/account-draft-navigation'
 import {
   Link,
@@ -417,10 +417,7 @@ function ProfileSummary({
                   {profile.username}
                 </dd>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {t(
-                    'Use this username or your email to sign in.',
-                    'Gunakan nama pengguna atau email untuk masuk.',
-                  )}
+                  {t('Your account username.', 'Nama pengguna akun Anda.')}
                 </p>
               </div>
             </div>
@@ -725,7 +722,10 @@ function ProfileEditor({
   const usernameRejected =
     action.error instanceof ApiHttpError &&
     action.error.validationFields.includes('username')
-  const usernameInvalid = !validUsername(username)
+  const usernameInvalid =
+    username !== profile.username &&
+    (!profile.username_policy.allow_username_edit ||
+      !validPolicyUsername(username, profile.username_policy))
   const nameRejected =
     action.error instanceof ApiHttpError &&
     action.error.validationFields.includes('name')
@@ -991,15 +991,20 @@ function ProfileEditor({
                     autoComplete="username"
                     autoCapitalize="none"
                     spellCheck={false}
-                    minLength={3}
-                    maxLength={32}
+                    maxLength={Math.max(
+                      profile.username.length,
+                      profile.username_policy.username_max_length,
+                    )}
                     value={username}
                     onChange={(e) => {
                       setUsername(e.target.value.toLowerCase())
                       action.clear()
                     }}
                     required
-                    disabled={action.busy}
+                    disabled={
+                      action.busy ||
+                      !profile.username_policy.allow_username_edit
+                    }
                     aria-invalid={usernameInvalid || usernameRejected}
                     aria-describedby="profile-username-hint"
                   />
@@ -1016,10 +1021,28 @@ function ProfileEditor({
                           'This username is unavailable. Choose another.',
                           'Nama pengguna tidak tersedia. Pilih yang lain.',
                         )
-                      : t(
-                          '3–32 characters: start with a letter or number; use lowercase letters, numbers, dots, underscores or hyphens. Must be unique.',
-                          '3–32 karakter: mulai dengan huruf atau angka; gunakan huruf kecil, angka, titik, garis bawah, atau tanda hubung. Harus unik.',
-                        )}
+                      : !profile.username_policy.allow_username_edit
+                        ? t(
+                            'Username changes are disabled.',
+                            'Perubahan nama pengguna dinonaktifkan.',
+                          )
+                        : profile.username_policy.username_min_length +
+                          '–' +
+                          profile.username_policy.username_max_length +
+                          ' ' +
+                          t(
+                            'characters. Start with a letter or number. Allowed separators: ',
+                            'karakter. Mulai dengan huruf atau angka. Pemisah yang diizinkan: ',
+                          ) +
+                          (profile.username_policy.username_allowed_separators
+                            .map((x) =>
+                              x === 'dot'
+                                ? '.'
+                                : x === 'underscore'
+                                  ? '_'
+                                  : '-',
+                            )
+                            .join(' ') || t('None', 'Tidak ada'))}
                   </p>
                 </div>
               </div>

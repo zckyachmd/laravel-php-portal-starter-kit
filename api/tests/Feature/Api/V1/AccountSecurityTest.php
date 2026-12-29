@@ -109,7 +109,8 @@ it('changes the current password, revokes other sessions and reset tokens, prese
 
 it('allows optional TOTP removal while retaining the current rotated session and revoking old sessions', function (): void {
     setForceMfaFixture(false);
-    config(['portal.passkeys_enabled' => false]);
+    setRuntimeFixture('authentication', ['passkeys_enabled' => false]);
+    config(['portal.passkeys_capable' => false]);
     $user = securityFixture();
     $login = ['identifier' => $user->email, 'password' => 'original-password-test'];
     DB::table('sessions')->insert([
@@ -149,7 +150,8 @@ it('allows optional TOTP removal while retaining the current rotated session and
 
 it('does not remove the last authenticator when MFA is required or no password sign-in remains', function (): void {
     setForceMfaFixture(true);
-    config(['portal.passkeys_enabled' => false]);
+    setRuntimeFixture('authentication', ['passkeys_enabled' => false]);
+    config(['portal.passkeys_capable' => false]);
     $user = securityFixture();
     expect(app(PortalSession::class)->canDisableTotp($user))->toBeFalse();
     setForceMfaFixture(false);

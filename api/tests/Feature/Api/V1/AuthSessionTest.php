@@ -5,7 +5,6 @@ use App\Models\User;
 use App\Notifications\QueuedVerifyEmail;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\URL;
@@ -209,8 +208,8 @@ it('redirects browser verification failures safely but keeps JSON errors', funct
 it('keeps versioned API paths unique and separates stateless from cookie routes', function (): void {
     $routes = collect(app('router')->getRoutes()->getRoutes());
     $api = $routes->filter(fn ($route) => str_starts_with($route->uri(), 'api/'));
-    expect($api->count())->toBe(159);
-    expect($api->pluck('uri')->unique()->count())->toBe(139);
+    expect($api->count())->toBe(161);
+    expect($api->pluck('uri')->unique()->count())->toBe(140);
     expect($api->every(fn ($route) => str_starts_with($route->uri(), 'api/v1/')))->toBeTrue();
     $health = $api->first(fn ($route) => $route->uri() === 'api/v1/health');
     expect($health->middleware())->toContain('api')->not->toContain('web', 'api.session');
@@ -220,7 +219,7 @@ it('keeps versioned API paths unique and separates stateless from cookie routes'
     expect($routes->reject(fn ($route) => str_starts_with($route->uri(), 'api/v1/'))->pluck('uri')->sort()->values()->all())->toBe(['sanctum/csrf-cookie', 'up']);
     expect(Route::has('verification.verify'))->toBeTrue();
     $this->postJson('/login', ['email' => 'not@real.test', 'password' => 'unused'])->assertNotFound();
-    DB::table('portal_authentication_settings')->where('id', 1)->update(['registration_enabled' => false]);
+    setRuntimeAuthFixture(['registration_enabled' => false]);
     $this->postJson('/api/v1/auth/register', ['email' => 'not@real.test'])->assertForbidden();
     $this->postJson('/api/v1/auth/passkeys/login')->assertForbidden();
 });
@@ -390,7 +389,8 @@ it('keeps verified enrollment inactive until activation and cancels only its own
 
 it('supersedes only an unactivated stale draft after fresh proof and preserves optional account access on cancellation', function (): void {
     setForceMfaFixture(false);
-    config(['portal.passkeys_enabled' => false]);
+    setRuntimeFixture('authentication', ['passkeys_enabled' => false]);
+    config(['portal.passkeys_capable' => false]);
     $user = User::factory()->create(['password' => Hash::make('test-secret-123')]);
     $user->givePermissionTo(Permission::findOrCreate('admin.console.enter', 'web'));
     $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'test-secret-123'])->assertOk();

@@ -1,14 +1,7 @@
-import { usePasskeySupport } from '@/features/auth/api/use-passkey-support'
 import { useState } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  Lock,
-  LockOpen,
-  ShieldAlert,
-  ShieldCheck,
-  Fingerprint,
-} from 'lucide-react'
+import { Lock, LockOpen, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -26,48 +19,26 @@ import {
   TooltipTrigger,
   TooltipContent,
 } from '@/components/ui/tooltip'
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogHeader,
-  DialogDescription,
-  DialogFooter,
-} from '@/components/ui/dialog'
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogCancel,
-  AlertDialogAction,
-} from '@/components/ui/alert-dialog'
+import { AccessProofDialog } from '@/features/access-management/components/access-proof-dialog'
+import { SettingsDiscardDialog } from '../components/settings-discard-dialog'
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert'
 import { Skeleton } from '@/components/ui/skeleton'
 import { SearchableOptionSelect } from '@/components/shared/option-select'
 import { notifyPortal } from '@/components/shared/notify-portal'
-import { useAccountSecurity, useAccountPasskeys } from '@/features/account'
 import {
   useAuthLanguage,
   useAuthAction,
   useSessionIdentity,
-  useAuthOptions,
   useSessionRefresh,
   AuthError,
-  WorkingButton,
-  PasswordField,
-  confirmPassword,
-  verifyPasskey,
-  PasskeyErrorNotice,
 } from '@/features/auth'
 import { blocksAccountDraftNavigation } from '@/features/account/components/account-draft-navigation'
 import { SettingsError } from '../components/settings-error'
 import { ApiHttpError } from '@/services/api/client'
 import { BrandImageEditor } from '../components/branding-media'
 import { type BrandImages, type BrandKind } from '../components/brand-assets'
-import type { ApplicationSettings } from '@/services/api/generated/applicationSettings'
+import type { ApplicationManagementSettings as ApplicationSettings } from '@/services/api/generated/applicationManagementSettings'
+import { Switch } from '@/components/ui/switch'
 import {
   applicationDescriptorKey,
   getApplicationSettings,
@@ -91,10 +62,15 @@ export function ApplicationSettingsPage() {
   })
   if (
     !canView ||
-    (query.error instanceof ApiHttpError && query.error.status === 403)
+    (query.error instanceof ApiHttpError &&
+      [401, 403].includes(query.error.status))
   )
     return <SettingsError code={403} />
-  if (query.error instanceof ApiHttpError && query.error.status === 500)
+  if (
+    !query.data &&
+    query.error instanceof ApiHttpError &&
+    query.error.status === 500
+  )
     return <SettingsError code={500} retry={() => void query.refetch()} />
   return (
     <div className="min-w-0 space-y-5">
@@ -109,7 +85,7 @@ export function ApplicationSettingsPage() {
           )}
         </p>
       </header>
-      {query.isError ? (
+      {query.isError && !query.data ? (
         <Card>
           <CardContent className="space-y-3">
             <AuthError error={query.error} />
@@ -137,9 +113,12 @@ export function ApplicationSettingsPage() {
         <Editor
           current={query.data}
           canManage={canManage}
+          authorityPending={query.isFetching || query.isError}
+          refreshError={query.isError ? query.error : undefined}
           id={id}
           reload={async () => {
-            await query.refetch()
+            const result = await query.refetch()
+            if (result.error) throw result.error
           }}
         />
       )}
@@ -150,45 +129,34 @@ export function ApplicationSettingsPage() {
 function Editor({
   current,
   canManage,
+  authorityPending,
+  refreshError,
   id,
   reload,
 }: {
   current: ApplicationSettings
   canManage: boolean
+  authorityPending: boolean
+  refreshError: unknown
   id: string
   reload: () => Promise<void>
 }) {
   const { t } = useAuthLanguage()
   const client = useQueryClient()
   const refresh = useSessionRefresh()
-  const options = useAuthOptions()
-  const devicePasskeysSupported = usePasskeySupport(
-    !options.isError && options.data?.passkeys_enabled === true,
-  )
-  const security = useAccountSecurity(id)
-  const passkeys = useAccountPasskeys(
-    id,
-    !options.isError && options.data?.passkeys_enabled === true,
-  )
-  const passwordEligible =
-    security.data?.password_enabled === true && !security.isError
-  const passkeyEligible =
-    !passkeys.isError &&
-    options.data?.passkeys_enabled === true &&
-    !!passkeys.data?.passkeys.length &&
-    devicePasskeysSupported
   const [brandDraft, setBrandDraft] = useState<BrandImages>({})
   const [draft, setDraft] = useState<ApplicationSettings | null>(null)
   const [stale, setStale] = useState(false),
-    [confirm, setConfirm] = useState(false),
-    [password, setPassword] = useState('')
+    [confirm, setConfirm] = useState(false)
   const action = useAuthAction()
   const value = draft ?? current,
     dirty = draft !== null,
     conflict = stale || (draft !== null && draft.version !== current.version)
-  const disabled = !canManage || conflict || action.busy
+  const disabled = !canManage || conflict || action.busy || authorityPending
   const valid =
     !!value.name.trim() &&
+    (value.branding_upload_enabled ||
+      Object.values(brandDraft).every((image) => image === null)) &&
     (!value.support_email ||
       /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.support_email))
   const blocker = useBlocker({
@@ -218,63 +186,44 @@ function Editor({
     setStale(false)
     action.clear()
   }
-  function close() {
-    if (!action.busy) {
-      setConfirm(false)
-      setPassword('')
-      action.clear()
-    }
-  }
-  function save(method: 'password' | 'passkey') {
-    if (
-      !draft ||
-      disabled ||
-      !valid ||
-      (method === 'password' && (!passwordEligible || !password)) ||
-      (method === 'passkey' && !passkeyEligible)
-    )
-      return
+  async function save() {
+    if (!draft || disabled || !valid) return
     const submitted = { ...draft }
-    void action.run(
-      async () => {
-        if (method === 'password') await confirmPassword(password)
-        else await verifyPasskey('confirm')
-        setPassword('')
-        const saved = await updateApplicationSettings(submitted, brandDraft)
-        setBrandDraft({})
-        setDraft(null)
-        setStale(false)
-        setConfirm(false)
-        client.setQueryData(['settings', id, 'application'], saved)
-        client.setQueryData(applicationDescriptorKey, saved)
-        await client.invalidateQueries({
-          queryKey: ['account', id, 'preferences'],
-        })
-        notifyPortal({
-          operationId: 'settings.application.save',
-          title: t(
-            'Application settings saved',
-            'Pengaturan aplikasi tersimpan',
-          ),
-          variant: 'success',
-          dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
-        })
-      },
-      (error) => {
-        setPassword('')
-        if (error instanceof ApiHttpError && error.status === 409) {
-          setStale(true)
-          setConfirm(false)
-        }
-        if (
-          error instanceof ApiHttpError &&
-          [401, 403].includes(error.status)
-        ) {
-          setConfirm(false)
-          void refresh().catch(() => {})
-        }
-      },
-    )
+    const saved = await updateApplicationSettings(submitted, brandDraft)
+    setBrandDraft({})
+    setDraft(null)
+    setStale(false)
+    setConfirm(false)
+    client.setQueryData(['settings', id, 'application'], saved)
+    const {
+      branding_upload_capable: _bc,
+      branding_upload_enabled: _be,
+      profile_cover_upload_capable: _pc,
+      profile_cover_upload_enabled: _pe,
+      profile_cover_upload_available: _pa,
+      ...descriptor
+    } = saved
+    client.setQueryData(applicationDescriptorKey, descriptor)
+    await client.invalidateQueries({ queryKey: ['account', id, 'profile'] })
+    await client.invalidateQueries({
+      queryKey: ['account', id, 'preferences'],
+    })
+    notifyPortal({
+      operationId: 'settings.application.save',
+      title: t('Application settings saved', 'Pengaturan aplikasi tersimpan'),
+      variant: 'success',
+      dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
+    })
+  }
+  function proofError(error: unknown) {
+    if (error instanceof ApiHttpError && error.status === 409) {
+      setStale(true)
+      setConfirm(false)
+    }
+    if (error instanceof ApiHttpError && [401, 403].includes(error.status)) {
+      setConfirm(false)
+      void refresh().catch(() => {})
+    }
   }
   const zoneOptions = Array.from(
     new Set([
@@ -344,11 +293,43 @@ function Editor({
               revision={value.brand.logo}
               draft={brandDraft.logo}
               disabled={disabled}
-              uploadAvailable={value.brand.upload_available}
+              uploadAvailable={
+                value.branding_upload_enabled && current.branding_upload_capable
+              }
               brandName={value.name}
               brandTagline={value.tagline}
               change={(image) => changeBrand('logo', image)}
             />
+            <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
+              <div className="min-w-0 space-y-1">
+                <Label htmlFor="branding-upload">
+                  {t('Allow branding uploads', 'Izinkan unggahan merek')}
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  {!current.branding_upload_capable
+                    ? t(
+                        'Unavailable on this server.',
+                        'Tidak tersedia di server ini.',
+                      )
+                    : t(
+                        'Applies to logo and authentication artwork. Existing images are retained.',
+                        'Berlaku untuk logo dan ilustrasi autentikasi. Gambar yang ada dipertahankan.',
+                      )}
+                </p>
+              </div>
+              <Switch
+                id="branding-upload"
+                checked={value.branding_upload_enabled}
+                disabled={
+                  disabled ||
+                  (!current.branding_upload_capable &&
+                    !value.branding_upload_enabled)
+                }
+                onCheckedChange={(enabled) =>
+                  change({ branding_upload_enabled: enabled })
+                }
+              />
+            </div>
             <div className="space-y-2">
               <Label htmlFor="app-name">
                 {t('Application name', 'Nama aplikasi')}
@@ -399,7 +380,9 @@ function Editor({
               revision={value.brand.artwork}
               draft={brandDraft.artwork}
               disabled={disabled}
-              uploadAvailable={value.brand.upload_available}
+              uploadAvailable={
+                value.branding_upload_enabled && current.branding_upload_capable
+              }
               change={(image) => changeBrand('artwork', image)}
               brandName={value.name}
               brandTagline={value.tagline}
@@ -533,6 +516,39 @@ function Editor({
               </p>
             </div>
           </div>
+          <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
+            <div className="min-w-0 space-y-1">
+              <Label htmlFor="profile-cover-upload">
+                {t(
+                  'Allow profile cover uploads',
+                  'Izinkan unggahan sampul profil',
+                )}
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                {!current.profile_cover_upload_capable
+                  ? t(
+                      'Unavailable on this server.',
+                      'Tidak tersedia di server ini.',
+                    )
+                  : t(
+                      'Users may upload their own cover. Existing covers are retained.',
+                      'Pengguna dapat mengunggah sampul sendiri. Sampul yang ada dipertahankan.',
+                    )}
+              </p>
+            </div>
+            <Switch
+              id="profile-cover-upload"
+              checked={value.profile_cover_upload_enabled}
+              disabled={
+                disabled ||
+                (!current.profile_cover_upload_capable &&
+                  !value.profile_cover_upload_enabled)
+              }
+              onCheckedChange={(enabled) =>
+                change({ profile_cover_upload_enabled: enabled })
+              }
+            />
+          </div>
           <p className="flex items-start gap-2 text-xs text-muted-foreground">
             <ShieldCheck aria-hidden="true" className="size-4 shrink-0" />
             {t(
@@ -540,6 +556,24 @@ function Editor({
               'Preferensi pribadi dipertahankan saat dikunci. Penyimpanan memerlukan verifikasi identitas dan dicatat dalam audit.',
             )}
           </p>
+          {refreshError !== undefined && (
+            <Alert variant="destructive">
+              <AlertDescription className="space-y-2">
+                <p>
+                  {t(
+                    'Could not verify current settings. Your draft is unchanged.',
+                    'Pengaturan terkini belum dapat dipastikan. Draf tidak berubah.',
+                  )}
+                </p>
+                <Button
+                  variant="outline"
+                  onClick={() => void reload().catch(() => {})}
+                >
+                  {t('Try again', 'Coba lagi')}
+                </Button>
+              </AlertDescription>
+            </Alert>
+          )}
           {conflict && (
             <Alert variant="destructive">
               <ShieldAlert />
@@ -551,13 +585,18 @@ function Editor({
                   'Your draft was not saved. Reload before editing.',
                   'Draf belum disimpan. Muat ulang sebelum mengedit.',
                 )}
+                <Button
+                  variant="outline"
+                  className="mt-3 h-auto min-h-11 max-w-full whitespace-normal"
+                  onClick={() =>
+                    void reload()
+                      .then(discard)
+                      .catch(() => {})
+                  }
+                >
+                  {t('Reload settings', 'Muat ulang pengaturan')}
+                </Button>
               </AlertDescription>
-              <Button
-                variant="outline"
-                onClick={() => void reload().then(discard)}
-              >
-                {t('Reload settings', 'Muat ulang pengaturan')}
-              </Button>
             </Alert>
           )}
           {!confirm && !conflict && <AuthError error={action.error} />}
@@ -588,7 +627,6 @@ function Editor({
               <Button
                 disabled={!dirty || !valid || disabled}
                 onClick={() => {
-                  setPassword('')
                   setConfirm(true)
                   action.clear()
                 }}
@@ -599,124 +637,41 @@ function Editor({
           )}
         </CardFooter>
       </Card>
-      <Dialog
-        open={confirm}
-        onOpenChange={(open) => {
-          if (!open) close()
-        }}
-      >
-        <DialogContent
-          showCloseButton={!action.busy}
-          onEscapeKeyDown={(e) => {
-            if (action.busy) e.preventDefault()
-          }}
-          onInteractOutside={(e) => {
-            if (action.busy) e.preventDefault()
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>
-              {t(
-                'Confirm application settings',
-                'Konfirmasi pengaturan aplikasi',
-              )}
-            </DialogTitle>
-            <DialogDescription>
-              {t(
-                'Verify your identity before saving the application settings.',
-                'Verifikasi identitas sebelum menyimpan pengaturan aplikasi.',
-              )}
-            </DialogDescription>
-          </DialogHeader>
-          {passwordEligible && (
-            <form
-              className="space-y-3"
-              onSubmit={(e) => {
-                e.preventDefault()
-                save('password')
-              }}
-            >
-              <PasswordField
-                id="application-password"
-                value={password}
-                onChange={setPassword}
-                label={t('Confirm password', 'Konfirmasi kata sandi')}
-                disabled={action.busy}
-              />
-              <WorkingButton
-                type="submit"
-                busy={action.busy}
-                disabled={!password}
-                className="w-full"
-              >
-                {t('Confirm and save', 'Konfirmasi dan simpan')}
-              </WorkingButton>
-            </form>
+      {confirm && canManage && (
+        <AccessProofDialog
+          accountId={id}
+          title={t(
+            'Confirm application settings',
+            'Konfirmasi pengaturan aplikasi',
           )}
-          {passkeyEligible && (
-            <WorkingButton
-              type="button"
-              variant="outline"
-              busy={action.busy}
-              onClick={() => save('passkey')}
-              className="w-full"
-            >
-              <Fingerprint aria-hidden="true" />
-              {t('Confirm with passkey', 'Konfirmasi dengan passkey')}
-            </WorkingButton>
+          description={t(
+            'Review and save application settings.',
+            'Tinjau dan simpan pengaturan aplikasi.',
           )}
-          {!passwordEligible && !passkeyEligible && (
-            <p className="text-sm text-muted-foreground">
-              {t(
-                'No supported confirmation method is available.',
-                'Tidak ada metode konfirmasi yang tersedia.',
-              )}
-            </p>
-          )}
-          <PasskeyErrorNotice error={action.error} />
-          <DialogFooter>
-            <Button variant="outline" disabled={action.busy} onClick={close}>
-              {t('Cancel', 'Batal')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      <AlertDialog
+          summary={null}
+          actionLabel={t('Verify and save', 'Verifikasi dan simpan')}
+          authorityReady={dirty && valid && !disabled}
+          onClose={() => setConfirm(false)}
+          onCommit={save}
+          onError={proofError}
+        />
+      )}
+      <SettingsDiscardDialog
         open={blocker.status === 'blocked'}
-        onOpenChange={(open) => {
-          if (!open && blocker.status === 'blocked') blocker.reset()
+        description={t(
+          'Application settings have not been saved.',
+          'Pengaturan aplikasi belum disimpan.',
+        )}
+        onKeepEditing={() => {
+          if (blocker.status === 'blocked') blocker.reset()
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t(
-                'Discard unsaved changes?',
-                'Buang perubahan yang belum disimpan?',
-              )}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {t(
-                'Application settings have not been saved.',
-                'Pengaturan aplikasi belum tersimpan.',
-              )}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel
-              onClick={() => blocker.status === 'blocked' && blocker.reset()}
-            >
-              {t('Keep editing', 'Lanjutkan edit')}
-            </AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => blocker.status === 'blocked' && blocker.proceed()}
-            >
-              {t('Discard changes', 'Buang perubahan')}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        onDiscard={() => {
+          if (blocker.status === 'blocked') {
+            discard()
+            blocker.proceed()
+          }
+        }}
+      />
     </>
   )
 }

@@ -4,6 +4,8 @@ namespace App\Auth;
 
 use App\Models\User;
 use App\Models\UserProfileCover;
+use App\Services\Settings\RuntimeSettings;
+use App\Settings\ProfileSettings;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -23,8 +25,12 @@ final class ProfileCover
 
     public function canUpload(): bool
     {
-        return config('app.profile.cover_upload_enabled') === true
-            && extension_loaded('gd')
+        return app(RuntimeSettings::class)->read(ProfileSettings::class)->cover_upload_enabled && $this->capable();
+    }
+
+    public function capable(): bool
+    {
+        return extension_loaded('gd')
             && function_exists('imagecreatefromstring')
             && function_exists('imagejpeg');
     }
@@ -61,6 +67,7 @@ final class ProfileCover
     public function apply(User $user, array $draft): bool
     {
         $current = $this->find($user);
+        abort_if($draft['image'] !== null && $draft['image'] !== $current?->image && ! $this->canUpload(), 403, 'Custom cover uploads are unavailable.');
         abort_unless($current?->revision === $draft['expected_revision'], 409, 'The cover changed. Reload the profile before editing it again.');
 
         if (($current->template ?? self::DEFAULT_TEMPLATE) === $draft['template']

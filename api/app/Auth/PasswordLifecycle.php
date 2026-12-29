@@ -3,8 +3,9 @@
 namespace App\Auth;
 
 use App\Models\User;
+use App\Services\Settings\RuntimeSettings;
+use App\Settings\AuthenticationSettings;
 use Carbon\CarbonInterface;
-use Illuminate\Support\Facades\DB;
 
 final class PasswordLifecycle
 {
@@ -23,10 +24,8 @@ final class PasswordLifecycle
             // fabricate one or mass-expire existing credentials on upgrade.
             return null;
         }
-        $days = filter_var(DB::table('portal_authentication_settings')->useWritePdo()->where('id', 1)->value('password_expiry_days'), FILTER_VALIDATE_INT, [
-            'options' => ['min_range' => 1, 'max_range' => 36500],
-        ]);
-        if ($days === false) {
+        $days = app(RuntimeSettings::class)->read(AuthenticationSettings::class)->password_expiry_days;
+        if ($days === null) {
             return null;
         }
 

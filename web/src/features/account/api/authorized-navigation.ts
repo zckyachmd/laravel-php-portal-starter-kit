@@ -1,7 +1,12 @@
 import { isTeamDetailPath } from '../../access-management/route-state.ts'
 import { availableAuthenticationSettingsTabs } from '../../settings/authentication-route-state.ts'
 import { useQuery } from '@tanstack/react-query'
-import { ScrollText, ChartNoAxesCombined, type LucideIcon } from 'lucide-react'
+import {
+  ScrollText,
+  ChartNoAxesCombined,
+  SlidersHorizontal,
+  type LucideIcon,
+} from 'lucide-react'
 import {
   canonicalNavigationIconKey,
   iconChoice,
@@ -64,6 +69,13 @@ const routes = {
     en: 'Users',
     id: 'Pengguna',
     icon: iconChoice('users')!.Icon,
+  },
+  'settings-operations': {
+    path: '/settings/operations',
+    capability: 'settings.operations.view',
+    en: 'Operations',
+    id: 'Operasi',
+    icon: SlidersHorizontal,
   },
   'settings-application': {
     path: '/settings/application',
@@ -314,24 +326,34 @@ export function protectedNavigationFallback(
       items: [dashboard],
     })
   const settings = (
-    ['settings-application', 'settings-authentication'] as const
+    [
+      'settings-application',
+      'settings-authentication',
+      'settings-operations',
+    ] as const
   )
     .map((key) => routeItem(key, caps, t))
     .filter(defined)
   const modules = routeItem('modules', caps, t)
-  const administration: PortalNavItem[] = modules ? [modules] : []
+  if (modules)
+    groups.push({
+      id: 'navigation-group:administration',
+      label: t('Management', 'Manajemen'),
+      items: [modules],
+    })
+  const system: PortalNavItem[] = []
   if (settings.length)
-    administration.push({
+    system.push({
       id: 'navigation-folder:settings',
       label: t('Settings', 'Pengaturan'),
       icon: iconChoice('settings')!.Icon,
       children: settings,
     })
-  if (administration.length)
+  if (system.length)
     groups.push({
-      id: 'navigation-group:administration',
-      label: t('Administration', 'Administrasi'),
-      items: administration,
+      id: 'navigation-group:operations',
+      label: t('System', 'Sistem'),
+      items: system,
     })
   return groups
 }

@@ -18,7 +18,8 @@ Starts only loopback local development processes. Default: API + Vite.
 --realtime  Start Reverb and its dedicated queue worker, plus normal queue.
 --mailpit   Reuse the verified shared local Mailpit and start normal queue.
 --scheduler Start one project-local Laravel scheduler and normal queue.
-PORTAL_ANALYTICS_ENABLED=true is an explicit process-local opt-in requiring --scheduler.
+Analytics enabled in Settings > Operations requires --scheduler (fresh installs default ON).
+Before runtime-settings cutover only, PORTAL_ANALYTICS_ENABLED=true is a process-local opt-in.
 No installation, migration, key rotation, .env modification or real email.
 
 Optional port overrides:
@@ -50,13 +51,13 @@ done
 [[ -x "$root/web/node_modules/.bin/vite" ]] || die 'Missing locked frontend dependencies. Run (cd web && npm ci) manually.'
 [[ ! -f "$root/api/bootstrap/cache/config.php" ]] || die 'Laravel config is cached. Review local config and clear it manually first.'
 
-# Analytics is never silently inherited from .env by this local launcher.
-analytics=${PORTAL_ANALYTICS_ENABLED:-false}
-[[ "$analytics" == true || "$analytics" == false ]] || die 'PORTAL_ANALYTICS_ENABLED must be true or false.'
-if [[ "$analytics" == true ]] && ((!scheduler)); then
-  die 'Explicit local analytics collection requires --scheduler (health and expiry).'
+# Keep the pre-cutover launcher behavior for old source. Once the typed settings
+# source is installed, its migrated DB policy is authoritative in dev-preflight.
+if [[ ! -f "$root/api/app/Settings/OperationsSettings.php" ]]; then
+  analytics=${PORTAL_ANALYTICS_ENABLED:-false}
+  [[ "$analytics" == true || "$analytics" == false ]] || die 'PORTAL_ANALYTICS_ENABLED must be true or false.'
+  export PORTAL_ANALYTICS_ENABLED="$analytics"
 fi
-export PORTAL_ANALYTICS_ENABLED="$analytics"
 scheduler_lock="$root/api/storage/framework/schedule-dev-launcher.lock"
 if ((scheduler)); then
   # Detect a manually started scheduler for this exact source root; never
@@ -145,7 +146,7 @@ if ((realtime)); then
 fi
 
 # Reads only local config, connection and migration metadata. No schema writes.
-prefix=$(php "$root/scripts/dev-preflight.php" "$realtime") || exit 1
+prefix=$(php "$root/scripts/dev-preflight.php" "$realtime" "$scheduler") || exit 1
 export PORTAL_URL_PREFIX="$prefix"
 printf 'Dev preflight passed. API: http://127.0.0.1:%s · Browser: %s%s/\n' "$api_port" "$APP_URL" "$prefix"
 if ((check_only)); then exit 0; fi

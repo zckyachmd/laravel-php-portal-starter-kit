@@ -1212,7 +1212,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ApplicationSettings"
+                $ref: "#/components/schemas/ApplicationManagementSettings"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -1239,7 +1239,63 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ApplicationSettings"
+                $ref: "#/components/schemas/ApplicationManagementSettings"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "423":
+          $ref: "#/components/responses/PasswordProofRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/settings/operations:
+    get:
+      operationId: getOperationsSettings
+      summary: Read operations policy
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Current persisted operations settings and effective export availability.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperationsSettings"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    patch:
+      operationId: updateOperationsSettings
+      summary: Change operations collection, retention and export policy
+      description: Requires dedicated view and manage capabilities, fresh identity verification and exact version. Retention is bounded; canonical audit history is never erased by visibility changes.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OperationsSettingsInput"
+      responses:
+        "200":
+          description: Current persisted settings after the authorized change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperationsSettings"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -5233,7 +5289,7 @@ components:
     AuthOptions:
       type: object
       additionalProperties: false
-      required: [registration_enabled, forgot_password_enabled, reset_email_enabled, invitation_enabled, invitation_available, passkeys_enabled]
+      required: [registration_enabled, forgot_password_enabled, reset_email_enabled, invitation_enabled, invitation_available, passkeys_enabled, allow_username_sign_in, password_policy]
       properties:
         registration_enabled:
           type: boolean
@@ -5248,6 +5304,31 @@ components:
           type: boolean
           description: Invitation lifecycle is installed; still not an authorization grant or a claim-availability indicator.
         passkeys_enabled:
+          type: boolean
+        allow_username_sign_in:
+          type: boolean
+          description: Username sign-in enabled; verified account email sign-in remains supported.
+        password_policy:
+          $ref: "#/components/schemas/PasswordPolicy"
+    PasswordPolicy:
+      type: object
+      additionalProperties: false
+      required: [password_min_length, password_max_bytes, password_require_uppercase, password_require_lowercase, password_require_digit, password_require_symbol]
+      properties:
+        password_min_length:
+          type: integer
+          minimum: 12
+          maximum: 64
+        password_max_bytes:
+          type: integer
+          const: 72
+        password_require_uppercase:
+          type: boolean
+        password_require_lowercase:
+          type: boolean
+        password_require_digit:
+          type: boolean
+        password_require_symbol:
           type: boolean
     RegisterInput:
       type: object
@@ -5456,6 +5537,7 @@ components:
           pending_email_expires_at,
           profile_updated_at,
           cover,
+          username_policy,
         ]
       properties:
         id:
@@ -5485,6 +5567,33 @@ components:
           description: Last actual profile-specific name, username, verified email or cover change; null when not recorded.
         cover:
           $ref: "#/components/schemas/AccountProfileCover"
+        username_policy:
+          $ref: "#/components/schemas/UsernameProfilePolicy"
+    UsernameProfilePolicy:
+      type: object
+      additionalProperties: false
+      required: [allow_username_edit, username_pattern, username_min_length, username_max_length, username_allowed_separators]
+      properties:
+        allow_username_edit:
+          type: boolean
+        username_pattern:
+          type: string
+          enum: [standard, alphanumeric, underscore, hyphen, custom]
+        username_min_length:
+          type: integer
+          minimum: 3
+          maximum: 32
+        username_max_length:
+          type: integer
+          minimum: 3
+          maximum: 32
+        username_allowed_separators:
+          type: array
+          maxItems: 3
+          uniqueItems: true
+          items:
+            type: string
+            enum: [dot, underscore, hyphen]
     AccountProfileInput:
       type: object
       additionalProperties: false
@@ -5650,10 +5759,51 @@ components:
           description: Complete targeted rule replacement; omission preserves current rules.
           items:
             $ref: "#/components/schemas/MfaRule"
+        password_expiry_days:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 36500
+          description: Null disables age-based expiry; mandatory first-login change remains independent.
+        passkeys_enabled:
+          type: boolean
+        allow_username_sign_in:
+          type: boolean
+        allow_username_edit:
+          type: boolean
+        username_pattern:
+          type: string
+          enum: [standard, alphanumeric, underscore, hyphen, custom]
+        username_min_length:
+          type: integer
+          minimum: 3
+          maximum: 32
+        username_max_length:
+          type: integer
+          minimum: 3
+          maximum: 32
+        username_allowed_separators:
+          type: array
+          maxItems: 3
+          uniqueItems: true
+          items:
+            type: string
+            enum: [dot, underscore, hyphen]
+        password_min_length:
+          type: integer
+          minimum: 12
+          maximum: 64
+        password_require_uppercase:
+          type: boolean
+        password_require_lowercase:
+          type: boolean
+        password_require_digit:
+          type: boolean
+        password_require_symbol:
+          type: boolean
     AuthenticationSettings:
       type: object
       additionalProperties: false
-      required: [force_mfa, version, rules, targets, teams_mode]
+      required: [force_mfa, version, rules, targets, teams_mode, password_expiry_days, passkeys_enabled, passkeys_capable, passkeys_available, allow_username_sign_in, allow_username_edit, username_pattern, username_min_length, username_max_length, username_allowed_separators, password_min_length, password_require_uppercase, password_require_lowercase, password_require_digit, password_require_symbol]
       properties:
         force_mfa:
           type: boolean
@@ -5676,6 +5826,51 @@ components:
         teams_mode:
           type: string
           enum: [single_workspace, team_workspace]
+        password_expiry_days:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 36500
+          description: Null disables age-based expiry; mandatory first-login change remains independent.
+        passkeys_enabled:
+          type: boolean
+        allow_username_sign_in:
+          type: boolean
+        passkeys_capable:
+          type: boolean
+        passkeys_available:
+          type: boolean
+        allow_username_edit:
+          type: boolean
+        username_pattern:
+          type: string
+          enum: [standard, alphanumeric, underscore, hyphen, custom]
+        username_min_length:
+          type: integer
+          minimum: 3
+          maximum: 32
+        username_max_length:
+          type: integer
+          minimum: 3
+          maximum: 32
+        username_allowed_separators:
+          type: array
+          maxItems: 3
+          uniqueItems: true
+          items:
+            type: string
+            enum: [dot, underscore, hyphen]
+        password_min_length:
+          type: integer
+          minimum: 12
+          maximum: 64
+        password_require_uppercase:
+          type: boolean
+        password_require_lowercase:
+          type: boolean
+        password_require_digit:
+          type: boolean
+        password_require_symbol:
+          type: boolean
     AccountPreferenceInput:
       type: object
       additionalProperties: false
@@ -5751,6 +5946,51 @@ components:
           maximum: 9007199254740990
         brand:
           $ref: "#/components/schemas/ApplicationBrand"
+    ApplicationManagementSettings:
+      type: object
+      additionalProperties: false
+      required: [name, tagline, support_email, default_locale, default_timezone, default_appearance, locale_locked, timezone_locked, version, brand, branding_upload_enabled, branding_upload_capable, profile_cover_upload_enabled, profile_cover_upload_capable, profile_cover_upload_available]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        tagline:
+          type: string
+          maxLength: 160
+        support_email:
+          type: [string, "null"]
+          format: email
+          maxLength: 255
+        default_locale:
+          type: string
+          enum: [en, id]
+        default_timezone:
+          type: string
+          maxLength: 64
+        default_appearance:
+          type: string
+          enum: [system, light, dark]
+        locale_locked:
+          type: boolean
+        timezone_locked:
+          type: boolean
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+        brand:
+          $ref: "#/components/schemas/ApplicationBrand"
+        branding_upload_enabled:
+          type: boolean
+        profile_cover_upload_enabled:
+          type: boolean
+        branding_upload_capable:
+          type: boolean
+        profile_cover_upload_capable:
+          type: boolean
+        profile_cover_upload_available:
+          type: boolean
     ApplicationBrand:
       type: object
       additionalProperties: false
@@ -5811,6 +6051,72 @@ components:
               type: [string, "null"]
               maxLength: 699052
               description: Cropped 960 × 1200 raster, canonical base64.
+        branding_upload_enabled:
+          type: boolean
+        profile_cover_upload_enabled:
+          type: boolean
+    OperationsSettingsInput:
+      type: object
+      additionalProperties: false
+      required: [analytics_enabled, analytics_retention_days, activity_visibility_days, audit_visibility_days, exports_enabled, export_expiry_hours, version]
+      properties:
+        analytics_enabled:
+          type: boolean
+        analytics_retention_days:
+          type: integer
+          minimum: 1
+          maximum: 90
+        activity_visibility_days:
+          type: integer
+          minimum: 1
+          maximum: 90
+        audit_visibility_days:
+          type: integer
+          minimum: 1
+          maximum: 365
+        exports_enabled:
+          type: boolean
+        export_expiry_hours:
+          type: integer
+          minimum: 1
+          maximum: 24
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+    OperationsSettings:
+      type: object
+      additionalProperties: false
+      required: [analytics_enabled, analytics_retention_days, activity_visibility_days, audit_visibility_days, exports_enabled, export_expiry_hours, version, exports_capable, exports_available]
+      properties:
+        analytics_enabled:
+          type: boolean
+        analytics_retention_days:
+          type: integer
+          minimum: 1
+          maximum: 90
+        activity_visibility_days:
+          type: integer
+          minimum: 1
+          maximum: 90
+        audit_visibility_days:
+          type: integer
+          minimum: 1
+          maximum: 365
+        exports_enabled:
+          type: boolean
+        export_expiry_hours:
+          type: integer
+          minimum: 1
+          maximum: 24
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+        exports_capable:
+          type: boolean
+        exports_available:
+          type: boolean
     AccountNotification:
       type: object
       additionalProperties: false

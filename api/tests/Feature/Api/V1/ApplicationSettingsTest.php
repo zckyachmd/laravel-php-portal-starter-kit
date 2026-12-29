@@ -5,6 +5,7 @@ use App\Auth\ApplicationSettings;
 use App\Auth\PortalSession;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Spatie\Permission\Models\Permission;
@@ -28,13 +29,13 @@ function applicationSettingsActor(bool $view = true, bool $manage = true): User
 
 it('defaults safely, exposes only application presentation and rejects unauthorized settings writes', function (): void {
     $defaults = app(ApplicationSettings::class)->current();
-    expect($defaults)->toBe([
+    expect(Arr::only($defaults, ['name', 'tagline', 'support_email', 'default_locale', 'default_timezone', 'default_appearance', 'locale_locked', 'timezone_locked', 'version', 'brand']))->toBe([
         'name' => 'Portal', 'tagline' => 'Member workspace', 'support_email' => null,
         'default_locale' => 'en', 'default_timezone' => 'Asia/Jakarta', 'default_appearance' => 'system',
         'locale_locked' => false, 'timezone_locked' => false, 'version' => 1,
         'brand' => ['logo' => null, 'artwork' => null, 'upload_available' => app(ApplicationBranding::class)->canUpload()],
     ]);
-    $this->getJson('/api/v1/application')->assertOk()->assertExactJson($defaults)->assertHeader('Cache-Control', 'no-store, private');
+    $this->getJson('/api/v1/application')->assertOk()->assertExactJson(Arr::only($defaults, ['name', 'tagline', 'support_email', 'default_locale', 'default_timezone', 'default_appearance', 'locale_locked', 'timezone_locked', 'version', 'brand']))->assertHeader('Cache-Control', 'no-store, private');
     $this->getJson('/api/v1/settings/application')->assertUnauthorized();
     $actor = applicationSettingsActor(view: false, manage: true);
     $this->postJson('/api/v1/auth/login', ['identifier' => $actor->email, 'password' => 'application-settings-test-password'])->assertOk();
@@ -49,11 +50,11 @@ it('defaults safely, exposes only application presentation and rejects unauthori
 });
 
 it('projects the configured branding upload capability through the public API without a frontend flag', function (): void {
-    config(['app.branding.upload_enabled' => true]);
+    setRuntimeFixture('branding', ['upload_enabled' => true]);
     $supported = extension_loaded('gd') && function_exists('imagecreatefromstring') && function_exists('imagepng') && function_exists('imagejpeg');
     expect(app(ApplicationBranding::class)->canUpload())->toBe($supported);
     $this->getJson('/api/v1/application')->assertOk()->assertJsonPath('brand.upload_available', $supported);
-    config(['app.branding.upload_enabled' => false]);
+    setRuntimeFixture('branding', ['upload_enabled' => false]);
     expect(app(ApplicationBranding::class)->canUpload())->toBeFalse();
     $this->getJson('/api/v1/application')->assertOk()->assertJsonPath('brand.upload_available', false)->assertJsonPath('version', 1);
 });
@@ -92,12 +93,12 @@ it('requires fresh proof and exact version, independently locks effective locale
 
 it('uses application defaults for absent values, including appearance, and never writes forced values as personal overrides', function (): void {
     $actor = applicationSettingsActor();
-    DB::table('portal_application_settings')->where('id', 1)->update(['default_locale' => 'id', 'default_timezone' => 'Asia/Tokyo', 'default_appearance' => 'light', 'locale_locked' => true]);
+    setRuntimeApplicationFixture(['default_locale' => 'id', 'default_timezone' => 'Asia/Tokyo', 'default_appearance' => 'light', 'locale_locked' => true]);
     $this->postJson('/api/v1/auth/login', ['identifier' => $actor->email, 'password' => 'application-settings-test-password'])->assertOk();
     $this->getJson('/api/v1/account/preferences')->assertJsonPath('locale', 'id')->assertJsonPath('timezone', 'Asia/Tokyo')->assertJsonPath('appearance', 'light');
     $this->patchJson('/api/v1/account/preferences', ['locale' => 'id', 'timezone' => 'Asia/Tokyo', 'appearance' => 'dark'])->assertOk();
     $this->assertDatabaseHas('user_preferences', ['user_id' => $actor->id, 'locale' => null, 'timezone' => null, 'appearance' => 'dark']);
-    DB::table('portal_application_settings')->where('id', 1)->update(['default_locale' => 'en', 'default_timezone' => 'UTC', 'locale_locked' => false]);
+    setRuntimeApplicationFixture(['default_locale' => 'en', 'default_timezone' => 'UTC', 'locale_locked' => false]);
     $this->getJson('/api/v1/account/preferences')->assertJsonPath('locale', 'en')->assertJsonPath('timezone', 'UTC')->assertJsonPath('appearance', 'dark');
 });
 
@@ -135,15 +136,15 @@ it('saves normalized branding only with current authorized settings proof and ex
     $audit = DB::table('portal_application_setting_changes')->first();
     expect($audit->values)->not->toContain($input['brand_images']['logo']);
     expect($audit->values)->toContain($logo);
-    $this->getJson('/api/v1/application')->assertExactJson($saved);
+    $this->getJson('/api/v1/application')->assertExactJson(Arr::only($saved, ['name', 'tagline', 'support_email', 'default_locale', 'default_timezone', 'default_appearance', 'locale_locked', 'timezone_locked', 'version', 'brand']));
     foreach (['logo' => [$logo, 256, 256, 'image/png'], 'favicon' => [$logo, 64, 64, 'image/png'], 'artwork' => [$artwork, 960, 1200, 'image/jpeg']] as $kind => [$revision, $w, $h, $mime]) {
         $response = $this->get('/api/v1/application/brand/'.$kind.'?revision='.$revision)->assertOk()->assertHeader('Content-Type', $mime)->assertHeader('Cache-Control', 'no-store, private')->assertHeader('X-Content-Type-Options', 'nosniff');
         $header = getimagesizefromstring($response->getContent());
         expect([$header[0], $header[1]])->toBe([$w, $h]);
     }
-    config(['app.branding.upload_enabled' => false]);
+    setRuntimeFixture('branding', ['upload_enabled' => false]);
     $proof();
-    $this->patchJson($path, array_replace($input, ['version' => 2]))->assertForbidden();
+    $this->patchJson($path, array_replace($input, ['version' => 2, 'branding_upload_enabled' => false]))->assertForbidden();
     $proof();
     $this->patchJson($path, array_replace($settings, ['version' => 2, 'brand_images' => ['logo' => null]]))->assertOk()->assertJsonPath('brand.logo', null)->assertJsonPath('brand.artwork', $artwork);
     $this->get('/api/v1/application/brand/logo?revision='.$logo)->assertNotFound();

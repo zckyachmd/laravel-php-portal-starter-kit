@@ -110,7 +110,21 @@ export function PolicyRealtimeBridge({
           exact: true,
           refetchType: 'active',
         })
-      if (selected.includes('access-policy'))
+      if (selected.includes('application-policy')) {
+        void client.invalidateQueries({
+          queryKey: ['application', 'presentation'],
+          refetchType: 'active',
+        })
+        void client.invalidateQueries({
+          queryKey: ['account', id, 'preferences'],
+          refetchType: 'active',
+        })
+        void client.invalidateQueries({
+          queryKey: ['account', id, 'profile'],
+          refetchType: 'active',
+        })
+      }
+      if (selected.includes('access-policy') || selected.includes('mfa-policy'))
         void client.invalidateQueries({
           queryKey: AUTH_OPTIONS,
           exact: true,

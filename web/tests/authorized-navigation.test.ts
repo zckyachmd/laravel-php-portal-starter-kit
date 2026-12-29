@@ -193,7 +193,11 @@ test('fallback contains only actual allowed protected routes and navigation cach
   const groups = protectedNavigationFallback(caps, en)
   assert.deepEqual(
     groups.map((g) => g.id),
-    ['navigation-group:workspace', 'navigation-group:administration'],
+    [
+      'navigation-group:workspace',
+      'navigation-group:administration',
+      'navigation-group:operations',
+    ],
   )
   assert.equal(projectedNavigationLabel(groups, '/modules'), 'Modules')
   assert.equal(

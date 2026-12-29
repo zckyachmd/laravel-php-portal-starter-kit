@@ -3,8 +3,10 @@
 namespace App\Services\Operations;
 
 use App\Models\User;
+use App\Services\Settings\RuntimeSettings;
 use App\Services\Telemetry\OperationsHealth;
 use App\Services\Telemetry\OperationsTelemetry;
+use App\Settings\OperationsSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -19,7 +21,7 @@ final class OperationsAnalytics
     {
         abort_unless($this->access->can($actor, 'analytics', $workspace), 403);
         $scope = $this->access->scope($actor, $workspace, $filters['scope'] ?? 'all');
-        $range = $this->access->range($actor, $filters, OperationsTelemetry::AGGREGATE_DAYS);
+        $range = $this->access->range($actor, $filters, app(RuntimeSettings::class)->read(OperationsSettings::class)->analytics_retention_days);
         $module = $filters['module'] ?? 'all';
         $status = $this->telemetry->enabled() ? 'no_samples' : 'disabled';
         $payload = [

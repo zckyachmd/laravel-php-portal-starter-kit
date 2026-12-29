@@ -1,3 +1,4 @@
+import { validPolicyPassword, passwordPolicyHint } from '../api/password-policy'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { ArrowLeft, ArrowRight, Mail } from 'lucide-react'
@@ -12,7 +13,7 @@ import { useAuthAction } from '../components/auth-action-state'
 import { useRejectedFormFocus } from '../components/use-rejected-form-focus'
 import { PasswordField } from '../components/password-field'
 import { forgotPassword, register, resetPassword } from '../api/auth-client'
-import { sessionRoutes, validNewPassword } from '../api/session-state'
+import { sessionRoutes } from '../api/session-state'
 import { useAuthOptions, useSessionRefresh } from '../api/use-auth-session'
 import { ApiHttpError } from '@/services/api/client'
 import { notifyPortal } from '@/components/shared/notify-portal'
@@ -59,6 +60,8 @@ function PasswordPair({
   registration?: boolean
 }) {
   const { t } = useAuthLanguage()
+  const options = useAuthOptions()
+  const policy = options.isError ? undefined : options.data?.password_policy
   return (
     <>
       <PasswordField
@@ -67,24 +70,18 @@ function PasswordPair({
         onChange={onPassword}
         disabled={busy}
         autoComplete="new-password"
-        minLength={12}
+        minLength={policy?.password_min_length}
         label={
           registration
             ? t('Password', 'Kata sandi')
             : t('New password', 'Kata sandi baru')
         }
         error={
-          password && !validNewPassword(password)
-            ? t(
-                'Password must contain 12 or more characters and no more than 72 UTF-8 bytes.',
-                'Kata sandi harus minimal 12 karakter dan tidak melebihi 72 byte UTF-8.',
-              )
+          password && !validPolicyPassword(password, policy)
+            ? passwordPolicyHint(policy, t)
             : error
         }
-        description={t(
-          'Use at least 12 characters, up to 72 UTF-8 bytes.',
-          'Gunakan minimal 12 karakter, maksimal 72 byte UTF-8.',
-        )}
+        description={passwordPolicyHint(policy, t)}
       />
       <PasswordField
         id="confirm-new-password"
@@ -92,7 +89,7 @@ function PasswordPair({
         onChange={onConfirmation}
         disabled={busy}
         autoComplete="new-password"
-        minLength={12}
+        minLength={policy?.password_min_length}
         label={
           registration
             ? t('Confirm password', 'Konfirmasi kata sandi')
@@ -155,6 +152,7 @@ function PolicySubmit({
 export function RegisterPage() {
   const { t } = useAuthLanguage()
   const options = useAuthOptions()
+  const policy = options.isError ? undefined : options.data?.password_policy
   const navigate = useNavigate()
   const { invitation } = useSearch({ strict: false })
   const invited = invitation === 'continue'
@@ -221,7 +219,7 @@ export function RegisterPage() {
       password !== confirmation ||
       !name.trim() ||
       !email.trim() ||
-      !validNewPassword(password)
+      !validPolicyPassword(password, policy)
     )
       return
     void action.run(async () => {
@@ -414,7 +412,7 @@ export function RegisterPage() {
           disabled={
             !name.trim() ||
             !email.trim() ||
-            !validNewPassword(password) ||
+            !validPolicyPassword(password, policy) ||
             confirmation !== password
           }
           label={t('Create account', 'Buat akun')}
@@ -606,6 +604,7 @@ export function ForgotPasswordPage() {
 export function ResetPasswordPage() {
   const { t } = useAuthLanguage()
   const options = useAuthOptions()
+  const policy = options.isError ? undefined : options.data?.password_policy
   const canRequest = recoveryAvailability(options, 'request') === 'open'
   const availability = recoveryAvailability(options, 'redeem')
   const canRedeem = availability === 'open'
@@ -646,7 +645,7 @@ export function ResetPasswordPage() {
       !canRedeem ||
       !grant.email ||
       !grant.token ||
-      !validNewPassword(password) ||
+      !validPolicyPassword(password, policy) ||
       password !== confirmation
     )
       return
@@ -835,7 +834,9 @@ export function ResetPasswordPage() {
         <PolicySubmit
           availability={availability}
           busy={action.busy}
-          disabled={!validNewPassword(password) || confirmation !== password}
+          disabled={
+            !validPolicyPassword(password, policy) || confirmation !== password
+          }
           label={t('Reset password', 'Reset kata sandi')}
           onRetry={() => void options.refetch()}
         />

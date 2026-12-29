@@ -106,18 +106,18 @@ it('expires proof after five minutes and rejects future proof timestamps', funct
 });
 
 it('fails closed if the persisted policy singleton is missing', function (): void {
-    DB::table('portal_authentication_settings')->delete();
+    DB::table('settings')->where('group', 'authentication')->delete();
     $this->getJson('/api/v1/auth/session')->assertStatus(503)->assertHeader('Cache-Control', 'no-store, private');
 });
 
 it('seeds an explicit deployment override once without granting settings capabilities', function (): void {
     $user = User::factory()->create();
-    $migration = require database_path('migrations/2026_12_28_000011_create_portal_authentication_settings.php');
-    Schema::drop('portal_authentication_setting_changes');
-    Schema::drop('portal_authentication_settings');
+    expect(Schema::hasTable('portal_authentication_settings'))->toBeFalse();
+    expect(Schema::hasTable('portal_authentication_settings_legacy'))->toBeTrue();
     config(['portal.mfa_required' => true]);
-    $migration->up();
-    expect(app(AuthenticationSettings::class)->current())->toBe(['force_mfa' => true, 'version' => 1]);
+    DB::table('portal_authentication_settings_legacy')->where('id', 1)->update(['force_mfa' => true]);
+    expect(app(AuthenticationSettings::class)->current())->toBe(['force_mfa' => false, 'version' => 1]);
+    setForceMfaFixture(true);
     config(['portal.mfa_required' => false]);
     expect(app(AuthenticationSettings::class)->current()['force_mfa'])->toBeTrue();
     expect($user->getAllPermissions()->isEmpty())->toBeTrue();

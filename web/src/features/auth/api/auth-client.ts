@@ -1,3 +1,4 @@
+import { decodePasswordPolicy } from './password-policy.ts'
 import { ApiResponseError, getJson } from '../../../services/api/client.ts'
 import { decodeSession, isRecord } from './session-state.ts'
 
@@ -178,7 +179,8 @@ export function getAuthOptions(signal?: AbortSignal) {
         typeof data.reset_email_enabled !== 'boolean' ||
         typeof data.invitation_enabled !== 'boolean' ||
         typeof data.invitation_available !== 'boolean' ||
-        typeof data.passkeys_enabled !== 'boolean'
+        typeof data.passkeys_enabled !== 'boolean' ||
+        typeof data.allow_username_sign_in !== 'boolean'
       )
         throw new ApiResponseError('Invalid auth options')
       return {
@@ -188,6 +190,8 @@ export function getAuthOptions(signal?: AbortSignal) {
         invitation_enabled: data.invitation_enabled,
         invitation_available: data.invitation_available,
         passkeys_enabled: data.passkeys_enabled,
+        allow_username_sign_in: data.allow_username_sign_in,
+        password_policy: decodePasswordPolicy(data.password_policy),
       } satisfies AuthOptions
     },
     signal,
