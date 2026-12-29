@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { SearchableOptionSelect } from '@/components/shared/option-select'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Textarea } from '@/components/ui/textarea'
 import { useAuthLanguage } from '@/features/auth'
 import { ApiHttpError } from '@/services/api/client'
@@ -658,40 +659,76 @@ export function InviteFlow({
                 />
               </>
             )}
-          <AccessSelect
-            id="invitation-method"
-            label={t('Delivery method', 'Metode pengiriman')}
-            value={method}
-            choices={[
-              ...(emailAvailable
-                ? [{ id: 'email_link', label: t('Email link', 'Tautan email') }]
-                : []),
-              { id: 'manual_code', label: t('Manual code', 'Kode manual') },
-            ]}
-            onChange={(v) => {
-              if (v === 'manual_code' || (v === 'email_link' && emailAvailable))
-                setMethod(v)
-            }}
-          />
-          {!emailAvailable && (
-            <p className="text-xs text-muted-foreground">
-              {t(
-                'Email delivery is unavailable; manual codes can still be issued.',
-                'Pengiriman email tidak tersedia; kode manual tetap dapat dibuat.',
-              )}
-            </p>
-          )}
-          <p className="text-xs text-muted-foreground">
-            {method === 'manual_code'
-              ? t(
-                  'A code is shown once after confirmation and must be shared privately with the recipient.',
-                  'Kode ditampilkan sekali setelah konfirmasi dan harus dibagikan secara privat kepada penerima.',
+          <fieldset className="min-w-0 space-y-2">
+            <legend className="text-sm font-medium">
+              {t('Delivery method', 'Metode pengiriman')}
+            </legend>
+            <RadioGroup
+              value={method}
+              onValueChange={(value) => {
+                if (
+                  value === 'manual_code' ||
+                  (value === 'email_link' && emailAvailable)
                 )
-              : t(
-                  'An email is queued for the selected address. Delivery status is tracked separately.',
-                  'Email masuk antrean untuk alamat yang dipilih. Status pengiriman dilacak secara terpisah.',
-                )}
-          </p>
+                  setMethod(value)
+              }}
+              disabled={!authorityReady}
+              className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+            >
+              {[
+                {
+                  id: 'email_link',
+                  title: t('Email link', 'Tautan email'),
+                  detail: emailAvailable
+                    ? t(
+                        'Send a link; delivery is tracked.',
+                        'Kirim tautan; pengiriman dilacak.',
+                      )
+                    : t(
+                        'Email delivery is unavailable.',
+                        'Pengiriman email tidak tersedia.',
+                      ),
+                  disabled: !emailAvailable,
+                },
+                {
+                  id: 'manual_code',
+                  title: t('Manual code', 'Kode manual'),
+                  detail: t(
+                    'Reveal once; share privately.',
+                    'Tampilkan sekali; bagikan secara privat.',
+                  ),
+                  disabled: false,
+                },
+              ].map((choice) => (
+                <Label
+                  key={choice.id}
+                  htmlFor={'invitation-method-' + choice.id}
+                  data-selected={method === choice.id && !choice.disabled}
+                  className="flex min-h-11 min-w-0 cursor-pointer items-start gap-3 rounded-lg border p-3 data-[selected=true]:border-primary data-[selected=true]:bg-primary/5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60"
+                >
+                  <RadioGroupItem
+                    id={'invitation-method-' + choice.id}
+                    value={choice.id}
+                    disabled={choice.disabled}
+                    className="mt-0.5"
+                    aria-label={choice.title}
+                    aria-describedby={'invitation-method-detail-' + choice.id}
+                  />
+                  <span className="min-w-0 space-y-1">
+                    <span className="block text-sm font-medium leading-snug">
+                      {choice.title}
+                    </span>
+                    <span
+                      id={'invitation-method-detail-' + choice.id}
+                      className="block text-xs font-normal leading-relaxed text-muted-foreground"
+                    >
+                      {choice.detail}
+                    </span>
+                  </span>
+                </Label>
+              ))}
+            </RadioGroup>
+          </fieldset>
           <LifetimeSelect value={lifetime} onChange={setLifetime} />
         </>
       )}
