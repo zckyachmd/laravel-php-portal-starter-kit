@@ -82,6 +82,12 @@ npm --prefix web test
 
 Orval runs as a development dependency in `web/`, using the same npm lockfile and installation as the SPA. It generates only response/model types in `web/src/services/api/generated/`; keep reusable transport and runtime decoders in their own modules. `api:check` reports generated drift without rewriting files. Do not edit generated types by hand.
 
+### Navigation icon catalogue
+
+Navigation icons come from the locked `lucide-react` package. New selections use `lucide:<canonical-name>`; the original unprefixed icons retain their established glyph mapping. Deprecated Lucide aliases are searchable but are not persisted as new keys. The server accepts only generated canonical keys or the original legacy keys.
+
+After an intentional Lucide upgrade, run `node web/generate-lucide-icons.mjs --write` from the repository root, then `node web/generate-lucide-icons.mjs --check`. Both the generated PHP allowlist and web JSON manifest are derived from the package's dynamic import map. Normal web tests check the generated files against the actual installed version. The generator rejects removal of a previously accepted canonical key: reconcile existing stored selections and deploy an explicit compatibility transition before removing it. Do not silently rename stored keys or hand-edit the generated files. Then run `node web/generate-lucide-icon-batches.mjs --write` and `node web/generate-lucide-icon-batches.mjs --check` to regenerate and verify the shared frontend lazy loader (44 icons maximum per batch).
+
 ## QA and troubleshooting
 
 - Use the dev server URLs printed in the individual terminals. Check the failing layer first: Laravel routing/config for PHP responses; Vite build or browser network/console for SPA issues. A successful build does not prove browser navigation or accessibility.
@@ -94,6 +100,34 @@ Orval runs as a development dependency in `web/`, using the same npm lockfile an
 
 ### Real application versus preview
 
-Start the existing Vite dev server and Laravel API separately. Phase 02 replaces the starter entry at `/` with the server-authoritative destination resolver. Actual application routes are `/login`, `/two-factor-challenge`, `/verify-email`, `/mfa-enrollment`, `/mfa-recovery`, `/access-required` and `/dashboard` (see the [auth phase log](PHASE-02-AUTHENTICATION.md)). Public `/health` independently calls `GET /api/v1/health` and shows checking, available JSON or unavailable. Preview entry `/preview` is development-only; Components categories have bookmarkable `section` query values (all, forms, overlays, feedback, tables, shell). Registry lives within Components at `/preview/components/registry?family=forms` (other supported families: navigation, feedback, media, communication); legacy registry and preferences paths redirect only in dev. Shell and reduced-motion preferences are local preview state in the Shell & navigation category, never real user/tenant settings. Page previews under `/preview/pages?state=403&context=public` are local visual examples of error/recovery states; they do not set actual status codes, sessions or permissions.
+Start the existing Vite dev server and Laravel API separately. Phase 02 replaces the starter entry at `/` with the server-authoritative destination resolver. Representative actual application routes include `/login`, `/register`, `/forgot-password`, `/reset-password`, `/two-factor-challenge`, `/verify-email`, `/passkey-challenge`, `/required-password`, `/mfa-enrollment`, `/mfa-recovery`, `/access-required` and `/dashboard` (see the [auth phase log](PHASE-02-AUTHENTICATION.md)). App Console access management uses `/roles`, `/users`, `/modules`, `/teams` and the exact team detail route where permitted; `/access-request` is subject to the implemented admission rules. My Account and authorized application settings also have real routes. The server enforces capability and installation scope independently. See the [installation and admission ADR](ADR-installation-profile.md) for the unavailable Team-only and invitation slices. Public `/health` independently calls `GET /api/v1/health` and shows checking, available JSON or unavailable. Preview entry `/preview` is development-only; Components categories have bookmarkable `section` query values (all, forms, overlays, feedback, tables, shell). Registry lives within Components at `/preview/components/registry?family=forms` (other supported families: navigation, feedback, media, communication); legacy registry and preferences paths redirect only in dev. Shell and reduced-motion preferences are local preview state in the Shell & navigation category, never real user/tenant settings. Page previews under `/preview/pages?state=403&context=public` are local visual examples of error/recovery states; they do not set actual status codes, sessions or permissions.
 
 QA direct URLs, reload/back/forward, valid and invalid search parameters, native-width layout, actual component actions and real API result/error. Use only the app's own routes and the safe return from unmatched paths. On a built production SPA, `/preview/*` and old registry paths must display Page not found, not previews. `npm run build` includes a post-build artifact boundary test; route entry/chunk budgets see [PERFORMANCE.md](PERFORMANCE.md). Vite's built preview deliberately has no dev API proxy, and its static HTML fallback is not proof of API health. Verify production API connectivity through the intended reverse proxy when infrastructure is implemented.
+
+### Trusted initial administrator role provisioning
+
+Role names never confer authority. The permission catalogue is code-owned and
+installation-mode-aware; installing the catalogue only registers definitions and
+does not grant permissions to existing roles or users. For a fresh installation,
+first follow the trusted deployment/operator procedure to establish the intended
+verified active account and its exact existing single-member web role. The
+starter does not provision an anonymous administrator, default credentials, or
+grant console access through public registration.
+
+After reviewing the exact role ID and account ID, an authorized operator may run
+the interactive command from the API directory:
+
+`php artisan app:roles:bootstrap-super-admin <role-id> <user-id>`
+
+The command requires interactive confirmation, refuses a different protected
+designation and unrelated or unsupported assignments, verifies the existing
+single-member role/account relationship and current eligibility, and reconciles
+only code-owned available application permissions. It records an installer
+metadata audit event without attributing it to the target account. Existing
+same-name roles are not automatically protected. Reconciliation is explicit;
+rerun only for the same verified designation after reviewing a catalogue change.
+Do not use this process to bypass protected or last-administrator safeguards.
+For an existing installation, review a private consistent backup, exact current
+grants, installed mode and migration state before any designation. Team roles and
+Team Admin flags remain separate, and team-only workspace admission is not implied
+by an application role or an active membership.
