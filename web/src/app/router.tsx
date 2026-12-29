@@ -15,9 +15,15 @@ import {
 import { validateUsersSearch } from '@/features/access-management/route-state'
 import { validateAuthenticationSettingsSearch } from '@/features/settings/authentication-route-state'
 import {
+  initializeInvitationLinkCapture,
+  validateInvitationContinuation,
+} from '@/features/invitations/api/invitation-link'
+import {
   validateHelpSearch,
   validateResetSearch,
 } from '@/features/auth/api/session-state'
+
+initializeInvitationLinkCapture(import.meta.env.BASE_URL)
 
 const rootRoute = createRootRoute({
   component: Outlet,
@@ -59,9 +65,18 @@ const authIndexRoute = createRoute({
 const loginRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/login',
+  validateSearch: validateInvitationContinuation,
   component: lazyRouteComponent(
     () => import('@/features/auth/pages/auth-pages'),
     'LoginPage',
+  ),
+})
+const invitationRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/invitation',
+  component: lazyRouteComponent(
+    () => import('@/features/invitations/pages/invitation-page'),
+    'InvitationPage',
   ),
 })
 const registerRoute = createRoute({
@@ -92,6 +107,7 @@ const resetPasswordRoute = createRoute({
 const challengeRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/two-factor-challenge',
+  validateSearch: validateInvitationContinuation,
   component: lazyRouteComponent(
     () => import('@/features/auth/pages/auth-pages'),
     'ChallengePage',
@@ -101,6 +117,7 @@ const verificationRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/verify-email',
   validateSearch: (search: Record<string, unknown>) => ({
+    ...validateInvitationContinuation(search),
     verified: search.verified === 1 || search.verified === '1' ? 1 : undefined,
     error:
       search.error === 'invalid-link' ? ('invalid-link' as const) : undefined,
@@ -113,6 +130,7 @@ const verificationRoute = createRoute({
 const passkeyChallengeRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/passkey-challenge',
+  validateSearch: validateInvitationContinuation,
   component: lazyRouteComponent(
     () => import('@/features/auth/pages/passkey-challenge-page'),
     'PasskeyChallengePage',
@@ -121,6 +139,7 @@ const passkeyChallengeRoute = createRoute({
 const requiredPasswordRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/required-password',
+  validateSearch: validateInvitationContinuation,
   component: lazyRouteComponent(
     () => import('@/features/auth/pages/required-password-page'),
     'RequiredPasswordPage',
@@ -129,6 +148,7 @@ const requiredPasswordRoute = createRoute({
 const enrollmentRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/mfa-enrollment',
+  validateSearch: validateInvitationContinuation,
   component: lazyRouteComponent(
     () => import('@/features/auth/pages/mfa-page'),
     'MfaEnrollmentPage',
@@ -137,6 +157,7 @@ const enrollmentRoute = createRoute({
 const recoveryRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/mfa-recovery',
+  validateSearch: validateInvitationContinuation,
   component: lazyRouteComponent(
     () => import('@/features/auth/pages/mfa-page'),
     'RecoveryCodesPage',
@@ -321,6 +342,7 @@ const guideRoute = createRoute({
 const authTree = authFlowRoute.addChildren([
   authIndexRoute,
   loginRoute,
+  invitationRoute,
   registerRoute,
   forgotPasswordRoute,
   resetPasswordRoute,

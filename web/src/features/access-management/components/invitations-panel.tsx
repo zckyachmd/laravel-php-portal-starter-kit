@@ -1,0 +1,558 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { MailPlus } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import {
+  DataTable,
+  type DataColumn,
+  type DataRowAction,
+} from '@/components/shared/data-table'
+import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
+import { ApiHttpError } from '@/services/api/client'
+import {
+  AccessIdentity,
+  AccessLoadState,
+  AccessToolbar,
+} from './access-presentation'
+import { AccessActionDialog } from './access-action-dialog'
+import { useAccessDate } from './access-date'
+import { useDebouncedSearch } from '../api/use-access-list'
+import {
+  getInvitations,
+  invitationStates,
+  type InvitationState,
+  type InvitationRecord,
+  type InvitationReceipt,
+  type InvitationDelivery,
+} from '../api/invitations-client'
+import {
+  InviteFlow,
+  InvitationChangeFlow,
+  type InvitationScope,
+} from './invitation-flow'
+import { InvitationReceiptDialog } from './invitation-receipt-dialog'
+
+const stateLabels: Record<InvitationState, [string, string]> = {
+  pending: ['Pending', 'Menunggu'],
+  accepted: ['Accepted', 'Diterima'],
+  declined: ['Declined', 'Ditolak'],
+  revoked: ['Revoked', 'Dicabut'],
+  expired: ['Expired', 'Kedaluwarsa'],
+  invalidated: ['Invalidated', 'Tidak berlaku'],
+  superseded: [
+    'Resolved by another grant',
+    'Diselesaikan melalui pemberian lain',
+  ],
+}
+const deliveryLabels: Record<InvitationDelivery, [string, string]> = {
+  not_sent: ['Not sent', 'Belum dikirim'],
+  queued: ['Queued', 'Dalam antrean'],
+  sent: ['Sent', 'Terkirim'],
+  failed: ['Failed', 'Gagal'],
+}
+type Action =
+  | { kind: 'issue' }
+  | { kind: 'view' | 'revoke' | 'rotate'; invitation: InvitationRecord }
+export function InvitationsPanel(
+  scope: InvitationScope & {
+    allowTeamScope?: boolean
+    issueRequested?: boolean
+    onIssueRequestHandled?: () => void
+    onOpenTeam?: (id: string) => void
+  },
+) {
+  const { language } = useAuthLanguage()
+  const session = useSessionIdentity()
+  const accountId = session.user?.id ?? ''
+  return (
+    <ScopedInvitationsPanel
+      key={accountId + ':' + (scope.teamId ?? 'app')}
+      {...scope}
+      accountId={accountId}
+      language={language}
+    />
+  )
+}
+
+function ScopedInvitationsPanel({
+  teamId,
+  teamName,
+  accountId,
+  language,
+  allowTeamScope,
+  issueRequested,
+  onIssueRequestHandled,
+  onOpenTeam,
+}: InvitationScope & {
+  allowTeamScope?: boolean
+  issueRequested?: boolean
+  onIssueRequestHandled?: () => void
+  onOpenTeam?: (id: string) => void
+  accountId: string
+  language: 'en' | 'id'
+}) {
+  const { t } = useAuthLanguage(),
+    format = useAccessDate(),
+    client = useQueryClient()
+  const [search, setSearch] = useState('')
+  const [state, setState] = useState<InvitationState | 'all'>('all')
+  const [sort, setSort] = useState<'recipient' | 'expires'>('expires')
+  const [direction, setDirection] = useState<'asc' | 'desc'>('desc')
+  const [page, setPage] = useState(1)
+  const [action, setAction] = useState<Action | null>(null)
+  const [outcome, setOutcome] = useState<InvitationRecord | null>(null)
+  const [issuedTeam, setIssuedTeam] = useState<{
+    id: string
+    name: string
+  } | null>(null)
+  const [message, setMessage] = useState<'ambiguous' | 'revoked' | null>(null)
+  // Only the private one-time result ref can hold a raw code. Query cache and
+  // list, detail, status messages, route params and logs never receive it.
+  const secret = useRef<string | null>(null),
+    alive = useRef(false),
+    activeAction = useRef<Action | null>(null)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+      activeAction.current = null
+      secret.current = null
+    }
+  }, [])
+  const debounced = useDebouncedSearch(search)
+  const cacheKey = ['access-invitations', accountId, teamId, 'list'] as const
+  const query = useQuery({
+    queryKey: [
+      ...cacheKey,
+      { search: debounced, state, sort, direction, page },
+    ],
+    queryFn: ({ signal }) =>
+      getInvitations(
+        teamId,
+        { search: debounced, state, sort, direction, page },
+        signal,
+      ),
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
+    refetchInterval: (current) =>
+      current.state.data?.items.some(
+        (item) => item.state === 'pending' && item.delivery_state === 'queued',
+      )
+        ? 5000
+        : false,
+    refetchIntervalInBackground: false,
+  })
+  const denied =
+    query.error instanceof ApiHttpError &&
+    [401, 403, 404].includes(query.error.status)
+  useEffect(() => {
+    if (!denied) return
+    activeAction.current = null
+    secret.current = null
+    queueMicrotask(() => {
+      if (!alive.current) return
+      setOutcome(null)
+      setIssuedTeam(null)
+      setAction(null)
+    })
+  }, [denied])
+  const fresh = query.isSuccess && !query.isFetching && search === debounced
+  const canIssue = fresh && query.data.can_issue
+  const emailAvailable = query.isSuccess && query.data.email_available
+  useEffect(() => {
+    if (
+      !issueRequested ||
+      !onIssueRequestHandled ||
+      query.isFetching ||
+      query.isPending
+    )
+      return
+    queueMicrotask(() => {
+      if (!alive.current) return
+      onIssueRequestHandled()
+      if (!canIssue || activeAction.current) return
+      const requestedAction: Action = { kind: 'issue' }
+      activeAction.current = requestedAction
+      setMessage(null)
+      setIssuedTeam(null)
+      setAction(requestedAction)
+    })
+  }, [
+    issueRequested,
+    onIssueRequestHandled,
+    canIssue,
+    query.isFetching,
+    query.isPending,
+  ])
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: cacheKey })
+  }
+  const clearSecret = useCallback(() => {
+    secret.current = null
+    setOutcome(null)
+  }, [])
+  const consumeCode = useCallback(() => {
+    const code = secret.current
+    secret.current = null
+    return code
+  }, [])
+  const close = () => {
+    activeAction.current = null
+    setAction(null)
+  }
+  function receipt(result: InvitationReceipt) {
+    if (!alive.current || !action || activeAction.current !== action) return
+    secret.current = result.manual_code
+    close()
+    setMessage(null)
+    setOutcome(result.invitation)
+    if (
+      teamId === null &&
+      result.invitation.team_id !== null &&
+      result.invitation.team_name !== null
+    ) {
+      setIssuedTeam({
+        id: result.invitation.team_id,
+        name: result.invitation.team_name,
+      })
+      void client.invalidateQueries({
+        queryKey: ['access-invitations', accountId, result.invitation.team_id],
+      })
+    }
+    refresh()
+  }
+  function ambiguous() {
+    if (!alive.current || !action || activeAction.current !== action) return
+    close()
+    setMessage('ambiguous')
+    refresh()
+  }
+  function revoked() {
+    if (!alive.current || !action || activeAction.current !== action) return
+    close()
+    setMessage('revoked')
+    refresh()
+  }
+  const open = (value: Action) => {
+    activeAction.current = value
+    setMessage(null)
+    setIssuedTeam(null)
+    setAction(value)
+  }
+  const columns: DataColumn<InvitationRecord>[] = [
+    {
+      id: 'recipient',
+      label: t('Recipient', 'Penerima'),
+      sortable: true,
+      required: true,
+      cell: (r) => (
+        <AccessIdentity name={r.recipient_name} secondary={r.recipient_email} />
+      ),
+    },
+    {
+      id: 'role',
+      label: teamId
+        ? t('Team role', 'Peran tim')
+        : t('App role', 'Peran aplikasi'),
+      cell: (r) => <span className="break-words">{r.role_name}</span>,
+    },
+    {
+      id: 'delivery',
+      label: t('Delivery', 'Pengiriman'),
+      cell: (r) => (
+        <div className="space-y-1 text-sm">
+          <p>
+            {r.delivery_method === 'manual_code'
+              ? t('Code', 'Kode')
+              : t('Email', 'Email')}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {t(...deliveryLabels[r.delivery_state])}
+          </p>
+        </div>
+      ),
+    },
+    {
+      id: 'state',
+      label: t('Status', 'Status'),
+      cell: (r) => (
+        <Badge variant="outline">{t(...stateLabels[r.state])}</Badge>
+      ),
+    },
+    {
+      id: 'expires',
+      label: t('Expires', 'Kedaluwarsa'),
+      sortable: true,
+      cell: (r) => <time dateTime={r.expires_at}>{format(r.expires_at)}</time>,
+    },
+  ]
+  const actions: DataRowAction<InvitationRecord>[] = [
+    {
+      label: t('View invitation', 'Lihat undangan'),
+      onSelect: (r) => open({ kind: 'view', invitation: r }),
+    },
+    {
+      label: t('Rotate invitation', 'Ganti undangan'),
+      available: (r) =>
+        fresh &&
+        r.state === 'pending' &&
+        r.can_rotate &&
+        (r.delivery_method === 'manual_code' || emailAvailable),
+      onSelect: (r) => open({ kind: 'rotate', invitation: r }),
+    },
+    {
+      label: t('Revoke invitation', 'Cabut undangan'),
+      destructive: true,
+      available: (r) => fresh && r.state === 'pending' && r.can_revoke,
+      onSelect: (r) => open({ kind: 'revoke', invitation: r }),
+    },
+  ]
+  function sortBy(id: string, next: 'asc' | 'desc') {
+    if (id !== 'recipient' && id !== 'expires') return
+    setSort(id)
+    setDirection(next)
+    setPage(1)
+  }
+  const common = {
+    accountId,
+    teamId,
+    teamName,
+    onClose: close,
+    onReceipt: receipt,
+    onAmbiguous: ambiguous,
+  }
+  return (
+    <section className="min-w-0 space-y-3">
+      <AccessToolbar
+        search={search}
+        onSearch={(value) => {
+          setSearch(value.slice(0, 100))
+          setPage(1)
+        }}
+        placeholder={t('Search recipient…', 'Cari penerima…')}
+        filters={[
+          {
+            label: t('Status', 'Status'),
+            value: state,
+            options: [
+              { value: 'all', label: t('All statuses', 'Semua status') },
+              ...invitationStates.map((key) => ({
+                value: key,
+                label: t(...stateLabels[key]),
+              })),
+            ],
+            onChange: (value) => {
+              if (
+                value === 'all' ||
+                invitationStates.some((item) => item === value)
+              ) {
+                setState(value as InvitationState | 'all')
+                setPage(1)
+              }
+            },
+          },
+        ]}
+        canClear={!!search || state !== 'all'}
+        onClear={() => {
+          setSearch('')
+          setState('all')
+          setPage(1)
+        }}
+        actions={
+          <Button
+            type="button"
+            className="min-h-11 whitespace-nowrap"
+            disabled={!canIssue}
+            onClick={() => open({ kind: 'issue' })}
+          >
+            <MailPlus aria-hidden />
+            {t('Invite user', 'Undang pengguna')}
+          </Button>
+        }
+      />
+      {fresh && !query.data.can_issue && (
+        <p className="text-sm text-muted-foreground">
+          {t(
+            'New invitations are unavailable for this scope. Existing invitations remain listed.',
+            'Undangan baru tidak tersedia untuk cakupan ini. Undangan yang ada tetap ditampilkan.',
+          )}
+        </p>
+      )}
+      {!denied && issuedTeam && !outcome && (
+        <div
+          role="status"
+          className="rounded-lg border p-3 flex flex-wrap items-center gap-2 text-sm"
+        >
+          <p className="min-w-0 flex-1 break-words">
+            {t('Invitation issued for team: ', 'Undangan dibuat untuk tim: ')}
+            {issuedTeam.name}.{' '}
+            {t(
+              'Manage it in that team’s Invitations tab.',
+              'Kelola di tab Undangan tim tersebut.',
+            )}
+          </p>
+          {onOpenTeam && allowTeamScope && (
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              onClick={() => onOpenTeam(issuedTeam.id)}
+            >
+              {t('Open team', 'Buka tim')}
+            </Button>
+          )}
+        </div>
+      )}
+      {message && (
+        <p
+          role="status"
+          className="rounded-lg border p-3 text-sm text-muted-foreground"
+        >
+          {message === 'revoked'
+            ? t('Invitation revoked.', 'Undangan dicabut.')
+            : t(
+                'The result could not be confirmed. Refresh the invitation list before trying again.',
+                'Hasil tidak dapat dikonfirmasi. Muat ulang daftar undangan sebelum mencoba lagi.',
+              )}
+        </p>
+      )}
+      <AccessLoadState
+        loading={query.isPending || search !== debounced}
+        error={query.error}
+        onRetry={() => void query.refetch()}
+      >
+        {query.data && (
+          <DataTable
+            rows={query.data.items}
+            rowId={(r) => r.id}
+            rowLabel={(r) => r.recipient_name}
+            columns={columns}
+            hiddenColumns={[]}
+            actions={actions}
+            locale={language}
+            emptyTitle={t('No invitations', 'Tidak ada undangan')}
+            emptyDescription={
+              search || state !== 'all'
+                ? t(
+                    'No invitations match these filters.',
+                    'Tidak ada undangan yang sesuai filter.',
+                  )
+                : t(
+                    'Issued invitations will appear here.',
+                    'Undangan yang dibuat akan muncul di sini.',
+                  )
+            }
+            compactMobile={{
+              identity: (r) => (
+                <AccessIdentity
+                  name={r.recipient_name}
+                  secondary={r.recipient_email}
+                  compact
+                />
+              ),
+              sortLabel: t('Sort invitations', 'Urutkan undangan'),
+              ascendingLabel: t('Ascending', 'Menaik'),
+              descendingLabel: t('Descending', 'Menurun'),
+            }}
+            sort={{
+              columnId: sort,
+              direction,
+              onChange: (id) =>
+                sortBy(id, id === sort && direction === 'asc' ? 'desc' : 'asc'),
+              onSelect: sortBy,
+            }}
+            navigation={{
+              mode: 'pagination',
+              page: query.data.page,
+              pageSize: query.data.per_page,
+              total: query.data.total,
+              onPageChange: setPage,
+            }}
+          />
+        )}
+      </AccessLoadState>
+      {!denied && action?.kind === 'issue' && (
+        <InviteFlow
+          {...common}
+          emailAvailable={emailAvailable}
+          allowTeamScope={allowTeamScope}
+        />
+      )}
+      {!denied && action?.kind === 'view' && (
+        <AccessActionDialog
+          title={t('Invitation details', 'Detail undangan')}
+          description={action.invitation.recipient_name}
+          submitLabel={t('Close', 'Tutup')}
+          busy={false}
+          error={null}
+          onSubmit={close}
+          onClose={close}
+        >
+          <div className="space-y-1 break-words text-sm">
+            <p className="font-medium">{action.invitation.recipient_name}</p>
+            <p className="break-all text-muted-foreground">
+              {action.invitation.recipient_email}
+            </p>
+            <p>{action.invitation.role_name}</p>
+            {action.invitation.team_name && (
+              <p>{action.invitation.team_name}</p>
+            )}
+          </div>
+          <dl className="space-y-2 text-sm">
+            <div className="flex flex-wrap justify-between gap-2">
+              <dt>{t('Status', 'Status')}</dt>
+              <dd>
+                <Badge variant="outline">
+                  {t(...stateLabels[action.invitation.state])}
+                </Badge>
+              </dd>
+            </div>
+            <div className="flex flex-wrap justify-between gap-2">
+              <dt>{t('Delivery', 'Pengiriman')}</dt>
+              <dd>{t(...deliveryLabels[action.invitation.delivery_state])}</dd>
+            </div>
+            <div className="flex flex-wrap justify-between gap-2">
+              <dt>{t('Created', 'Dibuat')}</dt>
+              <dd>{format(action.invitation.created_at)}</dd>
+            </div>
+            <div className="flex flex-wrap justify-between gap-2">
+              <dt>{t('Expires', 'Kedaluwarsa')}</dt>
+              <dd>{format(action.invitation.expires_at)}</dd>
+            </div>
+            {action.invitation.sent_at && (
+              <div className="flex flex-wrap justify-between gap-2">
+                <dt>{t('Sent', 'Dikirim')}</dt>
+                <dd>{format(action.invitation.sent_at)}</dd>
+              </div>
+            )}
+          </dl>
+          {action.invitation.delivery_method === 'manual_code' && (
+            <p className="text-xs text-muted-foreground">
+              {t(
+                'Manual codes can only be shown on issuance. To replace a pending code, rotate the invitation.',
+                'Kode manual hanya ditampilkan saat dibuat. Untuk mengganti kode yang menunggu, ganti undangan.',
+              )}
+            </p>
+          )}
+        </AccessActionDialog>
+      )}
+      {!denied && (action?.kind === 'revoke' || action?.kind === 'rotate') && (
+        <InvitationChangeFlow
+          {...common}
+          invitation={action.invitation}
+          kind={action.kind}
+          onRevoked={revoked}
+        />
+      )}
+      {!denied && outcome && (
+        <InvitationReceiptDialog
+          invitation={outcome}
+          consumeCode={consumeCode}
+          onClose={clearSecret}
+        />
+      )}
+    </section>
+  )
+}

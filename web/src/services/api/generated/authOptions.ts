@@ -9,7 +9,9 @@ export interface AuthOptions {
   registration_enabled: boolean;
   forgot_password_enabled: boolean;
   reset_email_enabled: boolean;
-  /** Configured invitation policy; availability also depends on implemented admission features. */
+  /** Global invitation issuance/redemption policy. */
   invitation_enabled: boolean;
+  /** Registered-recipient invitation lifecycle is installed; still not an authorization grant. */
+  invitation_available: boolean;
   passkeys_enabled: boolean;
 }

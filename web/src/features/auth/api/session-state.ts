@@ -125,6 +125,7 @@ export function ownsAuthFlowPath(path: string) {
   return (
     normalized === '/' ||
     normalized === '/help' ||
+    normalized === '/invitation' ||
     guestPaths.includes(normalized) ||
     authenticatedPaths.includes(normalized) ||
     isTeamDetailPath(normalized) ||
@@ -134,6 +135,9 @@ export function ownsAuthFlowPath(path: string) {
 
 export function permitsSessionPath(state: SessionState, path: string) {
   const normalized = normalizePath(path)
+  // Invitation entry is a public prepare-only surface; its review/decision
+  // require the authoritative normal identity gates on the server.
+  if (normalized === '/invitation') return true
   if (normalized === '/help') return state !== 'authenticated'
   if (state === 'guest') return guestPaths.includes(normalized)
   if (state === 'authenticated')

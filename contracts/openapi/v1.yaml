@@ -2953,6 +2953,395 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/users/invitations:
+    get:
+      operationId: listAppInvitations
+      summary: "List invitations in exact authorized scope."
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"search","in":"query","schema":{"type":"string","maxLength":100}},{"name":"state","in":"query","schema":{"type":"string","enum":["all","pending","accepted","declined","revoked","expired","invalidated","superseded"]}},{"name":"sort","in":"query","schema":{"type":"string","enum":["recipient","expires"]}},{"name":"direction","in":"query","schema":{"type":"string","enum":["asc","desc"]}},{"name":"page","in":"query","schema":{"type":"integer","minimum":1,"maximum":100000}}]
+      responses:
+        "200":
+          description: "Invitation operation completed. No invitation secret is disclosed except once in the authorized manual issue or rotate response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/InvitationPage"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+    post:
+      operationId: issueAppInvitation
+      summary: "Issue registered-recipient invitation with fresh identity proof; manual code returned once."
+      security: [{"sessionCookie":[]}]
+      parameters: [{"$ref":"#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/InvitationIssueInput"}
+      responses:
+        "201":
+          description: "Invitation operation completed. No invitation secret is disclosed except once in the authorized manual issue or rotate response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/InvitationReceipt"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "423": {"description":"Fresh identity confirmation required."}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/users/invitations/recipients:
+    get:
+      operationId: getAppInvitationRecipients
+      summary: "Find a known eligible registered recipient by exact identifier."
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"search","in":"query","required":true,"schema":{"type":"string","maxLength":255}}]
+      responses:
+        "200":
+          description: "Invitation operation completed. No invitation secret is disclosed except once in the authorized manual issue or rotate response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/InvitationRecipients"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+  /api/v1/users/invitations/roles:
+    get:
+      operationId: getAppInvitationRoles
+      summary: "List currently delegable role options for the exact eligible recipient."
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"recipient_id","in":"query","required":true,"schema":{"type":"string","pattern":"^[1-9][0-9]{0,18}$"}},{"name":"search","in":"query","schema":{"type":"string","maxLength":100}}]
+      responses:
+        "200":
+          description: "Invitation operation completed. No invitation secret is disclosed except once in the authorized manual issue or rotate response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/InvitationRoles"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+  /api/v1/users/invitations/{id}/revoke:
+    post:
+      operationId: revokeAppInvitation
+      summary: "Revoke an exact current pending invitation; no role granted."
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"$ref":"#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/InvitationRevokeInput"}
+      responses:
+        "200":
+          description: "Invitation operation completed. No invitation secret is disclosed except once in the authorized manual issue or rotate response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/InvitationRecordEnvelope"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "423": {"description":"Fresh identity confirmation required."}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+  /api/v1/users/invitations/{id}/rotate:
+    post:
+      operationId: rotateAppInvitation
+      summary: "Replace a current pending invitation code after fresh proof; old code invalid."
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"$ref":"#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/InvitationRotateInput"}
+      responses:
+        "200":
+          description: "Invitation operation completed. No invitation secret is disclosed except once in the authorized manual issue or rotate response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/InvitationReceipt"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "423": {"description":"Fresh identity confirmation required."}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/teams/{team}/invitations:
+    get:
+      operationId: listTeamInvitations
+      summary: "List invitations in exact authorized scope."
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"search","in":"query","schema":{"type":"string","maxLength":100}},{"name":"state","in":"query","schema":{"type":"string","enum":["all","pending","accepted","declined","revoked","expired","invalidated","superseded"]}},{"name":"sort","in":"query","schema":{"type":"string","enum":["recipient","expires"]}},{"name":"direction","in":"query","schema":{"type":"string","enum":["asc","desc"]}},{"name":"page","in":"query","schema":{"type":"integer","minimum":1,"maximum":100000}}]
+      responses:
+        "200":
+          description: "Invitation operation completed. No invitation secret is disclosed except once in the authorized manual issue or rotate response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/InvitationPage"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+    post:
+      operationId: issueTeamInvitation
+      summary: "Issue registered-recipient invitation with fresh identity proof; manual code returned once."
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"$ref":"#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/InvitationIssueInput"}
+      responses:
+        "201":
+          description: "Invitation operation completed. No invitation secret is disclosed except once in the authorized manual issue or rotate response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/InvitationReceipt"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "423": {"description":"Fresh identity confirmation required."}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/teams/{team}/invitations/recipients:
+    get:
+      operationId: getTeamInvitationRecipients
+      summary: "Find a known eligible registered recipient by exact identifier."
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"search","in":"query","required":true,"schema":{"type":"string","maxLength":255}}]
+      responses:
+        "200":
+          description: "Invitation operation completed. No invitation secret is disclosed except once in the authorized manual issue or rotate response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/InvitationRecipients"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+  /api/v1/teams/{team}/invitations/roles:
+    get:
+      operationId: getTeamInvitationRoles
+      summary: "List currently delegable role options for the exact eligible recipient."
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"recipient_id","in":"query","required":true,"schema":{"type":"string","pattern":"^[1-9][0-9]{0,18}$"}},{"name":"search","in":"query","schema":{"type":"string","maxLength":100}}]
+      responses:
+        "200":
+          description: "Invitation operation completed. No invitation secret is disclosed except once in the authorized manual issue or rotate response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/InvitationRoles"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+  /api/v1/teams/{team}/invitations/{id}/revoke:
+    post:
+      operationId: revokeTeamInvitation
+      summary: "Revoke an exact current pending invitation; no role granted."
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"$ref":"#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/InvitationRevokeInput"}
+      responses:
+        "200":
+          description: "Invitation operation completed. No invitation secret is disclosed except once in the authorized manual issue or rotate response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/InvitationRecordEnvelope"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "423": {"description":"Fresh identity confirmation required."}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+  /api/v1/teams/{team}/invitations/{id}/rotate:
+    post:
+      operationId: rotateTeamInvitation
+      summary: "Replace a current pending invitation code after fresh proof; old code invalid."
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"$ref":"#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/InvitationRotateInput"}
+      responses:
+        "200":
+          description: "Invitation operation completed. No invitation secret is disclosed except once in the authorized manual issue or rotate response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/InvitationReceipt"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "423": {"description":"Fresh identity confirmation required."}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/invitations/prepare:
+    post:
+      operationId: prepareInvitation
+      summary: "Prepare an invitation claim with a generic response; no grant or recipient information."
+      security: []
+      parameters: [{"$ref":"#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/InvitationPrepareInput"}
+      responses:
+        "204":
+          description: "Invitation operation completed. No invitation secret is disclosed except once in the authorized manual issue or rotate response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+    delete:
+      operationId: clearInvitationClaim
+      summary: "Discard only the current private session claim; does not resolve or grant invitation."
+      security: []
+      parameters: [{"$ref":"#/components/parameters/CsrfHeader"}]
+      responses:
+        "204":
+          description: "Invitation operation completed. No invitation secret is disclosed except once in the authorized manual issue or rotate response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+  /api/v1/invitations/review:
+    get:
+      operationId: reviewInvitation
+      summary: "Review exact current invitation only as matching verified signed-in recipient."
+      security: [{"sessionCookie":[]}]
+      responses:
+        "200":
+          description: "Invitation operation completed. No invitation secret is disclosed except once in the authorized manual issue or rotate response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/InvitationReviewEnvelope"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+  /api/v1/invitations/accept:
+    post:
+      operationId: acceptInvitation
+      summary: "Explicitly accept the current invitation and grant only the eligible offered role."
+      security: [{"sessionCookie":[]}]
+      parameters: [{"$ref":"#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/InvitationDecisionInput"}
+      responses:
+        "204":
+          description: "Invitation operation completed. No invitation secret is disclosed except once in the authorized manual issue or rotate response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+  /api/v1/invitations/decline:
+    post:
+      operationId: declineInvitation
+      summary: "Decline exact pending invitation without granting anything."
+      security: [{"sessionCookie":[]}]
+      parameters: [{"$ref":"#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/InvitationDecisionInput"}
+      responses:
+        "204":
+          description: "Invitation operation completed. No invitation secret is disclosed except once in the authorized manual issue or rotate response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
 components:
   securitySchemes:
     sessionCookie:
@@ -3041,6 +3430,18 @@ components:
           schema:
             $ref: "#/components/schemas/AuthError"
   schemas:
+    InvitationRecord: {"type":"object","additionalProperties":false,"required":["id","scope","team_id","team_name","recipient_id","recipient_name","recipient_email","role_id","role_name","state","delivery_method","delivery_state","version","created_at","expires_at","sent_at","can_revoke","can_rotate"],"properties":{"id":{"type":"string","format":"uuid"},"scope":{"type":"string","enum":["app","team"]},"team_id":{"type":["string","null"],"format":"uuid"},"team_name":{"type":["string","null"]},"recipient_id":{"type":"string","pattern":"^[1-9][0-9]{0,18}$"},"recipient_name":{"type":"string"},"recipient_email":{"type":"string","format":"email"},"role_id":{"type":"string"},"role_name":{"type":"string"},"state":{"type":"string","enum":["pending","accepted","declined","revoked","expired","invalidated","superseded"]},"delivery_method":{"type":"string","enum":["manual_code","email_link"]},"delivery_state":{"type":"string","enum":["not_sent","queued","sent","failed"]},"version":{"type":"integer","minimum":1,"maximum":9007199254740990},"created_at":{"type":"string","format":"date-time"},"expires_at":{"type":"string","format":"date-time"},"sent_at":{"type":["string","null"],"format":"date-time"},"can_revoke":{"type":"boolean"},"can_rotate":{"type":"boolean"}}}
+    InvitationPage: {"type":"object","additionalProperties":false,"required":["data","current_page","last_page","per_page","total","can_issue","email_available"],"properties":{"data":{"type":"array","items":{"$ref":"#/components/schemas/InvitationRecord"}},"current_page":{"type":"integer","minimum":1,"maximum":9007199254740990},"last_page":{"type":"integer","minimum":1,"maximum":9007199254740990},"per_page":{"type":"integer","minimum":1,"maximum":9007199254740990},"total":{"type":"integer","minimum":0},"can_issue":{"type":"boolean"},"email_available":{"type":"boolean"}}}
+    InvitationRecordEnvelope: {"type":"object","additionalProperties":false,"required":["invitation"],"properties":{"invitation":{"$ref":"#/components/schemas/InvitationRecord"}}}
+    InvitationReceipt: {"type":"object","additionalProperties":false,"required":["invitation","manual_code"],"properties":{"invitation":{"$ref":"#/components/schemas/InvitationRecord"},"manual_code":{"type":["string","null"],"pattern":"^[A-Za-z0-9_-]{43}$","description":"Returned once only for explicit manual delivery after fresh issuer proof; null for email delivery. Never returned on subsequent read."}}}
+    InvitationRecipients: {"type":"object","additionalProperties":false,"required":["items"],"properties":{"items":{"type":"array","maxItems":1,"items":{"type":"object","additionalProperties":false,"required":["id","name","email"],"properties":{"id":{"type":"string","pattern":"^[1-9][0-9]{0,18}$"},"name":{"type":"string"},"email":{"type":"string","format":"email"}}}}}}
+    InvitationRoles: {"type":"object","additionalProperties":false,"required":["items"],"properties":{"items":{"type":"array","maxItems":100,"items":{"type":"object","additionalProperties":false,"required":["id","name","definition_version"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"definition_version":{"type":"integer","minimum":1,"maximum":9007199254740990}}}}}}
+    InvitationIssueInput: {"type":"object","additionalProperties":false,"required":["recipient_id","role_id","role_definition_version","delivery_method","expires_in_hours"],"properties":{"recipient_id":{"type":"string","pattern":"^[1-9][0-9]{0,18}$"},"role_id":{"type":"string","maxLength":40},"role_definition_version":{"type":"integer","minimum":1,"maximum":9007199254740990},"delivery_method":{"type":"string","enum":["manual_code","email_link"]},"expires_in_hours":{"type":"integer","enum":[24,72,168]}}}
+    InvitationRevokeInput: {"type":"object","additionalProperties":false,"required":["version","reason"],"properties":{"version":{"type":"integer","minimum":1,"maximum":9007199254740990},"reason":{"type":"string","minLength":1,"maxLength":500}}}
+    InvitationRotateInput: {"type":"object","additionalProperties":false,"required":["version","expires_in_hours"],"properties":{"version":{"type":"integer","minimum":1,"maximum":9007199254740990},"expires_in_hours":{"type":"integer","enum":[24,72,168]}}}
+    InvitationPrepareInput: {"type":"object","additionalProperties":false,"required":["code"],"properties":{"code":{"type":"string","pattern":"^[A-Za-z0-9_-]{43}$"}}}
+    InvitationDecisionInput: {"type":"object","additionalProperties":false,"required":["version"],"properties":{"version":{"type":"integer","minimum":1,"maximum":9007199254740990}}}
+    InvitationReviewEnvelope: {"type":"object","additionalProperties":false,"required":["invitation"],"properties":{"invitation":{"type":"object","additionalProperties":false,"required":["id","scope","team_name","role_name","version","expires_at"],"properties":{"id":{"type":"string","format":"uuid"},"scope":{"type":"string","enum":["app","team"]},"team_name":{"type":["string","null"]},"role_name":{"type":"string"},"version":{"type":"integer","minimum":1,"maximum":9007199254740990},"expires_at":{"type":"string","format":"date-time"}}}}}
     UserDirectoryExportFilters:
       type: object
       additionalProperties: false
@@ -3867,7 +4268,7 @@ components:
     AuthOptions:
       type: object
       additionalProperties: false
-      required: [registration_enabled, forgot_password_enabled, reset_email_enabled, invitation_enabled, passkeys_enabled]
+      required: [registration_enabled, forgot_password_enabled, reset_email_enabled, invitation_enabled, invitation_available, passkeys_enabled]
       properties:
         registration_enabled:
           type: boolean
@@ -3877,7 +4278,10 @@ components:
           type: boolean
         invitation_enabled:
           type: boolean
-          description: Configured invitation policy; availability also depends on implemented admission features.
+          description: Global invitation issuance/redemption policy.
+        invitation_available:
+          type: boolean
+          description: Registered-recipient invitation lifecycle is installed; still not an authorization grant.
         passkeys_enabled:
           type: boolean
     RegisterInput:

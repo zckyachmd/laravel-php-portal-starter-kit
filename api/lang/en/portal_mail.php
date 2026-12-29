@@ -1,6 +1,13 @@
 <?php
 
 return [
+    'invitation' => [
+        'subject' => 'Invitation to access',
+        'title' => 'You have an invitation',
+        'body' => 'An authorized administrator has invited your existing account to receive additional access. Sign in as the intended recipient and review the offer before accepting.',
+        'guidance' => 'Opening the invitation does not grant access. Ignore this message if you did not expect it.',
+        'action' => 'Review invitation',
+    ],
     'verify' => [
         'subject' => 'Verify your email address',
         'title' => 'Verify your email address',

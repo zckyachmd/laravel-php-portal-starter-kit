@@ -166,7 +166,8 @@ it('keeps permission catalogue and delegation consistent with the installed Team
     $keys = array_keys(PermissionCatalog::availableGlobal());
     expect(in_array('teams.view', $keys, true))->toBe($teamMode);
     expect(in_array('users.requests.manage', $keys, true))->toBe(! $teamMode);
-    expect($keys)->not->toContain('users.invitations.manage', 'teams.invitations.manage', 'teams.members.reset_email');
+    expect($keys)->toContain('users.invitations.manage')->not->toContain('teams.members.reset_email');
+    expect(in_array('teams.invitations.manage', $keys, true))->toBe($teamMode);
     expect(array_keys(PermissionCatalog::availableTeam()))->not->toContain('team.members.reset_email');
     expect(DB::table('permissions')->where('name', 'teams.view')->exists())->toBe($teamMode);
     $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor), 'auth.password_confirmed_at' => now()->timestamp])->actingAs($actor, 'web');

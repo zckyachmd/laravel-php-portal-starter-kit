@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Access\AccessMutationLock;
 use App\Access\AccessRequestService;
+use App\Access\InvitationService;
 use App\Access\PermissionCatalog;
 use App\Auth\AccessSettings;
 use App\Auth\PortalSession;
@@ -200,6 +201,9 @@ final class TeamsController
             }
             $this->memberships->bumpAffectedUserRevisionsLocked($record);
             $record->update(['active' => $active]);
+            if (! $active) {
+                app(InvitationService::class)->invalidateTeamLocked($actor, $record);
+            }
             $this->memberships->recordChangeLocked($record, $actor, $active ? 'team.restored' : 'team.archived', (string) $record->getKey(), ['reason' => trim($input['reason'])]);
         });
     }
@@ -220,6 +224,7 @@ final class TeamsController
             $membership = $this->memberships->grantLocked($record, $recipient, $roleIds, $admin);
             $this->memberships->recordChangeLocked($record, $actor, 'member.assigned', (string) $membership->getKey(), ['role_ids' => $roleIds, 'team_admin' => $admin]);
             $this->requests->supersedeByDirectAssignmentLocked($actor, $recipient, $record);
+            app(InvitationService::class)->supersedeByDirectAssignmentLocked($actor, $recipient, $record, $roleIds);
         });
     }
 
@@ -425,8 +430,8 @@ final class TeamsController
 
     private function advanceRoleVersion(TeamRole $role): void
     {
-        abort_if($role->version >= 9007199254740990, 503, 'Role version unavailable.');
-        $role->increment('version');
+        abort_if($role->version >= 9007199254740990 || $role->definition_version >= 9007199254740990, 503, 'Role version unavailable.');
+        $role->increment('version', 1, ['definition_version' => $role->definition_version + 1]);
     }
 
     private function ensureRoleName(Team $team, string $name, ?TeamRole $exclude = null): void

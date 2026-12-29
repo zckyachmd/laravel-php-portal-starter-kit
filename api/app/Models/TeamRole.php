@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property string $description
  * @property bool $active
  * @property int $version
+ * @property int $definition_version
  */
 #[Fillable(['team_id', 'name', 'description', 'active'])]
 final class TeamRole extends Model
@@ -21,6 +22,6 @@ final class TeamRole extends Model
 
     protected function casts(): array
     {
-        return ['active' => 'boolean', 'version' => 'integer'];
+        return ['active' => 'boolean', 'version' => 'integer', 'definition_version' => 'integer'];
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Access\InvitationService;
 use App\Auth\AccessSettings;
 use App\Auth\PasswordLifecycle;
 use App\Auth\PortalSession;
@@ -20,6 +21,7 @@ final class AuthSessionController
             'forgot_password_enabled' => $policy['forgot_password_enabled'],
             'reset_email_enabled' => $policy['reset_email_enabled'],
             'invitation_enabled' => $policy['invitation_enabled'],
+            'invitation_available' => app(InvitationService::class)->available(),
             'passkeys_enabled' => config('portal.passkeys_enabled') === true,
         ]);
     }

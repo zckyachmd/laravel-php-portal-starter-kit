@@ -63,11 +63,11 @@ final class BootstrapSuperAdminRole extends Command
                 }
                 $before = AppAdminInvariant::before();
                 $version = (int) $definition->version;
-                if ($version >= 9007199254740990) {
+                if ($version >= 9007199254740990 || (int) $definition->definition_version >= 9007199254740990) {
                     throw new RuntimeException('The role revision is unavailable.');
                 }
                 $role->syncPermissions($desired);
-                DB::table('app_role_definitions')->where('role_id', (int) $roleId)->where('version', $version)->update(['system_kind' => 'super_admin', 'version' => $version + 1]);
+                DB::table('app_role_definitions')->where('role_id', (int) $roleId)->where('version', $version)->update(['system_kind' => 'super_admin', 'version' => $version + 1, 'definition_version' => (int) $definition->definition_version + 1]);
                 DB::table('users')->where('id', (int) $userId)->increment('access_revision');
                 AppAdminInvariant::assertPreserved($before);
                 if (AppAdminInvariant::before()['protected'] < 1) {

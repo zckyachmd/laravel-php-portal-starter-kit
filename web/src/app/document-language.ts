@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-function readLanguage() {
+function readLanguage(): 'en' | 'id' {
   return document.documentElement.lang === 'id' ? 'id' : 'en'
 }
 function subscribeLanguage(listener: () => void) {
@@ -12,5 +12,9 @@ function subscribeLanguage(listener: () => void) {
   return () => observer.disconnect()
 }
 export function useDocumentLanguage() {
-  return useSyncExternalStore(subscribeLanguage, readLanguage, () => 'en')
+  return useSyncExternalStore<'en' | 'id'>(
+    subscribeLanguage,
+    readLanguage,
+    () => 'en',
+  )
 }

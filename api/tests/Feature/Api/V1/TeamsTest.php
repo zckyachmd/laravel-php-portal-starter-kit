@@ -178,6 +178,7 @@ it('archives role grants atomically and restores only the role definition while 
     $this->assertDatabaseMissing('team_role_assignments', ['team_role_id' => $role->getKey()]);
     $this->withSession(['auth.password_confirmed_at' => now()->timestamp])->postJson($url.'/roles/'.$role->getKey().'/restore', ['version' => 5, 'reason' => 'Restore definition'])->assertOk()->assertJsonPath('version', 6);
     expect($role->fresh()->version)->toBe(3);
+    expect($role->fresh()->definition_version)->toBe(3);
     $this->assertDatabaseCount('team_role_assignments', 1);
     $this->assertDatabaseMissing('team_role_assignments', ['team_role_id' => $role->getKey()]);
     $this->assertDatabaseCount('team_role_permissions', 2);

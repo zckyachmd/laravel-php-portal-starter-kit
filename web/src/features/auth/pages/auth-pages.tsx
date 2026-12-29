@@ -1,6 +1,6 @@
 import { recoveryAvailability } from '../api/recovery-availability'
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link, useSearch } from '@tanstack/react-router'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { KeyRound, Mail, Info } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -30,6 +30,10 @@ import { PasskeyErrorNotice, PasskeyVisual } from '../components/passkey-action'
 import { browserPasskeysAvailable, verifyPasskey } from '../api/passkey-client'
 import { PasswordField } from '../components/password-field'
 import { SignOutButton } from '../components/sign-out-button'
+import {
+  clearInvitation,
+  invitationAvailable,
+} from '@/features/invitations/api/invitation-client'
 export function LoginPage() {
   const { t } = useAuthLanguage()
   const descriptor = useApplicationDescriptor()
@@ -40,6 +44,9 @@ export function LoginPage() {
   const passkey = useAuthAction()
   const refresh = useSessionRefresh()
   const options = useAuthOptions()
+  const { invitation: invitationContinuation } = useSearch({ strict: false })
+  const navigate = useNavigate()
+  const cancelInvite = useAuthAction()
   const credentialError =
     action.error instanceof ApiHttpError && action.error.status === 422
       ? t(
@@ -169,6 +176,54 @@ export function LoginPage() {
           )}
         </div>
       )}
+      {!options.isError &&
+        invitationAvailable(options.data) &&
+        (invitationContinuation === 'continue' ? (
+          <div className="space-y-2 border-t pt-3 text-sm">
+            <p className="text-muted-foreground">
+              {t(
+                'Sign in to review your invitation.',
+                'Masuk untuk meninjau undangan Anda.',
+              )}
+            </p>
+            <WorkingButton
+              variant="outline"
+              className="min-h-11 w-full"
+              busy={cancelInvite.busy}
+              disabled={action.busy || passkey.busy}
+              onClick={() =>
+                void cancelInvite.run(async () => {
+                  await clearInvitation()
+                  await navigate({
+                    to: '/login',
+                    search: { invitation: undefined },
+                    replace: true,
+                  })
+                })
+              }
+            >
+              {t('Cancel invitation', 'Batalkan undangan')}
+            </WorkingButton>
+            <AuthOperationFeedback
+              error={cancelInvite.error}
+              operationId="auth.invitation.cancel"
+            />
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm text-muted-foreground">
+            <span>{t('Received an invitation?', 'Menerima undangan?')}</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              asChild
+              className="min-h-11 min-w-0 px-2 text-foreground"
+            >
+              <Link to="/invitation">
+                {t('Enter invitation code', 'Masukkan kode undangan')}
+              </Link>
+            </Button>
+          </div>
+        ))}
       {registrationAvailability(options) === 'open' && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm text-muted-foreground">
           <span>{t('Need an account?', 'Belum punya akun?')}</span>

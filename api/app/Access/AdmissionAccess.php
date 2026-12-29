@@ -79,7 +79,8 @@ final class AdmissionAccess
             abort_if($this->teamsEnabled(), 404);
         }
         $needed = $invitation ? 'users.invitations.manage' : 'users.requests.manage';
-        abort_unless(in_array($needed, $this->portal->grantedCapabilities($actor), true), 403);
+        $capabilities = $this->portal->grantedCapabilities($actor);
+        abort_unless(in_array($needed, $capabilities, true) && (! $invitation || in_array('users.view', $capabilities, true)), 403);
     }
 
     public function hasEntry(User $user): bool
@@ -100,12 +101,15 @@ final class AdmissionAccess
             $this->roles->assignable($issuer, $roleId);
             $role = $this->roles->show($roleId);
 
-            return ['name' => $role['name'], 'version' => $role['version'], 'permissions' => $role['permissions']];
+            $version = $invitation ? (int) DB::table('app_role_definitions')->useWritePdo()->where('role_id', $roleId)->value('definition_version') : $role['version'];
+            abort_unless($version >= 1, 503, 'Role revision is unavailable.');
+
+            return ['name' => $role['name'], 'version' => $version, 'permissions' => $role['permissions']];
         }
         $permissions = $this->membership->rolePermissions($team, [$roleId]);
         $this->teamAccess->assertRoleGrant($issuer, $team, $permissions, $invitation ? TeamAccess::INVITATIONS : TeamAccess::REQUESTS);
         $role = TeamRole::query()->where('team_id', $team->getKey())->whereKey($roleId)->where('active', true)->firstOrFail();
-        $version = (int) $role->getAttribute('version');
+        $version = (int) $role->getAttribute($invitation ? 'definition_version' : 'version');
         abort_unless($version >= 1, 503, 'Role revision is unavailable.');
 
         return ['name' => $role->name, 'version' => $version, 'permissions' => $permissions];

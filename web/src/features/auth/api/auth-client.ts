@@ -177,6 +177,7 @@ export function getAuthOptions(signal?: AbortSignal) {
         typeof data.forgot_password_enabled !== 'boolean' ||
         typeof data.reset_email_enabled !== 'boolean' ||
         typeof data.invitation_enabled !== 'boolean' ||
+        typeof data.invitation_available !== 'boolean' ||
         typeof data.passkeys_enabled !== 'boolean'
       )
         throw new ApiResponseError('Invalid auth options')
@@ -185,6 +186,7 @@ export function getAuthOptions(signal?: AbortSignal) {
         forgot_password_enabled: data.forgot_password_enabled,
         reset_email_enabled: data.reset_email_enabled,
         invitation_enabled: data.invitation_enabled,
+        invitation_available: data.invitation_available,
         passkeys_enabled: data.passkeys_enabled,
       } satisfies AuthOptions
     },

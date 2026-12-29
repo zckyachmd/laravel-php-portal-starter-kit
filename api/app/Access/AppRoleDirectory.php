@@ -265,7 +265,12 @@ final class AppRoleDirectory
     private function changeDefinition(string $id, int $version, array $fields): void
     {
         abort_if($version >= 9007199254740990, 503);
-        abort_unless(DB::table('app_role_definitions')->where('role_id', $this->id($id))->where('version', $version)->update([...$fields, 'version' => $version + 1]) === 1, 409, 'The role changed. Reload its current definition.');
+        $query = DB::table('app_role_definitions')->where('role_id', $this->id($id))->where('version', $version);
+        if ($fields !== []) {
+            abort_if((clone $query)->where('definition_version', '>=', 9007199254740990)->exists(), 503);
+            $fields['definition_version'] = DB::raw('definition_version + 1');
+        }
+        abort_unless($query->update([...$fields, 'version' => $version + 1]) === 1, 409, 'The role changed. Reload its current definition.');
     }
 
     private function bumpAssignedUsers(string $id): void

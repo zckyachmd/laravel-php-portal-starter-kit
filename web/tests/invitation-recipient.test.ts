@@ -1,0 +1,104 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  readInvitationLink,
+  validInvitationCode,
+  validateInvitationContinuation,
+  hasInvitationContinuation,
+} from '../src/features/invitations/api/invitation-link.ts'
+import {
+  decodeInvitationReview,
+  invitationAvailable,
+} from '../src/features/invitations/api/invitation-client.ts'
+
+const code = 'A'.repeat(43)
+const origin = 'https://example.test'
+
+test('invitation captures only exact fragment and returns a secret-free path', () => {
+  assert.deepEqual(
+    readInvitationLink(`${origin}/portal/invitation#code=${code}`, '/portal'),
+    {
+      capture: { kind: 'code', code },
+      cleanPath: '/portal/invitation',
+    },
+  )
+  assert.deepEqual(
+    readInvitationLink(`${origin}/invitation?code=${code}`, ''),
+    {
+      capture: { kind: 'invalid' },
+      cleanPath: '/invitation',
+    },
+  )
+  assert.deepEqual(readInvitationLink(`${origin}/invitation#code=short`, ''), {
+    capture: { kind: 'invalid' },
+    cleanPath: '/invitation',
+  })
+  assert.equal(
+    readInvitationLink(`${origin}/login#code=${code}`, ''),
+    undefined,
+  )
+  assert.equal(validInvitationCode(code), true)
+  assert.equal(validInvitationCode('a'.repeat(42)), false)
+})
+
+test('only fixed ordinary gate continuation is recognized', () => {
+  assert.deepEqual(validateInvitationContinuation({ invitation: 'continue' }), {
+    invitation: 'continue',
+  })
+  assert.deepEqual(
+    validateInvitationContinuation({ invitation: 'https://example.test' }),
+    {},
+  )
+  assert.equal(
+    hasInvitationContinuation('/login', { invitation: 'continue' }),
+    true,
+  )
+  assert.equal(
+    hasInvitationContinuation('/mfa-enrollment', { invitation: 'continue' }),
+    true,
+  )
+  assert.equal(
+    hasInvitationContinuation('/dashboard', { invitation: 'continue' }),
+    false,
+  )
+  assert.equal(hasInvitationContinuation('/login', { invitation: code }), false)
+})
+
+test('invitation availability requires both authoritative flags and validates review metadata', () => {
+  assert.equal(
+    invitationAvailable({
+      invitation_enabled: true,
+      invitation_available: true,
+    }),
+    true,
+  )
+  assert.equal(invitationAvailable({ invitation_enabled: true }), false)
+  assert.equal(
+    invitationAvailable({
+      invitation_enabled: true,
+      invitation_available: false,
+    }),
+    false,
+  )
+  const invitation = {
+    id: 'fixture-review',
+    scope: 'app',
+    team_name: null,
+    role_name: 'Entry fixture',
+    version: 1,
+    expires_at: '2027-01-01T00:00:00Z',
+  }
+  assert.deepEqual(decodeInvitationReview({ invitation }), invitation)
+  for (const patch of [
+    { version: 0 },
+    { version: 1.5 },
+    { scope: 'other' },
+    { team_name: 'Unexpected' },
+    { expires_at: 'not-a-date' },
+    { role_name: '' },
+  ]) {
+    assert.throws(() =>
+      decodeInvitationReview({ invitation: { ...invitation, ...patch } }),
+    )
+  }
+})

@@ -10,6 +10,7 @@ import {
 } from '@/features/access-management/components/access-presentation'
 import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
 import { AccessRequestsPanel } from '@/features/access-management/components/access-requests-panel'
+import { InvitationsPanel } from '@/features/access-management/components/invitations-panel'
 import { getRequestRoles } from '@/features/access-management/api/admission-client'
 import { getTeam, setTeamState, type TeamDetail } from '../api/teams-client'
 import { TeamEditFlow } from '../components/team-edit-flow'
@@ -121,12 +122,16 @@ function TeamDetailContent({
           },
         ]
       : []),
-    ...(caps.manage_invitations && renderInvitations
+    ...(caps.manage_invitations
       ? [
           {
             id: 'invitations',
             label: t('Invitations', 'Undangan'),
-            body: renderInvitations(team),
+            body: renderInvitations ? (
+              renderInvitations(team)
+            ) : (
+              <InvitationsPanel teamId={team.id} teamName={team.name} />
+            ),
           },
         ]
       : []),

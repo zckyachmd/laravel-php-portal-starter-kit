@@ -1,0 +1,641 @@
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import { useAuthLanguage } from '@/features/auth'
+import { ApiHttpError } from '@/services/api/client'
+import { getTeam, getTeams } from '@/features/teams/api/teams-client'
+import { useDebouncedSearch } from '../api/use-access-list'
+import {
+  getInvitationRecipients,
+  getInvitationRoles,
+  issueInvitation,
+  rotateInvitation,
+  revokeInvitation,
+  type InvitationLifetime,
+  type InvitationMethod,
+  type InvitationReceipt,
+  type InvitationRecipient,
+  type InvitationRecord,
+  type InvitationRole,
+} from '../api/invitations-client'
+import { AccessSelect } from './access-presentation'
+import { AccessActionDialog } from './access-action-dialog'
+import { AccessProofDialog } from './access-proof-dialog'
+
+export type InvitationScope = { teamId: string | null; teamName?: string }
+type CommonProps = InvitationScope & {
+  accountId: string
+  onClose: () => void
+  onReceipt: (receipt: InvitationReceipt) => void
+  onAmbiguous: () => void
+}
+function LifetimeSelect({
+  value,
+  onChange,
+}: {
+  value: InvitationLifetime
+  onChange: (value: InvitationLifetime) => void
+}) {
+  const { t } = useAuthLanguage()
+  return (
+    <AccessSelect
+      id="invitation-expiry"
+      label={t('Expires after', 'Berlaku selama')}
+      value={String(value)}
+      choices={[
+        { id: '24', label: t('1 day', '1 hari') },
+        { id: '72', label: t('3 days', '3 hari') },
+        { id: '168', label: t('7 days', '7 hari') },
+      ]}
+      onChange={(v) => {
+        if (v === '24' || v === '72' || v === '168')
+          onChange(Number(v) as InvitationLifetime)
+      }}
+    />
+  )
+}
+function ScopeSummary({ teamId, teamName }: InvitationScope) {
+  const { t } = useAuthLanguage()
+  return (
+    <div className="rounded-lg border bg-muted/25 p-3 text-sm">
+      <p className="text-xs text-muted-foreground">
+        {teamId ? t('Team', 'Tim') : t('Scope', 'Cakupan')}
+      </p>
+      <p className="break-words font-medium">
+        {teamId ? teamName : t('Application access', 'Akses aplikasi')}
+      </p>
+    </div>
+  )
+}
+export function InviteFlow({
+  accountId,
+  teamId,
+  teamName,
+  onClose,
+  onReceipt,
+  onAmbiguous,
+  emailAvailable,
+  allowTeamScope = false,
+}: CommonProps & { emailAvailable: boolean; allowTeamScope?: boolean }) {
+  const { t } = useAuthLanguage()
+  const chooserAvailable = teamId === null && allowTeamScope
+  const [scopeChoice, setScopeChoice] = useState<'app' | 'team'>('app')
+  const [teamSearch, setTeamSearch] = useState('')
+  const [selectedTeamId, setSelectedTeamId] = useState('')
+  const [search, setSearch] = useState('')
+  const [lookup, setLookup] = useState('')
+  const [recipientId, setRecipientId] = useState('')
+  const [roleSearch, setRoleSearch] = useState('')
+  const [roleId, setRoleId] = useState('')
+  const [method, setMethod] = useState<InvitationMethod>(
+    emailAvailable ? 'email_link' : 'manual_code',
+  )
+  const [lifetime, setLifetime] = useState<InvitationLifetime>(72)
+  const [proof, setProof] = useState<{
+    recipient: InvitationRecipient
+    role: InvitationRole
+    method: InvitationMethod
+    lifetime: InvitationLifetime
+    teamId: string | null
+    teamName?: string
+  } | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  const teamDebounced = useDebouncedSearch(teamSearch)
+  const wantsTeam = teamId === null && scopeChoice === 'team'
+  const teams = useQuery({
+    queryKey: ['access-invitations', accountId, 'scope-teams', teamDebounced],
+    queryFn: ({ signal }) =>
+      getTeams(
+        {
+          search: teamDebounced,
+          status: 'active',
+          sort: 'name',
+          direction: 'asc',
+          page: 1,
+        },
+        signal,
+      ),
+    enabled: wantsTeam && chooserAvailable,
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+  })
+  const selectedTeam = useQuery({
+    queryKey: ['access-invitations', accountId, 'scope-team', selectedTeamId],
+    queryFn: ({ signal }) => getTeam(selectedTeamId, signal),
+    enabled: wantsTeam && chooserAvailable && !!selectedTeamId,
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+  })
+  const scopeReady =
+    !wantsTeam ||
+    !!(
+      chooserAvailable &&
+      teamSearch === teamDebounced &&
+      teams.isSuccess &&
+      !teams.isFetching &&
+      teams.data.items.some(
+        (item) => item.id === selectedTeamId && item.active,
+      ) &&
+      selectedTeam.isSuccess &&
+      !selectedTeam.isFetching &&
+      selectedTeam.data.id === selectedTeamId &&
+      selectedTeam.data.active &&
+      selectedTeam.data.capabilities.manage_invitations
+    )
+  const effectiveTeamId = wantsTeam ? selectedTeamId : teamId
+  const effectiveTeamName = wantsTeam ? selectedTeam.data?.name : teamName
+  const debouncedRole = useDebouncedSearch(roleSearch)
+  const recipients = useQuery({
+    queryKey: [
+      'access-invitations',
+      accountId,
+      effectiveTeamId,
+      'recipients',
+      lookup,
+    ],
+    queryFn: ({ signal }) =>
+      getInvitationRecipients(effectiveTeamId, lookup, signal),
+    enabled: scopeReady && !!lookup && search.trim() === lookup,
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+  })
+  const recipient = recipients.data?.find((item) => item.id === recipientId)
+  const roles = useQuery({
+    queryKey: [
+      'access-invitations',
+      accountId,
+      effectiveTeamId,
+      'roles',
+      recipientId,
+      debouncedRole,
+    ],
+    queryFn: ({ signal }) =>
+      getInvitationRoles(effectiveTeamId, recipientId, debouncedRole, signal),
+    enabled: scopeReady && !!recipient && search.trim() === lookup,
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+  })
+  const role = roles.data?.find((item) => item.id === roleId)
+  const valid = !!(
+    scopeReady &&
+    lookup &&
+    search.trim() === lookup &&
+    recipients.isSuccess &&
+    !recipients.isFetching &&
+    recipient &&
+    recipient.id !== accountId &&
+    role &&
+    role.definition_version > 0 &&
+    roles.isSuccess &&
+    !roles.isFetching &&
+    roleSearch === debouncedRole &&
+    (method === 'manual_code' || emailAvailable)
+  )
+  const title = t('Invite user', 'Undang pengguna')
+  function resetRecipient() {
+    setSearch('')
+    setLookup('')
+    setRecipientId('')
+    setRoleId('')
+    setRoleSearch('')
+    setError(null)
+  }
+  function find() {
+    if (!scopeReady || !search.trim() || search.trim().length > 254) return
+    setRecipientId('')
+    setRoleId('')
+    setRoleSearch('')
+    setError(null)
+    if (lookup === search.trim()) void recipients.refetch()
+    else setLookup(search.trim())
+  }
+  if (proof)
+    return (
+      <AccessProofDialog
+        accountId={accountId}
+        title={title}
+        description={t(
+          'Confirm the exact recipient, role, and delivery method. No membership is granted until the recipient accepts.',
+          'Konfirmasi penerima, peran, dan metode pengiriman yang tepat. Keanggotaan baru diberikan setelah penerima menerima undangan.',
+        )}
+        summary={
+          <div className="space-y-2 break-words">
+            <ScopeSummary teamId={proof.teamId} teamName={proof.teamName} />
+            <p className="font-medium">{proof.recipient.name}</p>
+            <p className="break-all text-muted-foreground">
+              {proof.recipient.email}
+            </p>
+            <p>
+              {proof.role.name} ·{' '}
+              {proof.method === 'manual_code'
+                ? t('Manual code', 'Kode manual')
+                : t('Email link', 'Tautan email')}
+            </p>
+            <p>
+              {t('Expires after', 'Berlaku selama')} {proof.lifetime / 24}{' '}
+              {t('day(s)', 'hari')}
+            </p>
+          </div>
+        }
+        actionLabel={title}
+        onClose={() => setProof(null)}
+        onCommit={async () => {
+          try {
+            await Promise.resolve(
+              onReceipt(
+                await issueInvitation(proof.teamId, {
+                  recipient_id: proof.recipient.id,
+                  role_id: proof.role.id,
+                  role_definition_version: proof.role.definition_version,
+                  delivery_method: proof.method,
+                  expires_in_hours: proof.lifetime,
+                }),
+              ),
+            )
+          } catch (e) {
+            if (!(e instanceof ApiHttpError)) {
+              onAmbiguous()
+              return
+            }
+            throw e
+          }
+        }}
+        onError={setError}
+      />
+    )
+  return (
+    <AccessActionDialog
+      title={title}
+      description={t(
+        'Offer access to one eligible registered account. An invitation does not grant access immediately.',
+        'Tawarkan akses kepada satu akun terdaftar yang memenuhi syarat. Undangan tidak langsung memberikan akses.',
+      )}
+      submitLabel={t('Continue', 'Lanjutkan')}
+      busy={false}
+      error={
+        error ??
+        (wantsTeam ? (teams.error ?? selectedTeam.error) : null) ??
+        recipients.error ??
+        roles.error
+      }
+      disabled={!valid}
+      onClose={onClose}
+      onSubmit={() => {
+        if (!valid || !recipient || !role) return
+        setError(null)
+        setProof({
+          recipient,
+          role,
+          method,
+          lifetime,
+          teamId: effectiveTeamId,
+          teamName: effectiveTeamName,
+        })
+      }}
+    >
+      {chooserAvailable || wantsTeam ? (
+        <AccessSelect
+          id="invitation-scope"
+          label={t('Scope', 'Cakupan')}
+          value={scopeChoice}
+          choices={[
+            { id: 'app', label: t('Application role', 'Peran aplikasi') },
+            ...(chooserAvailable
+              ? [{ id: 'team', label: t('Team role', 'Peran tim') }]
+              : []),
+          ]}
+          onChange={(value) => {
+            if (value !== 'app' && !(value === 'team' && chooserAvailable))
+              return
+            setScopeChoice(value)
+            setSelectedTeamId('')
+            setTeamSearch('')
+            resetRecipient()
+          }}
+        />
+      ) : (
+        <ScopeSummary teamId={teamId} teamName={teamName} />
+      )}
+      {wantsTeam && (
+        <div className="space-y-2">
+          <Label htmlFor="invitation-team-search">
+            {t('Find team', 'Cari tim')}
+          </Label>
+          <Input
+            id="invitation-team-search"
+            className="min-h-11"
+            value={teamSearch}
+            maxLength={100}
+            placeholder={t('Search active teams…', 'Cari tim aktif…')}
+            disabled={!chooserAvailable}
+            onChange={(e) => {
+              setTeamSearch(e.target.value)
+              setSelectedTeamId('')
+              resetRecipient()
+            }}
+          />
+          <AccessSelect
+            id="invitation-team"
+            label={t('Team', 'Tim')}
+            value={selectedTeamId}
+            choices={(teams.data?.items ?? [])
+              .filter((item) => item.active)
+              .map((item) => ({ id: item.id, label: item.name }))}
+            disabled={
+              !chooserAvailable ||
+              !teams.isSuccess ||
+              teams.isFetching ||
+              teamSearch !== teamDebounced
+            }
+            onChange={(id) => {
+              setSelectedTeamId(id)
+              resetRecipient()
+            }}
+          />
+          {teams.data && teams.data.total > teams.data.per_page && (
+            <p className="text-xs text-muted-foreground">
+              {t(
+                'Narrow your search to find the exact team.',
+                'Persempit pencarian untuk menemukan tim yang tepat.',
+              )}
+            </p>
+          )}
+          {!scopeReady && (
+            <p className="text-sm text-muted-foreground">
+              {selectedTeam.isSuccess &&
+              (!selectedTeam.data.active ||
+                !selectedTeam.data.capabilities.manage_invitations)
+                ? t(
+                    'You cannot invite for this team.',
+                    'Anda tidak dapat mengundang untuk tim ini.',
+                  )
+                : t(
+                    'Choose an eligible active team before selecting a recipient.',
+                    'Pilih tim aktif yang memenuhi syarat sebelum memilih penerima.',
+                  )}
+            </p>
+          )}
+        </div>
+      )}
+      {scopeReady && (
+        <>
+          <div className="space-y-2">
+            <Label htmlFor="invitation-lookup">
+              {t('Find registered account', 'Cari akun terdaftar')}
+            </Label>
+            <div className="flex flex-wrap gap-2">
+              <Input
+                id="invitation-lookup"
+                value={search}
+                maxLength={254}
+                placeholder={t(
+                  'Exact email address',
+                  'Alamat email yang persis',
+                )}
+                className="min-h-11 min-w-0 flex-[1_1_11rem]"
+                onChange={(e) => {
+                  setSearch(e.target.value)
+                  setRecipientId('')
+                  setRoleId('')
+                  setRoleSearch('')
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    find()
+                  }
+                }}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                disabled={!search.trim() || recipients.isFetching}
+                onClick={find}
+              >
+                {t('Find account', 'Cari akun')}
+              </Button>
+            </div>
+          </div>
+          <AccessSelect
+            id="invitation-recipient"
+            label={t('Recipient', 'Penerima')}
+            value={recipientId}
+            choices={(recipients.data ?? [])
+              .filter((r) => r.id !== accountId)
+              .map((r) => ({ id: r.id, label: r.name + ' · ' + r.email }))}
+            onChange={(id) => {
+              setRecipientId(id)
+              setRoleId('')
+              setRoleSearch('')
+            }}
+            disabled={
+              !recipients.isSuccess ||
+              recipients.isFetching ||
+              lookup !== search.trim()
+            }
+          />
+          {recipient && search.trim() === lookup && (
+            <p className="break-all text-xs text-muted-foreground sm:hidden">
+              {recipient.email}
+            </p>
+          )}
+          {recipient && search.trim() === lookup && (
+            <>
+              <div className="space-y-2">
+                <Label htmlFor="invitation-role-search">
+                  {t('Find eligible role', 'Cari peran yang memenuhi syarat')}
+                </Label>
+                <Input
+                  id="invitation-role-search"
+                  value={roleSearch}
+                  maxLength={100}
+                  className="min-h-11"
+                  placeholder={t('Search roles…', 'Cari peran…')}
+                  onChange={(e) => {
+                    setRoleSearch(e.target.value)
+                    setRoleId('')
+                  }}
+                />
+              </div>
+              <AccessSelect
+                id="invitation-role"
+                label={t('Offered role', 'Peran yang ditawarkan')}
+                value={roleId}
+                choices={(roles.data ?? []).map((r) => ({
+                  id: r.id,
+                  label: r.name,
+                }))}
+                onChange={setRoleId}
+                disabled={
+                  !roles.isSuccess ||
+                  roles.isFetching ||
+                  roleSearch !== debouncedRole
+                }
+              />
+            </>
+          )}
+          <AccessSelect
+            id="invitation-method"
+            label={t('Delivery method', 'Metode pengiriman')}
+            value={method}
+            choices={[
+              ...(emailAvailable
+                ? [{ id: 'email_link', label: t('Email link', 'Tautan email') }]
+                : []),
+              { id: 'manual_code', label: t('Manual code', 'Kode manual') },
+            ]}
+            onChange={(v) => {
+              if (v === 'manual_code' || (v === 'email_link' && emailAvailable))
+                setMethod(v)
+            }}
+          />
+          {!emailAvailable && (
+            <p className="text-xs text-muted-foreground">
+              {t(
+                'Email delivery is unavailable; manual codes can still be issued.',
+                'Pengiriman email tidak tersedia; kode manual tetap dapat dibuat.',
+              )}
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">
+            {method === 'manual_code'
+              ? t(
+                  'A code is shown once after confirmation and must be shared privately with the recipient.',
+                  'Kode ditampilkan sekali setelah konfirmasi dan harus dibagikan secara privat kepada penerima.',
+                )
+              : t(
+                  'An email is queued for the selected address. Delivery status is tracked separately.',
+                  'Email masuk antrean untuk alamat yang dipilih. Status pengiriman dilacak secara terpisah.',
+                )}
+          </p>
+          <LifetimeSelect value={lifetime} onChange={setLifetime} />
+        </>
+      )}
+    </AccessActionDialog>
+  )
+}
+export function InvitationChangeFlow({
+  accountId,
+  teamId,
+  teamName,
+  invitation,
+  kind,
+  onClose,
+  onReceipt,
+  onAmbiguous,
+  onRevoked,
+}: CommonProps & {
+  invitation: InvitationRecord
+  kind: 'revoke' | 'rotate'
+  onRevoked: () => void
+}) {
+  const { t } = useAuthLanguage()
+  const [reason, setReason] = useState('')
+  const [lifetime, setLifetime] = useState<InvitationLifetime>(72)
+  const [proof, setProof] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  const revoke = kind === 'revoke'
+  const title = revoke
+    ? t('Revoke invitation', 'Cabut undangan')
+    : t('Rotate invitation', 'Ganti kode undangan')
+  const description = revoke
+    ? t(
+        'Revoke this pending invitation. It cannot be accepted afterward.',
+        'Cabut undangan yang menunggu ini. Undangan tidak dapat diterima setelahnya.',
+      )
+    : t(
+        'Invalidate the previous code or link and create a replacement for the same recipient.',
+        'Batalkan kode atau tautan sebelumnya dan buat pengganti untuk penerima yang sama.',
+      )
+  const allowed =
+    invitation.state === 'pending' &&
+    (revoke ? invitation.can_revoke : invitation.can_rotate)
+  if (proof && allowed)
+    return (
+      <AccessProofDialog
+        accountId={accountId}
+        title={title}
+        description={description}
+        summary={
+          <div className="space-y-2 break-words">
+            <ScopeSummary teamId={teamId} teamName={teamName} />
+            <p className="font-medium">{invitation.recipient_name}</p>
+            <p className="break-all text-muted-foreground">
+              {invitation.recipient_email}
+            </p>
+            <p>{invitation.role_name}</p>
+            {revoke && <p className="whitespace-pre-wrap">{reason.trim()}</p>}
+          </div>
+        }
+        actionLabel={title}
+        destructive={revoke}
+        onClose={() => setProof(false)}
+        onCommit={async () => {
+          try {
+            if (revoke) {
+              await revokeInvitation(teamId, invitation, reason.trim())
+              onRevoked()
+            } else
+              onReceipt(await rotateInvitation(teamId, invitation, lifetime))
+          } catch (e) {
+            if (!(e instanceof ApiHttpError)) {
+              onAmbiguous()
+              return
+            }
+            throw e
+          }
+        }}
+        onError={setError}
+      />
+    )
+  return (
+    <AccessActionDialog
+      title={title}
+      description={description}
+      submitLabel={t('Continue', 'Lanjutkan')}
+      busy={false}
+      error={error}
+      disabled={!allowed || (revoke && !reason.trim())}
+      destructive={revoke}
+      onClose={onClose}
+      onSubmit={() => {
+        setError(null)
+        setProof(true)
+      }}
+    >
+      <ScopeSummary teamId={teamId} teamName={teamName} />
+      <div className="rounded-lg border bg-muted/25 p-3 text-sm space-y-1">
+        <p className="break-words font-medium">{invitation.recipient_name}</p>
+        <p className="break-all text-muted-foreground">
+          {invitation.recipient_email}
+        </p>
+        <p>{invitation.role_name}</p>
+      </div>
+      {revoke ? (
+        <div className="space-y-2">
+          <Label htmlFor="invitation-reason">
+            {t('Reason required', 'Alasan wajib')}
+          </Label>
+          <Textarea
+            id="invitation-reason"
+            required
+            maxLength={500}
+            rows={3}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </div>
+      ) : (
+        <LifetimeSelect value={lifetime} onChange={setLifetime} />
+      )}
+    </AccessActionDialog>
+  )
+}

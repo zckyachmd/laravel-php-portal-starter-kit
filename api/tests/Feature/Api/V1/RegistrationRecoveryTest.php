@@ -17,13 +17,13 @@ uses(RefreshDatabase::class);
 it('defaults registration on and creates a restricted user only when enabled', function (): void {
     Notification::fake();
     $data = ['name' => 'Synthetic User', 'username' => 'synthetic-user', 'email' => 'NEW@EXAMPLE.TEST', 'password' => 'a-long-test-password', 'password_confirmation' => 'a-long-test-password'];
-    $this->getJson('/api/v1/auth/options')->assertExactJson(['registration_enabled' => true, 'forgot_password_enabled' => true, 'reset_email_enabled' => true, 'invitation_enabled' => true, 'passkeys_enabled' => false]);
+    $this->getJson('/api/v1/auth/options')->assertExactJson(['registration_enabled' => true, 'forgot_password_enabled' => true, 'reset_email_enabled' => true, 'invitation_enabled' => true, 'invitation_available' => true, 'passkeys_enabled' => false]);
     DB::table('portal_authentication_settings')->where('id', 1)->update(['registration_enabled' => false]);
     $this->getJson('/api/v1/auth/options')->assertJsonPath('registration_enabled', false);
     $this->postJson('/api/v1/auth/register', $data)->assertForbidden();
     expect(User::count())->toBe(0);
     DB::table('portal_authentication_settings')->where('id', 1)->update(['registration_enabled' => true]);
-    $this->getJson('/api/v1/auth/options')->assertExactJson(['registration_enabled' => true, 'forgot_password_enabled' => true, 'reset_email_enabled' => true, 'invitation_enabled' => true, 'passkeys_enabled' => false]);
+    $this->getJson('/api/v1/auth/options')->assertExactJson(['registration_enabled' => true, 'forgot_password_enabled' => true, 'reset_email_enabled' => true, 'invitation_enabled' => true, 'invitation_available' => true, 'passkeys_enabled' => false]);
     $this->postJson('/api/v1/auth/register', $data + ['is_admin' => true, 'role' => 'Super Admin'])->assertCreated();
     $user = User::where('email', 'new@example.test')->sole();
     expect($user->hasVerifiedEmail())->toBeFalse();

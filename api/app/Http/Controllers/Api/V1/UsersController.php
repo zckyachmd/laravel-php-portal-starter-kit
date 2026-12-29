@@ -6,6 +6,7 @@ use App\Access\AccessMutationLock;
 use App\Access\AccessRequestService;
 use App\Access\AppAdminInvariant;
 use App\Access\AppRoleDirectory;
+use App\Access\InvitationService;
 use App\Access\PermissionCatalog;
 use App\Access\UserDirectoryQuery;
 use App\Auth\DatabaseSessions;
@@ -111,6 +112,7 @@ final class UsersController
             foreach ($added as $role) {
                 $this->roles->grantLocked($lockedActor, $target, $role);
             }
+            app(InvitationService::class)->supersedeByDirectAssignmentLocked($lockedActor, $target, null, $added);
             foreach ($removed as $role) {
                 $this->roles->removeLocked($lockedActor, $target, $role);
             }

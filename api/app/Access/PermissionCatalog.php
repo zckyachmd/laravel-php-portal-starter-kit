@@ -55,7 +55,7 @@ final class PermissionCatalog
     {
         $teams = app(InstallationProfile::class)->verifyMarker() === TeamsMode::TeamWorkspace;
 
-        return array_filter(self::global(), fn (string $key): bool => ! in_array($key, ['users.invitations.manage', 'teams.invitations.manage', 'teams.members.reset_email'], true) && ($teams ? $key !== 'users.requests.manage' : ! str_starts_with($key, 'teams.')), ARRAY_FILTER_USE_KEY);
+        return array_filter(self::global(), fn (string $key): bool => ! in_array($key, ['teams.members.reset_email'], true) && ($teams ? $key !== 'users.requests.manage' : ! str_starts_with($key, 'teams.')), ARRAY_FILTER_USE_KEY);
     }
 
     /** @return array<string,array{label_en:string,label_id:string,requires:list<string>,delegate:string}> */

@@ -12,6 +12,7 @@ import {
   useNavigate,
 } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
+import { hasInvitationContinuation } from '@/features/invitations/api/invitation-link'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useTheme } from '@/lib/theme-context'
 import { useApplicationDescriptor } from '@/features/settings/api/application-settings-client'
@@ -93,7 +94,8 @@ function AuthFlowPage() {
   const descriptor = useApplicationDescriptor()
   const query = useAuthSession()
   const boundaryReady = useAuthBoundary(query.isError ? undefined : query.data)
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
+  const invitationContinuation = hasInvitationContinuation(pathname, search)
   const navigate = useNavigate()
   const session = query.data
   const confirmedIdentity = useRef<string | null>(null)
@@ -204,12 +206,32 @@ function AuthFlowPage() {
   const route = sessionRoutes[session.state]
   if (session.state === 'authenticated' && pathname === '/help')
     return <Navigate to="/guide" search={{ topic: undefined }} replace />
+  if (invitationContinuation) {
+    // Preserve only a fixed non-secret intent. All ordinary identity gates
+    // remain authoritative; the invitation review decides actual eligibility.
+    if (
+      session.state === 'authenticated' ||
+      session.state === 'access_required'
+    )
+      return <Navigate to="/invitation" replace />
+    if (!permitsSessionPath(session.state, pathname)) {
+      // Cancelling challenge or signing out invalidates the server claim.
+      if (session.state === 'guest') return <Navigate to="/login" replace />
+      return (
+        <Navigate
+          to={sessionRoutes[session.state]}
+          search={{ invitation: 'continue' }}
+          replace
+        />
+      )
+    }
+  }
   if (!permitsSessionPath(session.state, pathname))
     return <Navigate to={route} replace />
   return (
     <recoveryReceiptContext.Provider value={setReceipt}>
       <sessionContext.Provider value={session}>
-        {session.state === 'authenticated' ? (
+        {session.state === 'authenticated' && pathname !== '/invitation' ? (
           <>
             {checking && workspaceLoading}
             <div hidden={checking} inert={checking}>

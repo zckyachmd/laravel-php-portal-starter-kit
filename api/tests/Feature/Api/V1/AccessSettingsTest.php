@@ -35,6 +35,7 @@ it('seeds the approved access bootstrap defaults without granting privileges', f
         'forgot_password_enabled' => true,
         'reset_email_enabled' => true,
         'invitation_enabled' => true,
+        'invitation_available' => true,
         'passkeys_enabled' => false,
     ]);
     $this->assertDatabaseHas('portal_authentication_settings', ['id' => 1, 'invitation_enabled' => true, 'version' => 1]);

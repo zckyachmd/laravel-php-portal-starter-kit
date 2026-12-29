@@ -1,4 +1,7 @@
-import { useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
+import { MailPlus } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { getInvitations } from '@/features/access-management/api/invitations-client'
 import { useQuery } from '@tanstack/react-query'
 import {
   DataTable,
@@ -23,6 +26,7 @@ import { getUsers, type UserSummary, type UserQuery } from '../api/users-client'
 import { UserDetailDrawer } from '../components/user-detail-drawer'
 import { UserDirectoryExportMenu } from '../components/user-directory-export-menu'
 import { AccessRequestsPanel } from '@/features/access-management/components/access-requests-panel'
+import { InvitationsPanel } from '@/features/access-management/components/invitations-panel'
 import { getRequestRoles } from '@/features/access-management/api/admission-client'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 export function UsersPage({
@@ -43,6 +47,36 @@ export function UsersPage({
     accountId = session.user?.id ?? '',
     format = useAccessDate()
   const canView = session.capabilities.includes('users.view')
+  const inviteAllowed = session.capabilities.includes(
+    'users.invitations.manage',
+  )
+  const [requestIssue, setRequestIssue] = useState(false)
+  const clearIssueRequest = useCallback(() => setRequestIssue(false), [])
+  const invitationAvailability = useQuery({
+    queryKey: [
+      'access-invitations',
+      accountId,
+      null,
+      'list',
+      { search: '', state: 'all', sort: 'expires', direction: 'desc', page: 1 },
+    ],
+    queryFn: ({ signal }) =>
+      getInvitations(
+        null,
+        {
+          search: '',
+          state: 'all',
+          sort: 'expires',
+          direction: 'desc',
+          page: 1,
+        },
+        signal,
+      ),
+    enabled: canView && inviteAllowed && !renderInvitations,
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
+  })
   const [search, setSearch] = useState(''),
     [status, setStatus] = useState<UserQuery['status']>('all'),
     [roleFilter, setRoleFilter] = useState(''),
@@ -142,9 +176,6 @@ export function UsersPage({
     setDirection(next)
     setPage(1)
   }
-  const inviteAllowed =
-    session.capabilities.includes('users.invitations.manage') &&
-    renderInvitations
   const requestAllowed =
     session.capabilities.includes('users.requests.manage') &&
     query.data?.teams_enabled === false
@@ -161,6 +192,25 @@ export function UsersPage({
           'Manage registered accounts and application access.',
           'Kelola akun terdaftar dan akses aplikasi.',
         )}
+        actions={
+          activeTab === 'users' &&
+          inviteAllowed &&
+          !renderInvitations &&
+          invitationAvailability.isSuccess &&
+          invitationAvailability.data.can_issue && (
+            <Button
+              className="min-h-11 whitespace-nowrap"
+              disabled={invitationAvailability.isFetching}
+              onClick={() => {
+                setRequestIssue(true)
+                setTab('invitations')
+              }}
+            >
+              <MailPlus aria-hidden />
+              {t('Invite user', 'Undang pengguna')}
+            </Button>
+          )
+        }
         stats={
           query.data &&
           !query.isError && (
@@ -180,7 +230,13 @@ export function UsersPage({
           )
         }
       />
-      <Tabs value={activeTab} onValueChange={setTab}>
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => {
+          setTab(value)
+          if (value !== 'invitations') clearIssueRequest()
+        }}
+      >
         <div className="min-w-0 overflow-x-auto border-b">
           <TabsList variant="line" className="min-h-11 justify-start">
             <TabsTrigger value="users" className="min-h-11 px-3">
@@ -357,7 +413,22 @@ export function UsersPage({
         </TabsContent>
         {inviteAllowed && (
           <TabsContent value="invitations" className="mt-3 min-w-0">
-            {renderInvitations()}
+            {renderInvitations ? (
+              renderInvitations()
+            ) : (
+              <InvitationsPanel
+                teamId={null}
+                issueRequested={requestIssue}
+                onIssueRequestHandled={clearIssueRequest}
+                onOpenTeam={onOpenTeam}
+                allowTeamScope={
+                  query.data?.teams_enabled === true &&
+                  session.capabilities.includes('teams.view') &&
+                  session.capabilities.includes('teams.invitations.manage') &&
+                  session.capabilities.includes('admin.console.enter')
+                }
+              />
+            )}
           </TabsContent>
         )}
         {requestAllowed && (

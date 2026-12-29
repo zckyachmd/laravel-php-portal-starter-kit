@@ -1,6 +1,13 @@
 <?php
 
 return [
+    'invitation' => [
+        'subject' => 'Undangan akses',
+        'title' => 'Anda menerima undangan',
+        'body' => 'Administrator yang berwenang mengundang akun Anda yang sudah terdaftar untuk mendapatkan akses tambahan. Masuk sebagai penerima yang dituju dan tinjau penawaran sebelum menerima.',
+        'guidance' => 'Membuka undangan tidak memberikan akses. Abaikan pesan ini jika tidak mengharapkannya.',
+        'action' => 'Tinjau undangan',
+    ],
     'verify' => [
         'subject' => 'Verifikasi alamat email Anda',
         'title' => 'Verifikasi alamat email Anda',
