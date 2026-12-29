@@ -32,7 +32,6 @@ import {
   SheetTitle,
   SheetDescription,
 } from '@/components/ui/sheet'
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import {
   filterSelectOptions,
   optionCategories,
@@ -59,21 +58,27 @@ function CategoryFilter({
       <span className="text-xs font-medium text-muted-foreground">
         Category
       </span>
-      <NativeSelect
-        size="sm"
-        aria-label={'Filter ' + label + ' by category'}
-        className="min-w-0 flex-1"
+      <Select
         value={String(index)}
-        onKeyDown={(event) => event.stopPropagation()}
-        onChange={(event) => onChange(categories[Number(event.target.value)])}
+        onValueChange={(value) => onChange(categories[Number(value)])}
       >
-        <NativeSelectOption value="-1">All categories</NativeSelectOption>
-        {categories.map((name, index) => (
-          <NativeSelectOption key={name} value={String(index)}>
-            {name}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
+        <SelectTrigger
+          size="sm"
+          aria-label={'Filter ' + label + ' by category'}
+          className="min-w-0 flex-1"
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent onKeyDown={(event) => event.stopPropagation()}>
+          <SelectItem value="-1">All categories</SelectItem>
+          {categories.map((name, index) => (
+            <SelectItem key={name} value={String(index)}>
+              {name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </div>
   )
 }

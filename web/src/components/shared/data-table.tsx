@@ -29,11 +29,6 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import {
-  NativeSelect,
-  NativeSelectOption,
-  NativeSelectOptGroup as NativeSelectOptGroupPrimitive,
-} from '@/components/ui/native-select'
-import {
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -457,13 +452,15 @@ export function DataTable<T>({
         sort?.onSelect &&
         visible.some((column) => column.sortable) ? (
           <div className="p-3">
-            <NativeSelect
-              className="w-full"
-              size="lg"
-              aria-label={compactMobile.sortLabel}
-              value={sort.columnId + ':' + sort.direction}
-              onChange={(event) => {
-                const option = event.target.value
+            <Select
+              value={
+                visible.some(
+                  (column) => column.sortable && column.id === sort.columnId,
+                )
+                  ? sort.columnId + ':' + sort.direction
+                  : ''
+              }
+              onValueChange={(option) => {
                 for (const column of visible.filter((item) => item.sortable)) {
                   if (option === column.id + ':asc')
                     sort.onSelect?.(column.id, 'asc')
@@ -472,22 +469,32 @@ export function DataTable<T>({
                 }
               }}
             >
-              {visible
-                .filter((column) => column.sortable)
-                .map((column) => (
-                  <NativeSelectOptGroupPrimitive
-                    key={column.id}
-                    label={column.label}
-                  >
-                    <NativeSelectOption value={column.id + ':asc'}>
+              <SelectTrigger
+                className="w-full"
+                size="lg"
+                aria-label={compactMobile.sortLabel}
+              >
+                <SelectValue placeholder={compactMobile.sortLabel} />
+              </SelectTrigger>
+              <SelectContent>
+                {visible
+                  .filter((column) => column.sortable)
+                  .flatMap((column) => [
+                    <SelectItem
+                      key={column.id + ':asc'}
+                      value={column.id + ':asc'}
+                    >
                       {column.label} · {compactMobile.ascendingLabel}
-                    </NativeSelectOption>
-                    <NativeSelectOption value={column.id + ':desc'}>
+                    </SelectItem>,
+                    <SelectItem
+                      key={column.id + ':desc'}
+                      value={column.id + ':desc'}
+                    >
                       {column.label} · {compactMobile.descendingLabel}
-                    </NativeSelectOption>
-                  </NativeSelectOptGroupPrimitive>
-                ))}
-            </NativeSelect>
+                    </SelectItem>,
+                  ])}
+              </SelectContent>
+            </Select>
           </div>
         ) : (
           sort &&
@@ -651,7 +658,7 @@ export function DataTable<T>({
                       sideOffset={6}
                       className="portal-select-options min-w-24"
                     >
-                      {[5, 10, 25, 50].map((size) => (
+                      {[5, 10, 20, 25, 50].map((size) => (
                         <SelectItem key={size} value={String(size)}>
                           {size}
                         </SelectItem>

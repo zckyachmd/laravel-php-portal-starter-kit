@@ -63,10 +63,10 @@ export function AccessActionDialog({
             {children}
             {error != null && <AuthError error={error} />}
           </div>
-          <DialogFooter className="flex flex-wrap gap-2 border-t px-5 py-4 sm:flex-row">
+          <DialogFooter className="mx-0 mb-0 shrink-0 flex-col-reverse gap-2 border-t px-5 py-4 sm:flex-row sm:flex-wrap">
             <Button
               variant="outline"
-              className="min-h-11 flex-[1_1_8rem] whitespace-nowrap sm:flex-initial"
+              className="h-auto min-h-11 w-full flex-none whitespace-normal sm:w-auto"
               type="button"
               onClick={onClose}
               disabled={busy}
@@ -75,7 +75,7 @@ export function AccessActionDialog({
             </Button>
             <Button
               variant={destructive ? 'destructive' : 'default'}
-              className="min-h-11 flex-[1_1_10.5rem] whitespace-nowrap sm:flex-initial"
+              className="h-auto min-h-11 w-full flex-none whitespace-normal sm:w-auto"
               type="submit"
               disabled={busy || disabled}
             >

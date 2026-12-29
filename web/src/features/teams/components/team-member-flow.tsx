@@ -77,9 +77,10 @@ export function TeamMemberFlow({
     : !candidates.isError &&
       search === debounced &&
       candidates.data?.items.some((item) => item.id === user)
-  const validRoles =
+  const validRoleGrants =
     roleQuery.isSuccess &&
     roles.every((id) => allowed.some((role) => role.id === id))
+  const validRoles = validRoleGrants && (admin || roles.length > 0)
   const lastAdmin = !!(
     member?.team_admin &&
     member.effective &&
@@ -250,7 +251,15 @@ export function TeamMemberFlow({
             )}
           </p>
         )}
-        {!validRoles && member && roleQuery.isSuccess && (
+        {roleQuery.isSuccess && !admin && roles.length === 0 && (
+          <p className="text-sm text-muted-foreground">
+            {t(
+              'Select at least one team role for a regular member.',
+              'Pilih setidaknya satu peran tim untuk anggota biasa.',
+            )}
+          </p>
+        )}
+        {!validRoleGrants && member && roleQuery.isSuccess && (
           <p className="text-sm text-muted-foreground">
             {t(
               'Your account cannot change one or more existing grants.',

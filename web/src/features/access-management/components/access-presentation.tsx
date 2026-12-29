@@ -10,7 +10,13 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Label } from '@/components/ui/label'
 import { Search, X } from 'lucide-react'
 import { useAuthLanguage } from '@/features/auth'
@@ -270,20 +276,36 @@ export function AccessToolbar({
         />
       </div>
       {filters?.map((f) => (
-        <NativeSelect
+        <Select
           key={f.label}
-          className="min-w-0 flex-[1_1_10.5rem] sm:flex-initial"
-          size="lg"
-          aria-label={f.label}
-          value={f.value}
-          onChange={(e) => f.onChange(e.target.value)}
+          value={
+            f.options.some((option) => option.value === f.value)
+              ? 'v:' + f.value
+              : ''
+          }
+          onValueChange={(value) => {
+            const option = f.options.find(
+              (option) => 'v:' + option.value === value,
+            )
+            if (option) f.onChange(option.value)
+          }}
+          disabled={f.options.length === 0}
         >
-          {f.options.map((o) => (
-            <NativeSelectOption key={o.value} value={o.value}>
-              {o.label}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
+          <SelectTrigger
+            className="min-w-0 max-w-full flex-[1_1_10.5rem] sm:flex-initial"
+            size="lg"
+            aria-label={f.label}
+          >
+            <SelectValue placeholder={f.label} />
+          </SelectTrigger>
+          <SelectContent>
+            {f.options.map((o) => (
+              <SelectItem key={o.value} value={'v:' + o.value}>
+                {o.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       ))}
       {canClear && onClear && (
         <Button
@@ -363,23 +385,54 @@ export function AccessSelect({
   return (
     <div className="min-w-0 space-y-1.5">
       <Label htmlFor={id}>{label}</Label>
-      <NativeSelect
-        id={id}
-        className="w-full"
-        size="lg"
-        disabled={disabled}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
+      <Select
+        disabled={disabled || choices.length === 0}
+        value={
+          choices.some((choice) => choice.id === value) && value !== ''
+            ? 'v:' + value
+            : ''
+        }
+        onValueChange={(selected) => {
+          if (selected === 'clear') onChange('')
+          else {
+            const choice = choices.find(
+              (choice) => 'v:' + choice.id === selected,
+            )
+            if (choice) onChange(choice.id)
+          }
+        }}
       >
-        <NativeSelectOption value="">
-          {placeholder ?? t('Select…', 'Pilih…')}
-        </NativeSelectOption>
-        {choices.map((c) => (
-          <NativeSelectOption key={c.id} value={c.id}>
-            {c.label}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
+        <SelectTrigger
+          id={id}
+          className="w-full"
+          size="lg"
+          aria-describedby={
+            !disabled && choices.length === 0 ? id + '-empty' : undefined
+          }
+        >
+          <SelectValue placeholder={placeholder ?? t('Select…', 'Pilih…')} />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="clear">
+            {placeholder ?? t('Select…', 'Pilih…')}
+          </SelectItem>
+          {choices
+            .filter((choice) => choice.id !== '')
+            .map((c) => (
+              <SelectItem key={c.id} value={'v:' + c.id}>
+                {c.label}
+              </SelectItem>
+            ))}
+        </SelectContent>
+      </Select>
+      {!disabled && choices.length === 0 && (
+        <p id={id + '-empty'} className="text-sm text-muted-foreground">
+          {t(
+            'No eligible options available.',
+            'Tidak ada pilihan yang memenuhi syarat.',
+          )}
+        </p>
+      )}
     </div>
   )
 }

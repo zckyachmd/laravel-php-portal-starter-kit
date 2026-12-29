@@ -256,7 +256,7 @@ export function UsersPage({
               setPage(1)
             }}
             actions={
-              <div className="flex min-w-0 flex-wrap gap-2 sm:flex-initial">
+              <div className="flex min-w-0 basis-full flex-wrap gap-2 sm:basis-auto sm:flex-nowrap sm:shrink-0">
                 <div className="flex-[1_1_7.25rem]">
                   <DataTableColumnsMenu
                     columns={columns}
