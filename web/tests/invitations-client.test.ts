@@ -13,6 +13,7 @@ const record = {
   scope: 'app',
   team_id: null,
   team_name: null,
+  recipient_kind: 'registered',
   recipient_id: '2',
   recipient_name: 'Synthetic recipient',
   recipient_email: 'recipient@example.test',
@@ -124,5 +125,22 @@ test('workspace invitations route and cache remain exact-team scoped without app
   assert.notEqual(
     invitationCacheNamespace('workspace'),
     invitationCacheNamespace('console'),
+  )
+})
+
+test('new-account offer can lack identity before verified registration, registered offer cannot', () => {
+  const offer = {
+    ...record,
+    recipient_kind: 'new_account',
+    recipient_id: null,
+    recipient_name: null,
+  }
+  assert.equal(decodeInvitation(offer, null).recipient_kind, 'new_account')
+  assert.equal(decodeInvitation(offer, null).recipient_id, null)
+  assert.throws(() =>
+    decodeInvitation({ ...offer, recipient_kind: 'registered' }, null),
+  )
+  assert.throws(() =>
+    decodeInvitation({ ...offer, recipient_name: 'Unexpected' }, null),
   )
 })

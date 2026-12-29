@@ -1,3 +1,4 @@
+import { ArrowUpRight } from 'lucide-react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -100,6 +101,7 @@ export function TeamsPage({
   const actions: DataRowAction<TeamSummary>[] = [
     {
       label: t('Open team', 'Buka tim'),
+      icon: ArrowUpRight,
       onSelect: (row) => onOpenTeam(row.id),
     },
   ]

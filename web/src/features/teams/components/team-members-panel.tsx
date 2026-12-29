@@ -1,3 +1,4 @@
+import { Eye, Mail, Pencil, UserMinus } from 'lucide-react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -149,12 +150,14 @@ export function TeamMembersPanel({
       ? [
           {
             label: t('View account', 'Lihat akun'),
+            icon: Eye,
             onSelect: (row: TeamMember) => onOpenUser(row.user_id),
           },
         ]
       : []),
     {
       label: t('Edit access', 'Edit akses'),
+      icon: Pencil,
       available: change,
       onSelect: (member) => setAction({ kind: 'edit', member }),
     },
@@ -163,11 +166,13 @@ export function TeamMembersPanel({
         'Request password reset email',
         'Minta email pengaturan ulang kata sandi',
       ),
+      icon: Mail,
       available: canReset,
       onSelect: (member) => setAction({ kind: 'reset-email', member }),
     },
     {
       label: t('Remove member', 'Hapus anggota'),
+      icon: UserMinus,
       destructive: true,
       available: remove,
       onSelect: (member) => setAction({ kind: 'remove', member }),

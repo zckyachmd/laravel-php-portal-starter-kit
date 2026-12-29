@@ -1,3 +1,4 @@
+import { Ban, Eye, RefreshCw } from 'lucide-react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -263,7 +264,10 @@ function ScopedInvitationsPanel({
       sortable: true,
       required: true,
       cell: (r) => (
-        <AccessIdentity name={r.recipient_name} secondary={r.recipient_email} />
+        <AccessIdentity
+          name={r.recipient_name ?? t('New account', 'Akun baru')}
+          secondary={r.recipient_email}
+        />
       ),
     },
     {
@@ -306,10 +310,12 @@ function ScopedInvitationsPanel({
   const actions: DataRowAction<InvitationRecord>[] = [
     {
       label: t('View invitation', 'Lihat undangan'),
+      icon: Eye,
       onSelect: (r) => open({ kind: 'view', invitation: r }),
     },
     {
       label: t('Rotate invitation', 'Ganti undangan'),
+      icon: RefreshCw,
       available: (r) =>
         fresh &&
         r.state === 'pending' &&
@@ -319,6 +325,7 @@ function ScopedInvitationsPanel({
     },
     {
       label: t('Revoke invitation', 'Cabut undangan'),
+      icon: Ban,
       destructive: true,
       available: (r) => fresh && r.state === 'pending' && r.can_revoke,
       onSelect: (r) => open({ kind: 'revoke', invitation: r }),
@@ -448,7 +455,7 @@ function ScopedInvitationsPanel({
             error={query.isError}
             onRetry={() => void query.refetch()}
             rowId={(r) => r.id}
-            rowLabel={(r) => r.recipient_name}
+            rowLabel={(r) => r.recipient_name ?? r.recipient_email}
             columns={columns}
             hiddenColumns={[]}
             actions={actions}
@@ -468,7 +475,7 @@ function ScopedInvitationsPanel({
             compactMobile={{
               identity: (r) => (
                 <AccessIdentity
-                  name={r.recipient_name}
+                  name={r.recipient_name ?? t('New account', 'Akun baru')}
                   secondary={r.recipient_email}
                   compact
                 />
@@ -497,14 +504,18 @@ function ScopedInvitationsPanel({
       {!denied && action?.kind === 'issue' && (
         <InviteFlow
           {...common}
+          authorityReady={canIssue}
           emailAvailable={emailAvailable}
+          allowNewAccount={canIssue && query.data.can_issue_new_account}
           allowTeamScope={allowTeamScope}
         />
       )}
       {!denied && action?.kind === 'view' && (
         <AccessActionDialog
           title={t('Invitation details', 'Detail undangan')}
-          description={action.invitation.recipient_name}
+          description={
+            action.invitation.recipient_name ?? t('New account', 'Akun baru')
+          }
           submitLabel={t('Close', 'Tutup')}
           busy={false}
           error={null}
@@ -512,7 +523,10 @@ function ScopedInvitationsPanel({
           onClose={close}
         >
           <div className="space-y-1 break-words text-sm">
-            <p className="font-medium">{action.invitation.recipient_name}</p>
+            <p className="font-medium">
+              {action.invitation.recipient_name ??
+                t('New account', 'Akun baru')}
+            </p>
             <p className="break-all text-muted-foreground">
               {action.invitation.recipient_email}
             </p>

@@ -172,9 +172,7 @@ function authFrameClass(
     (split
       ? 'auth-review-split ' +
         (intent === 'register' ? 'auth-review-register' : '')
-      : gate
-        ? 'auth-review-gate'
-        : '')
+      : 'auth-review-single ' + (gate ? 'auth-review-gate' : ''))
   )
 }
 /** Only normal guest routes share this persistent chrome; restricted and admitted identities do not. */

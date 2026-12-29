@@ -5,7 +5,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react'
-import { useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { CircleAlert, MailCheck, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -205,9 +205,9 @@ function InvitationFlow({
   // cleared on success, cancel, replacement, or route unmount.
   const [retryCode, setRetryCode] = useState<string>()
   const [prepared, setPrepared] = useState(false)
-  const [mode, setMode] = useState<'entry' | 'review' | 'unavailable' | 'done'>(
-    incoming || !readyForReview(session) ? 'entry' : 'review',
-  )
+  const [mode, setMode] = useState<
+    'entry' | 'prepared' | 'review' | 'unavailable' | 'done'
+  >(incoming || !readyForReview(session) ? 'entry' : 'review')
   const [review, setReview] = useState<ReviewState>({ state: 'loading' })
   const [reviewAttempt, setReviewAttempt] = useState(0)
   const [declineOpen, setDeclineOpen] = useState(false)
@@ -221,6 +221,10 @@ function InvitationFlow({
     continuationAction.busy
 
   async function continueAfterPrepare(next: Session) {
+    if (next.state === 'guest') {
+      setMode('prepared')
+      return
+    }
     if (readyForReview(next)) {
       setReview({ state: 'loading' })
       setReviewAttempt((value) => value + 1)
@@ -399,6 +403,59 @@ function InvitationFlow({
     )
 
   if (incoming || preparedAction.busy) return <InvitationLoading />
+
+  if (mode === 'prepared' && session.state === 'guest')
+    return (
+      <>
+        <AuthHeading
+          title={t('Continue with your account', 'Lanjutkan dengan akun Anda')}
+          description={t(
+            'Sign in to an existing account or create an account if the invitation allows it.',
+            'Masuk dengan akun yang sudah ada atau buat akun jika undangan mengizinkan.',
+          )}
+        />
+        <Alert>
+          <ShieldCheck aria-hidden="true" />
+          <AlertTitle>
+            {t(
+              'Identity verification required',
+              'Verifikasi identitas diperlukan',
+            )}
+          </AlertTitle>
+          <AlertDescription>
+            {t(
+              'We will check the invitation against your verified account. No access is granted yet.',
+              'Kami akan memeriksa undangan terhadap akun terverifikasi Anda. Belum ada akses yang diberikan.',
+            )}
+          </AlertDescription>
+        </Alert>
+        <Button className="w-full min-h-11" asChild>
+          <Link to="/login" search={{ invitation: 'continue' }}>
+            {t('Sign in', 'Masuk')}
+          </Link>
+        </Button>
+        <Button className="w-full min-h-11" variant="outline" asChild>
+          <Link to="/register" search={{ invitation: 'continue' }}>
+            {t('Create an account', 'Buat akun')}
+          </Link>
+        </Button>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm text-muted-foreground">
+          <span>
+            {t('Do not want to continue?', 'Tidak ingin melanjutkan?')}
+          </span>
+          <WorkingButton
+            variant="ghost"
+            busy={cancelAction.busy}
+            disabled={busy}
+            className="min-h-11 shrink-0"
+            onClick={cancel}
+          >
+            {t('Cancel invitation', 'Batalkan undangan')}
+          </WorkingButton>
+        </div>
+        <AuthError error={cancelAction.error} />
+      </>
+    )
 
   if (mode === 'review' && readyForReview(session)) {
     if (review.state === 'loading') return <InvitationLoading />
@@ -593,8 +650,8 @@ function InvitationFlow({
       <AuthHeading
         title={t('Enter invitation code', 'Masukkan kode undangan')}
         description={t(
-          'Use the code shared by your organization. Sign in to your intended account to review access.',
-          'Gunakan kode yang diberikan organisasi Anda. Masuk dengan akun yang dituju untuk meninjau akses.',
+          'Paste the invitation code shared by your organization. You can also open the link from your email.',
+          'Tempel kode undangan yang dibagikan organisasi Anda. Anda juga dapat membuka tautan dari email.',
         )}
       />
       <form className="space-y-4" onSubmit={submit}>
@@ -605,6 +662,7 @@ function InvitationFlow({
           <Input
             id="invitation-code"
             type="password"
+            placeholder={t('Paste invitation code', 'Tempel kode undangan')}
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
@@ -673,7 +731,22 @@ function InvitationFlow({
           </WorkingButton>
         )}
       </form>
-      {cancelButton}
+      {session.state === 'guest' ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm text-muted-foreground">
+          <span>{t('Already have an account?', 'Sudah punya akun?')}</span>
+          <WorkingButton
+            variant="ghost"
+            className="min-h-11 shrink-0"
+            busy={cancelAction.busy}
+            disabled={busy}
+            onClick={cancel}
+          >
+            {t('Sign in', 'Masuk')}
+          </WorkingButton>
+        </div>
+      ) : (
+        cancelButton
+      )}
     </>
   )
 }

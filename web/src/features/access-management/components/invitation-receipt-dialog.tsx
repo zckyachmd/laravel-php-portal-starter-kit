@@ -104,7 +104,9 @@ export function InvitationReceiptDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-1 rounded-lg border bg-muted/30 p-3 text-sm">
-          <p className="font-medium break-words">{invitation.recipient_name}</p>
+          <p className="font-medium break-words">
+            {invitation.recipient_name ?? t('New account', 'Akun baru')}
+          </p>
           <p className="break-all text-muted-foreground">
             {invitation.recipient_email}
           </p>

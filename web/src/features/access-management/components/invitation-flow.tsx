@@ -10,6 +10,8 @@ import { getTeam, getTeams } from '@/features/teams/api/teams-client'
 import { useDebouncedSearch } from '../api/use-access-list'
 import {
   getInvitationRecipients,
+  getInvitations,
+  getNewAccountInvitationRoles,
   invitationCacheNamespace,
   type InvitationTransport,
   getInvitationRoles,
@@ -88,11 +90,19 @@ export function InviteFlow({
   onAmbiguous,
   emailAvailable,
   allowTeamScope = false,
-}: CommonProps & { emailAvailable: boolean; allowTeamScope?: boolean }) {
+  allowNewAccount = false,
+}: CommonProps & {
+  emailAvailable: boolean
+  allowTeamScope?: boolean
+  allowNewAccount?: boolean
+}) {
   const { t } = useAuthLanguage()
   const chooserAvailable =
     transport === 'console' && teamId === null && allowTeamScope
   const [scopeChoice, setScopeChoice] = useState<'app' | 'team'>('app')
+  const [recipientKind, setRecipientKind] = useState<
+    'registered' | 'new_account'
+  >('registered')
   const [teamSearch, setTeamSearch] = useState('')
   const [selectedTeamId, setSelectedTeamId] = useState('')
   const [search, setSearch] = useState('')
@@ -105,7 +115,8 @@ export function InviteFlow({
   )
   const [lifetime, setLifetime] = useState<InvitationLifetime>(72)
   const [proof, setProof] = useState<{
-    recipient: InvitationRecipient
+    recipient: InvitationRecipient | { id: null; name: null; email: string }
+    recipientKind: 'registered' | 'new_account'
     role: InvitationRole
     method: InvitationMethod
     lifetime: InvitationLifetime
@@ -160,6 +171,39 @@ export function InviteFlow({
     )
   const effectiveTeamId = wantsTeam ? selectedTeamId : teamId
   const effectiveTeamName = wantsTeam ? selectedTeam.data?.name : teamName
+  const teamAuthority = useQuery({
+    queryKey: [
+      invitationCacheNamespace(transport),
+      accountId,
+      effectiveTeamId,
+      'scope-issuance',
+    ],
+    queryFn: ({ signal }) =>
+      getInvitations(effectiveTeamId, {}, signal, transport),
+    enabled: wantsTeam && scopeReady,
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+  })
+  const selectedScopeReady =
+    scopeReady &&
+    (!wantsTeam ||
+      (teamAuthority.isSuccess &&
+        !teamAuthority.isFetching &&
+        teamAuthority.data.can_issue))
+  const newAllowed =
+    transport === 'console' &&
+    (wantsTeam
+      ? scopeReady &&
+        teamAuthority.isSuccess &&
+        !teamAuthority.isFetching &&
+        teamAuthority.data.can_issue_new_account
+      : allowNewAccount)
+  const newRecipient = recipientKind === 'new_account'
+  const exactEmail = search.trim()
+  const emailReady =
+    exactEmail.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(exactEmail)
+  const effectiveEmail = useDebouncedSearch(exactEmail)
   const debouncedRole = useDebouncedSearch(roleSearch)
   const recipients = useQuery({
     queryKey: [
@@ -171,30 +215,52 @@ export function InviteFlow({
     ],
     queryFn: ({ signal }) =>
       getInvitationRecipients(effectiveTeamId, lookup, signal, transport),
-    enabled: scopeReady && !!lookup && search.trim() === lookup,
+    enabled:
+      selectedScopeReady &&
+      !newRecipient &&
+      !!lookup &&
+      search.trim() === lookup,
     gcTime: 0,
     staleTime: 0,
     retry: false,
   })
-  const recipient = recipients.data?.find((item) => item.id === recipientId)
+  const recipient = newRecipient
+    ? newAllowed && emailReady
+      ? { id: null, name: null, email: exactEmail }
+      : undefined
+    : recipients.data?.find((item) => item.id === recipientId)
   const roles = useQuery({
     queryKey: [
       invitationCacheNamespace(transport),
       accountId,
       effectiveTeamId,
       'roles',
-      recipientId,
+      recipientKind,
+      newRecipient ? effectiveEmail : recipientId,
       debouncedRole,
     ],
     queryFn: ({ signal }) =>
-      getInvitationRoles(
-        effectiveTeamId,
-        recipientId,
-        debouncedRole,
-        signal,
-        transport,
-      ),
-    enabled: scopeReady && !!recipient && search.trim() === lookup,
+      newRecipient
+        ? getNewAccountInvitationRoles(
+            effectiveTeamId,
+            effectiveEmail,
+            debouncedRole,
+            signal,
+            transport,
+          )
+        : getInvitationRoles(
+            effectiveTeamId,
+            recipientId,
+            debouncedRole,
+            signal,
+            transport,
+          ),
+    enabled:
+      selectedScopeReady &&
+      !!recipient &&
+      (newRecipient
+        ? newAllowed && emailReady && effectiveEmail === exactEmail
+        : search.trim() === lookup),
     gcTime: 0,
     staleTime: 0,
     retry: false,
@@ -202,13 +268,15 @@ export function InviteFlow({
   const role = roles.data?.find((item) => item.id === roleId)
   const valid = !!(
     authorityReady &&
-    scopeReady &&
-    lookup &&
-    search.trim() === lookup &&
-    recipients.isSuccess &&
-    !recipients.isFetching &&
+    selectedScopeReady &&
     recipient &&
-    recipient.id !== accountId &&
+    (newRecipient
+      ? newAllowed && emailReady && effectiveEmail === exactEmail
+      : !!lookup &&
+        search.trim() === lookup &&
+        recipients.isSuccess &&
+        !recipients.isFetching &&
+        recipient.id !== accountId) &&
     role &&
     role.definition_version > 0 &&
     roles.isSuccess &&
@@ -218,6 +286,7 @@ export function InviteFlow({
   )
   const title = t('Invite user', 'Undang pengguna')
   function resetRecipient() {
+    setRecipientKind('registered')
     setSearch('')
     setLookup('')
     setRecipientId('')
@@ -226,7 +295,8 @@ export function InviteFlow({
     setError(null)
   }
   function find() {
-    if (!scopeReady || !search.trim() || search.trim().length > 254) return
+    if (!selectedScopeReady || !search.trim() || search.trim().length > 254)
+      return
     setRecipientId('')
     setRoleId('')
     setRoleSearch('')
@@ -238,7 +308,11 @@ export function InviteFlow({
     return (
       <AccessProofDialog
         accountId={accountId}
-        authorityReady={authorityReady}
+        authorityReady={
+          authorityReady &&
+          selectedScopeReady &&
+          (proof.recipientKind === 'registered' || newAllowed)
+        }
         title={title}
         description={t(
           'Confirm the exact recipient, role, and delivery method. No membership is granted until the recipient accepts.',
@@ -247,7 +321,9 @@ export function InviteFlow({
         summary={
           <div className="space-y-2 break-words">
             <ScopeSummary teamId={proof.teamId} teamName={proof.teamName} />
-            <p className="font-medium">{proof.recipient.name}</p>
+            <p className="font-medium">
+              {proof.recipient.name ?? t('New account', 'Akun baru')}
+            </p>
             <p className="break-all text-muted-foreground">
               {proof.recipient.email}
             </p>
@@ -266,13 +342,20 @@ export function InviteFlow({
         actionLabel={title}
         onClose={() => setProof(null)}
         onCommit={async () => {
+          if (proof.recipientKind === 'registered' && !proof.recipient.id)
+            return
           try {
             await Promise.resolve(
               onReceipt(
                 await issueInvitation(
                   proof.teamId,
                   {
-                    recipient_id: proof.recipient.id,
+                    ...(proof.recipientKind === 'new_account'
+                      ? {
+                          recipient_kind: 'new_account' as const,
+                          recipient_email: proof.recipient.email,
+                        }
+                      : { recipient_id: proof.recipient.id! }),
                     role_id: proof.role.id,
                     role_definition_version: proof.role.definition_version,
                     delivery_method: proof.method,
@@ -297,14 +380,16 @@ export function InviteFlow({
     <AccessActionDialog
       title={title}
       description={t(
-        'Offer access to one eligible registered account. An invitation does not grant access immediately.',
-        'Tawarkan akses kepada satu akun terdaftar yang memenuhi syarat. Undangan tidak langsung memberikan akses.',
+        'Offer access to one eligible recipient. An invitation does not grant access immediately.',
+        'Tawarkan akses kepada penerima yang memenuhi syarat. Undangan tidak langsung memberikan akses.',
       )}
       submitLabel={t('Continue', 'Lanjutkan')}
       busy={false}
       error={
         error ??
-        (wantsTeam ? (teams.error ?? selectedTeam.error) : null) ??
+        (wantsTeam
+          ? (teams.error ?? selectedTeam.error ?? teamAuthority.error)
+          : null) ??
         recipients.error ??
         roles.error
       }
@@ -315,6 +400,7 @@ export function InviteFlow({
         setError(null)
         setProof({
           recipient,
+          recipientKind,
           role,
           method,
           lifetime,
@@ -390,11 +476,12 @@ export function InviteFlow({
               )}
             </p>
           )}
-          {!scopeReady && (
+          {!selectedScopeReady && (
             <p className="text-sm text-muted-foreground">
               {selectedTeam.isSuccess &&
               (!selectedTeam.data.active ||
-                !selectedTeam.data.capabilities.manage_invitations)
+                !selectedTeam.data.capabilities.manage_invitations ||
+                (teamAuthority.isSuccess && !teamAuthority.data.can_issue))
                 ? t(
                     'You cannot invite for this team.',
                     'Anda tidak dapat mengundang untuk tim ini.',
@@ -407,104 +494,176 @@ export function InviteFlow({
           )}
         </div>
       )}
-      {scopeReady && (
+      {selectedScopeReady && (
         <>
-          <div className="space-y-2">
-            <Label htmlFor="invitation-lookup">
-              {t('Find registered account', 'Cari akun terdaftar')}
-            </Label>
-            <div className="flex flex-wrap gap-2">
-              <Input
-                id="invitation-lookup"
-                value={search}
-                maxLength={254}
-                placeholder={t(
-                  'Exact email address',
-                  'Alamat email yang persis',
-                )}
-                className="min-h-11 min-w-0 flex-[1_1_11rem]"
-                onChange={(e) => {
-                  setSearch(e.target.value)
-                  setRecipientId('')
-                  setRoleId('')
-                  setRoleSearch('')
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault()
-                    find()
-                  }
-                }}
-              />
-              <Button
-                type="button"
-                variant="outline"
-                className="min-h-11"
-                disabled={!search.trim() || recipients.isFetching}
-                onClick={find}
-              >
-                {t('Find account', 'Cari akun')}
-              </Button>
-            </div>
-          </div>
-          <AccessSelect
-            id="invitation-recipient"
-            label={t('Recipient', 'Penerima')}
-            value={recipientId}
-            choices={(recipients.data ?? [])
-              .filter((r) => r.id !== accountId)
-              .map((r) => ({ id: r.id, label: r.name + ' · ' + r.email }))}
-            onChange={(id) => {
-              setRecipientId(id)
-              setRoleId('')
-              setRoleSearch('')
-            }}
-            disabled={
-              !recipients.isSuccess ||
-              recipients.isFetching ||
-              lookup !== search.trim()
-            }
-          />
-          {recipient && search.trim() === lookup && (
-            <p className="break-all text-xs text-muted-foreground sm:hidden">
-              {recipient.email}
-            </p>
+          {(newAllowed || newRecipient) && (
+            <AccessSelect
+              id="invitation-recipient-kind"
+              label={t('Recipient type', 'Jenis penerima')}
+              value={recipientKind}
+              choices={[
+                {
+                  id: 'registered',
+                  label: t('Registered account', 'Akun terdaftar'),
+                },
+                ...(newAllowed
+                  ? [
+                      {
+                        id: 'new_account',
+                        label: t('New account', 'Akun baru'),
+                      },
+                    ]
+                  : []),
+              ]}
+              onChange={(value) => {
+                if (
+                  value === 'registered' ||
+                  (value === 'new_account' && newAllowed)
+                ) {
+                  resetRecipient()
+                  setRecipientKind(value)
+                }
+              }}
+            />
           )}
-          {recipient && search.trim() === lookup && (
+          {newRecipient ? (
             <>
               <div className="space-y-2">
-                <Label htmlFor="invitation-role-search">
-                  {t('Find eligible role', 'Cari peran yang memenuhi syarat')}
+                <Label htmlFor="invitation-new-email">
+                  {t('Recipient email', 'Email penerima')}
                 </Label>
                 <Input
-                  id="invitation-role-search"
-                  value={roleSearch}
-                  maxLength={100}
+                  id="invitation-new-email"
+                  type="email"
+                  autoComplete="off"
+                  maxLength={254}
                   className="min-h-11"
-                  placeholder={t('Search roles…', 'Cari peran…')}
+                  value={search}
+                  placeholder="name@example.com"
+                  disabled={!newAllowed}
                   onChange={(e) => {
-                    setRoleSearch(e.target.value)
+                    setSearch(e.target.value)
                     setRoleId('')
+                    setRoleSearch('')
+                    setError(null)
                   }}
                 />
               </div>
+              <div className="rounded-lg border bg-muted/25 p-3 text-sm">
+                <p className="font-medium">
+                  {t('New account enrollment', 'Pendaftaran akun baru')}
+                </p>
+                <p className="text-muted-foreground">
+                  {t(
+                    'This action requires a distinct provisioning permission. The recipient must verify this email.',
+                    'Tindakan ini memerlukan izin penyediaan akun tersendiri. Penerima harus memverifikasi email ini.',
+                  )}
+                </p>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="space-y-2">
+                <Label htmlFor="invitation-lookup">
+                  {t('Find registered account', 'Cari akun terdaftar')}
+                </Label>
+                <div className="flex flex-wrap gap-2">
+                  <Input
+                    id="invitation-lookup"
+                    value={search}
+                    maxLength={254}
+                    placeholder={t(
+                      'Exact email address',
+                      'Alamat email yang persis',
+                    )}
+                    className="min-h-11 min-w-0 flex-[1_1_11rem]"
+                    onChange={(e) => {
+                      setSearch(e.target.value)
+                      setRecipientId('')
+                      setRoleId('')
+                      setRoleSearch('')
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        find()
+                      }
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-11"
+                    disabled={!search.trim() || recipients.isFetching}
+                    onClick={find}
+                  >
+                    {t('Find account', 'Cari akun')}
+                  </Button>
+                </div>
+              </div>
               <AccessSelect
-                id="invitation-role"
-                label={t('Offered role', 'Peran yang ditawarkan')}
-                value={roleId}
-                choices={(roles.data ?? []).map((r) => ({
-                  id: r.id,
-                  label: r.name,
-                }))}
-                onChange={setRoleId}
+                id="invitation-recipient"
+                label={t('Recipient', 'Penerima')}
+                value={recipientId}
+                choices={(recipients.data ?? [])
+                  .filter((r) => r.id !== accountId)
+                  .map((r) => ({ id: r.id, label: r.name + ' · ' + r.email }))}
+                onChange={(id) => {
+                  setRecipientId(id)
+                  setRoleId('')
+                  setRoleSearch('')
+                }}
                 disabled={
-                  !roles.isSuccess ||
-                  roles.isFetching ||
-                  roleSearch !== debouncedRole
+                  !recipients.isSuccess ||
+                  recipients.isFetching ||
+                  lookup !== search.trim()
                 }
               />
+              {recipient && search.trim() === lookup && (
+                <p className="break-all text-xs text-muted-foreground sm:hidden">
+                  {recipient.email}
+                </p>
+              )}
             </>
           )}
+          {recipient &&
+            (newRecipient
+              ? newAllowed && effectiveEmail === exactEmail
+              : search.trim() === lookup) && (
+              <>
+                <div className="space-y-2">
+                  <Label htmlFor="invitation-role-search">
+                    {t('Find eligible role', 'Cari peran yang memenuhi syarat')}
+                  </Label>
+                  <Input
+                    id="invitation-role-search"
+                    value={roleSearch}
+                    maxLength={100}
+                    className="min-h-11"
+                    placeholder={t('Search roles…', 'Cari peran…')}
+                    onChange={(e) => {
+                      setRoleSearch(e.target.value)
+                      setRoleId('')
+                    }}
+                  />
+                </div>
+                <AccessSelect
+                  id="invitation-role"
+                  label={t('Offered role', 'Peran yang ditawarkan')}
+                  value={roleId}
+                  choices={(roles.data ?? []).map((r) => ({
+                    id: r.id,
+                    label: r.name,
+                  }))}
+                  onChange={setRoleId}
+                  disabled={
+                    !roles.isSuccess ||
+                    roles.isFetching ||
+                    roleSearch !== debouncedRole
+                  }
+                />
+              </>
+            )}
           <AccessSelect
             id="invitation-method"
             label={t('Delivery method', 'Metode pengiriman')}
@@ -593,7 +752,9 @@ export function InvitationChangeFlow({
         summary={
           <div className="space-y-2 break-words">
             <ScopeSummary teamId={teamId} teamName={teamName} />
-            <p className="font-medium">{invitation.recipient_name}</p>
+            <p className="font-medium">
+              {invitation.recipient_name ?? t('New account', 'Akun baru')}
+            </p>
             <p className="break-all text-muted-foreground">
               {invitation.recipient_email}
             </p>
@@ -646,7 +807,9 @@ export function InvitationChangeFlow({
     >
       <ScopeSummary teamId={teamId} teamName={teamName} />
       <div className="rounded-lg border bg-muted/25 p-3 text-sm space-y-1">
-        <p className="break-words font-medium">{invitation.recipient_name}</p>
+        <p className="break-words font-medium">
+          {invitation.recipient_name ?? t('New account', 'Akun baru')}
+        </p>
         <p className="break-all text-muted-foreground">
           {invitation.recipient_email}
         </p>

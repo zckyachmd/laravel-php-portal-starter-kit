@@ -1,3 +1,11 @@
+import {
+  Archive,
+  ArchiveRestore,
+  Copy,
+  Eye,
+  Pencil,
+  UsersRound,
+} from 'lucide-react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -442,30 +450,36 @@ function RolesWorkspace({
   const actions: DataRowAction<AppRole>[] = [
     {
       label: t('View details', 'Lihat detail'),
+      icon: Eye,
       onSelect: (r) => void select(r, 'view'),
     },
     {
       label: t('View assignments', 'Lihat penetapan'),
+      icon: UsersRound,
       available: () => canAssignments,
       onSelect: openAssignments,
     },
     {
       label: t('Edit role', 'Edit peran'),
+      icon: Pencil,
       available: (r) => mayChange(r) && !r.archived,
       onSelect: (r) => void select(r, 'edit'),
     },
     {
       label: t('Duplicate role', 'Duplikat peran'),
+      icon: Copy,
       available: (r) => mayChange(r) && !r.archived,
       onSelect: (r) => void select(r, 'duplicate'),
     },
     {
       label: t('Restore role', 'Pulihkan peran'),
+      icon: ArchiveRestore,
       available: (r) => mayChange(r) && r.archived,
       onSelect: (r) => void select(r, 'restore'),
     },
     {
       label: t('Archive role', 'Arsipkan peran'),
+      icon: Archive,
       destructive: true,
       available: (r) => mayChange(r) && !r.archived,
       onSelect: (r) => void select(r, 'archive'),

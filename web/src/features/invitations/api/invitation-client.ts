@@ -110,3 +110,18 @@ export async function decideInvitation(
   )
   assertPortalPrefix(response)
 }
+
+export async function registerInvited(input: {
+  name: string
+  email: string
+  password: string
+  password_confirmation: string
+}) {
+  const response = await sessionMutation(
+    '/api/v1/invitations/register',
+    'POST',
+    input,
+    [201],
+  )
+  assertPortalPrefix(response)
+}

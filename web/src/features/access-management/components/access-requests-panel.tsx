@@ -1,3 +1,4 @@
+import { ClipboardCheck, Eye } from 'lucide-react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -103,10 +104,12 @@ export function AccessRequestsPanel({
   const actions: DataRowAction<AccessRequest>[] = [
     {
       label: t('View request', 'Lihat permintaan'),
+      icon: Eye,
       onSelect: (request) => setAction({ kind: 'view', request }),
     },
     {
       label: t('Review request', 'Tinjau permintaan'),
+      icon: ClipboardCheck,
       available: (r) =>
         fresh && r.state === 'pending' && r.user_id !== accountId,
       onSelect: (request) => setAction({ kind: 'review', request }),

@@ -23,7 +23,6 @@ import {
   resendVerification,
 } from '../api/auth-client'
 import { useAuthOptions, useSessionRefresh } from '../api/use-auth-session'
-import { registrationAvailability } from '../api/registration-availability'
 import { useApplicationDescriptor } from '@/features/settings/api/application-settings-client'
 import { useSessionIdentity } from '../components/auth-session-context'
 import { PasskeyErrorNotice, PasskeyVisual } from '../components/passkey-action'
@@ -73,12 +72,11 @@ export function LoginPage() {
     options.data?.passkeys_enabled === true &&
     passkeySupported &&
     !(passkey.error instanceof PasskeyUnavailable)
-  const registerPolicy = registrationAvailability(options)
   const recoveryPolicy = recoveryAvailability(options, 'request')
-  const showRegistration =
-    registerPolicy === 'open' ||
-    (registerPolicy === 'pending' &&
-      options.data?.registration_enabled === true)
+  const inviteOpen = !options.isError && invitationAvailable(options.data)
+  const publicRegistration =
+    !options.isError && options.data?.registration_enabled === true
+  const showOnboarding = publicRegistration || inviteOpen
   const showPendingRecovery =
     recoveryPolicy === 'pending' &&
     options.data?.reset_email_enabled === true &&
@@ -229,71 +227,53 @@ export function LoginPage() {
           </WorkingButton>
         </div>
       )}
-      {!options.isError &&
-        invitationAvailable(options.data) &&
-        (invitationContinuation === 'continue' ? (
-          <div className="space-y-2 border-t pt-3 text-sm">
-            <p className="text-muted-foreground">
-              {t(
-                'Sign in to review your invitation.',
-                'Masuk untuk meninjau undangan Anda.',
-              )}
-            </p>
-            <WorkingButton
-              variant="outline"
-              className="min-h-11 w-full"
-              busy={cancelInvite.busy}
-              disabled={action.busy || passkey.busy}
-              onClick={() =>
-                void cancelInvite.run(async () => {
-                  await clearInvitation()
-                  await navigate({
-                    to: '/login',
-                    search: { invitation: undefined },
-                    replace: true,
-                  })
+      {invitationContinuation === 'continue' && inviteOpen ? (
+        <div className="space-y-2 border-t pt-3 text-sm">
+          <p className="text-muted-foreground">
+            {t(
+              'Sign in to review your invitation.',
+              'Masuk untuk meninjau undangan Anda.',
+            )}
+          </p>
+          <WorkingButton
+            variant="outline"
+            className="min-h-11 w-full"
+            busy={cancelInvite.busy}
+            disabled={action.busy || passkey.busy}
+            onClick={() =>
+              void cancelInvite.run(async () => {
+                await clearInvitation()
+                await navigate({
+                  to: '/login',
+                  search: { invitation: undefined },
+                  replace: true,
                 })
-              }
-            >
-              {t('Cancel invitation', 'Batalkan undangan')}
-            </WorkingButton>
-            <AuthOperationFeedback
-              error={cancelInvite.error}
-              operationId="auth.invitation.cancel"
-            />
-          </div>
-        ) : (
+              })
+            }
+          >
+            {t('Cancel invitation', 'Batalkan undangan')}
+          </WorkingButton>
+          <AuthOperationFeedback
+            error={cancelInvite.error}
+            operationId="auth.invitation.cancel"
+          />
+        </div>
+      ) : (
+        showOnboarding && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm text-muted-foreground">
-            <span>{t('Received an invitation?', 'Menerima undangan?')}</span>
+            <span>{t('New here?', 'Baru di sini?')}</span>
             <Button
               variant="ghost"
               size="sm"
               asChild
               className="min-h-11 min-w-0 px-2 text-foreground"
             >
-              <Link to="/invitation">
-                {t('Enter invitation code', 'Masukkan kode undangan')}
+              <Link to={publicRegistration ? '/register' : '/invitation'}>
+                {t('Get started', 'Mulai')}
               </Link>
             </Button>
           </div>
-        ))}
-      {showRegistration && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm text-muted-foreground">
-          <span>{t('Need an account?', 'Belum punya akun?')}</span>
-          <Button
-            variant="ghost"
-            size="sm"
-            asChild={registerPolicy === 'open'}
-            disabled={registerPolicy !== 'open'}
-            className="min-h-11 min-w-0 px-2 text-foreground"
-          >
-            {registerPolicy === 'open' ? (
-              <Link to="/register">{t('Register', 'Daftar')}</Link>
-            ) : (
-              t('Register', 'Daftar')
-            )}
-          </Button>
-        </div>
+        )
       )}
     </AuthLayout>
   )

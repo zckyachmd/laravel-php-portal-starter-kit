@@ -35,8 +35,9 @@ export type InvitationRecord = {
   scope: 'app' | 'team'
   team_id: string | null
   team_name: string | null
-  recipient_id: string
-  recipient_name: string
+  recipient_kind: 'registered' | 'new_account'
+  recipient_id: string | null
+  recipient_name: string | null
   recipient_email: string
   role_id: string
   role_name: string
@@ -63,8 +64,10 @@ export type InvitationQuery = {
   direction?: 'asc' | 'desc'
   page?: number
 }
-export type IssueInvitation = {
-  recipient_id: string
+export type IssueInvitation = (
+  | { recipient_id: string; recipient_kind?: 'registered' }
+  | { recipient_kind: 'new_account'; recipient_email: string }
+) & {
   role_id: string
   role_definition_version: number
   delivery_method: InvitationMethod
@@ -104,6 +107,9 @@ export function decodeInvitation(
   const delivery = string(item.delivery_state)
   const scope = teamId === null ? 'app' : 'team'
   const version = int(item.version)
+  const recipientKind = string(item.recipient_kind)
+  const recipientId = nullableString(item.recipient_id)
+  const recipientName = nullableString(item.recipient_name)
   if (
     [
       'manual_code',
@@ -113,6 +119,9 @@ export function decodeInvitation(
       'invitation_url',
       'link',
     ].some((key) => Object.hasOwn(item, key)) ||
+    (recipientKind !== 'registered' && recipientKind !== 'new_account') ||
+    (recipientKind === 'registered' && (!recipientId || !recipientName)) ||
+    (recipientId === null) !== (recipientName === null) ||
     item.scope !== scope ||
     item.team_id !== teamId ||
     !invitationStates.some((candidate) => candidate === state) ||
@@ -128,8 +137,9 @@ export function decodeInvitation(
     scope,
     team_id: teamId,
     team_name: nullableString(item.team_name),
-    recipient_id: string(item.recipient_id),
-    recipient_name: string(item.recipient_name),
+    recipient_kind: recipientKind,
+    recipient_id: recipientId,
+    recipient_name: recipientName,
     recipient_email: string(item.recipient_email),
     role_id: string(item.role_id),
     role_name: string(item.role_name),
@@ -193,6 +203,8 @@ export function getInvitations(
         per_page: perPage,
         total,
         can_issue: bool(response.can_issue),
+        can_issue_new_account:
+          bool(response.can_issue_new_account) && transport === 'console',
         email_available: bool(response.email_available),
       }
     },
@@ -235,6 +247,24 @@ export function getInvitationRoles(
   return accessGet(
     accessPath(`${invitationBase(teamId, transport)}/roles`, {
       recipient_id: recipientId,
+      search,
+    }),
+    (value) => list(record(value).items, decodeInvitationRole),
+    signal,
+  )
+}
+export function getNewAccountInvitationRoles(
+  teamId: string | null,
+  email: string,
+  search: string,
+  signal?: AbortSignal,
+  transport: InvitationTransport = 'console',
+) {
+  if (transport !== 'console') return fail()
+  return accessGet(
+    accessPath(`${invitationBase(teamId, transport)}/roles`, {
+      recipient_kind: 'new_account',
+      recipient_email: email,
       search,
     }),
     (value) => list(record(value).items, decodeInvitationRole),

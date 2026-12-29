@@ -82,6 +82,7 @@ const invitationRoute = createRoute({
 const registerRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/register',
+  validateSearch: validateInvitationContinuation,
   component: lazyRouteComponent(
     () => import('@/features/auth/pages/recovery-pages'),
     'RegisterPage',

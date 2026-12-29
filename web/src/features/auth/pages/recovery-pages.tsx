@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { ArrowLeft, Mail } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Mail } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -12,12 +12,17 @@ import { useAuthAction } from '../components/auth-action-state'
 import { useRejectedFormFocus } from '../components/use-rejected-form-focus'
 import { PasswordField } from '../components/password-field'
 import { forgotPassword, register, resetPassword } from '../api/auth-client'
-import { validNewPassword } from '../api/session-state'
+import { sessionRoutes, validNewPassword } from '../api/session-state'
 import { useAuthOptions, useSessionRefresh } from '../api/use-auth-session'
 import { ApiHttpError } from '@/services/api/client'
 import { notifyPortal } from '@/components/shared/notify-portal'
 import { registrationAvailability } from '../api/registration-availability'
 import { recoveryAvailability } from '../api/recovery-availability'
+import {
+  clearInvitation,
+  invitationAvailable,
+  registerInvited,
+} from '@/features/invitations/api/invitation-client'
 
 function BackToLogin() {
   const { t } = useAuthLanguage()
@@ -151,7 +156,18 @@ export function RegisterPage() {
   const { t } = useAuthLanguage()
   const options = useAuthOptions()
   const navigate = useNavigate()
-  const availability = registrationAvailability(options)
+  const { invitation } = useSearch({ strict: false })
+  const invited = invitation === 'continue'
+  const inviteOpen = !options.isError && invitationAvailable(options.data)
+  const availability: Availability = invited
+    ? options.isError
+      ? 'error'
+      : options.isFetching || options.isPending
+        ? 'pending'
+        : inviteOpen
+          ? 'open'
+          : 'closed'
+    : registrationAvailability(options)
   const returningToLogin = useRef(false)
   useEffect(() => {
     if (availability !== 'closed' || returningToLogin.current) return
@@ -166,9 +182,13 @@ export function RegisterPage() {
       variant: 'info',
       dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
     })
-    void navigate({ to: '/login', replace: true })
-  }, [availability, navigate, t])
+    void navigate({
+      to: inviteOpen && !invited ? '/invitation' : '/login',
+      replace: true,
+    })
+  }, [availability, navigate, t, inviteOpen, invited])
   const action = useAuthAction()
+  const cancelInvite = useAuthAction()
   const formRef = useRejectedFormFocus(action.error)
   const refresh = useSessionRefresh()
   const [name, setName] = useState('')
@@ -181,8 +201,10 @@ export function RegisterPage() {
     : undefined
   const emailError = fields.includes('email')
     ? t(
-        'Enter a valid, available email.',
-        'Masukkan email valid yang tersedia.',
+        invited ? 'Enter a valid email.' : 'Enter a valid, available email.',
+        invited
+          ? 'Masukkan email yang valid.'
+          : 'Masukkan email valid yang tersedia.',
       )
     : undefined
   const passwordError =
@@ -204,7 +226,7 @@ export function RegisterPage() {
       return
     void action.run(async () => {
       try {
-        await register({
+        await (invited ? registerInvited : register)({
           name: name.trim(),
           email: email.trim(),
           password,
@@ -214,7 +236,11 @@ export function RegisterPage() {
         // A policy change after the form was opened is confirmed by the same options endpoint.
         if (error instanceof ApiHttpError && error.status === 403) {
           const latest = await options.refetch()
-          if (registrationAvailability(latest) === 'closed') {
+          if (
+            invited
+              ? !invitationAvailable(latest.data)
+              : registrationAvailability(latest) === 'closed'
+          ) {
             setPassword('')
             setConfirmation('')
             return
@@ -224,12 +250,36 @@ export function RegisterPage() {
       }
       setPassword('')
       setConfirmation('')
-      await refresh()
+      const next = await refresh()
+      if (invited)
+        await navigate({
+          to: sessionRoutes[next.state],
+          search: { invitation: 'continue' },
+          replace: true,
+        })
     })
   }
+  const unavailable =
+    invited &&
+    action.error instanceof ApiHttpError &&
+    action.error.status === 404
   return (
     <AuthLayout split intent="register">
-      <BackToLogin />
+      {invited ? (
+        <Button
+          asChild
+          variant="ghost"
+          size="sm"
+          className="-ml-2 min-h-11 w-fit px-2"
+        >
+          <Link to="/login" search={{ invitation: 'continue' }}>
+            <ArrowLeft aria-hidden="true" />
+            {t('Back', 'Kembali')}
+          </Link>
+        </Button>
+      ) : (
+        <BackToLogin />
+      )}
       <AuthHeading
         title={
           availability === 'error'
@@ -242,12 +292,40 @@ export function RegisterPage() {
                 'We could not check whether registration is available. Try again.',
                 'Kami tidak dapat memeriksa ketersediaan pendaftaran. Coba lagi.',
               )
-            : t(
-                'Register with your email to verify your identity and request workspace access.',
-                'Daftar dengan email Anda untuk verifikasi identitas dan meminta akses ruang kerja.',
-              )
+            : invited
+              ? t(
+                  'Use the email intended for this invitation. You will verify it before reviewing access.',
+                  'Gunakan email yang dituju oleh undangan. Verifikasi dulu sebelum meninjau akses.',
+                )
+              : t(
+                  'Register with your email to verify your identity and request workspace access.',
+                  'Daftar dengan email Anda untuk verifikasi identitas dan meminta akses ruang kerja.',
+                )
         }
       />
+      {invited && (
+        <Alert>
+          <AlertTitle>
+            {t('Invitation in progress', 'Undangan sedang diproses')}
+          </AlertTitle>
+          <AlertDescription>
+            {t(
+              'Account creation does not activate the offered access.',
+              'Pembuatan akun tidak mengaktifkan akses yang ditawarkan.',
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
+      {unavailable && (
+        <Alert variant="destructive">
+          <AlertDescription>
+            {t(
+              'This invitation cannot be used to create an account. Sign in to the intended account or ask your organization for a new invitation.',
+              'Undangan ini tidak dapat digunakan untuk membuat akun. Masuk ke akun yang dituju atau minta undangan baru kepada organisasi.',
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
       <form
         ref={formRef}
         onSubmit={submit}
@@ -255,7 +333,7 @@ export function RegisterPage() {
         aria-busy={availability === 'pending'}
       >
         <AuthOperationFeedback
-          error={action.error}
+          error={unavailable ? null : action.error}
           operationId="auth.register"
           fieldHandled={!!(nameError || emailError || passwordError)}
         />
@@ -343,6 +421,44 @@ export function RegisterPage() {
           onRetry={() => void options.refetch()}
         />
       </form>
+      {inviteOpen && !invited && (
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm text-muted-foreground">
+          <span>{t('Have an invitation?', 'Punya undangan?')}</span>
+          <Button
+            variant="ghost"
+            size="sm"
+            asChild
+            className="min-h-11 shrink-0 px-2 text-foreground"
+          >
+            <Link to="/invitation">
+              {t('Use invitation', 'Gunakan undangan')}{' '}
+              <ArrowRight aria-hidden="true" />
+            </Link>
+          </Button>
+        </div>
+      )}
+      {invited && (
+        <div className="space-y-2 border-t pt-3">
+          <WorkingButton
+            variant="ghost"
+            busy={cancelInvite.busy}
+            disabled={action.busy}
+            className="w-full min-h-11"
+            onClick={() =>
+              void cancelInvite.run(async () => {
+                await clearInvitation()
+                await navigate({ to: '/login', replace: true })
+              })
+            }
+          >
+            {t('Cancel invitation', 'Batalkan undangan')}
+          </WorkingButton>
+          <AuthOperationFeedback
+            error={cancelInvite.error}
+            operationId="auth.invitation.cancel"
+          />
+        </div>
+      )}
     </AuthLayout>
   )
 }

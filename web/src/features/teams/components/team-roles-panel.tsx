@@ -1,3 +1,4 @@
+import { Archive, ArchiveRestore, Eye, Pencil } from 'lucide-react'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
@@ -116,20 +117,24 @@ export function TeamRolesPanel({
   const actions: DataRowAction<TeamRole>[] = [
     {
       label: t('View role', 'Lihat peran'),
+      icon: Eye,
       onSelect: (role) => setAction({ kind: 'view', role }),
     },
     {
       label: t('Edit role', 'Edit peran'),
+      icon: Pencil,
       available: (role) => canChange(role) && role.active,
       onSelect: (role) => setAction({ kind: 'edit', role }),
     },
     {
       label: t('Restore role', 'Pulihkan peran'),
+      icon: ArchiveRestore,
       available: (role) => canChange(role) && !role.active,
       onSelect: (role) => setAction({ kind: 'restore', role }),
     },
     {
       label: t('Archive role', 'Arsipkan peran'),
+      icon: Archive,
       destructive: true,
       available: (role) => canChange(role) && role.active,
       onSelect: (role) => setAction({ kind: 'archive', role }),

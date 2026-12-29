@@ -10,6 +10,7 @@ import {
   Ellipsis,
   Search,
   X,
+  type LucideIcon,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -69,6 +70,7 @@ export interface DataColumn<T> {
 }
 export interface DataRowAction<T> {
   label: string
+  icon?: LucideIcon
   destructive?: boolean
   available?: (row: T) => boolean
   onSelect: (row: T) => void
@@ -186,6 +188,9 @@ function RowActions<T>({
                 if (!disabled) action.onSelect(row)
               }}
             >
+              {action.icon && (
+                <action.icon aria-hidden="true" className="size-4" />
+              )}
               {action.label}
             </DropdownMenuItem>
           </Fragment>

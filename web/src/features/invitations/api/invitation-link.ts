@@ -70,6 +70,7 @@ export function validateInvitationContinuation(
 
 const invitationGatePaths = new Set([
   '/login',
+  '/register',
   '/two-factor-challenge',
   '/verify-email',
   '/required-password',

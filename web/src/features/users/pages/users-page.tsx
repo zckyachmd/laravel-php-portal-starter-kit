@@ -1,3 +1,4 @@
+import { Eye } from 'lucide-react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { MailPlus } from 'lucide-react'
@@ -177,7 +178,11 @@ export function UsersPage({
     },
   ]
   const actions: DataRowAction<UserSummary>[] = [
-    { label: t('View account', 'Lihat akun'), onSelect: (row) => pick(row.id) },
+    {
+      label: t('View account', 'Lihat akun'),
+      icon: Eye,
+      onSelect: (row) => pick(row.id),
+    },
   ]
   function sortBy(id: string, next: 'asc' | 'desc') {
     if (id !== 'name' && id !== 'last_sign_in') return
