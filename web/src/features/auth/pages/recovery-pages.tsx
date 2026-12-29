@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { AuthLayout, AuthHeading } from '../components/auth-layout'
+import { AuthContent, AuthHeading } from '../components/auth-layout'
 import { useAuthLanguage } from '../components/auth-language-context'
 import { AuthOperationFeedback, WorkingButton } from '../components/auth-action'
 import { useAuthAction } from '../components/auth-action-state'
@@ -264,7 +264,7 @@ export function RegisterPage() {
     action.error instanceof ApiHttpError &&
     action.error.status === 404
   return (
-    <AuthLayout split intent="register">
+    <AuthContent split>
       {invited ? (
         <Button
           asChild
@@ -459,7 +459,7 @@ export function RegisterPage() {
           />
         </div>
       )}
-    </AuthLayout>
+    </AuthContent>
   )
 }
 
@@ -516,7 +516,7 @@ export function ForgotPasswordPage() {
     })
   }
   return (
-    <AuthLayout>
+    <AuthContent>
       <BackToLogin />
       <AuthHeading
         title={
@@ -599,7 +599,7 @@ export function ForgotPasswordPage() {
           onRetry={() => void options.refetch()}
         />
       </form>
-    </AuthLayout>
+    </AuthContent>
   )
 }
 
@@ -676,7 +676,7 @@ export function ResetPasswordPage() {
   }
   if (done)
     return (
-      <AuthLayout>
+      <AuthContent>
         <AuthHeading
           title={t('Password updated', 'Kata sandi diperbarui')}
           description={t(
@@ -693,11 +693,11 @@ export function ResetPasswordPage() {
             {t('Back to sign in', 'Kembali masuk')}
           </Link>
         </div>
-      </AuthLayout>
+      </AuthContent>
     )
   if (!grant.email || !grant.token)
     return (
-      <AuthLayout>
+      <AuthContent>
         <BackToLogin />
         <AuthHeading
           title={
@@ -752,10 +752,10 @@ export function ResetPasswordPage() {
             </Link>
           </Button>
         )}
-      </AuthLayout>
+      </AuthContent>
     )
   return (
-    <AuthLayout>
+    <AuthContent>
       <BackToLogin />
       <AuthHeading
         title={
@@ -847,6 +847,6 @@ export function ResetPasswordPage() {
           </Link>
         </Button>
       )}
-    </AuthLayout>
+    </AuthContent>
   )
 }

@@ -17,7 +17,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card } from '@/components/ui/card'
-import { AuthHeader, AuthFooter } from '../components/auth-layout'
+import { AuthLayout } from '../components/auth-layout'
 import { useAuthLanguage } from '../components/auth-language-context'
 import { useSessionIdentity } from '../components/auth-session-context'
 import { sessionRoutes, type HelpTopic } from '../api/session-state'
@@ -589,19 +589,18 @@ export function HelpPage() {
         ? t('Back to sign in', 'Kembali masuk')
         : t('Return to current step', 'Kembali ke langkah saat ini')
   return (
-    <div className="min-h-dvh flex flex-col bg-background">
-      <AuthHeader />
+    <AuthLayout
+      full
+      footerEnd={
+        <Button variant="ghost" asChild size="sm" className="min-h-11">
+          <Link to={returnPath}>{content}</Link>
+        </Button>
+      }
+    >
       <main className="flex-1">
         <HelpContent guide={false} />
       </main>
-      <AuthFooter
-        end={
-          <Button variant="ghost" asChild size="sm" className="min-h-11">
-            <Link to={returnPath}>{content}</Link>
-          </Button>
-        }
-      />
-    </div>
+    </AuthLayout>
   )
 }
 

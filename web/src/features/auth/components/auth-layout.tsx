@@ -1,12 +1,6 @@
 import type { Language } from './auth-language-context'
 import type { ThemeMode } from '@/lib/theme-context'
-import {
-  createContext,
-  useContext,
-  useState,
-  useRef,
-  type ReactNode,
-} from 'react'
+import { useState, useRef, type ReactNode } from 'react'
 import './auth-layout.css'
 import { Link } from '@tanstack/react-router'
 import { ArrowLeft, ChevronDown, Monitor, Moon, Sun } from 'lucide-react'
@@ -161,7 +155,6 @@ export function AuthFooter({ end }: { end?: ReactNode }) {
   )
 }
 
-const guestChromeContext = createContext(false)
 function authFrameClass(
   split: boolean,
   intent?: 'login' | 'register',
@@ -175,7 +168,45 @@ function authFrameClass(
       : 'auth-review-single ' + (gate ? 'auth-review-gate' : ''))
   )
 }
-/** Only normal guest routes share this persistent chrome; restricted and admitted identities do not. */
+type AuthLayoutProps = {
+  children: ReactNode
+  split?: boolean
+  wide?: boolean | 'recovery' | 'compact'
+  intent?: 'login' | 'register'
+  exit?: ReactNode
+  hideHelp?: boolean
+  gate?: boolean
+  hidePreferences?: boolean
+  footerEnd?: ReactNode
+  full?: boolean
+  guestFrame?: boolean
+}
+
+function AuthFrame({
+  children,
+  split = false,
+  intent,
+  gate = false,
+  exit,
+  hidePreferences = false,
+  hideHelp = false,
+  footerEnd,
+  guestFrame = false,
+}: AuthLayoutProps) {
+  return (
+    <div
+      className={authFrameClass(split, intent, gate)}
+      data-auth-layout
+      data-portal-guest-frame={guestFrame ? '' : undefined}
+    >
+      <AuthHeader exit={exit} hidePreferences={hidePreferences} />
+      {children}
+      <AuthFooter end={footerEnd ?? (hideHelp ? <span /> : undefined)} />
+    </div>
+  )
+}
+
+/** Guest routes own only content. This stable boundary owns the chrome. */
 export function GuestAuthFrame({
   path,
   children,
@@ -185,47 +216,35 @@ export function GuestAuthFrame({
 }) {
   const split = path === '/login' || path === '/register'
   return (
-    <div
-      className={authFrameClass(
-        split,
-        path === '/register' ? 'register' : undefined,
-      )}
-      data-portal-guest-frame
+    <AuthFrame
+      guestFrame
+      split={split}
+      intent={path === '/register' ? 'register' : undefined}
     >
-      <AuthHeader />
-      <guestChromeContext.Provider value>
-        {children}
-      </guestChromeContext.Provider>
-      <AuthFooter />
-    </div>
+      {children}
+    </AuthFrame>
   )
 }
 
-export function AuthLayout({
+export function AuthLayout(props: AuthLayoutProps) {
+  return (
+    <AuthFrame {...props}>
+      {props.full ? props.children : <AuthContent {...props} />}
+    </AuthFrame>
+  )
+}
+
+export function AuthContent({
   children,
   split = false,
   wide = false,
-  intent,
-  exit,
   hideHelp = false,
-  gate = false,
-  hidePreferences = false,
-}: {
-  children: ReactNode
-  split?: boolean
-  wide?: boolean | 'recovery' | 'compact'
-  exit?: ReactNode
-  intent?: 'login' | 'register'
-  hideHelp?: boolean
-  gate?: boolean
-  hidePreferences?: boolean
-}) {
+}: AuthLayoutProps) {
   const descriptor = useApplicationDescriptor()
   const { t } = useAuthLanguage()
   const [year] = useState(() => new Date().getFullYear())
   const appName = descriptor.data?.name ?? 'Portal'
-  const sharedGuest = useContext(guestChromeContext)
-  const main = split ? (
+  return split ? (
     <main className="auth-review-main min-w-0 flex-1">
       <div className="auth-review-split-card">
         <section className="auth-review-form min-w-0 flex flex-col justify-center gap-5">
@@ -363,14 +382,6 @@ export function AuthLayout({
         </section>
       </Card>
     </main>
-  )
-  if (sharedGuest) return main
-  return (
-    <div className={authFrameClass(split, intent, gate)}>
-      <AuthHeader exit={exit} hidePreferences={hidePreferences} />
-      {main}
-      <AuthFooter end={hideHelp ? <span /> : undefined} />
-    </div>
   )
 }
 

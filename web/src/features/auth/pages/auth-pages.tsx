@@ -7,7 +7,12 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { ChallengeInput } from '@/components/shared/challenge-input'
-import { AuthHeading, AuthLayout, BackAction } from '../components/auth-layout'
+import {
+  AuthHeading,
+  AuthLayout,
+  AuthContent,
+  BackAction,
+} from '../components/auth-layout'
 import { useAuthLanguage } from '../components/auth-language-context'
 import { AuthOperationFeedback, WorkingButton } from '../components/auth-action'
 import { ApiHttpError } from '@/services/api/client'
@@ -100,7 +105,7 @@ export function LoginPage() {
     })
   }
   return (
-    <AuthLayout split>
+    <AuthContent split>
       <AuthHeading
         title={
           t('Sign in to ', 'Masuk ke ') + (descriptor.data?.name ?? 'Portal')
@@ -275,7 +280,7 @@ export function LoginPage() {
           </div>
         )
       )}
-    </AuthLayout>
+    </AuthContent>
   )
 }
 
