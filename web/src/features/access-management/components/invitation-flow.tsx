@@ -30,6 +30,7 @@ import {
 import { AccessSelect } from './access-presentation'
 import { AccessActionDialog } from './access-action-dialog'
 import { AccessProofDialog } from './access-proof-dialog'
+import { InvitationTarget } from './offer-summary'
 
 export type InvitationScope = {
   teamId: string | null
@@ -762,7 +763,6 @@ export function InvitationChangeFlow({
   accountId,
   authorityReady = true,
   teamId,
-  teamName,
   transport = 'console',
   invitation,
   kind,
@@ -805,14 +805,7 @@ export function InvitationChangeFlow({
         description={description}
         summary={
           <div className="space-y-2 break-words">
-            <ScopeSummary teamId={teamId} teamName={teamName} />
-            <p className="font-medium">
-              {invitation.recipient_name ?? t('New account', 'Akun baru')}
-            </p>
-            <p className="break-all text-muted-foreground">
-              {invitation.recipient_email}
-            </p>
-            <p>{invitation.role_name}</p>
+            <InvitationTarget invitation={invitation} />
             {revoke && <p className="whitespace-pre-wrap">{reason.trim()}</p>}
           </div>
         }
@@ -859,16 +852,7 @@ export function InvitationChangeFlow({
         setProof(true)
       }}
     >
-      <ScopeSummary teamId={teamId} teamName={teamName} />
-      <div className="rounded-lg border bg-muted/25 p-3 text-sm space-y-1">
-        <p className="break-words font-medium">
-          {invitation.recipient_name ?? t('New account', 'Akun baru')}
-        </p>
-        <p className="break-all text-muted-foreground">
-          {invitation.recipient_email}
-        </p>
-        <p>{invitation.role_name}</p>
-      </div>
+      <InvitationTarget invitation={invitation} />
       {revoke ? (
         <div className="space-y-2">
           <Label htmlFor="invitation-reason">

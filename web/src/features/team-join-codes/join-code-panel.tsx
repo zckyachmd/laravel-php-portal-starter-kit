@@ -28,12 +28,17 @@ import {
 } from '../access-management/components/access-presentation'
 import { AccessProofDialog } from '../access-management/components/access-proof-dialog'
 import { useAccessDate } from '../access-management/components/access-date'
+import { OfferSummary } from '../access-management/components/offer-summary'
 import {
   useDebouncedSearch,
   accessDenied,
 } from '../access-management/api/use-access-list'
 import type { InvitationTransport } from '../access-management/api/invitations-client'
-import { joinEligibilitySummary } from './eligibility'
+import {
+  joinEligibilitySummary,
+  type JoinCondition,
+  type JoinRuleGroup,
+} from './eligibility'
 import { JoinCodeForm } from './join-code-form'
 import {
   createJoinCode,
@@ -89,31 +94,97 @@ function CodeStatus({ state }: { state: JoinCodeState }) {
   )
 }
 function CodeFacts({ code }: { code: JoinCodeRecord }) {
-  const { t } = useAuthLanguage(),
-    format = useAccessDate(),
-    summary = useEligibilityLabel()
-  const facts = [
-    [t('Role', 'Peran'), code.role_name],
-    [t('Expires', 'Kedaluwarsa'), format(code.expires_at)],
-    [t('Join limit', 'Batas bergabung'), String(code.join_limit)],
-    [
-      t('Remaining joins', 'Sisa bergabung'),
-      String(code.remaining) + ' / ' + code.join_limit,
-    ],
-    [t('Eligibility', 'Kelayakan'), summary(code)],
-  ]
+  const { t } = useAuthLanguage()
+  const format = useAccessDate()
+  const labels: Record<JoinCondition['type'], string> = {
+    exact_email: t('Exact email', 'Email persis'),
+    domain: t('Domain', 'Domain'),
+    local_prefix: t('Email prefix', 'Awalan email'),
+    local_suffix: t('Email suffix', 'Akhiran email'),
+    local_contains: t('Email contains', 'Email memuat'),
+    email_pattern: t('Email pattern', 'Pola email'),
+  }
+  const matchLabel = (match: JoinRuleGroup['match']) =>
+    match === 'all'
+      ? t('Match all (AND)', 'Cocokkan semua (AND)')
+      : t('Match any (OR)', 'Cocokkan salah satu (OR)')
+  function conditions(group: JoinRuleGroup) {
+    return (
+      <ul className="space-y-2">
+        {group.conditions.map((condition, i) => (
+          <li key={i} className="min-w-0 text-sm">
+            <span className="block text-xs text-muted-foreground">
+              {labels[condition.type]}
+            </span>
+            <span className="block font-medium [overflow-wrap:anywhere]">
+              {condition.value}
+            </span>
+            {condition.type === 'domain' && condition.include_subdomains && (
+              <span className="text-xs text-muted-foreground">
+                {t('Includes subdomains', 'Termasuk subdomain')}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    )
+  }
+  const eligibility = code.eligibility
+  const hasRules =
+    eligibility.conditions.length > 0 || eligibility.groups.length > 0
   return (
-    <dl className="divide-y rounded-lg border text-sm">
-      {facts.map(([label, value]) => (
-        <div
-          key={label}
-          className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-3 p-3"
-        >
-          <dt className="text-muted-foreground">{label}</dt>
-          <dd className="break-words text-right font-medium">{value}</dd>
+    <OfferSummary
+      identity={
+        <p className="font-semibold [overflow-wrap:anywhere]">{code.name}</p>
+      }
+      facts={[
+        {
+          label: t('Status', 'Status'),
+          value: <CodeStatus state={code.state} />,
+        },
+        { label: t('Role', 'Peran'), value: code.role_name },
+        { label: t('Expires', 'Kedaluwarsa'), value: format(code.expires_at) },
+        {
+          label: t('Joins used / limit', 'Bergabung / batas'),
+          value: (
+            <>
+              {code.used_count} / {code.join_limit}
+              <span className="block text-xs font-normal text-muted-foreground">
+                {code.remaining} {t('remaining', 'tersisa')}
+              </span>
+            </>
+          ),
+        },
+      ]}
+    >
+      <div className="space-y-3 min-w-0">
+        <div className="space-y-1">
+          <p className="text-sm font-medium">{t('Eligibility', 'Kelayakan')}</p>
+          <p className="text-xs text-muted-foreground">
+            {t('Verified email required.', 'Email terverifikasi wajib.')}
+          </p>
         </div>
-      ))}
-    </dl>
+        {hasRules && (
+          <div className="rounded-md border p-3 space-y-3">
+            <p className="text-xs font-semibold">
+              {matchLabel(eligibility.match)}
+            </p>
+            {conditions(eligibility)}
+            {eligibility.groups.map((group, i) => (
+              <div
+                key={i}
+                className="min-w-0 rounded-md bg-muted/35 p-3 space-y-2"
+              >
+                <p className="text-xs font-semibold">
+                  {t('Group', 'Grup')} {i + 1} · {matchLabel(group.match)}
+                </p>
+                {conditions(group)}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </OfferSummary>
   )
 }
 function CodeReceipt({
@@ -195,7 +266,10 @@ function CodeReceipt({
             {t('Join code created', 'Kode bergabung dibuat')}
           </DialogTitle>
           <DialogDescription>
-            {code.name} · {code.role_name}
+            {t(
+              'Share privately with eligible recipients.',
+              'Bagikan secara privat kepada penerima yang memenuhi syarat.',
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3">
@@ -276,7 +350,11 @@ function ChangeDialog({
         if (!open) onClose()
       }}
     >
-      <DialogContent size="standard" layout="scroll">
+      <DialogContent
+        size="lg"
+        layout="scroll"
+        showCloseButton={kind !== 'detail'}
+      >
         <DialogHeader className="border-b px-5 py-4 pr-14">
           <DialogTitle>
             {kind === 'detail'
@@ -285,12 +363,26 @@ function ChangeDialog({
                 ? t('Rotate join code?', 'Ganti kode bergabung?')
                 : t('Revoke join code?', 'Cabut kode bergabung?')}
           </DialogTitle>
-          <DialogDescription>{code.name}</DialogDescription>
+          <DialogDescription>
+            {kind === 'detail'
+              ? t(
+                  'Offered access, usage and eligibility.',
+                  'Akses yang ditawarkan, penggunaan dan kelayakan.',
+                )
+              : kind === 'rotate'
+                ? t(
+                    'Replace the secret for this offer.',
+                    'Ganti kode rahasia untuk penawaran ini.',
+                  )
+                : t(
+                    'End future claims for this offer.',
+                    'Akhiri klaim baru untuk penawaran ini.',
+                  )}
+          </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3">
           {kind === 'detail' ? (
             <>
-              <CodeStatus state={code.state} />
               <CodeFacts code={code} />
               <p className="text-xs text-muted-foreground">
                 {t(
@@ -317,6 +409,7 @@ function ChangeDialog({
             </>
           ) : (
             <>
+              <CodeFacts code={code} />
               <p className="text-sm">
                 {t(
                   'New claims and pending reviews can no longer join. Existing accepted memberships stay unchanged.',
@@ -752,7 +845,12 @@ export function JoinCodesPanel({
                 : t('Revoke join code', 'Cabut kode bergabung')
           }
           description={
-            proof.kind === 'issue-proof' ? proof.input.name : proof.code.name
+            proof.kind === 'issue-proof'
+              ? proof.input.name
+              : t(
+                  'Confirm the selected offer.',
+                  'Konfirmasi penawaran yang dipilih.',
+                )
           }
           summary={
             proof.kind === 'issue-proof' ? (

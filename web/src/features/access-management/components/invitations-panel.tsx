@@ -26,7 +26,16 @@ import {
   AccessLoadState,
   AccessToolbar,
 } from './access-presentation'
-import { AccessActionDialog } from './access-action-dialog'
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { InvitationTarget, OfferSummary } from './offer-summary'
 import { useAccessDate } from './access-date'
 import { useDebouncedSearch } from '../api/use-access-list'
 import {
@@ -593,67 +602,85 @@ function ScopedInvitationsPanel({
         />
       )}
       {!denied && action?.kind === 'view' && (
-        <AccessActionDialog
-          title={t('Invitation details', 'Detail undangan')}
-          description={
-            action.invitation.recipient_name ?? t('New account', 'Akun baru')
-          }
-          submitLabel={t('Close', 'Tutup')}
-          busy={false}
-          error={null}
-          onSubmit={close}
-          onClose={close}
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) close()
+          }}
         >
-          <div className="space-y-1 break-words text-sm">
-            <p className="font-medium">
-              {action.invitation.recipient_name ??
-                t('New account', 'Akun baru')}
-            </p>
-            <p className="break-all text-muted-foreground">
-              {action.invitation.recipient_email}
-            </p>
-            <p>{action.invitation.role_name}</p>
-            {action.invitation.team_name && (
-              <p>{action.invitation.team_name}</p>
-            )}
-          </div>
-          <dl className="space-y-2 text-sm">
-            <div className="flex flex-wrap justify-between gap-2">
-              <dt>{t('Status', 'Status')}</dt>
-              <dd>
-                <Badge variant="outline">
-                  {t(...stateLabels[action.invitation.state])}
-                </Badge>
-              </dd>
-            </div>
-            <div className="flex flex-wrap justify-between gap-2">
-              <dt>{t('Delivery', 'Pengiriman')}</dt>
-              <dd>{t(...deliveryLabels[action.invitation.delivery_state])}</dd>
-            </div>
-            <div className="flex flex-wrap justify-between gap-2">
-              <dt>{t('Created', 'Dibuat')}</dt>
-              <dd>{format(action.invitation.created_at)}</dd>
-            </div>
-            <div className="flex flex-wrap justify-between gap-2">
-              <dt>{t('Expires', 'Kedaluwarsa')}</dt>
-              <dd>{format(action.invitation.expires_at)}</dd>
-            </div>
-            {action.invitation.sent_at && (
-              <div className="flex flex-wrap justify-between gap-2">
-                <dt>{t('Sent', 'Dikirim')}</dt>
-                <dd>{format(action.invitation.sent_at)}</dd>
-              </div>
-            )}
-          </dl>
-          {action.invitation.delivery_method === 'manual_code' && (
-            <p className="text-xs text-muted-foreground">
-              {t(
-                'Manual codes can only be shown on issuance. To replace a pending code, rotate the invitation.',
-                'Kode manual hanya ditampilkan saat dibuat. Untuk mengganti kode yang menunggu, ganti undangan.',
+          <DialogContent size="lg" layout="scroll" showCloseButton={false}>
+            <DialogHeader className="border-b px-5 py-4">
+              <DialogTitle>
+                {t('Invitation details', 'Detail undangan')}
+              </DialogTitle>
+              <DialogDescription>
+                {t(
+                  'Recipient, offered access and delivery.',
+                  'Penerima, akses yang ditawarkan dan pengiriman.',
+                )}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogBody className="space-y-4">
+              <InvitationTarget invitation={action.invitation} />
+              <OfferSummary
+                facts={[
+                  {
+                    label: t('Status', 'Status'),
+                    value: (
+                      <Badge variant="outline">
+                        {t(...stateLabels[action.invitation.state])}
+                      </Badge>
+                    ),
+                  },
+                  {
+                    label: t('Delivery', 'Pengiriman'),
+                    value: (
+                      <>
+                        {action.invitation.delivery_method === 'manual_code'
+                          ? t('Manual code', 'Kode manual')
+                          : t('Email link', 'Tautan email')}
+                        <span className="block text-xs font-normal text-muted-foreground">
+                          {t(
+                            ...deliveryLabels[action.invitation.delivery_state],
+                          )}
+                        </span>
+                      </>
+                    ),
+                  },
+                  {
+                    label: t('Created', 'Dibuat'),
+                    value: format(action.invitation.created_at),
+                  },
+                  {
+                    label: t('Expires', 'Kedaluwarsa'),
+                    value: format(action.invitation.expires_at),
+                  },
+                  ...(action.invitation.sent_at
+                    ? [
+                        {
+                          label: t('Sent', 'Dikirim'),
+                          value: format(action.invitation.sent_at),
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+              {action.invitation.delivery_method === 'manual_code' && (
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    'Manual codes can only be shown on issuance. To replace a pending code, rotate the invitation.',
+                    'Kode manual hanya ditampilkan saat dibuat. Untuk mengganti kode yang menunggu, ganti undangan.',
+                  )}
+                </p>
               )}
-            </p>
-          )}
-        </AccessActionDialog>
+            </DialogBody>
+            <DialogFooter layout="attached">
+              <Button type="button" className="min-h-11" onClick={close}>
+                {t('Close', 'Tutup')}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       )}
       {!denied && (action?.kind === 'revoke' || action?.kind === 'rotate') && (
         <InvitationChangeFlow
