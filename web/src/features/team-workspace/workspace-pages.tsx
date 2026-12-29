@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, lazy, Suspense } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Navigate, useNavigate, useParams } from '@tanstack/react-router'
 import {
@@ -9,6 +9,7 @@ import {
   UsersRound,
   ScrollText,
   History,
+  ChartNoAxesCombined,
   ListChecks,
   MailPlus,
 } from 'lucide-react'
@@ -38,7 +39,10 @@ import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert'
 import { getTeam, type TeamDetail } from '@/features/teams/api/teams-client'
 import { TeamMembersPanel } from '@/features/teams/components/team-members-panel'
 import { TeamRolesPanel } from '@/features/teams/components/team-roles-panel'
-import { TeamHistoryPanel } from '@/features/teams/components/team-history-panel'
+import {
+  getOperationsAccess,
+  operationsKey,
+} from '@/features/operations/api/operations-client'
 import { AccessRequestsPanel } from '@/features/access-management/components/access-requests-panel'
 import { InvitationsPanel } from '@/features/access-management/components/invitations-panel'
 import { getRequestRoles } from '@/features/access-management/api/admission-client'
@@ -46,6 +50,16 @@ import { ApiHttpError } from '@/services/api/client'
 import { eligibleWorkspace, type WorkspaceMembership } from './workspace-state'
 import { useWorkspaceList } from './workspace-queries'
 import { TeamContextShell } from './team-context-shell'
+const ScopedLogs = lazy(() =>
+  import('@/features/operations/pages/logs-page').then((m) => ({
+    default: m.LogsPanel,
+  })),
+)
+const ScopedAnalytics = lazy(() =>
+  import('@/features/operations/pages/analytics-page').then((m) => ({
+    default: m.AnalyticsPanel,
+  })),
+)
 
 function initials(name: string) {
   return (
@@ -315,6 +329,16 @@ function WorkspaceContent({
   const [tab, setTab] = useState('overview')
   const accountId = session.user?.id ?? ''
   const caps = team.capabilities
+  const opsScope = { teamId: team.id, teamName: team.name }
+  const opsAccess = useQuery({
+    queryKey: [...operationsKey(accountId, opsScope), 'access'],
+    queryFn: ({ signal }) => getOperationsAccess(opsScope, signal),
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
+  })
+  const operations = opsAccess.isError ? undefined : opsAccess.data
   const sections = [
     ...(caps.view_members
       ? [
@@ -402,7 +426,7 @@ function WorkspaceContent({
           },
         ]
       : []),
-    ...(caps.view_activity
+    ...(operations?.can_activity
       ? [
           {
             id: 'activity',
@@ -413,17 +437,14 @@ function WorkspaceContent({
               'Lihat aktivitas di tim ini.',
             ),
             body: (
-              <TeamHistoryPanel
-                accountId={accountId}
-                teamId={team.id}
-                kind="activity"
-                scope="workspace"
-              />
+              <Suspense fallback={<Skeleton className="h-48 w-full" />}>
+                <ScopedLogs kind="activity" scope={opsScope} />
+              </Suspense>
             ),
           },
         ]
       : []),
-    ...(caps.view_audit
+    ...(operations?.can_audit
       ? [
           {
             id: 'audit',
@@ -434,12 +455,27 @@ function WorkspaceContent({
               'Lihat jejak audit tim.',
             ),
             body: (
-              <TeamHistoryPanel
-                accountId={accountId}
-                teamId={team.id}
-                kind="audit"
-                scope="workspace"
-              />
+              <Suspense fallback={<Skeleton className="h-48 w-full" />}>
+                <ScopedLogs kind="audit" scope={opsScope} />
+              </Suspense>
+            ),
+          },
+        ]
+      : []),
+    ...(operations?.can_analytics
+      ? [
+          {
+            id: 'analytics',
+            label: t('Analytics', 'Analitik'),
+            icon: ChartNoAxesCombined,
+            description: t(
+              'View aggregate usage for this team.',
+              'Lihat penggunaan agregat untuk tim ini.',
+            ),
+            body: (
+              <Suspense fallback={<Skeleton className="h-48 w-full" />}>
+                <ScopedAnalytics scope={opsScope} />
+              </Suspense>
             ),
           },
         ]

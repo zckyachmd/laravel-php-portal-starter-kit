@@ -1,7 +1,7 @@
 import { isTeamDetailPath } from '../../access-management/route-state.ts'
 import { availableAuthenticationSettingsTabs } from '../../settings/authentication-route-state.ts'
 import { useQuery } from '@tanstack/react-query'
-import type { LucideIcon } from 'lucide-react'
+import { ScrollText, ChartNoAxesCombined, type LucideIcon } from 'lucide-react'
 import {
   canonicalNavigationIconKey,
   iconChoice,
@@ -16,6 +16,20 @@ import type { NavigationProjection } from '@/services/api/generated/navigationPr
 import type { ProjectedNavigationNode } from '@/services/api/generated/projectedNavigationNode'
 
 const routes = {
+  logs: {
+    path: '/logs',
+    capability: 'activity.view',
+    en: 'Logs',
+    id: 'Log',
+    icon: ScrollText,
+  },
+  analytics: {
+    path: '/analytics',
+    capability: 'analytics.view',
+    en: 'Analytics',
+    id: 'Analitik',
+    icon: ChartNoAxesCombined,
+  },
   dashboard: {
     path: '/dashboard',
     capability: 'admin.console.enter',
@@ -183,6 +197,7 @@ const byPosition = (a: ProjectedNavigationNode, b: ProjectedNavigationNode) =>
   a.position - b.position
 
 function routePermitted(key: RouteKey, caps: ReadonlySet<string>): boolean {
+  if (key === 'logs') return caps.has('activity.view') || caps.has('audit.view')
   if (key === 'settings-authentication')
     return availableAuthenticationSettingsTabs([...caps]).length > 0
   return caps.has(routes[key].capability)

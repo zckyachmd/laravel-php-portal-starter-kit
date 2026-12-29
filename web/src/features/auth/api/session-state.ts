@@ -114,6 +114,8 @@ export function isSelfAccountPath(path: string) {
 const authenticatedPaths = [
   '/dashboard',
   '/modules',
+  '/logs',
+  '/analytics',
   '/access-request',
   '/roles',
   '/teams',

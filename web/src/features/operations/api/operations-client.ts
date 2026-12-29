@@ -1,0 +1,450 @@
+import { ApiResponseError } from '../../../services/api/client.ts'
+import {
+  accessGet,
+  accessMutate,
+  accessPath,
+  accessSegment,
+  bool,
+  int,
+  list,
+  nullableString,
+  record,
+  string,
+} from '../../access-management/api/access-client.ts'
+import { validTeamId } from '../../access-management/route-state.ts'
+
+import type { OperationsLogRecord } from '../../../services/api/generated/operationsLogRecord.ts'
+import type { OperationsLogPage } from '../../../services/api/generated/operationsLogPage.ts'
+import type { OperationsLogDetail } from '../../../services/api/generated/operationsLogDetail.ts'
+import type { OperationsAnalytics } from '../../../services/api/generated/operationsAnalytics.ts'
+import type { OperationsScopeDescriptor } from '../../../services/api/generated/operationsScopeDescriptor.ts'
+import type { OperationsExportStatus } from '../../../services/api/generated/operationsExportStatus.ts'
+import type { OperationsExportInput } from '../../../services/api/generated/operationsExportInput.ts'
+import type { OperationsExportInputColumnsItem } from '../../../services/api/generated/operationsExportInputColumnsItem.ts'
+
+export type Projection = 'activity' | 'audit'
+export type OperationsScope = { teamId: string; teamName: string } | null
+export type Outcome = NonNullable<OperationsLogRecord['outcome']>
+export type Option = OperationsLogPage['filters']['modules'][number]
+export type ScopeOption = OperationsScopeDescriptor['scopes'][number]
+export type ExportColumn = OperationsExportInputColumnsItem
+export type LogFilters = {
+  search: string
+  module?: string
+  action?: string
+  outcome?: Outcome
+  scope?: string
+  from: string
+  to: string
+  direction: 'asc' | 'desc'
+  page: number
+  per_page: 20 | 50 | 100
+}
+export type AnalyticsFilters = Pick<
+  LogFilters,
+  'module' | 'scope' | 'from' | 'to'
+>
+export type LogRow = OperationsLogRecord
+export type LogPage = OperationsLogPage
+export type LogDetail = OperationsLogDetail
+export type Analytics = OperationsAnalytics
+function invalid(): never {
+  throw new ApiResponseError('Invalid operations response')
+}
+const enumValue = <T extends string>(
+  value: unknown,
+  allowed: readonly T[],
+): T =>
+  typeof value === 'string' && allowed.includes(value as T)
+    ? (value as T)
+    : invalid()
+const timestamp = (value: unknown) => {
+  const v = string(value)
+  return Number.isFinite(Date.parse(v)) ? v : invalid()
+}
+const nullableTime = (value: unknown) =>
+  value === null ? null : timestamp(value)
+const date = (value: unknown) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(string(value)) ? string(value) : invalid()
+const count = (value: unknown) => (value === null ? null : int(value))
+const metric = (value: unknown, maximum = Number.MAX_SAFE_INTEGER) => {
+  if (value === null) return null
+  return typeof value === 'number' &&
+    Number.isFinite(value) &&
+    value >= 0 &&
+    value <= maximum
+    ? value
+    : invalid()
+}
+function option(value: unknown): Option {
+  const v = record(value)
+  return { key: string(v.key), label: string(v.label) }
+}
+function scopeOption(value: unknown): ScopeOption {
+  const v = record(value)
+  const id = string(v.id)
+  if (id !== 'app' && id !== 'all' && !validTeamId(id)) invalid()
+  return { id, label: string(v.label) }
+}
+function assertScope(row: LogRow, scope: OperationsScope, selected?: string) {
+  if (scope && (row.scope.kind !== 'team' || row.scope.id !== scope.teamId))
+    invalid()
+  if (
+    !scope &&
+    selected &&
+    selected !== 'all' &&
+    (selected === 'app' ? row.scope.kind !== 'app' : row.scope.id !== selected)
+  )
+    invalid()
+}
+export function decodeLogRow(value: unknown): LogRow {
+  const v = record(value),
+    actor = record(v.actor),
+    target = record(v.target),
+    scope = record(v.scope)
+  const kind = enumValue(scope.kind, ['app', 'team'] as const)
+  const id = nullableString(scope.id)
+  if ((kind === 'app' && id !== null) || (kind === 'team' && !validTeamId(id)))
+    invalid()
+  return {
+    id: string(v.id),
+    time: timestamp(v.time),
+    module: string(v.module),
+    action: string(v.action),
+    action_label: string(v.action_label),
+    target: { type: string(target.type), label: string(target.label) },
+    actor: {
+      kind: enumValue(actor.kind, ['account', 'system'] as const),
+      label: string(actor.label),
+    },
+    scope: { kind, id, label: string(scope.label) },
+    outcome:
+      v.outcome === null
+        ? null
+        : enumValue(v.outcome, [
+            'succeeded',
+            'failed',
+            'queued',
+            'cancelled',
+          ] as const),
+  }
+}
+export function decodeLogs(
+  value: unknown,
+  scope: OperationsScope = null,
+  selected?: string,
+): LogPage {
+  const v = record(value),
+    f = record(v.filters)
+  const data = list(v.data, decodeLogRow),
+    current_page = int(v.current_page),
+    last_page = int(v.last_page),
+    per_page = int(v.per_page),
+    total = int(v.total)
+  if (
+    current_page < 1 ||
+    last_page < 1 ||
+    current_page > last_page ||
+    ![20, 50, 100].includes(per_page) ||
+    data.length > per_page ||
+    data.length > total ||
+    new Set(data.map((row) => row.id)).size !== data.length
+  )
+    invalid()
+  data.forEach((row) => assertScope(row, scope, selected))
+  const scopes = list(f.scopes, scopeOption)
+  if (scope && scopes.some((o) => o.id !== scope.teamId)) invalid()
+  return {
+    data,
+    current_page,
+    last_page,
+    per_page,
+    total,
+    can_export: bool(v.can_export),
+    filters: {
+      modules: list(f.modules, option),
+      actions: list(f.actions, option),
+      outcomes: list(f.outcomes, option),
+      scopes,
+    },
+  }
+}
+export function decodeLogDetail(
+  value: unknown,
+  kind: Projection,
+  scope: OperationsScope,
+  expected: string,
+  selected?: string,
+): LogDetail {
+  const v = record(value),
+    row = decodeLogRow(v)
+  if (row.id !== expected) invalid()
+  assertScope(row, scope, selected)
+  const available = bool(v.details_available)
+  // Activity may not surface audit fields even if a malformed response includes them.
+  const changes =
+    kind === 'audit' && available
+      ? list(v.changes, (x) => {
+          const c = record(x)
+          return {
+            field: string(c.field),
+            before: nullableString(c.before),
+            after: nullableString(c.after),
+          }
+        })
+      : []
+  let references: LogDetail['references'] = null
+  if (kind === 'audit' && available && v.references !== null) {
+    const r = record(v.references)
+    references = { event_id: string(r.event_id), version: count(r.version) }
+  }
+  return {
+    ...row,
+    changes,
+    references,
+    details_available: available && kind === 'audit',
+  }
+}
+export function decodeAnalytics(
+  value: unknown,
+  scope: OperationsScope = null,
+): Analytics {
+  const v = record(value),
+    s = record(v.summary),
+    f = record(v.filters)
+  const collection_status = enumValue(v.collection_status, [
+    'disabled',
+    'collecting',
+    'no_samples',
+    'unavailable',
+  ] as const)
+  const summary = {
+    actions: count(s.actions),
+    active_accounts: count(s.active_accounts),
+    p95_ms: metric(s.p95_ms),
+    error_rate: metric(s.error_rate, 100),
+    eligible_requests: count(s.eligible_requests),
+  }
+  // Suppressed cohorts must never become a displayable small count.
+  if (summary.active_accounts !== null && summary.active_accounts < 5) invalid()
+  const trend = list(v.trend, (x) => {
+    const p = record(x)
+    return {
+      date: date(p.date),
+      actions: int(p.actions),
+      eligible_requests: int(p.eligible_requests),
+    }
+  })
+  const modules = list(v.modules, (x) => {
+    const p = record(x)
+    return {
+      ...option(p),
+      actions: count(p.actions),
+      share: metric(p.share, 100),
+      p95_ms: metric(p.p95_ms),
+      error_rate: metric(p.error_rate, 100),
+      eligible_requests: count(p.eligible_requests),
+    }
+  })
+  const health = list(v.health, (x) => {
+    const p = record(x)
+    return {
+      service: string(p.service),
+      status: enumValue(p.status, [
+        'available',
+        'healthy',
+        'degraded',
+        'not_configured',
+        'unavailable',
+      ] as const),
+      checked_at: nullableTime(p.checked_at),
+    }
+  })
+  const scopes = list(f.scopes, scopeOption)
+  if (scope && (health.length || scopes.some((o) => o.id !== scope.teamId)))
+    invalid()
+  const operating = collection_status === 'collecting'
+  return {
+    collection_status,
+    from: date(v.from),
+    to: date(v.to),
+    timezone: string(v.timezone),
+    updated_at: nullableTime(v.updated_at),
+    summary: operating
+      ? summary
+      : {
+          actions: null,
+          active_accounts: null,
+          p95_ms: null,
+          error_rate: null,
+          eligible_requests: null,
+        },
+    trend: operating ? trend : [],
+    modules: operating ? modules : [],
+    health,
+    filters: { modules: list(f.modules, option), scopes },
+    operation_breakdown: operating
+      ? list(v.operation_breakdown, (x) => {
+          const p = record(x)
+          return {
+            ...option(p),
+            actions: int(p.actions),
+            share: metric(p.share, 100),
+          }
+        })
+      : [],
+    request_categories: operating
+      ? list(v.request_categories, (x) => {
+          const p = record(x)
+          return {
+            ...option(p),
+            p95_ms: metric(p.p95_ms),
+            error_rate: metric(p.error_rate, 100),
+            eligible_requests: int(p.eligible_requests),
+          }
+        })
+      : [],
+  }
+}
+function base(scope: OperationsScope): `/api/v1/${string}` {
+  if (scope && !validTeamId(scope.teamId)) invalid()
+  return scope
+    ? `/api/v1/workspace/${accessSegment(scope.teamId)}/operations`
+    : '/api/v1/operations'
+}
+function logPath(
+  scope: OperationsScope,
+  kind: Projection,
+): `/api/v1/${string}` {
+  return `${base(scope)}/logs/${kind}`
+}
+export const operationsKey = (accountId: string, scope: OperationsScope) =>
+  ['operations', accountId, scope?.teamId ?? 'console'] as const
+export function getLogs(
+  scope: OperationsScope,
+  kind: Projection,
+  filters: LogFilters,
+  signal?: AbortSignal,
+) {
+  return accessGet(
+    accessPath(logPath(scope, kind), {
+      ...filters,
+      scope: scope ? undefined : filters.scope,
+      action: kind === 'audit' ? filters.action : undefined,
+      outcome: kind === 'activity' ? filters.outcome : undefined,
+    }),
+    (v) => decodeLogs(v, scope, filters.scope),
+    signal,
+  )
+}
+export function getLogDetail(
+  scope: OperationsScope,
+  kind: Projection,
+  row: Pick<LogRow, 'id' | 'scope'>,
+  signal?: AbortSignal,
+) {
+  return accessGet(
+    `${logPath(scope, kind)}/event/${accessSegment(row.id)}`,
+    (v) => decodeLogDetail(v, kind, scope, row.id, row.scope.id ?? 'app'),
+    signal,
+  )
+}
+export function getAnalytics(
+  scope: OperationsScope,
+  filters: AnalyticsFilters,
+  signal?: AbortSignal,
+) {
+  return accessGet(
+    accessPath(`${base(scope)}/analytics`, {
+      ...filters,
+      scope: scope ? undefined : filters.scope,
+    }),
+    (v) => decodeAnalytics(v, scope),
+    signal,
+  )
+}
+export type ExportJob = OperationsExportStatus
+function decodeExport(v: unknown): ExportJob {
+  const j = record(v)
+  return {
+    id: string(j.id),
+    state: enumValue(j.state, ['queued', 'ready', 'failed'] as const),
+    expires_at: timestamp(j.expires_at),
+  }
+}
+export function createLogExport(
+  scope: OperationsScope,
+  kind: Projection,
+  filters: LogFilters,
+  columns: ExportColumn[],
+) {
+  const selected = {
+    search: filters.search,
+    module: filters.module,
+    action: kind === 'audit' ? filters.action : undefined,
+    outcome: kind === 'activity' ? filters.outcome : undefined,
+    scope: scope ? undefined : filters.scope,
+    from: filters.from,
+    to: filters.to,
+    direction: filters.direction,
+  }
+  const body: OperationsExportInput = { filters: selected, columns }
+  return accessMutate(
+    `${logPath(scope, kind)}/export`,
+    'POST',
+    { ...body },
+    decodeExport,
+    [202],
+  )
+}
+export function getLogExport(
+  scope: OperationsScope,
+  kind: Projection,
+  id: string,
+  signal?: AbortSignal,
+) {
+  return accessGet(
+    `${logPath(scope, kind)}/export/${accessSegment(id)}`,
+    (v) => {
+      const job = decodeExport(v)
+      return job.id === id ? job : invalid()
+    },
+    signal,
+  )
+}
+export function logExportDownload(
+  scope: OperationsScope,
+  kind: Projection,
+  id: string,
+) {
+  return `${logPath(scope, kind)}/export/${accessSegment(id)}/download`
+}
+export type OperationsAccess = OperationsScopeDescriptor
+export function decodeOperationsAccess(
+  value: unknown,
+  scope: OperationsScope,
+): OperationsAccess {
+  const v = record(value),
+    scopes = list(v.scopes, scopeOption)
+  if (scope && scopes.some((o) => o.id !== scope.teamId)) invalid()
+  const can_activity = bool(v.can_activity),
+    can_audit = bool(v.can_audit)
+  return {
+    scopes,
+    can_activity,
+    can_audit,
+    can_analytics: bool(v.can_analytics),
+    can_activity_export: can_activity && bool(v.can_activity_export),
+    can_audit_export: can_audit && bool(v.can_audit_export),
+  }
+}
+export function getOperationsAccess(
+  scope: OperationsScope,
+  signal?: AbortSignal,
+) {
+  return accessGet(
+    `${base(scope)}/logs/scopes`,
+    (v) => decodeOperationsAccess(v, scope),
+    signal,
+  )
+}

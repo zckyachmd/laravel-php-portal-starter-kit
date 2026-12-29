@@ -205,6 +205,22 @@ const modulesRoute = createRoute({
   ),
 })
 
+const logsRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/logs',
+  component: lazyRouteComponent(
+    () => import('@/features/operations/pages/logs-page'),
+    'LogsPage',
+  ),
+})
+const analyticsRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/analytics',
+  component: lazyRouteComponent(
+    () => import('@/features/operations/pages/analytics-page'),
+    'AnalyticsPage',
+  ),
+})
 const rolesRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/roles',
@@ -375,6 +391,8 @@ const authTree = authFlowRoute.addChildren([
   workspaceDetailRoute,
   dashboardRoute,
   modulesRoute,
+  logsRoute,
+  analyticsRoute,
   rolesRoute,
   teamsRoute,
   teamDetailRoute,

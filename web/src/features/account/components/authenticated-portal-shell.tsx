@@ -132,6 +132,8 @@ export function AuthenticatedPortalShell({
       case '/settings/authentication':
       case '/settings/access-registration':
       case '/modules':
+      case '/logs':
+      case '/analytics':
       case '/teams':
       case '/roles':
       case '/users':
@@ -196,7 +198,11 @@ export function AuthenticatedPortalShell({
       groups={groups}
       commandGroups={commandGroups}
       active={isTeamDetailPath(path) ? '/teams' : path}
-      breadcrumbRoot={t('Workspace', 'Ruang kerja')}
+      breadcrumbRoot={
+        path === '/logs' || path === '/analytics'
+          ? t('Operations', 'Operasi')
+          : t('Workspace', 'Ruang kerja')
+      }
       breadcrumbLabel={
         path === '/access-request'
           ? t('My account / Request access', 'Akun saya / Ajukan akses')
