@@ -1,5 +1,12 @@
 import type { ReactNode, Ref } from 'react'
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Fragment,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import {
   Bell,
   BookOpen,
@@ -21,6 +28,7 @@ import { useTheme } from '@/lib/theme-context'
 import { revealAppearance } from '@/lib/appearance-transition'
 import { PortalCommand } from './portal-command'
 import { NavigationIcon } from './navigation-icon'
+import { showMarkAllAsRead } from './notification-menu-state'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -612,6 +620,22 @@ function NotificationMenu({
   const [expanded, setExpanded] = useState(false)
   const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight)
   const handleDragged = useRef(false)
+  const focusedMarkAll = useRef(false)
+  const activeFilter = useRef<HTMLButtonElement>(null)
+  const showMarkAll = showMarkAllAsRead(inbox)
+  useLayoutEffect(() => {
+    if (!open) {
+      focusedMarkAll.current = false
+      return
+    }
+    if (showMarkAll) return
+    const restore = focusedMarkAll.current
+    focusedMarkAll.current = false
+    // If the focused action disappears after a read, keep keyboard focus
+    // inside the still-open notification surface, without stealing it.
+    if (restore && document.activeElement === document.body)
+      activeFilter.current?.focus({ preventScroll: true })
+  }, [open, showMarkAll])
   useEffect(() => {
     const resize = () => setViewportHeight(window.innerHeight)
     window.addEventListener('resize', resize)
@@ -668,13 +692,22 @@ function NotificationMenu({
             {t('Notifications', 'Notifikasi')}
           </h2>
         )}
-        {inbox && (
+        {inbox && showMarkAll && (
           <Button
             size="sm"
             variant="ghost"
             className="portal-inbox-mark"
-            disabled={!count || inbox.busy || inbox.pending || inbox.failed}
-            onClick={inbox.onMarkAll}
+            disabled={inbox.busy}
+            onFocus={() => {
+              focusedMarkAll.current = true
+            }}
+            onBlur={(event) => {
+              if (event.relatedTarget) focusedMarkAll.current = false
+            }}
+            onClick={() => {
+              focusedMarkAll.current = true
+              inbox.onMarkAll()
+            }}
           >
             {t('Mark all as read', 'Tandai semua dibaca')}
           </Button>
@@ -701,6 +734,7 @@ function NotificationMenu({
           <button
             type="button"
             key={String(value)}
+            ref={unreadOnly === value ? activeFilter : undefined}
             aria-pressed={unreadOnly === value}
             onClick={() =>
               inbox ? inbox.onFilterChange(value) : setPreviewUnreadOnly(value)
