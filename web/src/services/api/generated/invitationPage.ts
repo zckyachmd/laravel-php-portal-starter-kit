@@ -27,4 +27,5 @@ export interface InvitationPage {
   total: number;
   can_issue: boolean;
   email_available: boolean;
+  can_issue_new_account: boolean;
 }

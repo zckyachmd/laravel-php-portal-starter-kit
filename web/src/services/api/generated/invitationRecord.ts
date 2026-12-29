@@ -6,6 +6,7 @@
  */
 import type { InvitationRecordDeliveryMethod } from './invitationRecordDeliveryMethod';
 import type { InvitationRecordDeliveryState } from './invitationRecordDeliveryState';
+import type { InvitationRecordRecipientKind } from './invitationRecordRecipientKind';
 import type { InvitationRecordScope } from './invitationRecordScope';
 import type { InvitationRecordState } from './invitationRecordState';
 
@@ -16,9 +17,13 @@ export interface InvitationRecord {
   team_id: string | null;
   /** @nullable */
   team_name: string | null;
-  /** @pattern ^[1-9][0-9]{0,18}$ */
-  recipient_id: string;
-  recipient_name: string;
+  /**
+     * @nullable
+     * @pattern ^[1-9][0-9]{0,18}$
+     */
+  recipient_id: string | null;
+  /** @nullable */
+  recipient_name: string | null;
   recipient_email: string;
   role_id: string;
   role_name: string;
@@ -36,4 +41,5 @@ export interface InvitationRecord {
   sent_at: string | null;
   can_revoke: boolean;
   can_rotate: boolean;
+  recipient_kind: InvitationRecordRecipientKind;
 }

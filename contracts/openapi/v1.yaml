@@ -3102,7 +3102,7 @@ paths:
       operationId: getAppInvitationRoles
       summary: "List currently delegable role options for the exact eligible recipient."
       security: [{"sessionCookie":[]}]
-      parameters: [{"name":"recipient_id","in":"query","required":true,"schema":{"type":"string","pattern":"^[1-9][0-9]{0,18}$"}},{"name":"search","in":"query","schema":{"type":"string","maxLength":100}}]
+      parameters: [{"name":"recipient_id","in":"query","schema":{"type":"string","pattern":"^[1-9][0-9]{0,18}$"},"description":"Required for registered recipient; prohibited for new_account."},{"name":"recipient_kind","in":"query","schema":{"type":"string","enum":["registered","new_account"]}},{"name":"recipient_email","in":"query","schema":{"type":"string","format":"email","maxLength":255},"description":"Required for new_account; requires separate App Console provisioning permission."},{"name":"search","in":"query","schema":{"type":"string","maxLength":100}}]
       responses:
         "200":
           description: "Invitation operation completed. No invitation secret is disclosed except once in the authorized manual issue or rotate response."
@@ -3247,7 +3247,7 @@ paths:
       operationId: getTeamInvitationRoles
       summary: "List currently delegable role options for the exact eligible recipient."
       security: [{"sessionCookie":[]}]
-      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"recipient_id","in":"query","required":true,"schema":{"type":"string","pattern":"^[1-9][0-9]{0,18}$"}},{"name":"search","in":"query","schema":{"type":"string","maxLength":100}}]
+      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"recipient_id","in":"query","schema":{"type":"string","pattern":"^[1-9][0-9]{0,18}$"},"description":"Required for registered recipient; prohibited for new_account."},{"name":"recipient_kind","in":"query","schema":{"type":"string","enum":["registered","new_account"]}},{"name":"recipient_email","in":"query","schema":{"type":"string","format":"email","maxLength":255},"description":"Required for new_account; requires separate App Console provisioning permission."},{"name":"search","in":"query","schema":{"type":"string","maxLength":100}}]
       responses:
         "200":
           description: "Invitation operation completed. No invitation secret is disclosed except once in the authorized manual issue or rotate response."
@@ -3320,10 +3320,32 @@ paths:
         "423": {"description":"Fresh identity confirmation required."}
         "429": {"$ref":"#/components/responses/RateLimited"}
         "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/invitations/register:
+    post:
+      operationId: registerInvitedAccount
+      summary: Register the exact not-yet-registered email in a current new-account invitation claim
+      description: Available independently of public registration only with a private prepared current typed invitation and matching unused email. No recipient or invitation data disclosed on failure. Creates a normal unverified account with a restricted session; no role or membership activation occurs. Review and explicit acceptance follow ordinary email verification, password and applicable MFA gates.
+      security: []
+      parameters: [{"$ref":"#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/InvitedRegisterInput"}
+      responses:
+        "201":
+          description: Account created with restricted authenticated session. Refetch session.
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
   /api/v1/invitations/prepare:
     post:
       operationId: prepareInvitation
       summary: "Prepare an invitation claim with a generic response; no grant or recipient information."
+      description: Stores a generic private onboarding continuation independently of validity, so a signed email-verification redirect can continue review without disclosing the claimed type or validity.
       security: []
       parameters: [{"$ref":"#/components/parameters/CsrfHeader"}]
       requestBody:
@@ -3778,7 +3800,7 @@ paths:
       operationId: getWorkspaceInvitationRoles
       summary: "List currently delegable role options for the exact eligible recipient."
       security: [{"sessionCookie":[]}]
-      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"recipient_id","in":"query","required":true,"schema":{"type":"string","pattern":"^[1-9][0-9]{0,18}$"}},{"name":"search","in":"query","schema":{"type":"string","maxLength":100}}]
+      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"recipient_id","in":"query","schema":{"type":"string","pattern":"^[1-9][0-9]{0,18}$"},"description":"Required for registered recipient; prohibited for new_account."},{"name":"recipient_kind","in":"query","schema":{"type":"string","enum":["registered","new_account"]}},{"name":"recipient_email","in":"query","schema":{"type":"string","format":"email","maxLength":255},"description":"Required for new_account; requires separate App Console provisioning permission."},{"name":"search","in":"query","schema":{"type":"string","maxLength":100}}]
       responses:
         "200":
           description: "Invitation operation completed. No invitation secret is disclosed except once in the authorized manual issue or rotate response."
@@ -3939,13 +3961,15 @@ components:
           schema:
             $ref: "#/components/schemas/AuthError"
   schemas:
-    InvitationRecord: {"type":"object","additionalProperties":false,"required":["id","scope","team_id","team_name","recipient_id","recipient_name","recipient_email","role_id","role_name","state","delivery_method","delivery_state","version","created_at","expires_at","sent_at","can_revoke","can_rotate"],"properties":{"id":{"type":"string","format":"uuid"},"scope":{"type":"string","enum":["app","team"]},"team_id":{"type":["string","null"],"format":"uuid"},"team_name":{"type":["string","null"]},"recipient_id":{"type":"string","pattern":"^[1-9][0-9]{0,18}$"},"recipient_name":{"type":"string"},"recipient_email":{"type":"string","format":"email"},"role_id":{"type":"string"},"role_name":{"type":"string"},"state":{"type":"string","enum":["pending","accepted","declined","revoked","expired","invalidated","superseded"]},"delivery_method":{"type":"string","enum":["manual_code","email_link"]},"delivery_state":{"type":"string","enum":["not_sent","queued","sent","failed"]},"version":{"type":"integer","minimum":1,"maximum":9007199254740990},"created_at":{"type":"string","format":"date-time"},"expires_at":{"type":"string","format":"date-time"},"sent_at":{"type":["string","null"],"format":"date-time"},"can_revoke":{"type":"boolean"},"can_rotate":{"type":"boolean"}}}
-    InvitationPage: {"type":"object","additionalProperties":false,"required":["data","current_page","last_page","per_page","total","can_issue","email_available"],"properties":{"data":{"type":"array","items":{"$ref":"#/components/schemas/InvitationRecord"}},"current_page":{"type":"integer","minimum":1,"maximum":9007199254740990},"last_page":{"type":"integer","minimum":1,"maximum":9007199254740990},"per_page":{"type":"integer","minimum":1,"maximum":9007199254740990},"total":{"type":"integer","minimum":0},"can_issue":{"type":"boolean"},"email_available":{"type":"boolean"}}}
+    InvitationRecord: {"type":"object","additionalProperties":false,"required":["id","scope","team_id","team_name","recipient_kind","recipient_id","recipient_name","recipient_email","role_id","role_name","state","delivery_method","delivery_state","version","created_at","expires_at","sent_at","can_revoke","can_rotate"],"properties":{"id":{"type":"string","format":"uuid"},"scope":{"type":"string","enum":["app","team"]},"team_id":{"type":["string","null"],"format":"uuid"},"team_name":{"type":["string","null"]},"recipient_id":{"type":["string","null"],"pattern":"^[1-9][0-9]{0,18}$"},"recipient_name":{"type":["string","null"]},"recipient_email":{"type":"string","format":"email"},"role_id":{"type":"string"},"role_name":{"type":"string"},"state":{"type":"string","enum":["pending","accepted","declined","revoked","expired","invalidated","superseded"]},"delivery_method":{"type":"string","enum":["manual_code","email_link"]},"delivery_state":{"type":"string","enum":["not_sent","queued","sent","failed"]},"version":{"type":"integer","minimum":1,"maximum":9007199254740990},"created_at":{"type":"string","format":"date-time"},"expires_at":{"type":"string","format":"date-time"},"sent_at":{"type":["string","null"],"format":"date-time"},"can_revoke":{"type":"boolean"},"can_rotate":{"type":"boolean"},"recipient_kind":{"type":"string","enum":["registered","new_account"]}}}
+    InvitationPage: {"type":"object","additionalProperties":false,"required":["data","current_page","last_page","per_page","total","can_issue","email_available","can_issue_new_account"],"properties":{"data":{"type":"array","items":{"$ref":"#/components/schemas/InvitationRecord"}},"current_page":{"type":"integer","minimum":1,"maximum":9007199254740990},"last_page":{"type":"integer","minimum":1,"maximum":9007199254740990},"per_page":{"type":"integer","minimum":1,"maximum":9007199254740990},"total":{"type":"integer","minimum":0},"can_issue":{"type":"boolean"},"email_available":{"type":"boolean"},"can_issue_new_account":{"type":"boolean"}}}
     InvitationRecordEnvelope: {"type":"object","additionalProperties":false,"required":["invitation"],"properties":{"invitation":{"$ref":"#/components/schemas/InvitationRecord"}}}
     InvitationReceipt: {"type":"object","additionalProperties":false,"required":["invitation","manual_code"],"properties":{"invitation":{"$ref":"#/components/schemas/InvitationRecord"},"manual_code":{"type":["string","null"],"pattern":"^[A-Za-z0-9_-]{43}$","description":"Returned once only for explicit manual delivery after fresh issuer proof; null for email delivery. Never returned on subsequent read."}}}
     InvitationRecipients: {"type":"object","additionalProperties":false,"required":["items"],"properties":{"items":{"type":"array","maxItems":1,"items":{"type":"object","additionalProperties":false,"required":["id","name","email"],"properties":{"id":{"type":"string","pattern":"^[1-9][0-9]{0,18}$"},"name":{"type":"string"},"email":{"type":"string","format":"email"}}}}}}
     InvitationRoles: {"type":"object","additionalProperties":false,"required":["items"],"properties":{"items":{"type":"array","maxItems":100,"items":{"type":"object","additionalProperties":false,"required":["id","name","definition_version"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"definition_version":{"type":"integer","minimum":1,"maximum":9007199254740990}}}}}}
-    InvitationIssueInput: {"type":"object","additionalProperties":false,"required":["recipient_id","role_id","role_definition_version","delivery_method","expires_in_hours"],"properties":{"recipient_id":{"type":"string","pattern":"^[1-9][0-9]{0,18}$"},"role_id":{"type":"string","maxLength":40},"role_definition_version":{"type":"integer","minimum":1,"maximum":9007199254740990},"delivery_method":{"type":"string","enum":["manual_code","email_link"]},"expires_in_hours":{"type":"integer","enum":[24,72,168]}}}
+    InvitationIssueInput: {"oneOf":[{"$ref":"#/components/schemas/RegisteredInvitationIssueInput"},{"$ref":"#/components/schemas/NewAccountInvitationIssueInput"}]}
+    RegisteredInvitationIssueInput: {"type":"object","additionalProperties":false,"required":["recipient_id","role_id","role_definition_version","delivery_method","expires_in_hours"],"properties":{"recipient_id":{"type":"string","pattern":"^[1-9][0-9]{0,18}$"},"role_id":{"type":"string","maxLength":40},"role_definition_version":{"type":"integer","minimum":1,"maximum":9007199254740990},"delivery_method":{"type":"string","enum":["manual_code","email_link"]},"expires_in_hours":{"type":"integer","enum":[24,72,168]},"recipient_kind":{"type":"string","enum":["registered"]}}}
+    NewAccountInvitationIssueInput: {"type":"object","additionalProperties":false,"required":["role_id","role_definition_version","delivery_method","expires_in_hours","recipient_kind","recipient_email"],"properties":{"role_id":{"type":"string","maxLength":40},"role_definition_version":{"type":"integer","minimum":1,"maximum":9007199254740990},"delivery_method":{"type":"string","enum":["manual_code","email_link"]},"expires_in_hours":{"type":"integer","enum":[24,72,168]},"recipient_kind":{"type":"string","enum":["new_account"]},"recipient_email":{"type":"string","format":"email","maxLength":255}}}
     InvitationRevokeInput: {"type":"object","additionalProperties":false,"required":["version","reason"],"properties":{"version":{"type":"integer","minimum":1,"maximum":9007199254740990},"reason":{"type":"string","minLength":1,"maxLength":500}}}
     InvitationRotateInput: {"type":"object","additionalProperties":false,"required":["version","expires_in_hours"],"properties":{"version":{"type":"integer","minimum":1,"maximum":9007199254740990},"expires_in_hours":{"type":"integer","enum":[24,72,168]}}}
     InvitationPrepareInput: {"type":"object","additionalProperties":false,"required":["code"],"properties":{"code":{"type":"string","pattern":"^[A-Za-z0-9_-]{43}$"}}}
@@ -4829,7 +4853,7 @@ components:
           description: Global invitation issuance/redemption policy.
         invitation_available:
           type: boolean
-          description: Registered-recipient invitation lifecycle is installed; still not an authorization grant.
+          description: Invitation lifecycle is installed; still not an authorization grant or a claim-availability indicator.
         passkeys_enabled:
           type: boolean
     RegisterInput:
@@ -4850,6 +4874,27 @@ components:
         email:
           type: string
           format: email
+        password:
+          type: string
+          format: password
+          minLength: 12
+          description: Maximum 72 UTF-8 bytes for current bcrypt-compatible policy.
+        password_confirmation:
+          type: string
+          format: password
+    InvitedRegisterInput:
+      type: object
+      additionalProperties: false
+      required: [name, email, password, password_confirmation]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        email:
+          type: string
+          format: email
+          maxLength: 255
         password:
           type: string
           format: password

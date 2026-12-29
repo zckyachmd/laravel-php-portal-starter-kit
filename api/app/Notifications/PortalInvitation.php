@@ -3,6 +3,7 @@
 namespace App\Notifications;
 
 use App\Models\User;
+use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 use LogicException;
@@ -18,10 +19,10 @@ final class PortalInvitation extends Notification
 
     public function toMail(object $notifiable): MailMessage
     {
-        if (! $notifiable instanceof User) {
+        if (! $notifiable instanceof User && ! $notifiable instanceof AnonymousNotifiable) {
             throw new LogicException('Invitation recipient is invalid.');
         }
 
-        return app(PortalMail::class)->invitation($notifiable, $this->url, $this->minutes);
+        return app(PortalMail::class)->invitation($notifiable instanceof User ? $notifiable : null, $this->url, $this->minutes);
     }
 }

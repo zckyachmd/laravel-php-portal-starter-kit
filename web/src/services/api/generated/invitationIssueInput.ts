@@ -4,19 +4,7 @@
  * Portal API
  * OpenAPI spec version: 1.0.0
  */
-import type { InvitationIssueInputDeliveryMethod } from './invitationIssueInputDeliveryMethod';
-import type { InvitationIssueInputExpiresInHours } from './invitationIssueInputExpiresInHours';
+import type { NewAccountInvitationIssueInput } from './newAccountInvitationIssueInput';
+import type { RegisteredInvitationIssueInput } from './registeredInvitationIssueInput';
 
-export interface InvitationIssueInput {
-  /** @pattern ^[1-9][0-9]{0,18}$ */
-  recipient_id: string;
-  /** @maxLength 40 */
-  role_id: string;
-  /**
-     * @minimum 1
-     * @maximum 9007199254740990
-     */
-  role_definition_version: number;
-  delivery_method: InvitationIssueInputDeliveryMethod;
-  expires_in_hours: InvitationIssueInputExpiresInHours;
-}
+export type InvitationIssueInput = RegisteredInvitationIssueInput | NewAccountInvitationIssueInput;

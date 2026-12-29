@@ -24,6 +24,7 @@ final class PermissionCatalog
             'users.manage' => ['Manage user accounts', 'Kelola akun pengguna', 'users', ['users.view']],
             'users.assign' => ['Manage role assignments', 'Kelola penetapan peran', 'users', ['users.view']],
             'users.invitations.manage' => ['Manage account invitations', 'Kelola undangan akun', 'users', ['users.view']],
+            'users.invitations.provision' => ['Invite new accounts', 'Undang akun baru', 'users', ['users.invitations.manage']],
             'users.requests.manage' => ['Review application access requests', 'Tinjau permintaan akses aplikasi', 'users', ['users.view', 'users.assign']],
             'teams.view' => ['View teams', 'Lihat tim', 'teams', []],
             'teams.manage' => ['Manage teams', 'Kelola tim', 'teams', ['teams.view']],

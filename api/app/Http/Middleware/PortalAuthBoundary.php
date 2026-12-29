@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Access\InvitationService;
 use App\Auth\AccessSettings;
 use App\Auth\PasswordRules;
 use App\Auth\PortalSession;
@@ -41,6 +42,17 @@ final class PortalAuthBoundary
             }
 
             return $response;
+        }
+
+        if ($stage === 'invitation-register') {
+            abort_if($this->portal->user() !== null || $this->portal->challengedUser($request) !== null, 409, 'Finish or cancel the current sign-in first.');
+            if (array_diff(array_keys($request->all()), ['name', 'email', 'password', 'password_confirmation']) !== []) {
+                throw ValidationException::withMessages(['invitation' => ['Unexpected registration fields.']]);
+            }
+            $validated = $request->validate(['email' => ['required', 'string', 'email', 'max:255']]);
+            $request->merge(['email' => Str::lower($validated['email']), 'remember' => false]);
+
+            return app(InvitationService::class)->register($request, $next);
         }
 
         if (in_array($stage, ['register', 'forgot', 'reset'], true)) {

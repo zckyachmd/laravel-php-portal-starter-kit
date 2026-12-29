@@ -10,6 +10,7 @@ use App\Models\TeamMembership;
 use App\Models\TeamRole;
 use App\Models\User;
 use App\Notifications\PortalInvitation;
+use App\Notifications\QueuedVerifyEmail;
 use Illuminate\Contracts\Notifications\Dispatcher;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -18,6 +19,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
 
@@ -492,4 +494,262 @@ it('keeps queued workspace email delivery bound to the original scoped authority
     $job->handle(app(InvitationService::class));
     Notification::assertNotSentTo($other, PortalInvitation::class);
     expect($target->fresh()->roles()->count())->toBe(0)->and($other->fresh()->roles()->count())->toBe(0);
+});
+
+function newInvitationBody(string $email, Role|TeamRole $role, string $method = 'manual_code'): array
+{
+    return ['recipient_kind' => 'new_account', 'recipient_email' => $email, 'role_id' => (string) $role->id, 'role_definition_version' => 1, 'delivery_method' => $method, 'expires_in_hours' => 72];
+}
+
+function invitedSignup(string $email): array
+{
+    return ['name' => 'Synthetic Invitee', 'email' => $email, 'password' => 'synthetic-invite-password', 'password_confirmation' => 'synthetic-invite-password'];
+}
+
+it('provisions a new account from an exact unbound invitation with registration off, verifies identity and grants only on explicit acceptance', function (): void {
+    Notification::fake();
+    $issuer = invitationActor(['users.view', 'users.invitations.manage', 'users.invitations.provision']);
+    $limited = invitationActor(['users.view', 'users.invitations.manage']);
+    $role = invitationRole('Onboarding role', [PortalSession::ENTRY_PERMISSION]);
+    $email = 'new-invite@example.test';
+    $base = '/api/v1/users/invitations';
+    DB::table('portal_authentication_settings')->where('id', 1)->update(['registration_enabled' => false]);
+    $this->actingAs($limited, 'web')->withSession(invitationSession($limited))->getJson($base)->assertJsonPath('can_issue_new_account', false);
+    $this->getJson($base.'/roles?recipient_kind=new_account&recipient_email='.rawurlencode($email))->assertForbidden();
+    $this->postJson($base, newInvitationBody($email, $role))->assertForbidden();
+    $this->actingAs($issuer, 'web')->withSession(invitationSession($issuer))->getJson($base)->assertJsonPath('can_issue_new_account', true);
+    $this->getJson($base.'/roles?recipient_kind=new_account&recipient_email='.rawurlencode($email))->assertOk()->assertJsonPath('items.0.id', (string) $role->id);
+    $this->postJson($base, [...newInvitationBody($email, $role), 'recipient_id' => (string) $issuer->id])->assertUnprocessable();
+    $this->postJson($base, newInvitationBody($email, $role))->assertCreated()->assertJsonPath('invitation.recipient_kind', 'new_account')->assertJsonPath('invitation.recipient_id', null)->assertJsonPath('invitation.recipient_name', null);
+    expect(User::where('email', $email)->exists())->toBeFalse();
+    $this->withSession(invitationSession($issuer))->postJson($base, newInvitationBody(strtoupper($email), $role))->assertConflict();
+    $list = $this->getJson($base.'?search=new-invite&sort=recipient&direction=asc')->assertOk()->assertJsonCount(1, 'data')->json('data.0');
+    $this->withSession(invitationSession($issuer))->postJson($base.'/'.$list['id'].'/rotate', ['version' => $list['version'], 'expires_in_hours' => 72])->assertOk();
+    // Obtain a fresh one-display code exclusively from the authorized rotation response.
+    $version = $list['version'] + 1;
+    $receipt = $this->withSession(invitationSession($issuer))->postJson($base.'/'.$list['id'].'/rotate', ['version' => $version, 'expires_in_hours' => 72])->assertOk()->json();
+    expect($receipt['invitation']['recipient_email'])->toBe($email);
+    $this->postJson('/api/v1/auth/logout')->assertNoContent();
+    $this->postJson('/api/v1/auth/register', invitedSignup($email))->assertForbidden();
+    $this->postJson('/api/v1/invitations/prepare', ['code' => str_repeat('B', 43)])->assertNoContent();
+    $this->postJson('/api/v1/invitations/register', invitedSignup($email))->assertNotFound();
+    $this->postJson('/api/v1/invitations/prepare', ['code' => $receipt['manual_code']])->assertNoContent();
+    $this->postJson('/api/v1/invitations/register', invitedSignup('other-address@example.test'))->assertNotFound();
+    $this->postJson('/api/v1/invitations/register', [...invitedSignup($email), 'username' => 'explicit'])->assertUnprocessable();
+    $this->postJson('/api/v1/invitations/register', invitedSignup(strtoupper($email)))->assertCreated()->assertHeader('Cache-Control', 'no-store, private');
+    $target = User::where('email', $email)->firstOrFail();
+    expect($target->hasVerifiedEmail())->toBeFalse();
+    expect($target->roles()->count())->toBe(0);
+    expect($target->getAllPermissions())->toHaveCount(0);
+    expect($target->username)->toMatch('/\\Auser-[a-z0-9]{24}\\z/');
+    Notification::assertSentTo($target, QueuedVerifyEmail::class);
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'verification_required')->assertJsonPath('capabilities', []);
+    $this->getJson('/api/v1/invitations/review')->assertForbidden();
+    $this->postJson('/api/v1/invitations/accept', ['version' => $version + 2])->assertForbidden();
+    $this->assertDatabaseHas('portal_invitations', ['id' => $list['id'], 'recipient_user_id' => $target->id, 'recipient_kind' => 'new_account', 'state' => 'pending', 'version' => $version + 2]);
+    $this->get(URL::temporarySignedRoute('verification.verify', now()->addMinutes(5), ['id' => $target->id, 'hash' => sha1($target->email)], absolute: false))->assertRedirect();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'access_required');
+    $review = $this->getJson('/api/v1/invitations/review')->assertOk()->json('invitation');
+    $this->postJson('/api/v1/invitations/accept', ['version' => $review['version'] - 1])->assertConflict();
+    $this->postJson('/api/v1/invitations/accept', ['version' => $review['version']])->assertNoContent();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'authenticated');
+    expect($target->fresh()->getAllPermissions()->pluck('name')->all())->toBe([PortalSession::ENTRY_PERMISSION]);
+    $this->postJson('/api/v1/auth/logout')->assertNoContent();
+    $this->postJson('/api/v1/invitations/prepare', ['code' => $receipt['manual_code']])->assertNoContent();
+    $this->postJson('/api/v1/invitations/register', invitedSignup($email))->assertNotFound();
+    expect(User::where('email', $email)->count())->toBe(1);
+});
+
+it('invalidates unbound invitations on revoked permission, changed role, expiry, disable epoch and identity races', function (): void {
+    Notification::fake();
+    $issuer = invitationActor(['users.view', 'users.invitations.manage', 'users.invitations.provision']);
+    $role = invitationRole('Onboarding role', [PortalSession::ENTRY_PERMISSION]);
+    $base = '/api/v1/users/invitations';
+    $offers = [];
+    foreach (['revoked', 'changed', 'expired', 'disabled', 'race', 'permission'] as $key) {
+        $this->actingAs($issuer, 'web')->withSession(invitationSession($issuer));
+        $offers[$key] = $this->postJson($base, newInvitationBody($key.'@example.test', $role))->assertCreated()->json();
+    }
+    $this->withSession(invitationSession($issuer))->postJson($base.'/'.$offers['revoked']['invitation']['id'].'/revoke', ['version' => 1, 'reason' => 'Retire fixture'])->assertOk();
+    DB::table('portal_invitations')->where('id', $offers['expired']['invitation']['id'])->update(['expires_at' => now()->subSecond()]);
+    User::factory()->create(['email' => 'race@example.test']);
+    $this->postJson('/api/v1/auth/logout')->assertNoContent();
+    foreach (['revoked', 'expired', 'race'] as $key) {
+        $this->postJson('/api/v1/invitations/prepare', ['code' => $offers[$key]['manual_code']])->assertNoContent();
+        $this->postJson('/api/v1/invitations/register', invitedSignup($key.'@example.test'))->assertNotFound();
+    }
+    DB::table('app_role_definitions')->where('role_id', $role->id)->increment('definition_version');
+    $this->postJson('/api/v1/invitations/prepare', ['code' => $offers['changed']['manual_code']])->assertNoContent();
+    $this->postJson('/api/v1/invitations/register', invitedSignup('changed@example.test'))->assertNotFound();
+    DB::table('app_role_definitions')->where('role_id', $role->id)->decrement('definition_version');
+    $issuer->revokePermissionTo('users.invitations.provision');
+    $this->postJson('/api/v1/invitations/prepare', ['code' => $offers['permission']['manual_code']])->assertNoContent();
+    $this->postJson('/api/v1/invitations/register', invitedSignup('permission@example.test'))->assertNotFound();
+    $issuer->givePermissionTo('users.invitations.provision');
+    DB::table('portal_authentication_settings')->where('id', 1)->update(['invitation_enabled' => false, 'invitation_epoch' => 2]);
+    $this->postJson('/api/v1/invitations/prepare', ['code' => $offers['disabled']['manual_code']])->assertNoContent();
+    $this->postJson('/api/v1/invitations/register', invitedSignup('disabled@example.test'))->assertNotFound();
+    DB::table('portal_authentication_settings')->where('id', 1)->update(['invitation_enabled' => true, 'invitation_epoch' => 3]);
+    $this->postJson('/api/v1/invitations/prepare', ['code' => $offers['disabled']['manual_code']])->assertNoContent();
+    $this->postJson('/api/v1/invitations/register', invitedSignup('disabled@example.test'))->assertNotFound();
+    expect(User::whereIn('email', ['revoked@example.test', 'changed@example.test', 'expired@example.test', 'disabled@example.test', 'permission@example.test'])->count())->toBe(0);
+});
+
+it('sends new-account email only to its immutable destination with encrypted queue and no account creation', function (): void {
+    Queue::fake();
+    Notification::fake();
+    $issuer = invitationActor(['users.view', 'users.invitations.manage', 'users.invitations.provision']);
+    $role = invitationRole('Onboarding role', [PortalSession::ENTRY_PERMISSION]);
+    config(['mail.default' => 'smtp', 'app.url' => 'http://localhost']);
+    $this->actingAs($issuer, 'web')->withSession(invitationSession($issuer));
+    $receipt = $this->postJson('/api/v1/users/invitations', newInvitationBody('new-email@example.test', $role, 'email_link'))->assertCreated()->assertJsonPath('manual_code', null)->assertJsonPath('invitation.recipient_id', null)->json();
+    $job = Queue::pushed(SendPortalInvitation::class)->last();
+    expect($job)->toBeInstanceOf(ShouldBeEncrypted::class);
+    $job->handle(app(InvitationService::class));
+    Notification::assertSentOnDemand(PortalInvitation::class, function ($notification, $channels, $recipient) use ($receipt): bool {
+        expect($recipient->routes['mail'])->toBe('new-email@example.test');
+        $url = $notification->toMail($recipient)->actionUrl;
+        expect($url)->toStartWith('http://localhost/invitation#code=');
+        $code = substr($url, strpos($url, '#code=') + 6);
+        expect(DB::table('portal_invitations')->where('id', $receipt['invitation']['id'])->value('token_digest'))->toBe(hash('sha256', $code));
+
+        return true;
+    });
+    $job->handle(app(InvitationService::class));
+    Notification::assertCount(1);
+    $this->assertDatabaseHas('portal_invitations', ['id' => $receipt['invitation']['id'], 'delivery_state' => 'sent', 'recipient_user_id' => null]);
+    expect(User::where('email', 'new-email@example.test')->exists())->toBeFalse();
+});
+
+it('restricts new-account Team issuance to application provisioners and grants only the exact Team workspace after verified acceptance', function (): void {
+    if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
+        $this->markTestSkipped('Team provisioning is not installed.');
+    }
+    Notification::fake();
+    $issuer = invitationActor(['users.view', 'users.invitations.manage', 'users.invitations.provision', 'teams.view', 'teams.invitations.manage']);
+    $teamAdmin = invitationActor();
+    $team = Team::create(['name' => 'Synthetic Team', 'active' => true]);
+    $other = Team::create(['name' => 'Synthetic Other Team', 'active' => true]);
+    TeamMembership::create(['team_id' => $team->id, 'user_id' => $teamAdmin->id, 'active' => true, 'team_admin' => true]);
+    $role = TeamRole::create(['team_id' => $team->id, 'name' => 'Reader', 'active' => true])->refresh();
+    DB::table('team_role_permissions')->insert(['team_id' => $team->id, 'team_role_id' => $role->id, 'permission_key' => 'team.members.view']);
+    $otherRole = TeamRole::create(['team_id' => $other->id, 'name' => 'Other reader', 'active' => true])->refresh();
+    $email = 'team-new@example.test';
+    $base = '/api/v1/teams/'.$team->id.'/invitations';
+    $workspace = '/api/v1/workspace/'.$team->id.'/invitations';
+    $this->actingAs($teamAdmin, 'web')->withSession(invitationSession($teamAdmin));
+    $this->getJson($base)->assertOk()->assertJsonPath('can_issue_new_account', false);
+    $this->postJson($base, newInvitationBody($email, $role))->assertForbidden();
+    $this->getJson($workspace)->assertOk()->assertJsonPath('can_issue_new_account', false);
+    $this->postJson($workspace, newInvitationBody($email, $role))->assertForbidden();
+    $this->actingAs($issuer, 'web')->withSession(invitationSession($issuer));
+    $this->getJson($base)->assertOk()->assertJsonPath('can_issue_new_account', true);
+    $this->getJson($base.'/roles?recipient_kind=new_account&recipient_email='.rawurlencode($email))->assertOk()->assertJsonPath('items.0.id', (string) $role->id);
+    $this->postJson($base, newInvitationBody($email, $otherRole))->assertUnprocessable();
+    $receipt = $this->postJson($base, newInvitationBody($email, $role))->assertCreated()->json();
+    $this->postJson('/api/v1/auth/logout')->assertNoContent();
+    $this->postJson('/api/v1/invitations/prepare', ['code' => $receipt['manual_code']])->assertNoContent();
+    $this->postJson('/api/v1/invitations/register', invitedSignup($email))->assertCreated();
+    $target = User::where('email', $email)->firstOrFail();
+    expect($target->fresh()->getAllPermissions())->toHaveCount(0);
+    expect(TeamMembership::where('user_id', $target->id)->count())->toBe(0);
+    $this->get(URL::temporarySignedRoute('verification.verify', now()->addMinutes(5), ['id' => $target->id, 'hash' => sha1($target->email)], absolute: false))->assertRedirect();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'access_required');
+    $this->getJson('/api/v1/invitations/review')->assertOk()->assertJsonPath('invitation.scope', 'team')->assertJsonPath('invitation.team_name', $team->name);
+    $this->postJson('/api/v1/invitations/accept', ['version' => 2])->assertNoContent();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'team_workspace')->assertJsonPath('capabilities', []);
+    $this->assertDatabaseHas('team_memberships', ['team_id' => $team->id, 'user_id' => $target->id, 'team_admin' => false, 'active' => true]);
+    $this->getJson('/api/v1/workspace')->assertOk()->assertJsonCount(1, 'teams')->assertJsonPath('teams.0.id', (string) $team->id);
+    $this->getJson('/api/v1/workspace/'.$other->id)->assertNotFound();
+    $this->getJson('/api/v1/access')->assertForbidden();
+});
+
+it('leaves registered-recipient claims incapable of new signup and rejects a bound new account after issuer permission removal', function (): void {
+    Notification::fake();
+    $issuer = invitationActor(['users.view', 'users.invitations.manage', 'users.invitations.provision']);
+    $existing = User::factory()->create();
+    $role = invitationRole('Onboarding role', [PortalSession::ENTRY_PERMISSION]);
+    $base = '/api/v1/users/invitations';
+    $this->actingAs($issuer, 'web')->withSession(invitationSession($issuer));
+    $registered = $this->postJson($base, issueBody($existing, $role))->assertCreated()->json();
+    $new = $this->withSession(invitationSession($issuer))->postJson($base, newInvitationBody('bound@example.test', $role))->assertCreated()->json();
+    $this->postJson('/api/v1/auth/logout')->assertNoContent();
+    $this->postJson('/api/v1/invitations/prepare', ['code' => $registered['manual_code']])->assertNoContent();
+    $this->postJson('/api/v1/invitations/register', invitedSignup('unused@example.test'))->assertNotFound();
+    $this->postJson('/api/v1/invitations/prepare', ['code' => $new['manual_code']])->assertNoContent();
+    $this->postJson('/api/v1/invitations/register', invitedSignup('bound@example.test'))->assertCreated();
+    $target = User::where('email', 'bound@example.test')->firstOrFail();
+    $this->get(URL::temporarySignedRoute('verification.verify', now()->addMinutes(5), ['id' => $target->id, 'hash' => sha1($target->email)], absolute: false))->assertRedirect();
+    $issuer->revokePermissionTo('users.invitations.provision');
+    $this->getJson('/api/v1/invitations/review')->assertNotFound();
+    $this->postJson('/api/v1/invitations/accept', ['version' => 2])->assertNotFound();
+    expect($target->fresh()->getAllPermissions())->toHaveCount(0);
+    expect(User::where('email', 'unused@example.test')->exists())->toBeFalse();
+});
+
+it('permits late binding only for the exact independently registered verified identity and binds on the explicit decision, never review', function (): void {
+    Notification::fake();
+    $issuer = invitationActor(['users.view', 'users.invitations.manage', 'users.invitations.provision']);
+    $role = invitationRole('Late onboarding role', [PortalSession::ENTRY_PERMISSION]);
+    $email = 'late@example.test';
+    $base = '/api/v1/users/invitations';
+    $offer = $this->actingAs($issuer, 'web')->withSession(invitationSession($issuer))->postJson($base, newInvitationBody($email, $role))->assertCreated()->json();
+    $wrong = User::factory()->create();
+    $this->actingAs($wrong, 'web')->withSession(invitationSession($wrong));
+    $this->postJson('/api/v1/invitations/prepare', ['code' => $offer['manual_code']])->assertNoContent();
+    $this->getJson('/api/v1/invitations/review')->assertNotFound();
+    $this->postJson('/api/v1/invitations/accept', ['version' => 1])->assertNotFound();
+    $this->postJson('/api/v1/auth/logout')->assertNoContent();
+    $this->postJson('/api/v1/auth/register', invitedSignup($email))->assertCreated();
+    $target = User::where('email', $email)->firstOrFail();
+    $this->postJson('/api/v1/invitations/prepare', ['code' => $offer['manual_code']])->assertNoContent();
+    $this->getJson('/api/v1/invitations/review')->assertForbidden();
+    $this->postJson('/api/v1/invitations/accept', ['version' => 1])->assertForbidden();
+    $this->assertDatabaseHas('portal_invitations', ['id' => $offer['invitation']['id'], 'recipient_user_id' => null, 'state' => 'pending']);
+    $this->get(URL::temporarySignedRoute('verification.verify', now()->addMinutes(5), ['id' => $target->id, 'hash' => sha1($target->email)], absolute: false))->assertRedirect();
+    $this->getJson('/api/v1/invitations/review')->assertOk()->assertJsonPath('invitation.version', 1);
+    $this->assertDatabaseHas('portal_invitations', ['id' => $offer['invitation']['id'], 'recipient_user_id' => null, 'state' => 'pending']);
+    expect($target->fresh()->getAllPermissions())->toHaveCount(0);
+    $this->postJson('/api/v1/invitations/accept', ['version' => 2])->assertConflict();
+    $this->postJson('/api/v1/invitations/accept', ['version' => 1])->assertNoContent();
+    $this->assertDatabaseHas('portal_invitations', ['id' => $offer['invitation']['id'], 'recipient_user_id' => $target->id, 'state' => 'accepted', 'version' => 2]);
+    expect($target->fresh()->getAllPermissions()->pluck('name')->all())->toBe([PortalSession::ENTRY_PERMISSION]);
+    $this->postJson('/api/v1/invitations/prepare', ['code' => $offer['manual_code']])->assertNoContent();
+    $this->postJson('/api/v1/invitations/accept', ['version' => 2])->assertNotFound();
+});
+
+it('does not bind an unbound invitation when two legacy addresses normalize to the same email', function (): void {
+    $issuer = invitationActor(['users.view', 'users.invitations.manage', 'users.invitations.provision']);
+    $role = invitationRole('Ambiguous onboarding role', [PortalSession::ENTRY_PERMISSION]);
+    $email = 'ambiguous@example.test';
+    $offer = $this->actingAs($issuer, 'web')->withSession(invitationSession($issuer))->postJson('/api/v1/users/invitations', newInvitationBody($email, $role))->assertCreated()->json();
+    $target = User::factory()->create(['email' => $email]);
+    User::factory()->create(['email' => strtoupper($email)]);
+    $this->actingAs($target, 'web')->withSession(invitationSession($target));
+    $this->postJson('/api/v1/invitations/prepare', ['code' => $offer['manual_code']])->assertNoContent();
+    $this->getJson('/api/v1/invitations/review')->assertNotFound();
+    $this->postJson('/api/v1/invitations/accept', ['version' => 1])->assertNotFound();
+    $this->assertDatabaseHas('portal_invitations', ['id' => $offer['invitation']['id'], 'recipient_user_id' => null, 'state' => 'pending']);
+    expect($target->fresh()->getAllPermissions())->toHaveCount(0);
+});
+
+it('preserves the same nonsensitive email verification continuation for valid or invalid prepared intents and clears it explicitly', function (): void {
+    Notification::fake();
+    $issuer = invitationActor(['users.view', 'users.invitations.manage', 'users.invitations.provision']);
+    $role = invitationRole('Continuation role', [PortalSession::ENTRY_PERMISSION]);
+    $valid = User::factory()->unverified()->create();
+    $invalid = User::factory()->unverified()->create();
+    $cleared = User::factory()->unverified()->create();
+    $this->actingAs($issuer, 'web')->withSession(invitationSession($issuer));
+    $offer = $this->postJson('/api/v1/users/invitations', newInvitationBody('continuation@example.test', $role))->assertCreated()->json();
+    foreach ([[$valid, $offer['manual_code'], false], [$invalid, str_repeat('X', 43), false], [$cleared, str_repeat('Y', 43), true]] as [$target, $code, $clear]) {
+        $this->actingAs($target, 'web')->withSession(invitationSession($target));
+        $this->postJson('/api/v1/invitations/prepare', ['code' => $code])->assertNoContent();
+        if ($clear) {
+            $this->deleteJson('/api/v1/invitations/prepare')->assertNoContent();
+        }
+        $signed = URL::temporarySignedRoute('verification.verify', now()->addMinutes(5), ['id' => $target->id, 'hash' => sha1($target->email)], absolute: false);
+        $this->get($signed)->assertRedirect('/verify-email?verified=1'.($clear ? '' : '&invitation=continue'));
+        expect($target->fresh()->getAllPermissions())->toHaveCount(0);
+    }
 });

@@ -11,7 +11,7 @@ export interface AuthOptions {
   reset_email_enabled: boolean;
   /** Global invitation issuance/redemption policy. */
   invitation_enabled: boolean;
-  /** Registered-recipient invitation lifecycle is installed; still not an authorization grant. */
+  /** Invitation lifecycle is installed; still not an authorization grant or a claim-availability indicator. */
   invitation_available: boolean;
   passkeys_enabled: boolean;
 }

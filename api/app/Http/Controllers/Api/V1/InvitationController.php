@@ -28,15 +28,15 @@ final class InvitationController
 
     public function roles(Request $request, ?string $team = null): JsonResponse
     {
-        $input = $request->validate(['recipient_id' => ['required', 'string', 'regex:/\A[1-9][0-9]{0,18}\z/'], 'search' => ['sometimes', 'nullable', 'string', 'max:100']]);
+        $input = $request->validate([...$this->recipientRules($request), 'search' => ['sometimes', 'nullable', 'string', 'max:100']]);
 
-        return response()->json($this->invitations->eligibleRoles($request, $team, $input['recipient_id'], trim($input['search'] ?? '')));
+        return response()->json($this->invitations->eligibleRoles($request, $team, $input, trim($input['search'] ?? '')));
     }
 
     public function issue(Request $request, ?string $team = null): JsonResponse
     {
-        $this->fields($request, ['recipient_id', 'role_id', 'role_definition_version', 'delivery_method', 'expires_in_hours']);
-        $input = $request->validate(['recipient_id' => ['required', 'string', 'regex:/\A[1-9][0-9]{0,18}\z/'], 'role_id' => ['required', 'string', 'max:40'], 'role_definition_version' => $this->version(), 'delivery_method' => ['required', 'in:email_link,manual_code'], 'expires_in_hours' => $this->hours()]);
+        $this->fields($request, ['recipient_id', 'recipient_kind', 'recipient_email', 'role_id', 'role_definition_version', 'delivery_method', 'expires_in_hours']);
+        $input = $request->validate([...$this->recipientRules($request), 'role_id' => ['required', 'string', 'max:40'], 'role_definition_version' => $this->version(), 'delivery_method' => ['required', 'in:email_link,manual_code'], 'expires_in_hours' => $this->hours()]);
 
         return response()->json($this->invitations->issue($request, $team, $input), 201);
     }
@@ -115,6 +115,17 @@ final class InvitationController
         $this->invitations->decide($request, $input['version'], $accept);
 
         return response()->noContent();
+    }
+
+    private function recipientRules(Request $request): array
+    {
+        $new = $request->input('recipient_kind') === 'new_account';
+
+        return [
+            'recipient_kind' => ['sometimes', 'required', 'in:registered,new_account'],
+            'recipient_id' => $new ? ['missing'] : ['required', 'string', 'regex:/\A[1-9][0-9]{0,18}\z/'],
+            'recipient_email' => $new ? ['required', 'string', 'email', 'max:255'] : ['missing'],
+        ];
     }
 
     private function version(): array

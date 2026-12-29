@@ -4,10 +4,20 @@
  * Portal API
  * OpenAPI spec version: 1.0.0
  */
+import type { GetAppInvitationRolesRecipientKind } from './getAppInvitationRolesRecipientKind';
 
 export type GetAppInvitationRolesParams = {
-  /** @pattern ^[1-9][0-9]{0,18}$ */
-  recipient_id: string;
+  /**
+   * Required for registered recipient; prohibited for new_account.
+   * @pattern ^[1-9][0-9]{0,18}$
+   */
+  recipient_id?: string;
+  recipient_kind?: GetAppInvitationRolesRecipientKind;
+  /**
+   * Required for new_account; requires separate App Console provisioning permission.
+   * @maxLength 255
+   */
+  recipient_email?: string;
   /** @maxLength 100 */
   search?: string;
 };

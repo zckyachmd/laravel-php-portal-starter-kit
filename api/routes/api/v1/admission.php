@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\V1\InvitationController;
 use App\Http\Controllers\Api\V1\TeamResetAssistanceController;
 use App\Http\Middleware\PortalAuthBoundary;
 use Illuminate\Support\Facades\Route;
+use Laravel\Fortify\Http\Controllers\RegisteredUserController;
 
 Route::middleware([PortalAuthBoundary::class, 'auth:web'])->group(function (): void {
     Route::post('/teams/{team}/members/{user}/reset-email', TeamResetAssistanceController::class)->whereUuid('team')->whereNumber('user')->middleware('throttle:6,1,team-reset-assistance')->block(10, 10);
@@ -19,6 +20,8 @@ Route::middleware([PortalAuthBoundary::class, 'auth:web'])->group(function (): v
     Route::get('/teams/{team}/access-requests/{id}/roles', [AccessRequestController::class, 'teamRoles'])->whereUuid(['team', 'id']);
     Route::post('/teams/{team}/access-requests/{id}/review', [AccessRequestController::class, 'teamReview'])->whereUuid(['team', 'id'])->middleware('throttle:12,1,review-access')->block(10, 10);
 });
+
+Route::post('/invitations/register', [RegisteredUserController::class, 'store'])->middleware(['throttle:portal-recovery', PortalAuthBoundary::class.':invitation-register'])->block(10, 10);
 
 Route::middleware([PortalAuthBoundary::class])->prefix('invitations')->group(function (): void {
     Route::post('/prepare', [InvitationController::class, 'prepare'])->middleware('throttle:10,1,invitation-prepare')->block(10, 10);

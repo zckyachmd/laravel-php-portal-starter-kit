@@ -3,6 +3,7 @@
 namespace App\Access;
 
 use App\Auth\AccessSettings;
+use App\Auth\PortalSession;
 use App\Auth\PortalUrl;
 use App\Auth\VerificationLink;
 use App\Jobs\SendPortalInvitation;
@@ -13,21 +14,27 @@ use App\Notifications\PortalInvitation;
 use App\Teams\TeamAccess;
 use App\Teams\TeamWorkspaceAccess;
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
 use stdClass;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
 
 final class InvitationService
 {
     private const CLAIM = 'portal.invitation_claim';
+
+    private const INTENT = 'portal.invitation_intent';
 
     public function __construct(private readonly AdmissionAccess $access, private readonly AccessSettings $settings, private readonly AccessRequestService $requests) {}
 
@@ -78,7 +85,7 @@ final class InvitationService
     {
         [$actor, $team, $workspace] = $this->manager($request, $teamId);
         $policy = $this->settings->current();
-        $query = $this->scope($teamId)->join('users as recipient', 'recipient.id', '=', 'portal_invitations.recipient_user_id')->select('portal_invitations.*');
+        $query = $this->scope($teamId)->leftJoin('users as recipient', 'recipient.id', '=', 'portal_invitations.recipient_user_id')->select('portal_invitations.*');
         $expression = "CASE WHEN portal_invitations.state = 'pending' AND portal_invitations.expires_at <= ? THEN 'expired' WHEN portal_invitations.state = 'pending' AND (portal_invitations.invitation_epoch <> ? OR ? = 0) THEN 'invalidated' ELSE portal_invitations.state END";
         $stateArgs = [now(), $policy['invitation_epoch'], (int) $policy['invitation_enabled']];
         if (($filters['state'] ?? 'all') !== 'all') {
@@ -91,7 +98,7 @@ final class InvitationService
         }
         $direction = ($filters['direction'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
         if (($filters['sort'] ?? 'expires') === 'recipient') {
-            $query->orderByRaw('LOWER(recipient.name) '.$direction)->orderBy('portal_invitations.recipient_email', $direction);
+            $query->orderByRaw('LOWER(COALESCE(recipient.name, portal_invitations.recipient_email)) '.$direction)->orderBy('portal_invitations.recipient_email', $direction);
         } else {
             $query->orderBy('portal_invitations.expires_at', $direction);
         }
@@ -100,7 +107,7 @@ final class InvitationService
         $page = $query->paginate(30, page: min((int) ($filters['page'] ?? 1), max(1, (int) ceil($total / 30))), total: $total);
 
         return ['data' => array_map(fn (stdClass $row) => $this->present($row, $policy, $actor, $team, $workspace), $page->items()), 'current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $total,
-            'can_issue' => $policy['invitation_enabled'] && ($team === null || $team->active), 'email_available' => $this->emailAvailable()];
+            'can_issue' => $policy['invitation_enabled'] && ($team === null || $team->active), 'can_issue_new_account' => $policy['invitation_enabled'] && ($team === null || $team->active) && $this->canProvision($actor, $workspace), 'email_available' => $this->emailAvailable()];
     }
 
     public function recipients(Request $request, ?string $teamId, string $search): array
@@ -143,11 +150,16 @@ final class InvitationService
         return ! $protected($target) || $protected($actor);
     }
 
-    public function eligibleRoles(Request $request, ?string $teamId, string $recipientId, string $search): array
+    public function eligibleRoles(Request $request, ?string $teamId, array $input, string $search): array
     {
         [$actor, $team, $workspace] = $this->manager($request, $teamId);
-        $recipient = $this->recipient($recipientId);
-        abort_if($actor->is($recipient) || ! $recipient->isActive() || ! $recipient->hasVerifiedEmail() || ! $this->recipientEligibleForLookup($recipient, $team) || ($team === null && ! $this->appAccountAuthority($actor, $recipient)), 409, 'The account is not eligible.');
+        $new = ($input['recipient_kind'] ?? 'registered') === 'new_account';
+        $recipient = $new ? null : $this->recipient($input['recipient_id']);
+        if ($recipient === null) {
+            $this->assertProvision($actor, $workspace, Str::lower($input['recipient_email']));
+        } else {
+            abort_if($actor->is($recipient) || ! $recipient->isActive() || ! $recipient->hasVerifiedEmail() || ! $this->recipientEligibleForLookup($recipient, $team) || ($team === null && ! $this->appAccountAuthority($actor, $recipient)), 409, 'The account is not eligible.');
+        }
         $roles = $team === null ? DB::table('roles')->join('app_role_definitions as definition', 'definition.role_id', '=', 'roles.id')->where('roles.guard_name', 'web')->whereNull('definition.system_kind')->whereNull('definition.archived_at')->select('roles.id', 'roles.name')
             : DB::table('team_roles')->where('team_id', $team->getKey())->where('active', true)->select('id', 'name');
         if ($search !== '') {
@@ -157,7 +169,11 @@ final class InvitationService
         foreach ($roles->orderBy('name')->orderBy($team === null ? 'roles.id' : 'id')->limit(100)->get() as $record) {
             try {
                 $role = $this->access->role($actor, $team, (string) $record->id, invitation: true, workspace: $workspace);
-                $this->access->eligible($recipient, $team, $role['permissions'], (string) $record->id, allowTeamOnly: $team !== null);
+                if ($recipient === null) {
+                    $this->assertNewRole($team, $role['permissions']);
+                } else {
+                    $this->access->eligible($recipient, $team, $role['permissions'], (string) $record->id, allowTeamOnly: $team !== null);
+                }
                 $items[] = ['id' => (string) $record->id, 'name' => $role['name'], 'definition_version' => $role['version']];
             } catch (HttpExceptionInterface $error) {
                 if ($error->getStatusCode() >= 500) {
@@ -190,13 +206,23 @@ final class InvitationService
             if ($input['delivery_method'] === 'email_link') {
                 abort_unless($this->emailAvailable(), 503, 'Email invitation delivery is unavailable.');
             }
-            $recipient = $this->recipient($input['recipient_id'], lock: true);
-            abort_if($issuer->is($recipient) || ($team === null && ! $this->appAccountAuthority($issuer, $recipient)), 403);
+            $new = ($input['recipient_kind'] ?? 'registered') === 'new_account';
+            $recipient = $new ? null : $this->recipient($input['recipient_id'], lock: true);
+            $email = $recipient === null ? Str::lower($input['recipient_email']) : $recipient->email;
+            if ($recipient === null) {
+                $this->assertProvision($issuer, $workspace, $email);
+            } else {
+                abort_if($issuer->is($recipient) || ($team === null && ! $this->appAccountAuthority($issuer, $recipient)), 403);
+                abort_unless($this->recipientEligibleForLookup($recipient, $team), 409, 'The account is not eligible.');
+            }
             $role = $this->access->role($issuer, $team, $input['role_id'], invitation: true, workspace: $workspace);
             abort_unless($role['version'] === $input['role_definition_version'], 409, 'The role changed. Reload its current definition.');
-            abort_unless($this->recipientEligibleForLookup($recipient, $team), 409, 'The account is not eligible.');
-            $this->access->eligible($recipient, $team, $role['permissions'], $input['role_id'], allowTeamOnly: $team !== null);
-            abort_if($this->scope($teamId)->where('recipient_user_id', $recipient->getKey())->where('state', 'pending')->where('invitation_epoch', $policy['invitation_epoch'])->where('expires_at', '>', now())->exists(), 409, 'An invitation is already pending for this account and scope.');
+            if ($recipient === null) {
+                $this->assertNewRole($team, $role['permissions']);
+            } else {
+                $this->access->eligible($recipient, $team, $role['permissions'], $input['role_id'], allowTeamOnly: $team !== null);
+            }
+            abort_if($this->scope($teamId)->where(fn (Builder $q) => $q->whereRaw('LOWER(recipient_email) = ?', [Str::lower($email)])->when($recipient !== null, fn (Builder $q) => $q->orWhere('recipient_user_id', $recipient?->getKey())))->where('state', 'pending')->where('invitation_epoch', $policy['invitation_epoch'])->where('expires_at', '>', now())->exists(), 409, 'An invitation is already pending for this account and scope.');
             $id = (string) Str::uuid7();
             $code = $this->newCode();
             $method = $input['delivery_method'];
@@ -204,7 +230,7 @@ final class InvitationService
                 'id' => $id, 'scope' => $teamId === null ? 'app' : 'team', 'team_id' => $teamId,
                 ...($team !== null ? ['issuer_workspace' => $workspace] : []),
                 'app_role_id' => $teamId === null ? $input['role_id'] : null, 'team_role_id' => $teamId === null ? null : $input['role_id'],
-                'issuer_user_id' => $issuer->getKey(), 'recipient_user_id' => $recipient->getKey(), 'recipient_email' => $recipient->email,
+                'issuer_user_id' => $issuer->getKey(), 'recipient_user_id' => $recipient?->getKey(), 'recipient_email' => $email, 'recipient_kind' => $new ? 'new_account' : 'registered',
                 'token_digest' => $this->digest($code), 'state' => 'pending', 'delivery_method' => $method, 'delivery_state' => $method === 'manual_code' ? 'not_sent' : 'queued',
                 'invitation_epoch' => $policy['invitation_epoch'], 'version' => 1, 'generation' => 1, 'role_version' => $role['version'],
                 'expires_at' => now()->addHours($input['expires_in_hours']), 'created_at' => now(), 'updated_at' => now(),
@@ -228,8 +254,12 @@ final class InvitationService
             $row = $this->scope($teamId)->where('id', $id)->lockForUpdate()->firstOrFail();
             $this->assertPending($row, $version, $policy);
             abort_if($row->delivery_method === 'email_link' && ! $this->emailAvailable(), 503, 'Email invitation delivery is unavailable.');
-            $recipient = User::query()->whereKey($row->recipient_user_id)->lockForUpdate()->firstOrFail();
-            $this->assertOffer($actor, $recipient, $team, $row, $workspace);
+            if ($row->recipient_user_id === null) {
+                $this->assertCurrentUnboundOffer($actor, $team, $row, $workspace);
+            } else {
+                $recipient = User::query()->whereKey($row->recipient_user_id)->lockForUpdate()->firstOrFail();
+                $this->assertOffer($actor, $recipient, $team, $row, $workspace);
+            }
             $code = $this->newCode();
             $generation = (int) $row->generation + 1;
             abort_if($generation >= 9007199254740990, 409, 'Invitation revision unavailable.');
@@ -292,6 +322,8 @@ final class InvitationService
     public function prepare(Request $request, string $code): void
     {
         $request->session()->forget(self::CLAIM);
+        // Preserve UI continuation independently of code validity or delivery type.
+        $request->session()->put(self::INTENT, true);
         if (! $this->available()) {
             return;
         }
@@ -302,9 +334,48 @@ final class InvitationService
         }
     }
 
+    /**
+     * Fortify creates the account with its ordinary validation, email-verification
+     * event and login. Lock the current invitation and bind the new identity in
+     * the same transaction; no grant is made here.
+     */
+    public function register(Request $request, Closure $registration): Response
+    {
+        abort_unless($this->available(), 404, 'Invitation unavailable.');
+        $portal = app(PortalSession::class);
+
+        return DB::transaction(function () use ($request, $registration, $portal): Response {
+            AccessMutationLock::acquire();
+            $policy = $this->settings->current(lock: true);
+            $claim = $request->session()->get(self::CLAIM);
+            abort_unless(is_array($claim) && is_string($claim['id'] ?? null) && is_int($claim['generation'] ?? null), 404, 'Invitation unavailable.');
+            $row = DB::table('portal_invitations')->where('id', $claim['id'])->where('generation', $claim['generation'])->lockForUpdate()->first();
+            abort_unless($row !== null && $row->recipient_kind === 'new_account' && $row->recipient_user_id === null
+                && $this->state($row, $policy) === 'pending' && hash_equals($row->recipient_email, (string) $request->input('email')), 404, 'Invitation unavailable.');
+            $this->reviewUnbound($row, lock: true);
+            abort_if((int) $row->version >= 9007199254740990, 404, 'Invitation unavailable.');
+
+            $response = $registration($request);
+            $recipient = $portal->user();
+            abort_unless($recipient !== null && $recipient->isActive() && ! $recipient->hasVerifiedEmail()
+                && hash_equals($row->recipient_email, $recipient->email), 404, 'Invitation unavailable.');
+            $version = (int) $row->version + 1;
+            $this->change($row, ['recipient_user_id' => $recipient->getKey(), 'version' => $version]);
+            $this->access->record('invitation', (string) $row->id, $recipient, 'account_created', $version);
+            $portal->recordCredentialProof($request, $recipient);
+
+            return $response;
+        });
+    }
+
+    public function hasPreparedIntent(Request $request): bool
+    {
+        return $request->session()->get(self::INTENT) === true;
+    }
+
     public function clear(Request $request): void
     {
-        $request->session()->forget(self::CLAIM);
+        $request->session()->forget([self::CLAIM, self::INTENT]);
     }
 
     public function review(Request $request): array
@@ -334,7 +405,7 @@ final class InvitationService
                 $this->access->grantLocked($issuer, $recipient, $team, $this->roleId($row), 'invitation_accepted');
                 $this->requests->supersedeByDirectAssignmentLocked($issuer, $recipient->fresh(), $team);
             }
-            $this->resolve($row, $recipient, $accept ? 'accepted' : 'declined');
+            $this->resolve($row, $recipient, $accept ? 'accepted' : 'declined', bind: $row->recipient_user_id === null ? $recipient : null);
         });
         $this->clear($request);
     }
@@ -410,13 +481,18 @@ final class InvitationService
             && (int) $row->generation === $generation && (int) $row->delivery_attempts === $attempts && hash_equals($row->token_digest, $this->digest($code));
     }
 
-    private function deliveryRecipient(stdClass $row): ?User
+    private function deliveryRecipient(stdClass $row): User|AnonymousNotifiable|null
     {
-        $recipient = User::query()->whereKey($row->recipient_user_id)->lockForUpdate()->first();
-        if ($recipient === null) {
-            return null;
-        }
         try {
+            if ($row->recipient_user_id === null) {
+                $this->reviewUnbound($row, lock: true, allowExisting: true);
+
+                return Notification::route('mail', $row->recipient_email);
+            }
+            $recipient = User::query()->whereKey($row->recipient_user_id)->lockForUpdate()->first();
+            if ($recipient === null) {
+                return null;
+            }
             $this->reviewOffer($recipient, $row, lock: true);
         } catch (HttpExceptionInterface $error) {
             if ($error->getStatusCode() >= 500) {
@@ -472,17 +548,110 @@ final class InvitationService
     {
         $claim = $request->session()->get(self::CLAIM);
         abort_unless(is_array($claim) && is_string($claim['id'] ?? null) && is_int($claim['generation'] ?? null), 404);
-        $query = DB::table('portal_invitations')->useWritePdo()->where('id', $claim['id'])->where('generation', $claim['generation'])->where('recipient_user_id', $recipient->getKey());
+        $query = DB::table('portal_invitations')->useWritePdo()->where('id', $claim['id'])->where('generation', $claim['generation'])
+            ->where(fn (Builder $query) => $query->where('recipient_user_id', $recipient->getKey())
+                ->orWhere(fn (Builder $unbound) => $unbound->whereNull('recipient_user_id')->where('recipient_kind', 'new_account')->where('recipient_email', Str::lower($recipient->email))));
         $row = ($lock ? $query->lockForUpdate() : $query)->first();
-        abort_unless($row !== null && hash_equals($row->recipient_email, $recipient->email), 404);
+        abort_unless($row !== null && $this->matchesRecipient($recipient, $row), 404);
 
         return $row;
+    }
+
+    private function canProvision(User $issuer, bool $workspace): bool
+    {
+        $capabilities = app(PortalSession::class)->grantedCapabilities($issuer);
+
+        return ! $workspace && $this->access->hasEntry($issuer)
+            && in_array('users.invitations.manage', $capabilities, true)
+            && in_array('users.invitations.provision', $capabilities, true)
+            && in_array('users.view', $capabilities, true);
+    }
+
+    private function assertProvision(User $issuer, bool $workspace, string $email): void
+    {
+        abort_unless($this->canProvision($issuer, $workspace), 403);
+        abort_if(User::query()->useWritePdo()->whereRaw('LOWER(email) = ?', [$email])->exists(), 409, 'The intended address is unavailable for new-account invitation.');
+    }
+
+    /** @param list<string> $permissions */
+    private function assertNewRole(?Team $team, array $permissions): void
+    {
+        abort_unless($team === null ? in_array(PortalSession::ENTRY_PERMISSION, $permissions, true) : $team->active, 409, 'Choose an eligible onboarding role.');
+    }
+
+    private function assertUnboundOffer(User $issuer, ?Team $team, stdClass $row, bool $workspace): void
+    {
+        abort_unless($row->recipient_kind === 'new_account' && $row->recipient_user_id === null, 409);
+        $this->assertProvision($issuer, $workspace, $row->recipient_email);
+        $role = $this->access->role($issuer, $team, $this->roleId($row), invitation: true, workspace: $workspace);
+        abort_unless($role['version'] === (int) $row->role_version, 409, 'The role changed. Issue a new invitation.');
+        $this->assertNewRole($team, $role['permissions']);
+    }
+
+    private function uniqueNormalizedEmail(User $user, string $email): bool
+    {
+        $matches = User::query()->useWritePdo()->whereRaw('LOWER(email) = ?', [$email])->limit(2)->pluck('id');
+
+        return $matches->count() === 1 && (string) $matches->first() === (string) $user->getKey();
+    }
+
+    private function matchesRecipient(User $recipient, stdClass $row): bool
+    {
+        if ($row->recipient_user_id !== null) {
+            return (string) $row->recipient_user_id === (string) $recipient->getKey() && hash_equals($row->recipient_email, $recipient->email);
+        }
+
+        return $row->recipient_kind === 'new_account' && $recipient->isActive() && $recipient->hasVerifiedEmail()
+            && hash_equals($row->recipient_email, Str::lower($recipient->email))
+            && $this->uniqueNormalizedEmail($recipient, $row->recipient_email);
+    }
+
+    /**
+     * A new-account invite may still target an account independently created
+     * after issuance. Only an exact, unique, active verified address qualifies;
+     * the offer remains unbound until an authenticated decision transaction.
+     */
+    private function assertCurrentUnboundOffer(User $issuer, ?Team $team, stdClass $row, bool $workspace): void
+    {
+        abort_unless($row->recipient_kind === 'new_account' && $row->recipient_user_id === null, 409);
+        $matches = User::query()->useWritePdo()->whereRaw('LOWER(email) = ?', [$row->recipient_email])->limit(2)->get();
+        if ($matches->isEmpty()) {
+            $this->assertUnboundOffer($issuer, $team, $row, $workspace);
+
+            return;
+        }
+        abort_unless($matches->count() === 1, 409);
+        $recipient = $matches->firstOrFail();
+        $this->assertOffer($issuer, $recipient, $team, $row, $workspace);
+    }
+
+    private function reviewUnbound(stdClass $row, bool $lock = false, bool $allowExisting = false): void
+    {
+        try {
+            $query = User::query()->whereKey($row->issuer_user_id);
+            $issuer = ($lock ? $query->lockForUpdate() : $query->useWritePdo())->firstOrFail();
+            $team = $this->access->team($row->team_id === null ? null : (string) $row->team_id, lock: $lock);
+            $workspace = (bool) ($row->issuer_workspace ?? false);
+            $this->access->authorizeManager($issuer, $team, invitation: true, workspace: $workspace);
+            if ($allowExisting) {
+                $this->assertCurrentUnboundOffer($issuer, $team, $row, $workspace);
+            } else {
+                $this->assertUnboundOffer($issuer, $team, $row, $workspace);
+            }
+        } catch (HttpExceptionInterface $error) {
+            if ($error->getStatusCode() >= 500) {
+                throw $error;
+            }
+            abort(404, 'Invitation unavailable.');
+        } catch (ValidationException|ModelNotFoundException) {
+            abort(404, 'Invitation unavailable.');
+        }
     }
 
     private function reviewOffer(User $recipient, stdClass $row, bool $lock = false): array
     {
         try {
-            abort_unless($recipient->isActive() && $recipient->hasVerifiedEmail() && (string) $row->recipient_user_id === (string) $recipient->getKey() && hash_equals($row->recipient_email, $recipient->email), 404);
+            abort_unless($recipient->isActive() && $recipient->hasVerifiedEmail() && $this->matchesRecipient($recipient, $row), 404);
             $query = User::query()->whereKey($row->issuer_user_id);
             $issuer = ($lock ? $query->lockForUpdate() : $query->useWritePdo())->firstOrFail();
             $team = $this->access->team($row->team_id === null ? null : (string) $row->team_id, lock: $lock);
@@ -503,17 +672,19 @@ final class InvitationService
 
     private function assertOffer(User $issuer, User $recipient, ?Team $team, stdClass $row, bool $workspace): void
     {
+        abort_if($row->recipient_kind === 'new_account' && ! $this->canProvision($issuer, $workspace), 403);
         abort_if($issuer->is($recipient) || ($team === null && ! $this->appAccountAuthority($issuer, $recipient)), 403);
-        abort_unless(hash_equals($row->recipient_email, $recipient->email) && $this->recipientEligibleForLookup($recipient, $team), 409);
+        abort_unless($this->matchesRecipient($recipient, $row) && $this->recipientEligibleForLookup($recipient, $team), 409);
         $role = $this->access->role($issuer, $team, $this->roleId($row), invitation: true, workspace: $workspace);
         abort_unless($role['version'] === (int) $row->role_version, 409, 'The role changed. Issue a new invitation.');
         $this->access->eligible($recipient, $team, $role['permissions'], $this->roleId($row), allowTeamOnly: $team !== null);
     }
 
-    private function resolve(stdClass $row, User $actor, string $state, ?string $reason = null): void
+    private function resolve(stdClass $row, User $actor, string $state, ?string $reason = null, ?User $bind = null): void
     {
+        abort_if($bind !== null && ($row->recipient_user_id !== null || ! $this->matchesRecipient($bind, $row)), 409);
         $version = (int) $row->version + 1;
-        $this->change($row, ['state' => $state, 'version' => $version, 'resolution_reason' => $reason, 'accepted_at' => $state === 'accepted' ? now() : null, 'resolved_at' => now()]);
+        $this->change($row, ['state' => $state, 'version' => $version, 'resolution_reason' => $reason, 'accepted_at' => $state === 'accepted' ? now() : null, 'resolved_at' => now(), ...($bind === null ? [] : ['recipient_user_id' => $bind->getKey()])]);
         $this->access->record('invitation', (string) $row->id, $actor, $state, $version);
     }
 
@@ -548,13 +719,17 @@ final class InvitationService
 
     private function present(stdClass $row, array $policy, ?User $actor = null, ?Team $team = null, bool $workspace = false): array
     {
-        $recipient = User::query()->useWritePdo()->whereKey($row->recipient_user_id)->firstOrFail(['id', 'name', 'email', 'email_verified_at', 'deactivated_at']);
+        $recipient = $row->recipient_user_id === null ? null : User::query()->useWritePdo()->whereKey($row->recipient_user_id)->firstOrFail(['id', 'name', 'email', 'email_verified_at', 'deactivated_at']);
         $state = $this->state($row, $policy);
         $canRotate = false;
         if ($state === 'pending' && $actor !== null && ($row->delivery_method === 'manual_code' || $this->emailAvailable())) {
             try {
                 $this->access->authorizeManager($actor, $team, invitation: true, workspace: $workspace);
-                $this->assertOffer($actor, $recipient, $team, $row, $workspace);
+                if ($recipient === null) {
+                    $this->assertCurrentUnboundOffer($actor, $team, $row, $workspace);
+                } else {
+                    $this->assertOffer($actor, $recipient, $team, $row, $workspace);
+                }
                 $canRotate = true;
             } catch (HttpExceptionInterface $error) {
                 if ($error->getStatusCode() >= 500) {
@@ -566,7 +741,7 @@ final class InvitationService
         }
 
         return ['id' => (string) $row->id, 'scope' => $row->scope, 'team_id' => $row->team_id === null ? null : (string) $row->team_id, 'team_name' => $this->teamName($row),
-            'recipient_id' => (string) $row->recipient_user_id, 'recipient_name' => $recipient->name, 'recipient_email' => $row->recipient_email,
+            'recipient_kind' => $row->recipient_kind, 'recipient_id' => $row->recipient_user_id === null ? null : (string) $row->recipient_user_id, 'recipient_name' => $recipient?->name, 'recipient_email' => $row->recipient_email,
             'role_id' => $this->roleId($row), 'role_name' => $this->roleName($row), 'state' => $state, 'delivery_method' => $row->delivery_method, 'delivery_state' => $row->delivery_state,
             'version' => (int) $row->version, 'created_at' => $this->time($row->created_at), 'expires_at' => $this->time($row->expires_at), 'sent_at' => $row->sent_at === null ? null : $this->time($row->sent_at),
             'can_revoke' => $state === 'pending', 'can_rotate' => $canRotate];
