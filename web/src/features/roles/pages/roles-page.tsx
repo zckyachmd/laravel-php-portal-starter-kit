@@ -971,7 +971,7 @@ function RolesWorkspace({
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter>
+          <AlertDialogFooter layout="adaptive">
             <AlertDialogCancel
               className="min-h-11"
               onClick={() => {
@@ -979,9 +979,10 @@ function RolesWorkspace({
                 if (blocker.status === 'blocked') blocker.reset()
               }}
             >
-              {t('Keep editing', 'Lanjut mengedit')}
+              {t('Keep editing', 'Lanjutkan edit')}
             </AlertDialogCancel>
             <AlertDialogAction
+              variant="destructive"
               className="min-h-11"
               onClick={() => {
                 if (blocker.status === 'blocked') {

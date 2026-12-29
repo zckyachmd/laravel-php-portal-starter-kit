@@ -30,7 +30,7 @@ export function SettingsDiscardDialog({
       }}
     >
       <AlertDialogContent className="gap-4">
-        <AlertDialogHeader className="place-items-start text-left">
+        <AlertDialogHeader>
           <AlertDialogTitle className="font-semibold">
             {t(
               'Discard unsaved changes?',
@@ -41,7 +41,7 @@ export function SettingsDiscardDialog({
             {description}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <AlertDialogFooter className="grid grid-cols-2 gap-2 px-5 py-3.5 sm:flex sm:justify-end">
+        <AlertDialogFooter layout="adaptive">
           <AlertDialogCancel
             className="h-auto min-h-11 min-w-0 whitespace-normal px-2.5 py-2"
             onClick={onKeepEditing}
@@ -53,7 +53,7 @@ export function SettingsDiscardDialog({
             className="h-auto min-h-11 min-w-0 whitespace-normal px-2.5 py-2"
             onClick={onDiscard}
           >
-            {t('Discard changes', 'Buang perubahan')}
+            {t('Discard', 'Buang')}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

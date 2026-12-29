@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
+  DialogBody,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -72,11 +73,11 @@ export function AccessActionDialog({
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          <DialogBody className="space-y-4">
             {children}
             {error != null && <AuthError error={error} />}
-          </div>
-          <DialogFooter className="mx-0 mb-0 shrink-0 flex-col-reverse gap-2 border-t px-5 py-4 sm:flex-row sm:flex-wrap">
+          </DialogBody>
+          <DialogFooter layout="attached" className="sm:flex-wrap">
             <Button
               variant="outline"
               className="h-auto min-h-11 w-full flex-none whitespace-normal sm:w-auto"

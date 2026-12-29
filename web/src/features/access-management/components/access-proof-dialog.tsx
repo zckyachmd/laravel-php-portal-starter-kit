@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
+  DialogBody,
   DialogHeader,
   DialogTitle,
   DialogDescription,
@@ -146,7 +147,7 @@ export function AccessProofDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        <div className="min-h-0 overflow-y-auto space-y-4 px-5 py-4">
+        <DialogBody className="space-y-4">
           <div className="space-y-3 text-sm">{summary}</div>
           <p className="text-sm text-muted-foreground">
             {t(
@@ -227,8 +228,8 @@ export function AccessProofDialog({
           ) : (
             <AuthError error={action.error} />
           )}
-        </div>
-        <DialogFooter className="mx-0 mb-0 shrink-0 flex-col-reverse gap-2 border-t px-5 py-4 sm:flex-row sm:flex-wrap">
+        </DialogBody>
+        <DialogFooter layout="attached" className="sm:flex-wrap">
           <Button
             type="button"
             variant="outline"

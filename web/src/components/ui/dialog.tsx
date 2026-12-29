@@ -119,7 +119,7 @@ function DialogBody({ className, ...props }: React.ComponentProps<'div'>) {
     <div
       data-slot="dialog-body"
       className={cn(
-        'min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4',
+        'min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 md:px-5',
         className,
       )}
       {...props}
@@ -130,16 +130,22 @@ function DialogBody({ className, ...props }: React.ComponentProps<'div'>) {
 function DialogFooter({
   className,
   showCloseButton = false,
+  layout = 'default',
   children,
   ...props
 }: React.ComponentProps<'div'> & {
   showCloseButton?: boolean
+  layout?: 'default' | 'attached'
 }) {
   return (
     <div
       data-slot="dialog-footer"
+      data-layout={layout}
       className={cn(
-        '-mx-5 -mb-5 flex flex-col-reverse gap-2 rounded-b-xl border-t bg-muted/50 p-5 sm:flex-row sm:justify-end',
+        'flex flex-col-reverse gap-2 border-t bg-muted/50 sm:flex-row sm:justify-end',
+        layout === 'attached'
+          ? 'mx-0 mb-0 shrink-0 rounded-none px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-5 md:pb-3'
+          : '-mx-5 -mb-5 rounded-b-xl p-5',
         className,
       )}
       {...props}
