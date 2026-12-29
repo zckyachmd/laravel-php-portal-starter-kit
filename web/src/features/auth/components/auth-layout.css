@@ -16,20 +16,7 @@
   content: '';
   position: absolute;
   z-index: -1;
-  inset: 0;
   pointer-events: none;
-  background: radial-gradient(
-    ellipse at 50% 0%,
-    rgb(255 255 255 / 0.46),
-    transparent 68%
-  );
-}
-.dark .auth-review-main::before {
-  background: radial-gradient(
-    ellipse at 50% 0%,
-    rgb(255 255 255 / 0.025),
-    transparent 68%
-  );
 }
 /* Both guest header controls use one tap axis and identical optical treatment. */
 .auth-review-header button.auth-review-control {
@@ -129,10 +116,10 @@
   border-color: rgb(255 255 255 / 0.25);
   color: #e0e7ef;
 }
-.auth-review-single .auth-review-main {
+.auth-review-page .auth-review-main {
   overflow: hidden;
 }
-.auth-review-single .auth-review-main::before {
+.auth-review-page .auth-review-main::before {
   width: 630px;
   height: 630px;
   inset: auto;
@@ -145,7 +132,7 @@
   box-shadow: 0 0 0 48px #e8e9e65c;
   opacity: 0.65;
 }
-.auth-review-single .auth-review-main::after {
+.auth-review-page .auth-review-main::after {
   content: '';
   position: absolute;
   z-index: -1;
@@ -160,8 +147,8 @@
   box-shadow: 0 0 0 42px #e9e9e338;
   opacity: 0.65;
 }
-.dark .auth-review-single .auth-review-main::before,
-.dark .auth-review-single .auth-review-main::after {
+.dark .auth-review-page .auth-review-main::before,
+.dark .auth-review-page .auth-review-main::after {
   opacity: 0.07;
 }
 .auth-review-gate .auth-review-card {
@@ -202,14 +189,14 @@
   .auth-review-gate .auth-review-heading {
     font-size: 25px;
   }
-  .auth-review-single .auth-review-main::before {
+  .auth-review-page .auth-review-main::before {
     width: 320px;
     height: 320px;
     left: -220px;
     bottom: -120px;
     opacity: 0.36;
   }
-  .auth-review-single .auth-review-main::after {
+  .auth-review-page .auth-review-main::after {
     display: none;
   }
   .auth-review-footer {
