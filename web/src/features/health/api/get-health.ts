@@ -19,5 +19,5 @@ function decodeHealth(body: unknown): GetHealth200 {
 }
 
 export function getHealth(signal?: AbortSignal): Promise<GetHealth200> {
-  return getJson(healthPath, decodeHealth, signal)
+  return getJson(healthPath, decodeHealth, signal, 'no-store')
 }

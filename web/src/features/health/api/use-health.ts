@@ -6,6 +6,7 @@ export function useHealth(monitor = false) {
     queryKey: ['health'],
     queryFn: ({ signal }) => getHealth(signal),
     retry: false,
+    refetchOnReconnect: 'always',
     refetchInterval: monitor ? 30_000 : false,
   })
 }

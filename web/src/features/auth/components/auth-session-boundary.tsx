@@ -328,61 +328,62 @@ function AuthFlowPage() {
             context={
               lastContext ?? (isWorkspacePath(pathname) ? 'workspace' : 'app')
             }
-          />
-          {(session.state === 'team_workspace' ||
-            (session.state === 'authenticated' && !!lastContext)) &&
-          (isSelfAccountPath(pathname) || pathname === '/guide') ? (
-            <>
-              {checking && workspaceLoading}
-              <div hidden={checking} inert={checking}>
-                <PreferencesSync
-                  key={session.user?.id}
-                  fallback={workspaceLoading}
-                >
-                  <TeamAccountShell contextId={lastContext}>
+          >
+            {(session.state === 'team_workspace' ||
+              (session.state === 'authenticated' && !!lastContext)) &&
+            (isSelfAccountPath(pathname) || pathname === '/guide') ? (
+              <>
+                {checking && workspaceLoading}
+                <div hidden={checking} inert={checking}>
+                  <PreferencesSync
+                    key={session.user?.id}
+                    fallback={workspaceLoading}
+                  >
+                    <TeamAccountShell contextId={lastContext}>
+                      <Outlet />
+                    </TeamAccountShell>
+                  </PreferencesSync>
+                </div>
+              </>
+            ) : (session.state === 'team_workspace' ||
+                (session.state === 'authenticated' &&
+                  isWorkspacePath(pathname))) &&
+              isWorkspacePath(pathname) ? (
+              <>
+                {checking && workspaceLoading}
+                <div hidden={checking} inert={checking}>
+                  <PreferencesSync
+                    key={session.user?.id}
+                    fallback={workspaceLoading}
+                  >
                     <Outlet />
-                  </TeamAccountShell>
-                </PreferencesSync>
-              </div>
-            </>
-          ) : (session.state === 'team_workspace' ||
-              (session.state === 'authenticated' &&
-                isWorkspacePath(pathname))) &&
-            isWorkspacePath(pathname) ? (
-            <>
-              {checking && workspaceLoading}
-              <div hidden={checking} inert={checking}>
-                <PreferencesSync
-                  key={session.user?.id}
-                  fallback={workspaceLoading}
-                >
-                  <Outlet />
-                </PreferencesSync>
-              </div>
-            </>
-          ) : session.state === 'authenticated' &&
-            pathname !== '/invitation' ? (
-            <>
-              {checking && workspaceLoading}
-              <div hidden={checking} inert={checking}>
-                <PreferencesSync
-                  key={session.user?.id}
-                  fallback={workspaceLoading}
-                >
-                  <AuthenticatedPortalShell>
-                    <Outlet />
-                  </AuthenticatedPortalShell>
-                </PreferencesSync>
-              </div>
-            </>
-          ) : session.state === 'guest' &&
-            usesSharedGuestChrome(committedPath) ? (
-            <GuestAuthFrame path={committedPath}>
+                  </PreferencesSync>
+                </div>
+              </>
+            ) : session.state === 'authenticated' &&
+              pathname !== '/invitation' ? (
+              <>
+                {checking && workspaceLoading}
+                <div hidden={checking} inert={checking}>
+                  <PreferencesSync
+                    key={session.user?.id}
+                    fallback={workspaceLoading}
+                  >
+                    <AuthenticatedPortalShell>
+                      <Outlet />
+                    </AuthenticatedPortalShell>
+                  </PreferencesSync>
+                </div>
+              </>
+            ) : session.state === 'guest' &&
+              usesSharedGuestChrome(committedPath) ? (
+              <GuestAuthFrame path={committedPath}>
+                <Outlet />
+              </GuestAuthFrame>
+            ) : (
               <Outlet />
-            </GuestAuthFrame>
-          ) : (
-            <Outlet />
-          )}
+            )}
+          </PolicyRealtimeBridge>
         </sessionContext.Provider>
       </recoveryReceiptContext.Provider>
     </LogoutProvider>

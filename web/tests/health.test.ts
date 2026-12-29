@@ -3,7 +3,7 @@ import test from 'node:test'
 import { getHealth } from '../src/features/health/api/get-health.ts'
 import { ApiHttpError, ApiResponseError } from '../src/services/api/client.ts'
 
-test('calls same-origin health with JSON Accept and forwards abort signal', async (t) => {
+test('calls same-origin no-store health with JSON Accept and forwards abort signal', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async () =>
     Response.json({ status: 'ok' }),
   )
@@ -15,6 +15,7 @@ test('calls same-origin health with JSON Accept and forwards abort signal', asyn
       method: 'GET',
       headers: { Accept: 'application/json' },
       credentials: 'same-origin',
+      cache: 'no-store',
       signal,
     },
   ])

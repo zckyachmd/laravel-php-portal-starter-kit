@@ -1,3 +1,6 @@
+import { useSyncExternalStore } from 'react'
+import { usePolicyRealtimeStatus } from '@/features/realtime/policy-realtime-status'
+import { connectivityState } from '../api/connectivity-state'
 import { useHealth } from '../api/use-health'
 import { Link } from '@tanstack/react-router'
 import { version } from '../../../../package.json'
@@ -44,17 +47,58 @@ export function HealthStatus({
   )
 }
 
+function subscribeBrowserConnectivity(notify: () => void) {
+  window.addEventListener('online', notify)
+  window.addEventListener('offline', notify)
+  return () => {
+    window.removeEventListener('online', notify)
+    window.removeEventListener('offline', notify)
+  }
+}
+
 export function PortalReleaseHealth({
   translate,
 }: { translate?: (en: string, id: string) => string } = {}) {
   const t = translate ?? ((en: string) => en)
   const health = useHealth(true)
-  const available = health.isSuccess && health.fetchStatus !== 'paused'
-  const label = health.isError
-    ? t('API unavailable', 'API tidak tersedia')
-    : available
-      ? t('API reachable', 'API dapat diakses')
-      : t('API status unknown', 'Status API belum diketahui')
+  const browserOnline = useSyncExternalStore(
+    subscribeBrowserConnectivity,
+    () => navigator.onLine,
+    () => true,
+  )
+  const realtime = usePolicyRealtimeStatus()
+  const state = connectivityState({
+    browserOnline,
+    api: health.isError
+      ? 'unavailable'
+      : health.isSuccess && health.fetchStatus !== 'paused'
+        ? 'available'
+        : 'checking',
+    realtime,
+  })
+  const labels = {
+    connected: t('Connected', 'Terhubung'),
+    online: t('Online', 'Online'),
+    delayed: t(
+      'Online · updates may be delayed',
+      'Online · pembaruan mungkin tertunda',
+    ),
+    checking: t('Checking connection', 'Memeriksa koneksi'),
+    offline: t('Offline · reconnecting', 'Offline · menyambungkan kembali'),
+    unavailable: t(
+      'Service unavailable · retrying',
+      'Layanan tidak tersedia · mencoba kembali',
+    ),
+  }
+  const label = labels[state]
+  const color =
+    state === 'connected' || state === 'online'
+      ? 'bg-success portal-health-online'
+      : state === 'delayed'
+        ? 'bg-warning'
+        : state === 'offline' || state === 'unavailable'
+          ? 'bg-destructive'
+          : 'bg-muted-foreground'
   const release = 'v' + version.split('.').slice(0, 2).join('.')
   return (
     <div className="portal-release-health">
@@ -69,17 +113,11 @@ export function PortalReleaseHealth({
               to="/health"
               className="portal-health-link"
               aria-label={label}
+              data-connectivity={state}
             >
               <span
                 aria-hidden="true"
-                className={cn(
-                  'portal-health-dot',
-                  health.isError
-                    ? 'bg-destructive'
-                    : available
-                      ? 'bg-success portal-health-online'
-                      : 'bg-muted-foreground',
-                )}
+                className={cn('portal-health-dot', color)}
               />
             </Link>
           </TooltipTrigger>

@@ -1,4 +1,8 @@
-import { useEffect } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import {
+  PolicyRealtimeStatusContext,
+  type PolicyRealtimeStatus,
+} from './policy-realtime-status'
 import { useQueryClient } from '@tanstack/react-query'
 import type Pusher from 'pusher-js'
 import {
@@ -32,13 +36,15 @@ function sessionIdentity(s: Session | undefined) {
     : ''
 }
 
-/** No visual status or provider wrapper. Transport is a hint; HTTP owns authorization. */
+/** Status describes the existing private subscription only. HTTP owns authorization. */
 export function PolicyRealtimeBridge({
   session,
   context,
+  children,
 }: {
   session: Session
   context: string
+  children: ReactNode
 }) {
   const client = useQueryClient()
   const id = session.user?.id ?? ''
@@ -50,6 +56,16 @@ export function PolicyRealtimeBridge({
     Object.values(POLICY_PERMISSION).some((permission) =>
       session.capabilities.includes(permission),
     )
+  const scopeKey = JSON.stringify([identity, context])
+  const [observed, setObserved] = useState<{
+    scope: string
+    state: PolicyRealtimeStatus
+  } | null>(null)
+  const status = !active
+    ? 'not-applicable'
+    : observed?.scope === scopeKey
+      ? observed.state
+      : 'checking'
   useEffect(() => {
     if (!active) return
     const capabilities = capabilitiesKey.split(',')
@@ -74,6 +90,10 @@ export function PolicyRealtimeBridge({
     const current = () =>
       !disposed &&
       sessionIdentity(client.getQueryData<Session>(sessionKey)) === identity
+    function publish(state: PolicyRealtimeStatus) {
+      if (current()) setObserved({ scope: scopeKey, state })
+    }
+    publish('checking')
     const activePolicy = () =>
       topics.some(
         (topic) =>
@@ -136,7 +156,8 @@ export function PolicyRealtimeBridge({
       }
     }
     function schedule() {
-      if (!current() || retry || endpointOff || !visible()) return
+      if (!current() || retry || endpointOff || !visible() || !navigator.onLine)
+        return
       retry = setTimeout(() => {
         retry = undefined
         void connect()
@@ -144,6 +165,7 @@ export function PolicyRealtimeBridge({
     }
     function disconnected() {
       closeConnection()
+      publish('degraded')
       schedule()
     }
     async function discover() {
@@ -174,7 +196,7 @@ export function PolicyRealtimeBridge({
         discovering ||
         connection ||
         !visible() ||
-        typeof window.WebSocket !== 'function'
+        !navigator.onLine
       )
         return
       discovering = true
@@ -183,9 +205,15 @@ export function PolicyRealtimeBridge({
         if (!current()) return
         if (!next.enabled) {
           endpointOff = true
+          publish('not-applicable')
           return
         }
         endpointOff = false
+        if (typeof window.WebSocket !== 'function') {
+          publish('degraded')
+          return
+        }
+        publish('connecting')
         const { default: OfficialPusher } = await import('pusher-js')
         if (!current()) return
         OfficialPusher.logToConsole = false
@@ -251,6 +279,7 @@ export function PolicyRealtimeBridge({
                 ) {
                   endpointOff = true
                   closeConnection()
+                  publish('not-applicable')
                   void reconcile()
                 }
               })
@@ -264,6 +293,7 @@ export function PolicyRealtimeBridge({
         channel.bind('pusher:subscription_succeeded', () => {
           if (!current() || connection !== instance) return
           connected = true
+          publish('connected')
           attempts = 0
           invalidate(topics)
           void reconcile()
@@ -291,8 +321,12 @@ export function PolicyRealtimeBridge({
           (error.status === 401 || error.status === 403)
         ) {
           endpointOff = true
+          publish('not-applicable')
           void reconcile()
-        } else schedule()
+        } else {
+          publish('degraded')
+          schedule()
+        }
       } finally {
         discovering = false
       }
@@ -323,6 +357,7 @@ export function PolicyRealtimeBridge({
           ) {
             closeConnection()
             endpointOff = !next.enabled
+            publish(next.enabled ? 'connecting' : 'not-applicable')
             if (next.enabled) void connect()
           }
         })
@@ -343,8 +378,18 @@ export function PolicyRealtimeBridge({
         void connect()
       }
     }
+    function offline() {
+      if (!current()) return
+      if (retry) {
+        clearTimeout(retry)
+        retry = undefined
+      }
+      closeConnection()
+      if (!endpointOff) publish('degraded')
+    }
     document.addEventListener('visibilitychange', resume)
     window.addEventListener('online', resume)
+    window.addEventListener('offline', offline)
     void connect()
     return () => {
       disposed = true
@@ -355,8 +400,13 @@ export function PolicyRealtimeBridge({
       clearInterval(channelTimer)
       document.removeEventListener('visibilitychange', resume)
       window.removeEventListener('online', resume)
+      window.removeEventListener('offline', offline)
       closeConnection()
     }
-  }, [active, id, identity, capabilitiesKey, context, client])
-  return null
+  }, [active, id, identity, capabilitiesKey, context, client, scopeKey])
+  return (
+    <PolicyRealtimeStatusContext.Provider value={status}>
+      {children}
+    </PolicyRealtimeStatusContext.Provider>
+  )
 }
