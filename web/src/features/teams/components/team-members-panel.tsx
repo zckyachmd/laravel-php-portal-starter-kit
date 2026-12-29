@@ -20,6 +20,7 @@ import { useDebouncedSearch } from '@/features/access-management/api/use-access-
 import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
 import {
   getTeamMembers,
+  getTeamRoles,
   teamQueryPrefix,
   type TeamApiScope,
   removeTeamMember,
@@ -48,24 +49,52 @@ export function TeamMembersPanel({
     session = useSessionIdentity()
   const [search, setSearch] = useState(''),
     [status, setStatus] = useState('all'),
+    [roleId, setRoleId] = useState('all'),
     [page, setPage] = useState(1),
     [action, setAction] = useState<{
       kind: 'assign' | 'edit' | 'remove' | 'reset-email'
       member?: TeamMember
     } | null>(null)
   const debounced = useDebouncedSearch(search)
+  const roleChoices = useQuery({
+    queryKey: [
+      teamQueryPrefix(scope),
+      accountId,
+      team.id,
+      'member-filter-roles',
+    ],
+    queryFn: async ({ signal }) => {
+      const first = await getTeamRoles(team.id, 1, signal, scope)
+      const roles = [...first.items]
+      for (
+        let page = 2;
+        page <= Math.ceil(first.total / first.per_page);
+        page++
+      ) {
+        if (page > 50) throw new Error('Too many roles to safely load')
+        roles.push(...(await getTeamRoles(team.id, page, signal, scope)).items)
+      }
+      return roles.filter((role) => role.active)
+    },
+    enabled: team.capabilities.view_roles,
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
+  })
+  const filterRole =
+    team.capabilities.view_roles && roleId !== 'all' ? roleId : undefined
   const query = useQuery({
     queryKey: [
       teamQueryPrefix(scope),
       accountId,
       team.id,
       'members',
-      { search: debounced, status, page },
+      { search: debounced, status, page, role_id: filterRole },
     ],
     queryFn: ({ signal }) =>
       getTeamMembers(
         team.id,
-        { search: debounced, status, page },
+        { search: debounced, status, page, role_id: filterRole },
         signal,
         scope,
       ),
@@ -73,6 +102,26 @@ export function TeamMembersPanel({
     staleTime: 0,
     refetchOnWindowFocus: 'always',
   })
+  useEffect(() => {
+    if (
+      !team.capabilities.view_roles ||
+      roleChoices.isError ||
+      (roleChoices.isSuccess &&
+        roleId !== 'all' &&
+        !roleChoices.data.some((role) => role.id === roleId))
+    ) {
+      queueMicrotask(() => {
+        setRoleId('all')
+        setPage(1)
+      })
+    }
+  }, [
+    team.capabilities.view_roles,
+    roleChoices.isError,
+    roleChoices.isSuccess,
+    roleChoices.data,
+    roleId,
+  ])
   const denied = accessDenied(query.error)
   const fresh = query.isSuccess && !query.isFetching && search === debounced
   const manage = team.active && team.capabilities.manage_members
@@ -204,11 +253,30 @@ export function TeamMembersPanel({
               setPage(1)
             },
           },
+          ...(team.capabilities.view_roles
+            ? [
+                {
+                  label: t('Role', 'Peran'),
+                  value: roleId,
+                  options: [
+                    { value: 'all', label: t('All roles', 'Semua peran') },
+                    ...(roleChoices.isSuccess ? roleChoices.data : []).map(
+                      (role) => ({ value: role.id, label: role.name }),
+                    ),
+                  ],
+                  onChange: (value: string) => {
+                    setRoleId(value)
+                    setPage(1)
+                  },
+                },
+              ]
+            : []),
         ]}
-        canClear={search !== '' || status !== 'all'}
+        canClear={search !== '' || status !== 'all' || roleId !== 'all'}
         onClear={() => {
           setSearch('')
           setStatus('all')
+          setRoleId('all')
           setPage(1)
         }}
         actions={
@@ -224,6 +292,23 @@ export function TeamMembersPanel({
           )
         }
       />
+      {team.capabilities.view_roles &&
+        roleChoices.isError &&
+        !accessDenied(roleChoices.error) && (
+          <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            {t(
+              'Could not load role filters.',
+              'Filter peran tidak dapat dimuat.',
+            )}
+            <Button
+              variant="link"
+              className="min-h-11"
+              onClick={() => void roleChoices.refetch()}
+            >
+              {t('Retry', 'Coba lagi')}
+            </Button>
+          </div>
+        )}
       <AccessLoadState
         loading={false}
         error={accessDenied(query.error) ? query.error : null}
@@ -243,14 +328,22 @@ export function TeamMembersPanel({
             actions={actions}
             compactMobile={{
               identity: (row) => (
-                <AccessIdentity
-                  name={row.name}
-                  secondary={
-                    '@' +
-                    row.username +
-                    (row.team_admin ? ' · ' + t('Team Admin', 'Admin Tim') : '')
-                  }
-                />
+                <div className="min-w-0 space-y-1">
+                  <AccessIdentity
+                    name={row.name}
+                    secondary={'@' + row.username}
+                    compact
+                  />
+                  <p className="min-w-0 break-words pl-1 text-left text-xs leading-snug text-muted-foreground">
+                    {[
+                      ...row.roles.map((role) => role.name),
+                      ...(row.team_admin ? [t('Team Admin', 'Admin Tim')] : []),
+                      row.active
+                        ? t('Active', 'Aktif')
+                        : t('Inactive', 'Nonaktif'),
+                    ].join(' · ')}
+                  </p>
+                </div>
               ),
               sortLabel: t('Order', 'Urutan'),
               ascendingLabel: t('Ascending', 'Menaik'),

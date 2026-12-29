@@ -1,7 +1,19 @@
 import { useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, Pencil, Archive, ArchiveRestore } from 'lucide-react'
+import {
+  ChevronLeft,
+  Pencil,
+  Archive,
+  ArchiveRestore,
+  Ellipsis,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   AccessLoadState,
@@ -216,7 +228,7 @@ function TeamDetailContent({
                   { count: team.members, label: t('members', 'anggota') },
                   {
                     count: team.effective_admins,
-                    label: t('team admins', 'admin tim'),
+                    label: t('effective admins', 'admin efektif'),
                   },
                 ]}
               />
@@ -236,20 +248,39 @@ function TeamDetailContent({
                   {t('Edit team', 'Edit tim')}
                 </Button>
               )}
-              <Button
-                className="min-h-11 whitespace-nowrap"
-                variant="outline"
-                onClick={() => setAction(team.active ? 'archive' : 'restore')}
-              >
-                {team.active ? (
-                  <Archive aria-hidden />
-                ) : (
+              {team.active ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      className="size-11 shrink-0"
+                      aria-label={t('Team actions', 'Tindakan tim')}
+                    >
+                      <Ellipsis aria-hidden />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-auto min-w-44">
+                    <DropdownMenuItem
+                      className="min-h-11 gap-2"
+                      variant="destructive"
+                      onSelect={() => setAction('archive')}
+                    >
+                      <Archive aria-hidden />
+                      {t('Archive team', 'Arsipkan tim')}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : (
+                <Button
+                  className="min-h-11 whitespace-nowrap"
+                  variant="outline"
+                  onClick={() => setAction('restore')}
+                >
                   <ArchiveRestore aria-hidden />
-                )}
-                {team.active
-                  ? t('Archive', 'Arsipkan')
-                  : t('Restore', 'Pulihkan')}
-              </Button>
+                  {t('Restore team', 'Pulihkan tim')}
+                </Button>
+              )}
             </>
           )
         }

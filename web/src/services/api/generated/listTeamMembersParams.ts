@@ -10,6 +10,8 @@ export type ListTeamMembersParams = {
   /** @maxLength 100 */
   search?: string;
   status?: ListTeamMembersStatus;
+  /** Optional active role in this exact team; requires view_roles; no cross-team matching. */
+  role_id?: string;
   /**
    * @minimum 1
    * @maximum 10000

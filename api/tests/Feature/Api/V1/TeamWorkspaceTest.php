@@ -275,3 +275,47 @@ it('returns private no-store and nested deployment prefix headers on each worksp
             ->assertHeader('Cache-Control', 'no-store, private')->assertHeader('X-Portal-Url-Prefix', '/workspace/portal');
     }
 });
+
+it('filters team members by exact active role only with role visibility and correct scope', function (): void {
+    if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
+        $this->markTestSkipped('TeamWorkspace required.');
+    }
+
+    $admin = workspaceAccount();
+    $member = workspaceAccount();
+    $other = workspaceAccount();
+    $inactive = workspaceAccount();
+    $console = workspaceAccount([PortalSession::ENTRY_PERMISSION, TeamAccess::VIEW]);
+    $team = workspaceTeam('Role filter target');
+    $private = workspaceTeam('Private role filter');
+    $role = workspaceRole($team, 'Reviewer');
+    $secondRole = workspaceRole($team, 'Operator');
+    $outsideRole = workspaceRole($private, 'Reviewer');
+    workspaceMembership($team, $admin, true);
+    workspaceMembership($team, $member, false, [$role]);
+    workspaceMembership($team, $other, false, [$secondRole]);
+    workspaceMembership($team, $inactive, false, [$role], false);
+    workspaceMembership($private, $other, false, [$outsideRole]);
+
+    $workspace = '/api/v1/workspace/'.$team->getKey().'/members';
+    $app = '/api/v1/teams/'.$team->getKey().'/members';
+    $this->actingAs($admin, 'web')->withSession(workspaceProof($admin));
+    $this->getJson($workspace.'?role_id='.$role->getKey().'&status=active&page=99')->assertOk()
+        ->assertJsonPath('total', 1)->assertJsonPath('page', 1)->assertJsonPath('items.0.user_id', (string) $member->getKey());
+    $this->getJson($workspace.'?role_id='.$role->getKey().'&status=inactive')->assertOk()
+        ->assertJsonPath('total', 1)->assertJsonPath('items.0.user_id', (string) $inactive->getKey());
+    $this->getJson($workspace.'?role_id='.$outsideRole->getKey())->assertOk()->assertJsonPath('total', 0)->assertJsonCount(0, 'items');
+    $this->getJson($workspace.'?role_id=not-uuid')->assertUnprocessable();
+    $this->getJson($app.'?role_id='.$role->getKey())->assertForbidden();
+    $this->getJson('/api/v1/workspace/'.$private->getKey().'/members?role_id='.$outsideRole->getKey())->assertNotFound();
+
+    $this->actingAs($member, 'web')->withSession(workspaceProof($member));
+    $this->getJson($workspace)->assertOk();
+    $this->getJson($workspace.'?role_id='.$role->getKey())->assertForbidden();
+
+    $this->actingAs($console, 'web')->withSession(workspaceProof($console));
+    $this->getJson($app.'?role_id='.$role->getKey().'&status=active')->assertOk()->assertJsonPath('total', 1);
+    $this->getJson($app.'?role_id='.$outsideRole->getKey())->assertOk()->assertJsonPath('total', 0);
+    $role->update(['active' => false]);
+    $this->getJson($app.'?role_id='.$role->getKey())->assertOk()->assertJsonPath('total', 0);
+});

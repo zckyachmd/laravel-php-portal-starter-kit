@@ -59,7 +59,7 @@ final class TeamReadModel
     }
 
     /** @return array<string,mixed> */
-    public function memberPage(Team $team, string $search, string $status, int $page, int $actorId, bool $resetAssistanceAllowed): array
+    public function memberPage(Team $team, string $search, string $status, int $page, int $actorId, bool $resetAssistanceAllowed, ?string $roleId = null): array
     {
         $query = DB::table('team_memberships as membership')->useWritePdo()
             ->join('users as account', 'account.id', '=', 'membership.user_id')
@@ -74,6 +74,20 @@ final class TeamReadModel
             $pattern = $this->pattern($search);
             $query->where(function ($q) use ($pattern): void {
                 $q->whereRaw("LOWER(account.name) LIKE ? ESCAPE '!'", [$pattern])->orWhereRaw("LOWER(account.username) LIKE ? ESCAPE '!'", [$pattern]);
+            });
+        }
+        if ($roleId !== null) {
+            $query->whereExists(function ($role) use ($roleId): void {
+                $role->selectRaw('1')
+                    ->from('team_role_assignments as filter_assignment')
+                    ->join('team_roles as filter_role', function ($join): void {
+                        $join->on('filter_role.id', '=', 'filter_assignment.team_role_id')
+                            ->on('filter_role.team_id', '=', 'filter_assignment.team_id');
+                    })
+                    ->whereColumn('filter_assignment.membership_id', 'membership.id')
+                    ->whereColumn('filter_assignment.team_id', 'membership.team_id')
+                    ->where('filter_assignment.team_role_id', $roleId)
+                    ->where('filter_role.active', true);
             });
         }
         $result = $this->clampedPage($query->orderByRaw('LOWER(account.name)')->orderBy('membership.id'), $page);

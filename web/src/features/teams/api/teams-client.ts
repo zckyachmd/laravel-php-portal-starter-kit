@@ -165,7 +165,7 @@ export function getTeam(
 }
 export function getTeamMembers(
   id: string,
-  query: { search: string; status: string; page: number },
+  query: { search: string; status: string; page: number; role_id?: string },
   signal?: AbortSignal,
   scope: TeamApiScope = 'console',
 ) {

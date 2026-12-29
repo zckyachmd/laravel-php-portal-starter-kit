@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { cn } from '@/lib/utils'
 import { AccessActionDialog } from '@/features/access-management/components/access-action-dialog'
 import { AccessSelect } from '@/features/access-management/components/access-presentation'
 import { useDebouncedSearch } from '@/features/access-management/api/use-access-list'
@@ -117,26 +119,73 @@ export function UserAccessAssignFlow({
       onClose={onClose}
       onSubmit={() => setStage(true)}
     >
-      <AccessSelect
-        id="assignment-scope"
-        label={t('Scope', 'Cakupan')}
-        value={scope}
-        choices={[
-          ...(canApp
-            ? [{ id: 'app', label: t('Application roles', 'Peran aplikasi') }]
-            : []),
-          ...(canTeam
-            ? [{ id: 'team', label: t('Team role', 'Peran tim') }]
-            : []),
-        ]}
-        onChange={(v) => {
-          if (v === 'app' || v === 'team') {
-            setScope(v)
-            setTeamSearch('')
-            setTeamId('')
-          }
-        }}
-      />
+      <fieldset className="min-w-0 space-y-2">
+        <legend className="text-sm font-medium">
+          {t('Access scope', 'Cakupan akses')}
+        </legend>
+        <RadioGroup
+          aria-label={t('Access scope', 'Cakupan akses')}
+          value={scope}
+          className="grid-cols-1 sm:grid-cols-2"
+          onValueChange={(v) => {
+            if (v === 'app' || v === 'team') {
+              setScope(v)
+              setTeamSearch('')
+              setTeamId('')
+            }
+          }}
+        >
+          {[
+            ...(canApp
+              ? [
+                  {
+                    id: 'app',
+                    title: t('Application role', 'Peran aplikasi'),
+                    description: t(
+                      'Application-wide access',
+                      'Akses seluruh aplikasi',
+                    ),
+                  },
+                ]
+              : []),
+            ...(canTeam
+              ? [
+                  {
+                    id: 'team',
+                    title: t('Team role', 'Peran tim'),
+                    description: t(
+                      'Access to one selected team',
+                      'Akses pada satu tim tertentu',
+                    ),
+                  },
+                ]
+              : []),
+          ].map((choice) => (
+            <Label
+              key={choice.id}
+              htmlFor={'assignment-scope-' + choice.id}
+              className={cn(
+                'flex min-h-16 min-w-0 cursor-pointer items-start gap-3 rounded-lg border p-3 font-normal hover:bg-muted/40',
+                scope === choice.id && 'border-primary/40 bg-primary/5',
+              )}
+            >
+              <RadioGroupItem
+                id={'assignment-scope-' + choice.id}
+                value={choice.id}
+                className="mt-0.5"
+              />
+              <span className="min-w-0 space-y-1">
+                <span className="block font-medium break-words">
+                  {choice.title}
+                </span>
+                <span className="block text-xs leading-relaxed text-muted-foreground">
+                  {choice.description}
+                </span>
+              </span>
+            </Label>
+          ))}
+        </RadioGroup>
+      </fieldset>
       {scope === 'team' && (
         <div className="space-y-2">
           <Label htmlFor="assignment-team-search">

@@ -81,7 +81,10 @@ final class TeamsController
         $record = $this->team($team);
         $this->access->authorize($actor, $record, 'view_members', TeamWorkspaceAccess::scopedRequest($request));
         [$search, $page] = $this->searchPage($request);
-        $input = $request->validate(['status' => ['sometimes', 'in:active,inactive,all']]);
+        $input = $request->validate(['status' => ['sometimes', 'in:active,inactive,all'], 'role_id' => ['sometimes', 'uuid']]);
+        if (isset($input['role_id'])) {
+            $this->access->authorize($actor, $record, 'view_roles', TeamWorkspaceAccess::scopedRequest($request));
+        }
 
         $allowReset = $this->access->capabilities($actor, $record, TeamWorkspaceAccess::scopedRequest($request))['request_reset_email'] && ! (app()->environment('production') && config('queue.default') === 'sync');
         if ($allowReset) {
@@ -89,7 +92,7 @@ final class TeamsController
             $allowReset = $policy['forgot_password_enabled'] && $policy['reset_email_enabled'];
         }
 
-        return $this->json($this->read->memberPage($record, $search, $input['status'] ?? 'all', $page, (int) $actor->getKey(), $allowReset));
+        return $this->json($this->read->memberPage($record, $search, $input['status'] ?? 'all', $page, (int) $actor->getKey(), $allowReset, $input['role_id'] ?? null));
     }
 
     public function roles(Request $request, string $team): JsonResponse

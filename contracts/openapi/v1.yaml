@@ -2402,7 +2402,7 @@ paths:
       operationId: "listTeamMembers"
       summary: "Read exact authorized team members"
       security: [{"sessionCookie": []}]
-      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "search", "in": "query", "schema": {"type": "string", "maxLength": 100}}, {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["active", "inactive", "all"]}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "search", "in": "query", "schema": {"type": "string", "maxLength": 100}}, {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["active", "inactive", "all"]}}, {"name": "role_id", "in": "query", "description": "Optional active role in this exact team; requires view_roles; no cross-team matching.", "schema": {"type": "string", "format": "uuid"}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
       responses:
         "200":
           description: "Authorized response."
@@ -3502,7 +3502,7 @@ paths:
       summary: "Read exact authorized team members"
       description: Exact current eligible membership and scoped Team role or independent Team Admin flag only. Existing global App Console grants never authorize this workspace action.
       security: [{"sessionCookie": []}]
-      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "search", "in": "query", "schema": {"type": "string", "maxLength": 100}}, {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["active", "inactive", "all"]}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "search", "in": "query", "schema": {"type": "string", "maxLength": 100}}, {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["active", "inactive", "all"]}}, {"name": "role_id", "in": "query", "description": "Optional active role in this exact team; requires view_roles; no cross-team matching.", "schema": {"type": "string", "format": "uuid"}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
       responses:
         "200":
           description: "Authorized response."

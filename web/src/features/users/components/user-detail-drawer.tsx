@@ -4,11 +4,20 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import {
+  ChevronRight,
+  LogOut,
+  Plus,
+  UserRoundCheck,
+  UserRoundX,
+} from 'lucide-react'
+import {
   Sheet,
   SheetContent,
   SheetHeader,
   SheetTitle,
   SheetDescription,
+  SheetFooter,
+  SheetBody,
 } from '@/components/ui/sheet'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
@@ -60,19 +69,27 @@ export function UserDetailDrawer({
     >
       <SheetContent
         presentation="inspector"
-        size="xl"
-        className="min-w-0 gap-0"
+        size="md"
+        className="min-w-0 gap-0 [&>[data-slot=sheet-close]]:size-11"
       >
-        <SheetHeader className="border-b pr-14">
-          <SheetTitle>
+        <SheetHeader className="min-h-20 justify-center border-b pr-14">
+          <SheetTitle className={query.data ? 'sr-only' : undefined}>
             {query.data?.user.name ?? t('Account details', 'Detail akun')}
           </SheetTitle>
-          <SheetDescription>
+          <SheetDescription className={query.data ? 'sr-only' : undefined}>
             {query.data?.user.email ??
               t('Account information and access', 'Informasi dan akses akun')}
           </SheetDescription>
+          {query.data && (
+            <AccessIdentity
+              name={query.data.user.name}
+              secondary={query.data.user.email}
+              verified={query.data.user.email_verified}
+              presence={{ state: query.data.user.presence }}
+            />
+          )}
         </SheetHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+        <SheetBody className="py-3">
           <AccessLoadState
             loading={query.isPending}
             error={query.error}
@@ -96,7 +113,16 @@ export function UserDetailDrawer({
               />
             )}
           </AccessLoadState>
-        </div>
+        </SheetBody>
+        <SheetFooter className="shrink-0 border-t py-3 sm:items-end">
+          <Button
+            variant="outline"
+            className="min-h-11 w-full sm:w-auto"
+            onClick={onClose}
+          >
+            {t('Close', 'Tutup')}
+          </Button>
+        </SheetFooter>
       </SheetContent>
     </Sheet>
   )
@@ -143,12 +169,6 @@ function UserDetailContent({
   }, [lostAction])
   return (
     <div className="min-w-0 space-y-4">
-      <AccessIdentity
-        name={user.name}
-        secondary={'@' + user.username}
-        verified={user.email_verified}
-        presence={{ state: user.presence }}
-      />
       <Tabs defaultValue="overview">
         <div className="min-w-0 overflow-x-auto border-b">
           <TabsList variant="line" className="min-h-11 justify-start">
@@ -166,6 +186,10 @@ function UserDetailContent({
         <TabsContent value="overview" className="mt-3 space-y-4">
           <dl className="divide-y rounded-xl border bg-card text-sm">
             {[
+              {
+                label: t('Username', 'Nama pengguna'),
+                value: '@' + user.username,
+              },
               {
                 label: t('Account status', 'Status akun'),
                 value: <AccountState active={user.status === 'active'} />,
@@ -197,23 +221,52 @@ function UserDetailContent({
             ))}
           </dl>
           {manage && (
-            <Button
-              variant={user.status === 'active' ? 'outline' : 'default'}
-              className="min-h-11 whitespace-nowrap"
-              disabled={!authorityReady}
-              onClick={() =>
-                setAction(user.status === 'active' ? 'deactivate' : 'activate')
-              }
-            >
-              {user.status === 'active'
-                ? t('Deactivate account', 'Nonaktifkan akun')
-                : t('Activate account', 'Aktifkan akun')}
-            </Button>
+            <section className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-3">
+              <div className="min-w-0 flex-[1_1_12rem] space-y-1">
+                <h3 className="text-sm font-medium">
+                  {t('Account access', 'Akses akun')}
+                </h3>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  {user.status === 'active'
+                    ? t(
+                        'Prevent sign-in and revoke current sessions.',
+                        'Cegah proses masuk dan cabut sesi saat ini.',
+                      )
+                    : t(
+                        'Restore sign-in eligibility; existing grants remain authoritative.',
+                        'Pulihkan kelayakan masuk; hak akses yang ada tetap berlaku.',
+                      )}
+                </p>
+              </div>
+              <Button
+                variant={user.status === 'active' ? 'outline' : 'default'}
+                className={
+                  user.status === 'active'
+                    ? 'min-h-11 whitespace-normal text-destructive hover:text-destructive'
+                    : 'min-h-11 whitespace-normal'
+                }
+                disabled={!authorityReady}
+                onClick={() =>
+                  setAction(
+                    user.status === 'active' ? 'deactivate' : 'activate',
+                  )
+                }
+              >
+                {user.status === 'active' ? (
+                  <UserRoundX aria-hidden />
+                ) : (
+                  <UserRoundCheck aria-hidden />
+                )}
+                {user.status === 'active'
+                  ? t('Deactivate account', 'Nonaktifkan akun')
+                  : t('Activate account', 'Aktifkan akun')}
+              </Button>
+            </section>
           )}
         </TabsContent>
         <TabsContent value="access" className="mt-3 space-y-4">
-          <section className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <section className="space-y-3 rounded-xl border bg-card p-3">
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
               <h3 className="font-medium">
                 {t('Application roles', 'Peran aplikasi')}
               </h3>
@@ -224,6 +277,7 @@ function UserDetailContent({
                   disabled={!authorityReady}
                   onClick={() => setAction('roles')}
                 >
+                  <Plus aria-hidden />
                   {t('Assign access', 'Tetapkan akses')}
                 </Button>
               )}
@@ -242,7 +296,7 @@ function UserDetailContent({
             </div>
           </section>
           {user.team_count !== null && (
-            <section className="space-y-2 border-t pt-4">
+            <section className="space-y-2 rounded-xl border bg-card p-3">
               <h3 className="font-medium">
                 {t('Team memberships', 'Keanggotaan tim')}
               </h3>
@@ -267,6 +321,7 @@ function UserDetailContent({
                         onClick={() => onOpenTeam(team.id)}
                       >
                         {t('Open team', 'Buka tim')}
+                        <ChevronRight aria-hidden />
                       </Button>
                     )}
                 </div>
@@ -280,33 +335,52 @@ function UserDetailContent({
           )}
         </TabsContent>
         <TabsContent value="security" className="mt-3 space-y-3">
-          <dl className="divide-y rounded-xl border bg-card text-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2 p-3">
-              <dt className="text-muted-foreground">
-                {t('Authenticator', 'Autentikator')}
-              </dt>
-              <dd className="font-medium">
-                {user.security.mfa_enrolled
-                  ? t('Enrolled', 'Terdaftar')
-                  : t('Not enrolled', 'Belum terdaftar')}
-              </dd>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 p-3">
-              <dt className="text-muted-foreground">
-                {t('Passkeys', 'Passkey')}
-              </dt>
-              <dd className="font-medium">{user.security.passkey_count}</dd>
-            </div>
-          </dl>
+          <section className="space-y-2">
+            <h3 className="text-sm font-medium">
+              {t('Sign-in methods', 'Metode masuk')}
+            </h3>
+            <dl className="divide-y rounded-xl border bg-card text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2 p-3">
+                <dt className="text-muted-foreground">
+                  {t('Authenticator', 'Autentikator')}
+                </dt>
+                <dd className="font-medium">
+                  {user.security.mfa_enrolled
+                    ? t('Enrolled', 'Terdaftar')
+                    : t('Not enrolled', 'Belum terdaftar')}
+                </dd>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 p-3">
+                <dt className="text-muted-foreground">
+                  {t('Passkeys', 'Passkey')}
+                </dt>
+                <dd className="font-medium">{user.security.passkey_count}</dd>
+              </div>
+            </dl>
+          </section>
           {manage && (
-            <Button
-              variant="outline"
-              className="min-h-11 whitespace-nowrap"
-              disabled={!authorityReady}
-              onClick={() => setAction('revoke')}
-            >
-              {t('Revoke sessions', 'Cabut sesi')}
-            </Button>
+            <section className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-3">
+              <div className="min-w-0 flex-[1_1_12rem] space-y-1">
+                <h3 className="text-sm font-medium">
+                  {t('Active sessions', 'Sesi aktif')}
+                </h3>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  {t(
+                    'Sign this account out of its current sessions.',
+                    'Keluarkan akun ini dari sesinya saat ini.',
+                  )}
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                className="min-h-11 whitespace-normal text-destructive hover:text-destructive"
+                disabled={!authorityReady}
+                onClick={() => setAction('revoke')}
+              >
+                <LogOut aria-hidden />
+                {t('Revoke sessions', 'Cabut sesi')}
+              </Button>
+            </section>
           )}
         </TabsContent>
       </Tabs>
