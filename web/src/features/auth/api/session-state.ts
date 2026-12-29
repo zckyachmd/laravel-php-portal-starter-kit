@@ -116,7 +116,6 @@ const authenticatedPaths = [
   '/modules',
   '/logs',
   '/analytics',
-  '/access-request',
   '/roles',
   '/teams',
   '/users',
@@ -143,6 +142,7 @@ export function ownsAuthFlowPath(path: string) {
     normalized === '/' ||
     normalized === '/help' ||
     normalized === '/invitation' ||
+    normalized === '/access-request' ||
     guestPaths.includes(normalized) ||
     authenticatedPaths.includes(normalized) ||
     isTeamDetailPath(normalized) ||

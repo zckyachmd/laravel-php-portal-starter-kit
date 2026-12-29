@@ -7,15 +7,8 @@ import { isTeamDetailPath } from '@/features/access-management/route-state'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useRouterState, useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import {
-  UserRound,
-  SlidersHorizontal,
-  ShieldCheck,
-  LogOut,
-  UserPlus,
-} from 'lucide-react'
+import { UserRound, SlidersHorizontal, ShieldCheck, LogOut } from 'lucide-react'
 import { PortalShell } from '@/components/shared/portal-shell'
-import { useTeamRequestEntry } from '@/features/access/api/use-access-request'
 import {
   canNavigateRegisteredPath,
   projectAuthorizedNavigation,
@@ -101,7 +94,6 @@ export function AuthenticatedPortalShell({
       icon: ShieldCheck,
     },
   ]
-  const requestEntry = useTeamRequestEntry()
   const workspaceList = useWorkspaceList()
   const workspaceOptions = !workspaceList.isError
     ? (workspaceList.data ?? [])
@@ -136,7 +128,6 @@ export function AuthenticatedPortalShell({
         if (canNavigateRegisteredPath(to, session.capabilities))
           void navigate({ to })
         break
-      case '/access-request':
       case '/guide':
       case '/account/profile':
       case '/account/preferences':
@@ -200,14 +191,12 @@ export function AuthenticatedPortalShell({
           : t('Workspace', 'Ruang kerja')
       }
       breadcrumbLabel={
-        path === '/access-request'
-          ? t('My account / Request access', 'Akun saya / Ajukan akses')
-          : activeAccount
-            ? activeAccount.id === '/account/profile'
-              ? activeAccount.label
-              : t('My account', 'Akun saya') + ' / ' + activeAccount.label
-            : (projectedNavigationLabel(groups, path) ??
-              registeredNavigationLabel(path, t))
+        activeAccount
+          ? activeAccount.id === '/account/profile'
+            ? activeAccount.label
+            : t('My account', 'Akun saya') + ' / ' + activeAccount.label
+          : (projectedNavigationLabel(groups, path) ??
+            registeredNavigationLabel(path, t))
       }
       onNavigate={go}
       translate={t}
@@ -251,15 +240,6 @@ export function AuthenticatedPortalShell({
             icon: item.icon,
             onSelect: () => go(item.id),
           })),
-          ...(requestEntry.show
-            ? [
-                {
-                  label: t('Request access', 'Ajukan akses'),
-                  icon: UserPlus,
-                  onSelect: () => go('/access-request'),
-                },
-              ]
-            : []),
           {
             label: t('Sign out', 'Keluar'),
             icon: LogOut,

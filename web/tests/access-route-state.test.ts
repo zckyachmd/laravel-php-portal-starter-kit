@@ -27,12 +27,26 @@ test('access routes are owned by the private session boundary and exact identifi
     '/teams/invalid',
     '/roles',
     '/users',
-    '/access-request',
   ]) {
     assert.equal(ownsAuthFlowPath(path), true)
     assert.equal(permitsSessionPath('authenticated', path), true)
     assert.equal(permitsSessionPath('guest', path), false)
     assert.equal(permitsSessionPath('access_required', path), false)
+  }
+  // Historic entry remains owned by the boundary, but resolves to the current
+  // session's authoritative destination. Only no-access onboarding permits a request screen.
+  assert.equal(ownsAuthFlowPath('/access-request'), true)
+  for (const state of [
+    'guest',
+    'authenticated',
+    'team_workspace',
+    'access_required',
+  ] as const) {
+    assert.equal(permitsSessionPath(state, '/access-request'), false)
+    assert.equal(
+      permitsSessionPath(state, '/access-required'),
+      state === 'access_required',
+    )
   }
   assert.equal(ownsAuthFlowPath('/teams/' + id + '/unknown'), false)
   assert.deepEqual(validateUsersSearch({ user: '9007199254740993' }), {

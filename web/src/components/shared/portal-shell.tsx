@@ -569,13 +569,6 @@ function Sidebar({
       </nav>
       {(guide || workspace) && (
         <div className="portal-sidebar-footer">
-          {workspace && (
-            <WorkspaceSelector
-              workspace={workspace}
-              compact={compact}
-              translate={t}
-            />
-          )}
           {guide && (
             <button
               type="button"
@@ -590,6 +583,13 @@ function Sidebar({
                 {guide.label}
               </span>
             </button>
+          )}
+          {workspace && (
+            <WorkspaceSelector
+              workspace={workspace}
+              compact={compact}
+              translate={t}
+            />
           )}
         </div>
       )}
