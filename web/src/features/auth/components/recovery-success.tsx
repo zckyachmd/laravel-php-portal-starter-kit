@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { CheckCircle2, Clock, KeyRound } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { AuthLayout, AuthHeading } from './auth-layout'
@@ -7,16 +7,23 @@ import { AuthError, WorkingButton } from './auth-action'
 import { useAuthAction } from './auth-action-state'
 import {
   recoveryReceiptDelayMs,
+  canContinueToRecoverySecurity,
   type RecoveryReceipt,
 } from './recovery-receipt'
 import type { Session } from '../api/session-state'
 import { useSessionRefresh } from '../api/use-auth-session'
+import { sessionContext } from './auth-session-context'
+import { RecoveryCodesReveal } from '@/features/account/components/recovery-codes-reveal'
 
 export function RecoverySuccess({
   receipt,
+  currentSession,
+  sessionChecking,
   onFinish,
 }: {
   receipt: RecoveryReceipt
+  currentSession: Session
+  sessionChecking: boolean
   onFinish: (viewRecovery: boolean, session: Session) => Promise<void> | void
 }) {
   const { t } = useAuthLanguage()
@@ -30,6 +37,18 @@ export function RecoverySuccess({
   )
   const [hidden, setHidden] = useState(document.hidden)
   const attempted = useRef(false)
+  const receiptViewButton = useRef<HTMLButtonElement>(null)
+  const [viewerRequested, setViewerRequested] = useState(false)
+  const viewerEligible =
+    !sessionChecking && canContinueToRecoverySecurity(receipt, currentSession)
+  const closeReceiptViewer = useCallback(() => {
+    setViewerRequested(false)
+    attempted.current = false
+    queueMicrotask(() => receiptViewButton.current?.focus())
+  }, [])
+  useEffect(() => {
+    if (viewerRequested && !viewerEligible) queueMicrotask(closeReceiptViewer)
+  }, [viewerRequested, viewerEligible, closeReceiptViewer])
   const seconds = Math.ceil(remainingMs / 1000)
   useEffect(() => {
     const update = () => setHidden(document.hidden)
@@ -57,6 +76,15 @@ export function RecoverySuccess({
     if (viewRecovery) setPaused(true)
     void action.run(async () => {
       const session = await refresh()
+      if (viewRecovery && receipt.remaining > 0) {
+        if (canContinueToRecoverySecurity(receipt, session)) {
+          setViewerRequested(true)
+          return
+        }
+        // Required sign-in gates still take precedence over revealing any codes.
+        await onFinish(false, session)
+        return
+      }
       await onFinish(viewRecovery, session)
     })
   }
@@ -134,6 +162,7 @@ export function RecoverySuccess({
           variant="outline"
           className="w-full min-h-11 h-auto whitespace-normal py-2"
           busy={action.busy}
+          ref={receiptViewButton}
           onClick={() => finish(true)}
         >
           <KeyRound aria-hidden="true" className="size-4 shrink-0" />
@@ -148,8 +177,8 @@ export function RecoverySuccess({
         </h2>
         <p className="text-sm text-muted-foreground">
           {t(
-            'Complete any required sign-in steps first. Viewing codes requires a new identity confirmation in Account Security.',
-            'Selesaikan langkah masuk yang diwajibkan terlebih dahulu. Melihat kode memerlukan konfirmasi identitas baru di Keamanan Akun.',
+            'Complete any required sign-in steps first. Viewing remaining codes here requires a separate password confirmation.',
+            'Selesaikan langkah masuk yang diwajibkan terlebih dahulu. Untuk melihat kode tersisa di sini, konfirmasikan kata sandi secara terpisah.',
           )}
         </p>
       </div>
@@ -194,6 +223,16 @@ export function RecoverySuccess({
           {t('Continue now', 'Lanjutkan sekarang')}
         </WorkingButton>
       </div>
+      {viewerRequested && viewerEligible && (
+        <sessionContext.Provider value={currentSession}>
+          <RecoveryCodesReveal
+            available
+            remaining={receipt.remaining}
+            total={receipt.total}
+            onReceiptClose={closeReceiptViewer}
+          />
+        </sessionContext.Provider>
+      )}
     </AuthLayout>
   )
 }

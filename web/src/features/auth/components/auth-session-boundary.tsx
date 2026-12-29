@@ -4,10 +4,6 @@ import { isWorkspacePath } from '@/features/team-workspace/workspace-state'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { PreferencesSync, AuthenticatedPortalShell } from '@/features/account'
 import {
-  requestRecoveryView,
-  clearRecoveryViewIntent,
-} from '@/features/account/components/recovery-view-intent'
-import {
   Link,
   Navigate,
   Outlet,
@@ -252,18 +248,14 @@ function AuthFlowPage() {
     return (
       <RecoverySuccess
         receipt={receipt}
+        currentSession={session}
+        sessionChecking={query.isFetching}
         onFinish={async (viewRecovery, refreshedSession) => {
           if (
             viewRecovery &&
             canContinueToRecoverySecurity(receipt, refreshedSession)
           ) {
-            if (receipt.remaining > 0) requestRecoveryView(receipt.userId)
-            try {
-              await navigate({ to: '/account/security', replace: true })
-            } catch (error) {
-              clearRecoveryViewIntent()
-              throw error
-            }
+            await navigate({ to: '/account/security', replace: true })
           }
           // Required sign-in steps still resolve through the normal boundary.
           setReceipt(null)

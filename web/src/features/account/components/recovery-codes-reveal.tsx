@@ -30,10 +30,12 @@ export function RecoveryCodesReveal({
   available,
   remaining,
   total,
+  onReceiptClose,
 }: {
   available: boolean
   remaining: number | null
   total: number | null
+  onReceiptClose?: () => void
 }) {
   const { t } = useAuthLanguage()
   const session = useSessionIdentity()
@@ -44,7 +46,7 @@ export function RecoveryCodesReveal({
     !!accountId &&
     remaining !== null &&
     remaining > 0
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(!!onReceiptClose)
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -69,16 +71,18 @@ export function RecoveryCodesReveal({
     setCount(null)
     setVisibleCodes(null)
     setCopying(false)
-  }, [])
+    onReceiptClose?.()
+  }, [onReceiptClose])
 
   useEffect(() => {
+    if (onReceiptClose) return
     const timer = window.setTimeout(() => {
       if (intentChecked.current) return
       intentChecked.current = true
       if (consumeRecoveryView(accountId) && eligible) setOpen(true)
     }, 0)
     return () => window.clearTimeout(timer)
-  }, [accountId, eligible])
+  }, [accountId, eligible, onReceiptClose])
   useEffect(() => {
     if (!eligible) {
       generation.current++
@@ -210,10 +214,12 @@ export function RecoveryCodesReveal({
   if (!eligible) return null
   return (
     <>
-      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-        <Eye aria-hidden="true" />
-        {t('View codes', 'Lihat kode')}
-      </Button>
+      {!onReceiptClose && (
+        <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+          <Eye aria-hidden="true" />
+          {t('View codes', 'Lihat kode')}
+        </Button>
+      )}
       <Dialog
         open={open}
         onOpenChange={(value) => {
@@ -283,8 +289,8 @@ export function RecoveryCodesReveal({
                   <p role="alert" className="text-sm text-destructive">
                     {failure === 'ineligible'
                       ? t(
-                          'Recovery codes cannot be viewed now. Close and refresh Security.',
-                          'Kode pemulihan tidak dapat dilihat sekarang. Tutup dan perbarui halaman Keamanan.',
+                          'Recovery codes cannot be viewed now. Close and continue to Account Security.',
+                          'Kode pemulihan tidak dapat dilihat sekarang. Tutup dan lanjutkan ke Keamanan Akun.',
                         )
                       : failure === 'expired'
                         ? t(
