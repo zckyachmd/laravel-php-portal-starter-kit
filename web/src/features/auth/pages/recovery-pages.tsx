@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { AuthLayout, AuthHeading } from '../components/auth-layout'
 import { useAuthLanguage } from '../components/auth-language-context'
 import { AuthOperationFeedback, WorkingButton } from '../components/auth-action'
@@ -27,9 +27,9 @@ function BackToLogin() {
       asChild
       variant="ghost"
       size="sm"
-      className="-ml-2 min-h-11 justify-start px-2"
+      className="-ml-2 min-h-11 min-w-0 w-fit self-start justify-start px-2"
     >
-      <Link to="/login">
+      <Link to="/login" replace>
         <ArrowLeft aria-hidden="true" />
         {t('Back to sign in', 'Kembali masuk')}
       </Link>
@@ -324,15 +324,6 @@ export function RegisterPage() {
           {t('Create account', 'Buat akun')}
         </WorkingButton>
       </form>
-      <div className="flex items-center justify-between gap-2 border-t pt-3 text-sm text-muted-foreground">
-        <span>{t('Already have an account?', 'Sudah punya akun?')}</span>
-        <Button asChild variant="ghost" size="sm">
-          <Link to="/login">
-            <ArrowLeft aria-hidden="true" />
-            {t('Back to sign in', 'Kembali masuk')}
-          </Link>
-        </Button>
-      </div>
     </AuthLayout>
   )
 }
@@ -424,6 +415,7 @@ export function ForgotPasswordPage() {
   function submit(event: FormEvent) {
     event.preventDefault()
     if (availability !== 'open') return
+    setSent(false)
     void action.run(async () => {
       try {
         await forgotPassword({ email: email.trim() })
@@ -439,81 +431,70 @@ export function ForgotPasswordPage() {
     return <RecoveryPolicyGate flow="request" options={options} />
   return (
     <AuthLayout>
-      {!sent && <BackToLogin />}
+      <BackToLogin />
       <AuthHeading
-        title={
-          sent
-            ? t('Check your inbox', 'Periksa kotak masuk')
-            : t('Forgot your password?', 'Lupa kata sandi?')
-        }
-        description={
-          sent
-            ? t(
-                'If the account is eligible, we will attempt to send a reset link. Check spam if needed.',
-                'Jika akun memenuhi syarat, kami akan mencoba mengirim tautan reset. Periksa folder spam jika perlu.',
-              )
-            : t(
-                'Enter your email to request a password reset link.',
-                'Masukkan email Anda untuk meminta tautan reset kata sandi.',
-              )
-        }
+        title={t('Forgot your password?', 'Lupa kata sandi?')}
+        description={t(
+          'Enter your email to request a password reset link.',
+          'Masukkan email Anda untuk meminta tautan reset kata sandi.',
+        )}
       />
-      {sent ? (
-        <div className="space-y-3">
-          <Button asChild className="w-full">
-            <Link to="/login">{t('Return to sign in', 'Kembali masuk')}</Link>
-          </Button>
-          <Button
-            className="w-full"
-            variant="outline"
-            onClick={() => setSent(false)}
-          >
-            {t('Use another email', 'Gunakan email lain')}
-          </Button>
-        </div>
-      ) : (
-        <form ref={formRef} onSubmit={submit} className="space-y-4">
-          <AuthOperationFeedback
-            error={action.error}
-            operationId="auth.forgot-password"
-            fieldHandled={!!emailError}
-          />
-          <div className="space-y-2">
-            <Label htmlFor="forgot-email">{t('Email', 'Email')}</Label>
-            <Input
-              id="forgot-email"
-              type="email"
-              autoComplete="email"
-              required
-              value={email}
-              aria-invalid={!!emailError}
-              aria-describedby={emailError ? 'forgot-email-error' : undefined}
-              onChange={(e) => {
-                setEmail(e.target.value)
-                action.clear()
-              }}
-              disabled={action.busy}
-            />
-            {emailError && (
-              <p
-                role="alert"
-                id="forgot-email-error"
-                className="text-sm text-destructive"
-              >
-                {emailError}
-              </p>
+      {sent && (
+        <Alert className="bg-muted/40">
+          <Mail aria-hidden="true" />
+          <AlertTitle>
+            {t('Request received', 'Permintaan diterima')}
+          </AlertTitle>
+          <AlertDescription>
+            {t(
+              'If the account is eligible, we will attempt to send a reset link. Check spam if needed.',
+              'Jika akun memenuhi syarat, kami akan mencoba mengirim tautan reset. Periksa folder spam jika perlu.',
             )}
-          </div>
-          <WorkingButton
-            type="submit"
-            className="w-full"
-            busy={action.busy}
-            disabled={!email.trim()}
-          >
-            {t('Send reset link', 'Kirim tautan reset')}
-          </WorkingButton>
-        </form>
+          </AlertDescription>
+        </Alert>
       )}
+      <form ref={formRef} onSubmit={submit} className="space-y-4">
+        <AuthOperationFeedback
+          error={action.error}
+          operationId="auth.forgot-password"
+          fieldHandled={!!emailError}
+        />
+        <div className="space-y-2">
+          <Label htmlFor="forgot-email">{t('Email', 'Email')}</Label>
+          <Input
+            id="forgot-email"
+            type="email"
+            autoComplete="email"
+            required
+            value={email}
+            aria-invalid={!!emailError}
+            aria-describedby={emailError ? 'forgot-email-error' : undefined}
+            onChange={(e) => {
+              setEmail(e.target.value)
+              setSent(false)
+              action.clear()
+            }}
+            disabled={action.busy}
+          />
+          {emailError && (
+            <p
+              role="alert"
+              id="forgot-email-error"
+              className="text-sm text-destructive"
+            >
+              {emailError}
+            </p>
+          )}
+        </div>
+        <WorkingButton
+          type="submit"
+          className="w-full"
+          busy={action.busy}
+          disabled={!email.trim()}
+        >
+          {t('Send reset link', 'Kirim tautan reset')}
+        </WorkingButton>
+      </form>
     </AuthLayout>
   )
 }
@@ -627,13 +608,13 @@ export function ResetPasswordPage() {
                 )
           }
         />
-        <Button asChild className="w-full">
-          <Link to={canRequest ? '/forgot-password' : '/login'}>
-            {canRequest
-              ? t('Request new link', 'Minta tautan baru')
-              : t('Return to sign in', 'Kembali masuk')}
-          </Link>
-        </Button>
+        {canRequest && (
+          <Button asChild className="w-full">
+            <Link to="/forgot-password">
+              {t('Request new link', 'Minta tautan baru')}
+            </Link>
+          </Button>
+        )}
       </AuthLayout>
     )
   return (

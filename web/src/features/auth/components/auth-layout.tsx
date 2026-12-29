@@ -81,7 +81,7 @@ export function AuthHeader({
               type="button"
               variant="outline"
               size="icon"
-              className="auth-review-appearance"
+              className="auth-review-control"
               disabled={preferencesDisabled}
               aria-label={appearanceLabel + ': ' + appearanceOptions[theme]}
             >
@@ -92,7 +92,10 @@ export function AuthHeader({
               ) : (
                 <Sun aria-hidden="true" />
               )}
-              <ChevronDown className="size-3" aria-hidden="true" />
+              <ChevronDown
+                className="size-3 text-muted-foreground"
+                aria-hidden="true"
+              />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
@@ -140,6 +143,7 @@ export function AuthFooter({ end }: { end?: ReactNode }) {
           className="min-h-11 min-w-0 px-2"
         >
           <Link to="/help" search={{ topic: undefined }}>
+            <CircleHelp className="size-4 shrink-0" aria-hidden="true" />
             {t('Help', 'Bantuan')}
           </Link>
         </Button>
@@ -364,7 +368,7 @@ export function BackAction({
   return (
     <Button
       type="button"
-      className="-ml-2 min-h-11 min-w-0 justify-start px-2"
+      className="-ml-2 min-h-11 min-w-0 w-fit self-start justify-start px-2"
       variant="ghost"
       size="sm"
       disabled={disabled}

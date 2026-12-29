@@ -45,12 +45,16 @@ export function LanguageSelector({
   disabled = false,
   label = 'Language',
   presentation = 'flag',
+  triggerClassName = '',
+  variant = 'ghost',
 }: {
   value: PortalLocale
   onChange: (locale: PortalLocale) => void
   disabled?: boolean
   label?: string
   presentation?: 'flag' | 'code'
+  triggerClassName?: string
+  variant?: 'ghost' | 'outline'
 }) {
   const options = [
     { locale: 'en' as const, name: 'English' },
@@ -62,12 +66,14 @@ export function LanguageSelector({
       <DropdownMenuTrigger asChild>
         <Button
           type="button"
-          variant="ghost"
+          variant={variant}
           size="icon"
           className={
-            presentation === 'code'
+            (presentation === 'code'
               ? 'portal-locale-trigger portal-locale-code gap-1'
-              : 'portal-locale-trigger gap-0.5'
+              : 'portal-locale-trigger gap-0.5') +
+            ' ' +
+            triggerClassName
           }
           disabled={disabled}
           aria-label={label + ': ' + current.name}

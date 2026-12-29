@@ -31,14 +31,30 @@
     transparent 68%
   );
 }
-.auth-review-header .portal-locale-trigger,
-.auth-review-appearance {
+/* Both guest header controls use one tap axis and identical optical treatment. */
+.auth-review-header button.auth-review-control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  min-height: 38px;
-  padding-inline: 9px;
+  border-radius: 10px;
+  min-width: 44px;
   width: auto;
-  background: var(--card);
+  height: 44px;
+  min-height: 44px;
+  padding-inline: 10px;
+}
+.auth-review-header button.auth-review-control > svg:first-child {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.auth-review-header button.auth-review-control > svg:last-child {
+  width: 12px;
+  height: 12px;
+  color: var(--muted-foreground);
+  flex-shrink: 0;
 }
 .auth-review-header .portal-brand-mark {
   background: #35507a;

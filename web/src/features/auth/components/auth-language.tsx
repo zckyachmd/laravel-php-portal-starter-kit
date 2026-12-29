@@ -78,6 +78,8 @@ export function LanguageSelect({
     <LanguageSelector
       value={language}
       presentation="code"
+      variant="outline"
+      triggerClassName="auth-review-control"
       onChange={onChange ?? setLanguage}
       disabled={disabled || languageLocked || !languageReady}
       label={
