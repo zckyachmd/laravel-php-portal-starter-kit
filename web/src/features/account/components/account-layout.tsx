@@ -60,6 +60,7 @@ export function AccountLayout({
         </div>
       </div>
       <nav
+        data-portal-account-sections
         aria-label={t('Account sections', 'Bagian akun')}
         className="grid grid-cols-3 gap-0 border-b min-w-0 sm:flex sm:gap-1 sm:justify-start"
       >

@@ -1139,7 +1139,12 @@ export function PortalShell(props: PortalShellProps) {
             </DropdownMenu>
           </div>
         </header>
-        <main className="portal-main">{props.children}</main>
+        <main
+          className="portal-main"
+          data-scroll-restoration-id="portal-content"
+        >
+          {props.children}
+        </main>
         <footer className="portal-content-footer">{props.footer}</footer>
       </div>
       <PortalCommand

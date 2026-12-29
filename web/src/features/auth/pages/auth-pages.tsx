@@ -38,6 +38,8 @@ import {
   clearInvitation,
   invitationAvailable,
 } from '@/features/invitations/api/invitation-client'
+let confirmedPasskeySupport = false
+
 export function LoginPage() {
   const { t } = useAuthLanguage()
   const descriptor = useApplicationDescriptor()
@@ -48,11 +50,39 @@ export function LoginPage() {
   const passkey = useAuthAction()
   const refresh = useSessionRefresh()
   const options = useAuthOptions()
+  const [passkeySupported, setPasskeySupported] = useState(
+    () => confirmedPasskeySupport && browserPasskeysAvailable(),
+  )
+  useEffect(() => {
+    let active = true
+    if (browserPasskeysAvailable()) {
+      void import('@laravel/passkeys').then(
+        ({ Passkeys }) => {
+          confirmedPasskeySupport = Passkeys.isSupported()
+          if (active) setPasskeySupported(confirmedPasskeySupport)
+        },
+        () => undefined,
+      )
+    }
+    return () => {
+      active = false
+    }
+  }, [])
   const showOptionalPasskey =
     !options.isError &&
     options.data?.passkeys_enabled === true &&
-    browserPasskeysAvailable() &&
+    passkeySupported &&
     !(passkey.error instanceof PasskeyUnavailable)
+  const registerPolicy = registrationAvailability(options)
+  const recoveryPolicy = recoveryAvailability(options, 'request')
+  const showRegistration =
+    registerPolicy === 'open' ||
+    (registerPolicy === 'pending' &&
+      options.data?.registration_enabled === true)
+  const showPendingRecovery =
+    recoveryPolicy === 'pending' &&
+    options.data?.reset_email_enabled === true &&
+    options.data?.forgot_password_enabled === true
   const { invitation: invitationContinuation } = useSearch({ strict: false })
   const navigate = useNavigate()
   const cancelInvite = useAuthAction()
@@ -123,13 +153,21 @@ export function LoginPage() {
           disabled={action.busy || passkey.busy}
           label={t('Password', 'Kata sandi')}
           labelAction={
-            recoveryAvailability(options, 'request') === 'open' ? (
+            recoveryPolicy === 'open' ? (
               <Link
                 to="/forgot-password"
                 className="text-sm font-medium text-primary underline-offset-4 hover:underline"
               >
                 {t('Forgot password?', 'Lupa kata sandi?')}
               </Link>
+            ) : showPendingRecovery ? (
+              <span
+                role="link"
+                aria-disabled="true"
+                className="text-sm font-medium text-muted-foreground"
+              >
+                {t('Forgot password?', 'Lupa kata sandi?')}
+              </span>
             ) : undefined
           }
         />
@@ -142,14 +180,29 @@ export function LoginPage() {
           {t('Sign in', 'Masuk')}
         </WorkingButton>
       </form>
-      {showOptionalPasskey && (
+      {passkey.error instanceof PasskeyUnavailable ? (
+        <Alert role="status">
+          <Info aria-hidden="true" />
+          <AlertTitle>
+            {t('Passkey unavailable', 'Passkey tidak tersedia')}
+          </AlertTitle>
+          <AlertDescription>
+            {t(
+              'Use your password to sign in, or try a supported browser or device.',
+              'Masuk dengan kata sandi, atau coba browser atau perangkat yang mendukung passkey.',
+            )}
+          </AlertDescription>
+        </Alert>
+      ) : (
+        <PasskeyErrorNotice guest error={passkey.error} />
+      )}
+      {(showOptionalPasskey || passkey.busy) && (
         <div className="space-y-4">
           <div className="flex items-center gap-3 text-xs text-muted-foreground">
             <span className="h-px flex-1 bg-border" />
             {t('OR', 'ATAU')}
             <span className="h-px flex-1 bg-border" />
           </div>
-          <PasskeyErrorNotice guest error={passkey.error} />
           {passkey.busy && (
             <PasskeyVisual guest pending>
               {t(
@@ -162,8 +215,8 @@ export function LoginPage() {
             type="button"
             variant="outline"
             busy={passkey.busy}
-            disabled={action.busy}
-            className="w-full"
+            disabled={action.busy || options.isFetching || !showOptionalPasskey}
+            className="w-full min-h-11"
             onClick={() =>
               void passkey.run(async () => {
                 await verifyPasskey('login')
@@ -224,16 +277,21 @@ export function LoginPage() {
             </Button>
           </div>
         ))}
-      {registrationAvailability(options) === 'open' && (
+      {showRegistration && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm text-muted-foreground">
           <span>{t('Need an account?', 'Belum punya akun?')}</span>
           <Button
             variant="ghost"
             size="sm"
-            asChild
+            asChild={registerPolicy === 'open'}
+            disabled={registerPolicy !== 'open'}
             className="min-h-11 min-w-0 px-2 text-foreground"
           >
-            <Link to="/register">{t('Register', 'Daftar')}</Link>
+            {registerPolicy === 'open' ? (
+              <Link to="/register">{t('Register', 'Daftar')}</Link>
+            ) : (
+              t('Register', 'Daftar')
+            )}
           </Button>
         </div>
       )}

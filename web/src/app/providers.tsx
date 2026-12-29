@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import { ThemeProvider } from './theme-provider'
 import { RouteProgress } from './route-progress'
+import { RouteEntryMotion } from './route-entry-motion'
 import { PageTitle } from './page-title'
 import { Toaster } from '@/components/ui/sonner'
 import { router } from './router'
@@ -15,6 +16,7 @@ export function AppProviders() {
       <QueryClientProvider client={queryClient}>
         <BrandFavicon />
         <RouteProgress />
+        <RouteEntryMotion />
         <PageTitle />
         <RouterProvider router={router} />
         <Toaster

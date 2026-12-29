@@ -1,16 +1,15 @@
 import type { Language } from './auth-language-context'
 import type { ThemeMode } from '@/lib/theme-context'
-import { useState, useRef, type ReactNode } from 'react'
+import {
+  createContext,
+  useContext,
+  useState,
+  useRef,
+  type ReactNode,
+} from 'react'
 import './auth-layout.css'
 import { Link } from '@tanstack/react-router'
-import {
-  ArrowLeft,
-  ChevronDown,
-  CircleHelp,
-  Monitor,
-  Moon,
-  Sun,
-} from 'lucide-react'
+import { ArrowLeft, ChevronDown, Monitor, Moon, Sun } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import {
@@ -154,12 +153,53 @@ export function AuthFooter({ end }: { end?: ReactNode }) {
           className="min-h-11 min-w-0 px-2"
         >
           <Link to="/help" search={{ topic: undefined }}>
-            <CircleHelp className="size-4 shrink-0" aria-hidden="true" />
             {t('Help', 'Bantuan')}
           </Link>
         </Button>
       )}
     </footer>
+  )
+}
+
+const guestChromeContext = createContext(false)
+function authFrameClass(
+  split: boolean,
+  intent?: 'login' | 'register',
+  gate = false,
+) {
+  return (
+    'auth-review-page min-h-dvh flex flex-col ' +
+    (split
+      ? 'auth-review-split ' +
+        (intent === 'register' ? 'auth-review-register' : '')
+      : gate
+        ? 'auth-review-gate'
+        : '')
+  )
+}
+/** Only normal guest routes share this persistent chrome; restricted and admitted identities do not. */
+export function GuestAuthFrame({
+  path,
+  children,
+}: {
+  path: string
+  children: ReactNode
+}) {
+  const split = path === '/login' || path === '/register'
+  return (
+    <div
+      className={authFrameClass(
+        split,
+        path === '/register' ? 'register' : undefined,
+      )}
+      data-portal-guest-frame
+    >
+      <AuthHeader />
+      <guestChromeContext.Provider value>
+        {children}
+      </guestChromeContext.Provider>
+      <AuthFooter />
+    </div>
   )
 }
 
@@ -186,173 +226,156 @@ export function AuthLayout({
   const { t } = useAuthLanguage()
   const [year] = useState(() => new Date().getFullYear())
   const appName = descriptor.data?.name ?? 'Portal'
-  return (
-    <div
-      className={
-        'auth-review-page min-h-dvh flex flex-col ' +
-        (split
-          ? 'auth-review-split ' +
-            (intent === 'register' ? 'auth-review-register' : '')
-          : gate
-            ? 'auth-review-gate'
-            : '')
-      }
-    >
-      <AuthHeader exit={exit} hidePreferences={hidePreferences} />
-      {split ? (
-        <main className="auth-review-main min-w-0 flex-1">
-          <div className="auth-review-split-card">
-            <section className="auth-review-form min-w-0 flex flex-col justify-center gap-5">
-              {children}
-            </section>
-            <aside className="auth-review-artwork portal-auth-brand portal-highlight relative hidden min-w-0 flex-col justify-between overflow-hidden lg:flex">
-              <div className="auth-review-artwork-image">
-                <BrandArtwork
-                  src={draftBrandUrl(
-                    'artwork',
-                    undefined,
-                    descriptor.data?.brand?.artwork,
-                  )}
-                >
-                  <svg
-                    aria-hidden="true"
-                    viewBox="0 0 310 220"
-                    fill="none"
-                    className="mx-auto w-full max-w-[310px] shrink-0"
-                  >
-                    <path
-                      d="M28 171 155 94l127 77-127 37L28 171Z"
-                      fill="#162944"
-                      fillOpacity=".18"
-                    />
-                    <path
-                      d="m155 24 111 55-111 55L44 79 155 24Z"
-                      fill="#c7d6ec"
-                      fillOpacity=".07"
-                      stroke="#9bb1d1"
-                      strokeOpacity=".34"
-                    />
-                    <path
-                      d="m44 79 111 55 111-55v24l-111 55L44 103V79Z"
-                      fill="#1e344f"
-                      fillOpacity=".35"
-                      stroke="#8fa5c4"
-                      strokeOpacity=".3"
-                    />
-                    <path
-                      d="m155 68 88 43-88 43-88-43 88-43Z"
-                      fill="#6783a8"
-                      fillOpacity=".24"
-                      stroke="#c6d5e9"
-                      strokeOpacity=".7"
-                    />
-                    <path
-                      d="m67 111 88 43 88-43v17l-88 45-88-45v-17Z"
-                      fill="#1e344f"
-                      fillOpacity=".56"
-                      stroke="#a3b8d5"
-                      strokeOpacity=".42"
-                    />
-                    <path
-                      d="m155 104 56 28-56 28-56-28 56-28Z"
-                      fill="#deebfa"
-                      fillOpacity=".19"
-                      stroke="#e2edf9"
-                      strokeOpacity=".85"
-                    />
-                    <path
-                      d="m99 132 56 28 56-28v14l-56 28-56-28v-14Z"
-                      fill="#35507a"
-                      stroke="#dae6f6"
-                      strokeOpacity=".63"
-                    />
-                    <path
-                      d="M44 79 155 24m0 110 111-55M67 111l88-43m-56 64 56-28"
-                      stroke="#e4efff"
-                      strokeOpacity=".28"
-                    />
-                    <circle cx="44" cy="79" r="3" fill="#c9d8ed" />
-                    <circle cx="243" cy="111" r="2.5" fill="#c9d8ed" />
-                    <circle cx="155" cy="174" r="2.5" fill="#d8e9ff" />
-                    <path
-                      d="M29 186h50m152 0h50M18 65v-19h19m255 19V46h-19"
-                      stroke="#c9d8ed"
-                      strokeOpacity=".25"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                </BrandArtwork>
-              </div>
-              <div className="auth-review-panel-name relative flex items-center gap-2 font-semibold">
-                <span className="size-6">
-                  <BrandMark
-                    src={draftBrandUrl(
-                      'logo',
-                      undefined,
-                      descriptor.data?.brand?.logo,
-                    )}
-                  />
-                </span>
-                {appName}
-              </div>
-              <div className="auth-review-panel-copy relative space-y-2">
-                <p className="max-w-[300px] text-3xl leading-tight font-semibold tracking-tight">
-                  {t(
-                    'Your workspace, connected.',
-                    'Ruang kerja Anda, terhubung.',
-                  )}
-                </p>
-                <p className="text-sm">
-                  {descriptor.data?.tagline ||
-                    t(
-                      'A place to work together.',
-                      'Tempat untuk bekerja bersama.',
-                    )}
-                </p>
-              </div>
-              <div className="auth-review-panel-footer relative flex items-center justify-between gap-2 border-t py-4 text-xs">
-                <span>
-                  © {year} {appName}.{' '}
-                  {t('All rights reserved.', 'Hak cipta dilindungi.')}
-                </span>
-                {!hideHelp && (
-                  <Link
-                    to="/help"
-                    search={{ topic: undefined }}
-                    className="flex items-center gap-1 shrink-0"
-                  >
-                    <CircleHelp className="size-4" aria-hidden="true" />
-                    {t('Help', 'Bantuan')}
-                  </Link>
-                )}
-              </div>
-            </aside>
+  const sharedGuest = useContext(guestChromeContext)
+  const main = split ? (
+    <main className="auth-review-main min-w-0 flex-1">
+      <div className="auth-review-split-card">
+        <section className="auth-review-form min-w-0 flex flex-col justify-center gap-5">
+          {children}
+        </section>
+        <aside className="auth-review-artwork portal-auth-brand portal-highlight relative hidden min-w-0 flex-col justify-between overflow-hidden lg:flex">
+          <div className="auth-review-artwork-image">
+            <BrandArtwork
+              src={draftBrandUrl(
+                'artwork',
+                undefined,
+                descriptor.data?.brand?.artwork,
+              )}
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 310 220"
+                fill="none"
+                className="mx-auto w-full max-w-[310px] shrink-0"
+              >
+                <path
+                  d="M28 171 155 94l127 77-127 37L28 171Z"
+                  fill="#162944"
+                  fillOpacity=".18"
+                />
+                <path
+                  d="m155 24 111 55-111 55L44 79 155 24Z"
+                  fill="#c7d6ec"
+                  fillOpacity=".07"
+                  stroke="#9bb1d1"
+                  strokeOpacity=".34"
+                />
+                <path
+                  d="m44 79 111 55 111-55v24l-111 55L44 103V79Z"
+                  fill="#1e344f"
+                  fillOpacity=".35"
+                  stroke="#8fa5c4"
+                  strokeOpacity=".3"
+                />
+                <path
+                  d="m155 68 88 43-88 43-88-43 88-43Z"
+                  fill="#6783a8"
+                  fillOpacity=".24"
+                  stroke="#c6d5e9"
+                  strokeOpacity=".7"
+                />
+                <path
+                  d="m67 111 88 43 88-43v17l-88 45-88-45v-17Z"
+                  fill="#1e344f"
+                  fillOpacity=".56"
+                  stroke="#a3b8d5"
+                  strokeOpacity=".42"
+                />
+                <path
+                  d="m155 104 56 28-56 28-56-28 56-28Z"
+                  fill="#deebfa"
+                  fillOpacity=".19"
+                  stroke="#e2edf9"
+                  strokeOpacity=".85"
+                />
+                <path
+                  d="m99 132 56 28 56-28v14l-56 28-56-28v-14Z"
+                  fill="#35507a"
+                  stroke="#dae6f6"
+                  strokeOpacity=".63"
+                />
+                <path
+                  d="M44 79 155 24m0 110 111-55M67 111l88-43m-56 64 56-28"
+                  stroke="#e4efff"
+                  strokeOpacity=".28"
+                />
+                <circle cx="44" cy="79" r="3" fill="#c9d8ed" />
+                <circle cx="243" cy="111" r="2.5" fill="#c9d8ed" />
+                <circle cx="155" cy="174" r="2.5" fill="#d8e9ff" />
+                <path
+                  d="M29 186h50m152 0h50M18 65v-19h19m255 19V46h-19"
+                  stroke="#c9d8ed"
+                  strokeOpacity=".25"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </BrandArtwork>
           </div>
-        </main>
-      ) : (
-        <main className="auth-review-main min-w-0 flex-1">
-          <Card
-            className={
-              'auth-review-card w-full overflow-hidden border p-0 ' +
-              (wide === 'recovery'
-                ? 'max-w-[760px]'
-                : wide === 'compact'
-                  ? 'max-w-[420px]'
-                  : wide
-                    ? 'max-w-[640px]'
-                    : 'max-w-[500px]')
-            }
-          >
-            <section className="auth-review-card-body mx-auto w-full min-w-0 space-y-5">
-              {children}
-            </section>
-          </Card>
-        </main>
-      )}
+          <div className="auth-review-panel-name relative flex items-center gap-2 font-semibold">
+            <span className="size-6">
+              <BrandMark
+                src={draftBrandUrl(
+                  'logo',
+                  undefined,
+                  descriptor.data?.brand?.logo,
+                )}
+              />
+            </span>
+            {appName}
+          </div>
+          <div className="auth-review-panel-copy relative space-y-2">
+            <p className="max-w-[300px] text-3xl leading-tight font-semibold tracking-tight">
+              {t('Your workspace, connected.', 'Ruang kerja Anda, terhubung.')}
+            </p>
+          </div>
+          <div className="auth-review-panel-footer relative flex items-center justify-between gap-2 border-t py-4 text-xs">
+            <span>
+              © {year} {appName}.{' '}
+              {t('All rights reserved.', 'Hak cipta dilindungi.')}
+            </span>
+            {!hideHelp && (
+              <Link
+                to="/help"
+                search={{ topic: undefined }}
+                className="flex items-center gap-1 shrink-0"
+              >
+                {t('Help', 'Bantuan')}
+              </Link>
+            )}
+          </div>
+        </aside>
+      </div>
+    </main>
+  ) : (
+    <main className="auth-review-main min-w-0 flex-1">
+      <Card
+        className={
+          'auth-review-card w-full overflow-hidden border p-0 ' +
+          (wide === 'recovery'
+            ? 'max-w-[760px]'
+            : wide === 'compact'
+              ? 'max-w-[420px]'
+              : wide
+                ? 'max-w-[640px]'
+                : 'max-w-[500px]')
+        }
+      >
+        <section className="auth-review-card-body mx-auto w-full min-w-0 space-y-5">
+          {children}
+        </section>
+      </Card>
+    </main>
+  )
+  if (sharedGuest) return main
+  return (
+    <div className={authFrameClass(split, intent, gate)}>
+      <AuthHeader exit={exit} hidePreferences={hidePreferences} />
+      {main}
       <AuthFooter end={hideHelp ? <span /> : undefined} />
     </div>
   )
 }
+
 export function AuthHeading({
   title,
   description,

@@ -14,7 +14,11 @@ export function UsersRoutePage() {
       selectedUserId={validUserId(search.user) ? search.user : undefined}
       onSelectUser={(id) => {
         if (id === null || validUserId(id))
-          void navigate({ to: '/users', search: { user: id ?? undefined } })
+          void navigate({
+            to: '/users',
+            search: { user: id ?? undefined },
+            resetScroll: false,
+          })
       }}
       onOpenTeam={
         session.capabilities.includes('teams.view')

@@ -13,13 +13,14 @@ import {
   Outlet,
   useLocation,
   useNavigate,
+  useRouterState,
 } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { hasInvitationContinuation } from '@/features/invitations/api/invitation-link'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useTheme } from '@/lib/theme-context'
 import { useApplicationDescriptor } from '@/features/settings/api/application-settings-client'
-import { AuthLayout, AuthHeading } from './auth-layout'
+import { AuthLayout, AuthHeading, GuestAuthFrame } from './auth-layout'
 import { AuthLanguageProvider } from './auth-language'
 import { useAuthLanguage } from './auth-language-context'
 import { sessionContext } from './auth-session-context'
@@ -92,6 +93,15 @@ function PortalSessionPending({ label }: { label: string }) {
   )
 }
 
+function usesSharedGuestChrome(path: string) {
+  return [
+    '/login',
+    '/register',
+    '/forgot-password',
+    '/reset-password',
+  ].includes(path)
+}
+
 function AuthFlowPage() {
   const { t, setAccountLanguage } = useAuthLanguage()
   const { setAccountTheme } = useTheme()
@@ -99,6 +109,10 @@ function AuthFlowPage() {
   const query = useAuthSession()
   const boundaryReady = useAuthBoundary(query.isError ? undefined : query.data)
   const { pathname, search } = useLocation()
+  const committedPath = useRouterState({
+    select: (state) =>
+      state.matches.at(-1)?.pathname ?? state.location.pathname,
+  })
   const invitationContinuation = hasInvitationContinuation(pathname, search)
   const navigate = useNavigate()
   const session = query.data
@@ -305,6 +319,11 @@ function AuthFlowPage() {
               </PreferencesSync>
             </div>
           </>
+        ) : session.state === 'guest' &&
+          usesSharedGuestChrome(committedPath) ? (
+          <GuestAuthFrame path={committedPath}>
+            <Outlet />
+          </GuestAuthFrame>
         ) : (
           <Outlet />
         )}

@@ -509,6 +509,7 @@ export const router = createRouter({
   routeTree,
   basepath: import.meta.env.BASE_URL,
   scrollRestoration: true,
+  scrollToTopSelectors: ['[data-scroll-restoration-id="portal-content"]'],
 })
 
 declare module '@tanstack/react-router' {

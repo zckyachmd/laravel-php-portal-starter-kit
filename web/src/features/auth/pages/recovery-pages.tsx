@@ -4,7 +4,6 @@ import { ArrowLeft, Mail } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { AuthLayout, AuthHeading } from '../components/auth-layout'
 import { useAuthLanguage } from '../components/auth-language-context'
@@ -104,6 +103,50 @@ function PasswordPair({
   )
 }
 
+type Availability = 'pending' | 'open' | 'closed' | 'error'
+
+/** The destination form has known geometry; only fresh policy makes it actionable. */
+function PolicySubmit({
+  availability,
+  busy,
+  disabled,
+  label,
+  onRetry,
+}: {
+  availability: Availability
+  busy: boolean
+  disabled: boolean
+  label: string
+  onRetry: () => void
+}) {
+  const { t } = useAuthLanguage()
+  if (availability === 'error')
+    return (
+      <WorkingButton
+        type="button"
+        className="w-full"
+        busy={false}
+        onClick={onRetry}
+      >
+        {t('Try again', 'Coba lagi')}
+      </WorkingButton>
+    )
+  return (
+    <WorkingButton
+      type="submit"
+      className="w-full"
+      busy={busy}
+      disabled={availability !== 'open' || disabled}
+    >
+      {availability === 'pending'
+        ? t('Checking availability…', 'Memeriksa ketersediaan…')
+        : availability === 'closed'
+          ? t('Returning to sign in…', 'Kembali masuk…')
+          : label}
+    </WorkingButton>
+  )
+}
+
 export function RegisterPage() {
   const { t } = useAuthLanguage()
   const options = useAuthOptions()
@@ -184,56 +227,33 @@ export function RegisterPage() {
       await refresh()
     })
   }
-  if (availability === 'closed') return null
-  if (availability !== 'open') {
-    return (
-      <AuthLayout>
-        <BackToLogin />
-        {availability === 'pending' ? (
-          <div
-            role="status"
-            aria-label={t('Checking registration', 'Memeriksa pendaftaran')}
-            className="space-y-4"
-          >
-            <Skeleton className="h-8 w-2/3" />
-            <Skeleton className="h-4 w-full" />
-            <Skeleton className="h-12 w-full" />
-          </div>
-        ) : (
-          <>
-            <AuthHeading
-              title={t(
-                'Cannot check registration',
-                'Gagal memeriksa pendaftaran',
-              )}
-              description={t(
-                'We could not check whether registration is available. Try again.',
-                'Kami tidak dapat memeriksa ketersediaan pendaftaran. Coba lagi.',
-              )}
-            />
-            <WorkingButton
-              className="w-full"
-              busy={options.isFetching}
-              onClick={() => void options.refetch()}
-            >
-              {t('Try again', 'Coba lagi')}
-            </WorkingButton>
-          </>
-        )}
-      </AuthLayout>
-    )
-  }
   return (
     <AuthLayout split intent="register">
       <BackToLogin />
       <AuthHeading
-        title={t('Create your account', 'Buat akun Anda')}
-        description={t(
-          'Register with your email to verify your identity and request workspace access.',
-          'Daftar dengan email Anda untuk verifikasi identitas dan meminta akses ruang kerja.',
-        )}
+        title={
+          availability === 'error'
+            ? t('Cannot check registration', 'Gagal memeriksa pendaftaran')
+            : t('Create your account', 'Buat akun Anda')
+        }
+        description={
+          availability === 'error'
+            ? t(
+                'We could not check whether registration is available. Try again.',
+                'Kami tidak dapat memeriksa ketersediaan pendaftaran. Coba lagi.',
+              )
+            : t(
+                'Register with your email to verify your identity and request workspace access.',
+                'Daftar dengan email Anda untuk verifikasi identitas dan meminta akses ruang kerja.',
+              )
+        }
       />
-      <form ref={formRef} onSubmit={submit} className="space-y-4">
+      <form
+        ref={formRef}
+        onSubmit={submit}
+        className="space-y-4"
+        aria-busy={availability === 'pending'}
+      >
         <AuthOperationFeedback
           error={action.error}
           operationId="auth.register"
@@ -256,7 +276,7 @@ export function RegisterPage() {
             }}
             aria-invalid={!!nameError}
             aria-describedby={nameError ? 'register-name-error' : undefined}
-            disabled={action.busy}
+            disabled={action.busy || availability !== 'open'}
           />
           {nameError && (
             <p
@@ -283,7 +303,7 @@ export function RegisterPage() {
               setEmail(e.target.value)
               action.clear()
             }}
-            disabled={action.busy}
+            disabled={action.busy || availability !== 'open'}
           />
           {emailError && (
             <p
@@ -306,13 +326,12 @@ export function RegisterPage() {
             setConfirmation(value)
             action.clear()
           }}
-          busy={action.busy}
+          busy={action.busy || availability !== 'open'}
           error={passwordError}
           registration
         />
-        <WorkingButton
-          type="submit"
-          className="w-full"
+        <PolicySubmit
+          availability={availability}
           busy={action.busy}
           disabled={
             !name.trim() ||
@@ -320,27 +339,20 @@ export function RegisterPage() {
             !validNewPassword(password) ||
             confirmation !== password
           }
-        >
-          {t('Create account', 'Buat akun')}
-        </WorkingButton>
+          label={t('Create account', 'Buat akun')}
+          onRetry={() => void options.refetch()}
+        />
       </form>
     </AuthLayout>
   )
 }
 
-function RecoveryPolicyGate({
-  flow,
-  options,
-}: {
-  flow: 'request' | 'redeem'
-  options: ReturnType<typeof useAuthOptions>
-}) {
+function useRecoveryPolicyRedirect(availability: Availability, enabled = true) {
   const { t } = useAuthLanguage()
   const navigate = useNavigate()
-  const availability = recoveryAvailability(options, flow)
   const returning = useRef(false)
   useEffect(() => {
-    if (availability !== 'closed' || returning.current) return
+    if (!enabled || availability !== 'closed' || returning.current) return
     returning.current = true
     notifyPortal({
       operationId: 'auth.recovery.closed',
@@ -356,54 +368,14 @@ function RecoveryPolicyGate({
       dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
     })
     void navigate({ to: '/login', replace: true })
-  }, [availability, navigate, t])
-  if (availability === 'closed') return null
-  if (availability === 'open') return null
-  return (
-    <AuthLayout>
-      <BackToLogin />
-      {availability === 'pending' ? (
-        <div
-          role="status"
-          aria-label={t(
-            'Checking recovery availability',
-            'Memeriksa ketersediaan pemulihan',
-          )}
-          className="space-y-4"
-        >
-          <Skeleton className="h-8 w-2/3" />
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-12 w-full" />
-        </div>
-      ) : (
-        <>
-          <AuthHeading
-            title={t(
-              'Cannot check recovery availability',
-              'Gagal memeriksa ketersediaan pemulihan',
-            )}
-            description={t(
-              'Check the connection and try again.',
-              'Periksa koneksi dan coba lagi.',
-            )}
-          />
-          <WorkingButton
-            className="w-full"
-            busy={options.isFetching}
-            onClick={() => void options.refetch()}
-          >
-            {t('Try again', 'Coba lagi')}
-          </WorkingButton>
-        </>
-      )}
-    </AuthLayout>
-  )
+  }, [availability, enabled, navigate, t])
 }
 
 export function ForgotPasswordPage() {
   const { t } = useAuthLanguage()
   const options = useAuthOptions()
   const availability = recoveryAvailability(options, 'request')
+  useRecoveryPolicyRedirect(availability)
   const [email, setEmail] = useState('')
   const [sent, setSent] = useState(false)
   const action = useAuthAction()
@@ -427,17 +399,29 @@ export function ForgotPasswordPage() {
       setSent(true)
     })
   }
-  if (availability !== 'open')
-    return <RecoveryPolicyGate flow="request" options={options} />
   return (
     <AuthLayout>
       <BackToLogin />
       <AuthHeading
-        title={t('Forgot your password?', 'Lupa kata sandi?')}
-        description={t(
-          'Enter your email to request a password reset link.',
-          'Masukkan email Anda untuk meminta tautan reset kata sandi.',
-        )}
+        title={
+          availability === 'error'
+            ? t(
+                'Cannot check recovery availability',
+                'Gagal memeriksa ketersediaan pemulihan',
+              )
+            : t('Forgot your password?', 'Lupa kata sandi?')
+        }
+        description={
+          availability === 'error'
+            ? t(
+                'Check the connection and try again.',
+                'Periksa koneksi dan coba lagi.',
+              )
+            : t(
+                'Enter your email to request a password reset link.',
+                'Masukkan email Anda untuk meminta tautan reset kata sandi.',
+              )
+        }
       />
       {sent && (
         <Alert className="bg-muted/40">
@@ -453,7 +437,12 @@ export function ForgotPasswordPage() {
           </AlertDescription>
         </Alert>
       )}
-      <form ref={formRef} onSubmit={submit} className="space-y-4">
+      <form
+        ref={formRef}
+        onSubmit={submit}
+        className="space-y-4"
+        aria-busy={availability === 'pending'}
+      >
         <AuthOperationFeedback
           error={action.error}
           operationId="auth.forgot-password"
@@ -474,7 +463,7 @@ export function ForgotPasswordPage() {
               setSent(false)
               action.clear()
             }}
-            disabled={action.busy}
+            disabled={action.busy || availability !== 'open'}
           />
           {emailError && (
             <p
@@ -486,14 +475,13 @@ export function ForgotPasswordPage() {
             </p>
           )}
         </div>
-        <WorkingButton
-          type="submit"
-          className="w-full"
+        <PolicySubmit
+          availability={availability}
           busy={action.busy}
           disabled={!email.trim()}
-        >
-          {t('Send reset link', 'Kirim tautan reset')}
-        </WorkingButton>
+          label={t('Send reset link', 'Kirim tautan reset')}
+          onRetry={() => void options.refetch()}
+        />
       </form>
     </AuthLayout>
   )
@@ -503,7 +491,8 @@ export function ResetPasswordPage() {
   const { t } = useAuthLanguage()
   const options = useAuthOptions()
   const canRequest = recoveryAvailability(options, 'request') === 'open'
-  const canRedeem = recoveryAvailability(options, 'redeem') === 'open'
+  const availability = recoveryAvailability(options, 'redeem')
+  const canRedeem = availability === 'open'
   const search = useSearch({ strict: false })
   const navigate = useNavigate()
   const [grant, setGrant] = useState(() => ({
@@ -513,6 +502,7 @@ export function ResetPasswordPage() {
   const [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
   const [done, setDone] = useState(false)
+  useRecoveryPolicyRedirect(availability, !done)
   const action = useAuthAction()
   const formRef = useRejectedFormFocus(action.error)
   const rejected =
@@ -589,25 +579,56 @@ export function ResetPasswordPage() {
         </div>
       </AuthLayout>
     )
-  if (!canRedeem) return <RecoveryPolicyGate flow="redeem" options={options} />
   if (!grant.email || !grant.token)
     return (
       <AuthLayout>
         <BackToLogin />
         <AuthHeading
-          title={t('Reset link unavailable', 'Tautan reset tidak tersedia')}
-          description={
-            canRequest
+          title={
+            availability === 'pending'
               ? t(
-                  'Open the original email link again, or request a new one.',
-                  'Buka kembali tautan asli dari email atau minta tautan baru.',
+                  'Checking recovery availability',
+                  'Memeriksa ketersediaan pemulihan',
                 )
-              : t(
-                  'Open the original email link or contact your organization.',
-                  'Buka tautan asli dari email atau hubungi organisasi Anda.',
+              : availability === 'error'
+                ? t(
+                    'Cannot check recovery availability',
+                    'Gagal memeriksa ketersediaan pemulihan',
+                  )
+                : t('Reset link unavailable', 'Tautan reset tidak tersedia')
+          }
+          description={
+            availability === 'error'
+              ? t(
+                  'Check the connection and try again.',
+                  'Periksa koneksi dan coba lagi.',
                 )
+              : availability === 'pending'
+                ? t(
+                    'Checking whether password recovery is available.',
+                    'Memeriksa apakah pemulihan kata sandi tersedia.',
+                  )
+                : canRequest
+                  ? t(
+                      'Open the original email link again, or request a new one.',
+                      'Buka kembali tautan asli dari email atau minta tautan baru.',
+                    )
+                  : t(
+                      'Open the original email link or contact your organization.',
+                      'Buka tautan asli dari email atau hubungi organisasi Anda.',
+                    )
           }
         />
+        {availability === 'error' && (
+          <WorkingButton
+            type="button"
+            className="w-full"
+            busy={false}
+            onClick={() => void options.refetch()}
+          >
+            {t('Try again', 'Coba lagi')}
+          </WorkingButton>
+        )}
         {canRequest && (
           <Button asChild className="w-full">
             <Link to="/forgot-password">
@@ -621,11 +642,25 @@ export function ResetPasswordPage() {
     <AuthLayout>
       <BackToLogin />
       <AuthHeading
-        title={t('Choose a new password', 'Pilih kata sandi baru')}
-        description={t(
-          'Set a new password for your account.',
-          'Tetapkan kata sandi baru untuk akun Anda.',
-        )}
+        title={
+          availability === 'error'
+            ? t(
+                'Cannot check recovery availability',
+                'Gagal memeriksa ketersediaan pemulihan',
+              )
+            : t('Choose a new password', 'Pilih kata sandi baru')
+        }
+        description={
+          availability === 'error'
+            ? t(
+                'Check the connection and try again.',
+                'Periksa koneksi dan coba lagi.',
+              )
+            : t(
+                'Set a new password for your account.',
+                'Tetapkan kata sandi baru untuk akun Anda.',
+              )
+        }
       />
       <div className="flex items-center gap-3 border-b pb-4 pt-1">
         <Mail
@@ -637,11 +672,16 @@ export function ResetPasswordPage() {
             {t('Resetting password for', 'Mereset kata sandi untuk')}
           </p>
           <p className="break-words text-sm font-semibold [overflow-wrap:anywhere]">
-            {grant.email}
+            {canRedeem ? grant.email : '—'}
           </p>
         </div>
       </div>
-      <form ref={formRef} onSubmit={submit} className="space-y-4">
+      <form
+        ref={formRef}
+        onSubmit={submit}
+        className="space-y-4"
+        aria-busy={availability === 'pending'}
+      >
         <AuthOperationFeedback
           error={action.error}
           operationId="auth.reset-password"
@@ -673,17 +713,16 @@ export function ResetPasswordPage() {
             setConfirmation(value)
             action.clear()
           }}
-          busy={action.busy}
+          busy={action.busy || !canRedeem}
           error={resetPasswordError}
         />
-        <WorkingButton
-          type="submit"
-          className="w-full"
+        <PolicySubmit
+          availability={availability}
           busy={action.busy}
           disabled={!validNewPassword(password) || confirmation !== password}
-        >
-          {t('Reset password', 'Reset kata sandi')}
-        </WorkingButton>
+          label={t('Reset password', 'Reset kata sandi')}
+          onRetry={() => void options.refetch()}
+        />
       </form>
       {canRequest && (
         <Button asChild variant="ghost" className="w-full">
