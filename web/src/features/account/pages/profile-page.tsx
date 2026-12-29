@@ -1,3 +1,9 @@
+import { AccountFactorProof } from '../components/account-factor-proof'
+import {
+  resolveAccountProofMethod,
+  isAccountPasswordProofError,
+  type AccountProofMethod,
+} from '../components/account-factor-proof-state'
 import { useState, useRef, useEffect, type FormEvent } from 'react'
 import './account-presentation.css'
 import { validUsername } from '../../auth/api/session-state'
@@ -15,7 +21,6 @@ import {
   useAuthLanguage,
   useSessionIdentity,
   useSessionRefresh,
-  PasswordField,
   confirmPassword,
   useAuthOptions,
   verifyPasskey,
@@ -163,6 +168,8 @@ function useProfileContext() {
     profile,
     passwordEnabled: security.data?.password_enabled === true,
     passkeyEligible:
+      !options.isError &&
+      options.data?.passkeys_enabled === true &&
       !passkeys.isError &&
       !!passkeys.data?.passkeys.length &&
       browserPasskeysAvailable(),
@@ -246,6 +253,17 @@ function ProfileSummary({
   const [operation, setOperation] = useState<'resend' | 'cancel' | null>(null)
   const [proof, setProof] = useState(false)
   const [password, setPassword] = useState('')
+  const [preferredProof, setPreferredProof] =
+    useState<AccountProofMethod>('password')
+  const proofMethod = resolveAccountProofMethod(
+    preferredProof,
+    passwordEnabled,
+    passkeyEligible,
+  )
+  const invalidProof =
+    proof &&
+    proofMethod === 'password' &&
+    isAccountPasswordProofError(action.error)
   const [cooldownUntil, setCooldownUntil] = useState(0)
   const [clock, setClock] = useState(0)
   useEffect(() => {
@@ -267,12 +285,17 @@ function ProfileSummary({
     if (!action.busy) {
       setOperation(null)
       setPassword('')
+      setPreferredProof('password')
       setProof(false)
       action.clear()
     }
   }
   function submit(method?: 'password' | 'passkey') {
-    if (!operation) return
+    if (
+      !operation ||
+      (proof && (!method || (method === 'password' && !password)))
+    )
+      return
     const current = operation
     void action.run(
       async () => {
@@ -282,6 +305,7 @@ function ProfileSummary({
         else await cancelPendingEmail()
         setOperation(null)
         setPassword('')
+        setPreferredProof('password')
         setProof(false)
         notifyPortal({
           operationId: 'account.pending-email',
@@ -550,36 +574,56 @@ function ProfileSummary({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <p className="text-sm break-all">{profile.pending_email}</p>
-          <PasskeyErrorNotice error={action.error} />
-          {proof && passwordEnabled && (
-            <PasswordField
-              id="pending-email-proof"
-              label={t('Confirm password', 'Konfirmasi kata sandi')}
-              value={password}
-              onChange={setPassword}
-              disabled={action.busy}
-            />
-          )}
-          {proof && passkeyEligible && (
-            <WorkingButton
-              variant="outline"
-              className="account-action-control w-full sm:w-auto"
+          <PasskeyErrorNotice
+            error={
+              invalidProof ||
+              (proof &&
+                action.error instanceof ApiHttpError &&
+                action.error.status === 423)
+                ? null
+                : action.error
+            }
+          />
+          {proof && (
+            <AccountFactorProof
+              passwordAvailable={passwordEnabled}
+              passkeyAvailable={passkeyEligible}
+              method={proofMethod}
+              onMethodChange={(method) => {
+                setPreferredProof(method)
+                setPassword('')
+                action.clear()
+              }}
+              password={password}
+              onPasswordChange={(value) => {
+                setPassword(value)
+                action.clear()
+              }}
+              passwordId="pending-email-proof"
+              passwordError={
+                invalidProof
+                  ? t(
+                      'Current password is incorrect.',
+                      'Kata sandi saat ini salah.',
+                    )
+                  : undefined
+              }
               busy={action.busy}
-              onClick={() => submit('passkey')}
-            >
-              {t('Confirm with passkey', 'Konfirmasi dengan passkey')}
-            </WorkingButton>
+            />
           )}
           <AlertDialogFooter className="account-action-row">
             <AlertDialogCancel disabled={action.busy}>
               {t('Back', 'Kembali')}
             </AlertDialogCancel>
-            {(!proof || passwordEnabled) && (
+            {(!proof || proofMethod) && (
               <WorkingButton
                 busy={action.busy}
                 variant={operation === 'cancel' ? 'destructive' : 'default'}
-                disabled={proof && !password}
-                onClick={() => submit(proof ? 'password' : undefined)}
+                className="min-h-11"
+                disabled={proof && proofMethod === 'password' && !password}
+                onClick={() =>
+                  submit(proof ? (proofMethod ?? undefined) : undefined)
+                }
               >
                 {operation === 'resend'
                   ? t('Resend', 'Kirim ulang')
@@ -688,7 +732,18 @@ function ProfileEditor({
     )
   const formRef = useRef<HTMLFormElement>(null)
   const [password, setPassword] = useState('')
+  const [preferredProof, setPreferredProof] =
+    useState<AccountProofMethod>('password')
+  const proofMethod = resolveAccountProofMethod(
+    preferredProof,
+    passwordEnabled,
+    passkeyEligible,
+  )
   const [proof, setProof] = useState(false)
+  const invalidProof =
+    proof &&
+    proofMethod === 'password' &&
+    isAccountPasswordProofError(action.error)
   const completed = useRef(false)
   const dirty =
     name !== profile.name ||
@@ -706,7 +761,11 @@ function ProfileEditor({
     withResolver: true,
   })
   function submit(method?: 'password' | 'passkey') {
-    if (coverConflict) return
+    if (
+      coverConflict ||
+      (proof && (!method || (method === 'password' && !password)))
+    )
+      return
     void action.run(
       async () => {
         if (method === 'passkey') await verifyPasskey('confirm')
@@ -790,6 +849,7 @@ function ProfileEditor({
         } else if (!(
           error instanceof ApiHttpError &&
           ([401, 403, 409, 423].includes(error.status) ||
+            isAccountPasswordProofError(error) ||
             (error.status === 422 &&
               error.validationFields.some((field) =>
                 field.startsWith('cover'),
@@ -831,14 +891,15 @@ function ProfileEditor({
               className="space-y-4"
               onSubmit={(event: FormEvent) => {
                 event.preventDefault()
-                submit(proof ? 'password' : undefined)
+                submit(proof ? (proofMethod ?? undefined) : undefined)
               }}
             >
               <PasskeyErrorNotice
                 error={
                   !fieldOnly &&
+                  !invalidProof &&
                   action.error instanceof ApiHttpError &&
-                  [401, 403, 423].includes(action.error.status)
+                  [401, 403].includes(action.error.status)
                     ? action.error
                     : null
                 }
@@ -1008,33 +1069,32 @@ function ProfileEditor({
                   </p>
                 )}
               </div>
-              {proof && passwordEnabled && (
-                <PasswordField
-                  id="profile-proof"
-                  label={t('Confirm password', 'Konfirmasi kata sandi')}
-                  value={password}
-                  onChange={setPassword}
-                  disabled={action.busy}
-                />
-              )}
-              {proof && passkeyEligible && (
-                <WorkingButton
-                  type="button"
-                  variant="outline"
-                  className="account-action-control w-full sm:w-auto"
-                  busy={action.busy}
-                  disabled={
-                    !dirty ||
-                    coverConflict ||
-                    usernameInvalid ||
-                    usernameRejected ||
-                    emailInvalid ||
-                    emailRejected
+              {proof && (
+                <AccountFactorProof
+                  passwordAvailable={passwordEnabled}
+                  passkeyAvailable={passkeyEligible}
+                  method={proofMethod}
+                  onMethodChange={(method) => {
+                    setPreferredProof(method)
+                    setPassword('')
+                    action.clear()
+                  }}
+                  password={password}
+                  onPasswordChange={(value) => {
+                    setPassword(value)
+                    action.clear()
+                  }}
+                  passwordId="profile-proof"
+                  passwordError={
+                    invalidProof
+                      ? t(
+                          'Current password is incorrect.',
+                          'Kata sandi saat ini salah.',
+                        )
+                      : undefined
                   }
-                  onClick={() => submit('passkey')}
-                >
-                  {t('Confirm with passkey', 'Konfirmasi dengan passkey')}
-                </WorkingButton>
+                  busy={action.busy}
+                />
               )}
             </form>
             <div className="border-t pt-4 space-y-2">
@@ -1052,7 +1112,7 @@ function ProfileEditor({
                 >
                   {t('Cancel', 'Batal')}
                 </Button>
-                {(!proof || passwordEnabled) && (
+                {(!proof || proofMethod) && (
                   <WorkingButton
                     type="submit"
                     form="profile-edit-form"
@@ -1066,7 +1126,7 @@ function ProfileEditor({
                       usernameRejected ||
                       emailInvalid ||
                       emailRejected ||
-                      (proof && !password)
+                      (proof && proofMethod === 'password' && !password)
                     }
                   >
                     {t('Save changes', 'Simpan perubahan')}

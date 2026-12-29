@@ -26,6 +26,8 @@ function useSecurityContext() {
     security,
     options,
     passkeyEligible:
+      !options.isError &&
+      options.data?.passkeys_enabled === true &&
       !passkeys.isError &&
       !!passkeys.data?.passkeys.length &&
       browserPasskeysAvailable(),

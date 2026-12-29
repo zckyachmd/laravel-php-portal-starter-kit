@@ -1,10 +1,14 @@
+import { AccountFactorProof } from './account-factor-proof'
+import {
+  resolveAccountProofMethod,
+  type AccountProofMethod,
+} from './account-factor-proof-state'
 import { useEffect, useState, type ReactNode } from 'react'
 import {
   ShieldCheck,
   RefreshCw,
   KeyRound,
   CheckCircle2,
-  LockKeyhole,
   ArrowRight,
   Maximize2,
 } from 'lucide-react'
@@ -33,7 +37,6 @@ import {
 } from '@/components/shared/recovery-code-storage-state'
 import { ChallengeInput } from '@/components/shared/challenge-input'
 import {
-  PasswordField,
   useAuthAction,
   useAuthLanguage,
   useSessionRefresh,
@@ -116,6 +119,8 @@ export function TotpSettings({
   const [stage, setStage] = useState<Stage>('start')
   const [proof, setProof] = useState(initialOperation === 'enroll')
   const [password, setPassword] = useState('')
+  const [preferredProof, setPreferredProof] =
+    useState<AccountProofMethod>('password')
   const [qr, setQr] = useState('')
   const [key, setKey] = useState('')
   const [code, setCode] = useState('')
@@ -138,6 +143,11 @@ export function TotpSettings({
     (action.error.validationFields.includes('code') ||
       action.error.validationFields.length === 0)
   const passkeyAvailable = passkeyEnabled && browserPasskeysAvailable()
+  const proofMethod = resolveAccountProofMethod(
+    preferredProof,
+    passwordEnabled,
+    passkeyAvailable,
+  )
   const invalidProof =
     proof &&
     action.error instanceof ApiHttpError &&
@@ -177,6 +187,7 @@ export function TotpSettings({
 
   function clear() {
     setPassword('')
+    setPreferredProof('password')
     setProof(false)
     setQr('')
     setKey('')
@@ -585,61 +596,39 @@ export function TotpSettings({
             disabled={action.busy || cancellation.busy}
           />
         ))}
-      {proof &&
-        (!(
-          stage === 'start' &&
-          (operation === 'enroll' ||
-            operation === 'regenerate' ||
-            operation === 'disable')
-        ) ||
-          (!passwordEnabled && !passkeyAvailable)) && (
-          <Alert
-            role="status"
-            className="rounded-lg bg-accent/50 text-accent-foreground p-3"
-          >
-            <LockKeyhole aria-hidden="true" />
-            <AlertTitle>
-              {t('Confirm your identity', 'Konfirmasi identitas Anda')}
-            </AlertTitle>
-            <AlertDescription className="text-accent-foreground">
-              {passwordEnabled || passkeyAvailable
-                ? t(
-                    'A recent verification is required for this action.',
-                    'Verifikasi terbaru diperlukan untuk tindakan ini.',
-                  )
-                : t(
-                    'An eligible verification method is not available in this browser.',
-                    'Metode verifikasi yang memenuhi syarat tidak tersedia di browser ini.',
-                  )}
-            </AlertDescription>
-          </Alert>
-        )}
-      {proof && passwordEnabled && (
+      {proof && (
         <form
           id="account-totp-proof-form"
           onSubmit={(event) => {
             event.preventDefault()
             if (
-              !password ||
+              !proofMethod ||
               action.busy ||
-              invalidProof ||
+              (proofMethod === 'password' && (!password || invalidProof)) ||
               (stage === 'verify' && code.length !== 6) ||
               (stage === 'codes' && !recoveryReady)
             )
               return
-            if (stage === 'codes') finish('password')
-            else submit('password')
+            if (stage === 'codes') finish(proofMethod)
+            else submit(proofMethod)
           }}
         >
-          <PasswordField
-            id="account-totp-proof"
-            label={t('Confirm password', 'Konfirmasi kata sandi')}
-            value={password}
-            onChange={(value) => {
+          <AccountFactorProof
+            passwordAvailable={passwordEnabled}
+            passkeyAvailable={passkeyAvailable}
+            method={proofMethod}
+            onMethodChange={(method) => {
+              setPreferredProof(method)
+              setPassword('')
+              action.clear()
+            }}
+            password={password}
+            onPasswordChange={(value) => {
               setPassword(value)
               action.clear()
             }}
-            error={
+            passwordId="account-totp-proof"
+            passwordError={
               invalidProof
                 ? t(
                     'Current password is incorrect.',
@@ -647,26 +636,9 @@ export function TotpSettings({
                   )
                 : undefined
             }
-            disabled={action.busy}
+            busy={action.busy}
           />
         </form>
-      )}
-      {proof && passkeyAvailable && (
-        <WorkingButton
-          type="button"
-          variant="outline"
-          className="account-action-control w-full sm:w-auto"
-          busy={action.busy}
-          disabled={
-            (stage === 'verify' && code.length !== 6) ||
-            (stage === 'codes' && !recoveryReady)
-          }
-          onClick={() =>
-            stage === 'codes' ? finish('passkey') : submit('passkey')
-          }
-        >
-          {t('Confirm with passkey', 'Konfirmasi dengan passkey')}
-        </WorkingButton>
       )}
     </>
   )
@@ -689,7 +661,8 @@ export function TotpSettings({
           disabled={
             !recoveryReady ||
             cancellation.busy ||
-            (proof && (!passwordEnabled || !password))
+            (proof &&
+              (!proofMethod || (proofMethod === 'password' && !password)))
           }
           type={proof ? 'submit' : 'button'}
           form={proof ? 'account-totp-proof-form' : undefined}
@@ -700,12 +673,15 @@ export function TotpSettings({
             : t('Finish', 'Selesai')}
         </WorkingButton>
       ) : (
-        (!proof || passwordEnabled) && (
+        (!proof || proofMethod) && (
           <WorkingButton
             busy={action.busy}
             variant={operation === 'disable' ? 'destructive' : 'default'}
             disabled={
-              (proof && (!password || invalidProof)) ||
+              (proof &&
+                (!proofMethod ||
+                  (proofMethod === 'password' &&
+                    (!password || invalidProof)))) ||
               (stage === 'verify' && code.length !== 6)
             }
             type={proof ? 'submit' : 'button'}
@@ -721,7 +697,7 @@ export function TotpSettings({
                   : operation === 'resume'
                     ? t('View recovery codes', 'Lihat kode pemulihan')
                     : proof
-                      ? t('Confirm password', 'Konfirmasi kata sandi')
+                      ? t('Verify and continue', 'Verifikasi dan lanjutkan')
                       : t('Connect authenticator', 'Hubungkan autentikator')}
             {stage === 'start' && operation === 'enroll' && (
               <ArrowRight aria-hidden="true" />

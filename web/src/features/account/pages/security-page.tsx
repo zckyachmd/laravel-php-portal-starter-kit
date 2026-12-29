@@ -1,3 +1,9 @@
+import { AccountFactorProof } from '../components/account-factor-proof'
+import {
+  resolveAccountProofMethod,
+  isAccountPasswordProofError,
+  type AccountProofMethod,
+} from '../components/account-factor-proof-state'
 import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import {
@@ -7,14 +13,12 @@ import {
   ShieldAlert,
   KeyRound,
   Fingerprint,
-  LogOut,
 } from 'lucide-react'
 import {
   WorkingButton,
   useAuthAction,
   useAuthLanguage,
   useSessionIdentity,
-  PasswordField,
   confirmPassword,
   useAuthOptions,
   verifyPasskey,
@@ -70,16 +74,29 @@ export function SecurityPage() {
     !options.isError && options.data?.passkeys_enabled === true,
   )
   const passkeyEligible =
+    !options.isError &&
+    options.data?.passkeys_enabled === true &&
     !passkeys.isError &&
     !!passkeys.data?.passkeys.length &&
     browserPasskeysAvailable()
   const allAction = useAuthAction()
   const [allOpen, setAllOpen] = useState(false)
   const [allPassword, setAllPassword] = useState('')
+  const [preferredProof, setPreferredProof] =
+    useState<AccountProofMethod>('password')
+  const passwordAvailable = security.data?.password_enabled === true
+  const proofMethod = resolveAccountProofMethod(
+    preferredProof,
+    passwordAvailable,
+    passkeyEligible,
+  )
+  const invalidProof =
+    proofMethod === 'password' && isAccountPasswordProofError(allAction.error)
   const closeAll = () => {
     if (allAction.busy) return
     setAllOpen(false)
     setAllPassword('')
+    setPreferredProof('password')
     allAction.clear()
   }
   function signOutOthers(method: 'password' | 'passkey') {
@@ -90,6 +107,7 @@ export function SecurityPage() {
       await revokeOtherSessions()
       setAllOpen(false)
       setAllPassword('')
+      setPreferredProof('password')
       await devices.refetch()
       notifyPortal({
         operationId: 'account.sessions.revoke-others',
@@ -418,63 +436,49 @@ export function SecurityPage() {
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <Alert className="border-destructive/20 bg-destructive/5 text-destructive">
-            <LogOut className="size-4" aria-hidden="true" />
-            <AlertTitle>
-              {otherSessions.length}{' '}
-              {otherSessions.length === 1
-                ? t('other active session', 'sesi aktif lainnya')
-                : t('other active sessions', 'sesi aktif lainnya')}
-            </AlertTitle>
-            <AlertDescription className="text-foreground">
-              {t(
-                'Other sessions will end. You can continue using this device.',
-                'Sesi perangkat lain akan berakhir. Anda dapat tetap menggunakan perangkat ini.',
-              )}
-            </AlertDescription>
-          </Alert>
-          <PasskeyErrorNotice error={allAction.error} />
-          {security.data?.password_enabled && (
-            <PasswordField
-              id="all-devices-proof"
-              label={t('Current password', 'Kata sandi saat ini')}
-              value={allPassword}
-              onChange={setAllPassword}
-              disabled={allAction.busy}
-            />
-          )}
-          {passkeyEligible && (
-            <WorkingButton
-              variant="outline"
-              className="account-action-control w-full min-h-11 whitespace-normal"
-              busy={allAction.busy}
-              onClick={() => signOutOthers('passkey')}
-            >
-              {t(
-                'Verify with passkey and sign out',
-                'Verifikasi dengan passkey lalu keluar',
-              )}
-            </WorkingButton>
-          )}
-          {!security.data?.password_enabled && !passkeyEligible && (
-            <p className="text-sm text-muted-foreground">
-              {t(
-                'No supported confirmation method is available on this device.',
-                'Tidak ada metode konfirmasi yang didukung pada perangkat ini.',
-              )}
-            </p>
-          )}
+          <p className="text-sm font-medium text-destructive">
+            {otherSessions.length}{' '}
+            {otherSessions.length === 1
+              ? t('other session will end.', 'sesi lain akan berakhir.')
+              : t('other sessions will end.', 'sesi lain akan berakhir.')}
+          </p>
+          <PasskeyErrorNotice error={invalidProof ? null : allAction.error} />
+          <AccountFactorProof
+            passwordAvailable={passwordAvailable}
+            passkeyAvailable={passkeyEligible}
+            method={proofMethod}
+            onMethodChange={(method) => {
+              setPreferredProof(method)
+              setAllPassword('')
+              allAction.clear()
+            }}
+            password={allPassword}
+            onPasswordChange={(value) => {
+              setAllPassword(value)
+              allAction.clear()
+            }}
+            passwordId="all-devices-proof"
+            passwordError={
+              invalidProof
+                ? t(
+                    'Current password is incorrect.',
+                    'Kata sandi saat ini salah.',
+                  )
+                : undefined
+            }
+            busy={allAction.busy}
+          />
           <AlertDialogFooter className="account-action-row">
-            <AlertDialogCancel disabled={allAction.busy}>
+            <AlertDialogCancel className="min-h-11" disabled={allAction.busy}>
               {t('Cancel', 'Batal')}
             </AlertDialogCancel>
-            {security.data?.password_enabled && (
+            {proofMethod && (
               <WorkingButton
                 variant="destructive"
                 className="min-h-11 whitespace-normal"
                 busy={allAction.busy}
-                disabled={!allPassword}
-                onClick={() => signOutOthers('password')}
+                disabled={proofMethod === 'password' && !allPassword}
+                onClick={() => signOutOthers(proofMethod)}
               >
                 {t(
                   'Verify and sign out others',

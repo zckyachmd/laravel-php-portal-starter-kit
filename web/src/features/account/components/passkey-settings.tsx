@@ -2,8 +2,6 @@ import { useRef, useState, type FormEvent } from 'react'
 import { KeyRound, Plus, Trash2 } from 'lucide-react'
 import {
   WorkingButton,
-  PasswordField,
-  PasskeyVisual,
   PasskeyErrorNotice,
   useAuthAction,
   useAuthLanguage,
@@ -37,6 +35,11 @@ import { ApiHttpError } from '@/services/api/client'
 import { useAccountPasskeys } from '../api/account-queries'
 import { removePasskey } from '../api/account-client'
 import { AccountPending } from './account-layout'
+import { AccountFactorProof } from './account-factor-proof'
+import {
+  resolveAccountProofMethod,
+  type AccountProofMethod,
+} from './account-factor-proof-state'
 import type { AccountPasskey } from '@/services/api/generated/accountPasskey'
 
 type Operation = { kind: 'add' } | { kind: 'remove'; target: AccountPasskey }
@@ -60,13 +63,31 @@ export function PasskeySettings({
   const [name, setName] = useState('')
   const [proof, setProof] = useState(false)
   const [password, setPassword] = useState('')
+  const [preferredProof, setPreferredProof] =
+    useState<AccountProofMethod>('password')
+  const [devicePending, setDevicePending] = useState(false)
   const browser = browserPasskeysAvailable()
+  const passkeyEligible =
+    browser && !keys.isError && !!keys.data?.passkeys.length
+  const proofMethod = resolveAccountProofMethod(
+    preferredProof,
+    passwordEnabled,
+    passkeyEligible,
+  )
+  const invalidPassword =
+    proof &&
+    proofMethod === 'password' &&
+    action.error instanceof ApiHttpError &&
+    action.error.status === 422 &&
+    action.error.validationFields.includes('password')
   if (!enabled) return null
   function reset() {
     setOperation(null)
     setPassword('')
     setName('')
     setProof(false)
+    setPreferredProof('password')
+    setDevicePending(false)
     action.clear()
   }
   function close() {
@@ -80,16 +101,33 @@ export function PasskeySettings({
     setOperation(next)
   }
   function submit(proofMethod?: 'password' | 'passkey') {
-    if (!operation) return
+    if (
+      !operation ||
+      (proof && (!proofMethod || (proofMethod === 'password' && !password)))
+    )
+      return
     const selected = operation
     void action.run(
       async () => {
         if (proofMethod === 'password') {
           await confirmPassword(password)
           setPassword('')
-        } else if (proofMethod === 'passkey') await verifyPasskey('confirm')
-        if (selected.kind === 'add') await registerPasskey(name.trim())
-        else await removePasskey(selected.target.id)
+        } else if (proofMethod === 'passkey') {
+          setDevicePending(true)
+          try {
+            await verifyPasskey('confirm')
+          } finally {
+            setDevicePending(false)
+          }
+        }
+        if (selected.kind === 'add') {
+          setDevicePending(true)
+          try {
+            await registerPasskey(name.trim())
+          } finally {
+            setDevicePending(false)
+          }
+        } else await removePasskey(selected.target.id)
         notifyPortal({
           operationId: 'account.passkeys',
           title:
@@ -121,38 +159,18 @@ export function PasskeySettings({
   }
   const form = (
     <>
-      {' '}
-      {operation?.kind === 'add' &&
-        (action.busy ? (
-          <PasskeyVisual pending guest>
-            {t(
-              'Follow your device prompt. If you cancel there, you can retry here without leaving Security.',
-              'Ikuti petunjuk perangkat. Jika dibatalkan, Anda dapat mencoba lagi tanpa meninggalkan Keamanan.',
-            )}
-          </PasskeyVisual>
-        ) : (
-          <div className="flex items-start gap-3 rounded-lg border bg-muted/30 p-3">
-            <KeyRound
-              className="mt-0.5 size-5 shrink-0 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <div className="min-w-0 space-y-1">
-              <p className="text-sm font-medium">
-                {t(
-                  'Your private key stays on your device',
-                  'Kunci privat tetap di perangkat Anda',
-                )}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {t(
-                  'The browser will request device unlock or a compatible security key.',
-                  'Browser akan meminta pembuka kunci perangkat atau kunci keamanan yang kompatibel.',
-                )}
-              </p>
-            </div>
-          </div>
-        ))}
-      <PasskeyErrorNotice error={action.error} />
+      {devicePending && (
+        <p
+          role="status"
+          className="text-sm leading-relaxed text-muted-foreground"
+        >
+          {t(
+            'Follow the device prompt when it appears. You can cancel in the prompt.',
+            'Ikuti petunjuk perangkat saat muncul. Anda dapat membatalkan di perangkat.',
+          )}
+        </p>
+      )}
+      <PasskeyErrorNotice error={invalidPassword ? null : action.error} />
       {action.error instanceof ApiHttpError && action.error.status === 409 && (
         <p className="text-sm text-muted-foreground">
           {t(
@@ -165,92 +183,81 @@ export function PasskeySettings({
         className="space-y-4"
         onSubmit={(event: FormEvent) => {
           event.preventDefault()
-          submit(proof ? 'password' : undefined)
+          submit(proof ? (proofMethod ?? undefined) : undefined)
         }}
       >
-        {operation?.kind === 'add'
-          ? !action.busy && (
-              <div className="space-y-2">
-                <Label htmlFor="account-passkey-name">
-                  {t('Passkey name', 'Nama passkey')}
-                </Label>
-                <Input
-                  id="account-passkey-name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  required
-                  placeholder={t('e.g. My MacBook', 'mis. MacBook saya')}
-                  maxLength={255}
-                  disabled={action.busy}
-                />
-                <p className="text-xs text-muted-foreground">
-                  {t(
-                    'Choose a name that helps you recognize this device later.',
-                    'Pilih nama yang membantu mengenali perangkat ini nanti.',
-                  )}
-                </p>
-              </div>
-            )
-          : operation?.kind === 'remove' && (
-              <p className="text-sm font-medium break-all">
-                {operation.target.name}
-              </p>
-            )}
-        {proof && !action.busy && (
-          <p className="text-sm text-muted-foreground">
-            {t(
-              'Confirm your identity to continue.',
-              'Konfirmasi identitas Anda untuk melanjutkan.',
-            )}
-          </p>
+        {operation?.kind === 'add' ? (
+          <div className="space-y-2">
+            <Label htmlFor="account-passkey-name">
+              {t('Passkey name', 'Nama passkey')}
+            </Label>
+            <Input
+              id="account-passkey-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+              placeholder={t('e.g. My MacBook', 'mis. MacBook saya')}
+              maxLength={255}
+              disabled={action.busy}
+            />
+          </div>
+        ) : (
+          operation?.kind === 'remove' && (
+            <p className="text-sm font-medium break-all">
+              {operation.target.name}
+            </p>
+          )
         )}
-        {proof && passwordEnabled && !action.busy && (
-          <PasswordField
-            value={password}
-            onChange={setPassword}
-            label={t('Confirm password', 'Konfirmasi kata sandi')}
-            disabled={action.busy}
-            id="passkey-proof"
-          />
-        )}
-        {proof && browser && !!keys.data?.passkeys.length && !action.busy && (
-          <WorkingButton
-            type="button"
-            variant="outline"
+        {proof && (
+          <AccountFactorProof
+            passwordAvailable={passwordEnabled}
+            passkeyAvailable={passkeyEligible}
+            method={proofMethod}
+            onMethodChange={(method) => {
+              setPreferredProof(method)
+              setPassword('')
+              action.clear()
+            }}
+            password={password}
+            onPasswordChange={(value) => {
+              setPassword(value)
+              action.clear()
+            }}
+            passwordId="passkey-proof"
+            passwordError={
+              invalidPassword
+                ? t(
+                    'Current password is incorrect.',
+                    'Kata sandi saat ini salah.',
+                  )
+                : undefined
+            }
             busy={action.busy}
-            className="account-action-control w-full"
-            disabled={operation?.kind === 'add' && !name.trim()}
-            onClick={() => submit('passkey')}
-          >
-            <KeyRound aria-hidden="true" />
-            {t('Confirm with a passkey', 'Konfirmasi dengan passkey')}
-          </WorkingButton>
+          />
         )}
         <DialogFooter className="account-action-row">
           <Button
             type="button"
             variant="outline"
+            className="min-h-11"
             disabled={action.busy}
             onClick={close}
           >
-            {action.busy && operation?.kind === 'add'
-              ? t('Cancel in device prompt', 'Batalkan di perangkat')
-              : t('Cancel', 'Batal')}
+            {t('Cancel', 'Batal')}
           </Button>
-          {(!proof || passwordEnabled) && (
+          {(!proof || proofMethod) && (
             <WorkingButton
               type="submit"
+              className="min-h-11"
               busy={action.busy}
               variant={operation?.kind === 'remove' ? 'destructive' : 'default'}
               disabled={
                 (operation?.kind === 'add' && !name.trim()) ||
-                (proof && !password)
+                (proof && proofMethod === 'password' && !password)
               }
             >
               {operation?.kind === 'add'
-                ? action.busy
-                  ? t('Waiting…', 'Menunggu…')
-                  : t('Create passkey', 'Buat passkey')
+                ? t('Create passkey', 'Buat passkey')
                 : t('Remove passkey', 'Hapus passkey')}
             </WorkingButton>
           )}
@@ -382,8 +389,8 @@ export function PasskeySettings({
             <DialogDescription>
               {operation?.kind === 'add'
                 ? t(
-                    'Choose a name, then follow your device’s security prompt.',
-                    'Pilih nama, lalu ikuti petunjuk keamanan pada perangkat Anda.',
+                    'Choose a recognizable name, then follow the security prompt on your device or password manager.',
+                    'Pilih nama yang mudah dikenali, lalu ikuti petunjuk keamanan perangkat atau pengelola kata sandi.',
                   )
                 : t(
                     'This device will no longer be able to sign in with the selected passkey. Other sign-in methods are unaffected.',
