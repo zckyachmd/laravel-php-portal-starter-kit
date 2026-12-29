@@ -71,14 +71,19 @@ export function AuthenticationPolicyPanel() {
   })
   if (
     !canView ||
-    (query.error instanceof ApiHttpError && query.error.status === 403)
+    (query.error instanceof ApiHttpError &&
+      (query.error.status === 401 || query.error.status === 403))
   )
     return <SettingsError code={403} />
-  if (query.error instanceof ApiHttpError && query.error.status === 500)
+  if (
+    !query.data &&
+    query.error instanceof ApiHttpError &&
+    query.error.status === 500
+  )
     return <SettingsError code={500} retry={() => void query.refetch()} />
   return (
     <div className="min-w-0 space-y-5">
-      {query.isError ? (
+      {query.isError && !query.data ? (
         <Card>
           <CardContent className="space-y-4">
             <AuthError error={query.error} />
@@ -106,6 +111,8 @@ export function AuthenticationPolicyPanel() {
         <PolicyEditor
           current={query.data}
           canManage={canManage}
+          authorityPending={query.isFetching || query.isError}
+          refreshError={query.isError ? query.error : undefined}
           id={id}
           reload={async () => {
             await query.refetch()
@@ -119,11 +126,15 @@ export function AuthenticationPolicyPanel() {
 function PolicyEditor({
   current,
   canManage,
+  authorityPending,
+  refreshError,
   id,
   reload,
 }: {
   current: AuthenticationSettings
   canManage: boolean
+  authorityPending: boolean
+  refreshError?: unknown
   id: string
   reload: () => Promise<void>
 }) {
@@ -173,7 +184,8 @@ function PolicyEditor({
     action.clear()
   }
   function save(method: 'password' | 'passkey') {
-    if (!draft || !canManage || conflict || action.busy) return
+    if (!draft || !canManage || authorityPending || conflict || action.busy)
+      return
     const submitted = {
       force_mfa: draft.force_mfa,
       version: draft.version,
@@ -225,6 +237,21 @@ function PolicyEditor({
 
   return (
     <>
+      {refreshError !== undefined && (
+        <Alert variant="destructive">
+          <AlertDescription className="space-y-2">
+            <p>
+              {t(
+                'Could not verify the latest policy. Your draft is unchanged.',
+                'Kebijakan terbaru belum dapat dipastikan. Draf Anda tetap tersimpan.',
+              )}
+            </p>
+            <Button variant="outline" onClick={() => void reload()}>
+              {t('Try again', 'Coba lagi')}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
       <Card className="gap-0 settings-panel">
         <CardHeader className="border-b bg-muted/30 pb-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -264,7 +291,9 @@ function PolicyEditor({
               id="force-mfa"
               aria-describedby="force-mfa-help"
               checked={viewValue.force_mfa}
-              disabled={!canManage || action.busy || conflict}
+              disabled={
+                !canManage || authorityPending || action.busy || conflict
+              }
               onCheckedChange={(checked) => {
                 action.clear()
                 setDraft(
@@ -321,7 +350,7 @@ function PolicyEditor({
             rules={viewValue.rules}
             targets={current.targets}
             teams={current.teams_mode === 'team_workspace'}
-            disabled={!canManage || action.busy || conflict}
+            disabled={!canManage || authorityPending || action.busy || conflict}
             canManage={canManage}
             onChange={(rules) => {
               action.clear()
@@ -380,7 +409,7 @@ function PolicyEditor({
                 {t('Discard', 'Buang')}
               </Button>
               <Button
-                disabled={!dirty || conflict || action.busy}
+                disabled={!dirty || authorityPending || conflict || action.busy}
                 onClick={() => {
                   setPassword('')
                   action.clear()
@@ -471,7 +500,7 @@ function PolicyEditor({
               <WorkingButton
                 className="w-full"
                 type="submit"
-                disabled={!password || conflict}
+                disabled={!password || authorityPending || conflict}
                 busy={action.busy}
               >
                 {t('Verify and save', 'Verifikasi dan simpan')}
@@ -483,6 +512,7 @@ function PolicyEditor({
               busy={action.busy}
               variant="outline"
               className="w-full"
+              disabled={authorityPending || conflict}
               onClick={() => save('passkey')}
             >
               <Fingerprint aria-hidden="true" />

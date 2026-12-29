@@ -1,3 +1,4 @@
+import { PolicyRealtimeBridge } from '@/features/realtime/policy-realtime-bridge'
 import { TeamAccountShell } from '@/features/team-workspace/team-context-shell'
 import { validTeamId } from '@/features/access-management/route-state'
 import { isWorkspacePath } from '@/features/team-workspace/workspace-state'
@@ -322,6 +323,12 @@ function AuthFlowPage() {
     <LogoutProvider value={() => void signout()}>
       <recoveryReceiptContext.Provider value={setReceipt}>
         <sessionContext.Provider value={session}>
+          <PolicyRealtimeBridge
+            session={session}
+            context={
+              lastContext ?? (isWorkspacePath(pathname) ? 'workspace' : 'app')
+            }
+          />
           {(session.state === 'team_workspace' ||
             (session.state === 'authenticated' && !!lastContext)) &&
           (isSelfAccountPath(pathname) || pathname === '/guide') ? (

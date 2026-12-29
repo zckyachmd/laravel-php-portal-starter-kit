@@ -4,6 +4,7 @@
  * Portal API
  * OpenAPI spec version: 1.0.0
  */
+import type { GetRealtimeChannel200Transport } from './getRealtimeChannel200Transport';
 
 export type GetRealtimeChannel200 = {
   enabled: boolean;
@@ -12,4 +13,6 @@ export type GetRealtimeChannel200 = {
      * @pattern ^private-portal\.[a-f0-9]{64}$
      */
   channel: string | null;
+  /** @nullable */
+  transport: GetRealtimeChannel200Transport;
 };

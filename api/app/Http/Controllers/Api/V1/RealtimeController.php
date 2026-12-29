@@ -15,18 +15,19 @@ final class RealtimeController
 
     public function channel(Request $request): JsonResponse
     {
-        if (! Invalidation::enabled()) {
-            return response()->json(['enabled' => false, 'channel' => null]);
+        $transport = Invalidation::publicEndpoint();
+        if ($transport === null) {
+            return response()->json(['enabled' => false, 'channel' => null, 'transport' => null]);
         }
 
         $channel = $this->eligibleChannel($request);
 
-        return response()->json(['enabled' => true, 'channel' => $channel]);
+        return response()->json(['enabled' => true, 'channel' => $channel, 'transport' => $transport]);
     }
 
     public function authorizeChannel(Request $request): JsonResponse
     {
-        abort_unless(Invalidation::enabled(), 404);
+        abort_unless(Invalidation::publicEndpoint() !== null, 404);
         abort_unless($request->headers->get('Origin') === config('app.url'), 403);
         $validated = $request->validate([
             'socket_id' => ['required', 'string', 'regex:/\A[0-9]{1,20}\.[0-9]{1,20}\z/'],

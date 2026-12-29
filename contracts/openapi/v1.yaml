@@ -48,7 +48,7 @@ paths:
     get:
       operationId: getRealtimeChannel
       summary: Discover current optional private realtime invalidation channel
-      description: Realtime is opt-in; disabled installations return no channel. The opaque channel is session-bound and must never be persisted or logged. Always read authoritative data from the API.
+      description: Realtime is opt-in for authorized App Console policy viewers; disabled or unsuitable public endpoints return no channel. The opaque channel is session-bound and must never be persisted or logged. Transport exposes only the reviewed public endpoint and public application key; always read authoritative data from the API.
       security:
         - sessionCookie: []
       responses:
@@ -62,13 +62,35 @@ paths:
               schema:
                 type: object
                 additionalProperties: false
-                required: [enabled, channel]
+                required: [enabled, channel, transport]
                 properties:
                   enabled:
                     type: boolean
                   channel:
                     type: [string, "null"]
                     pattern: "^private-portal\\.[a-f0-9]{64}$"
+                  transport:
+                    type: [object, "null"]
+                    additionalProperties: false
+                    required: [key, host, port, scheme, path]
+                    properties:
+                      key:
+                        type: string
+                        pattern: "^[A-Za-z0-9_-]{1,128}$"
+                      host:
+                        type: string
+                        pattern: "^[a-z0-9.-]+$"
+                      port:
+                        type: integer
+                        minimum: 1
+                        maximum: 65535
+                      scheme:
+                        type: string
+                        enum: [http, https]
+                      path:
+                        type: string
+                        description: Validated optional WebSocket path prefix.
+
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":

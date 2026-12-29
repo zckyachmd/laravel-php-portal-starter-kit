@@ -182,7 +182,7 @@ launch only: APP_URL, Vite API proxy and exact deployment prefix agree, SMTP
 is local or array-only, and optional Reverb uses random app ID/key/secret shared
 by its launched child processes. Those ephemeral Reverb credentials are not
 printed, written to `.env` or committed; a restart generates new dev credentials.
-Frontend realtime transport is not enabled by this backend setup.
+The SPA connects only eligible App Console access/MFA policy viewers when realtime is enabled and the public endpoint is valid. Other surfaces retain ordinary API refresh.
 
 The launcher starts no WFI or other project services, and will never stop
 someone else's listener. Ctrl-C stops only the application processes launched by that command. Shared
@@ -248,19 +248,51 @@ by an application role or an active membership.
 
 ### Optional Reverb realtime foundation
 
-The API remains authoritative and usable without a WebSocket daemon. The optional
-Reverb v1.15 backend transports only `portal.invalidate` with `topic` and
-`version` for the actor's eligible sessions (up to 32 latest active sessions);
-it never sends policy values, IDs, presence, emails, credential or access
-tokens. API reads on focus, reconnect or a bounded polling interval remain
-required; clients may receive duplicate, delayed or missing notices.
-No frontend transport or realtime UI is enabled by this foundation.
+The API remains authoritative and usable without a WebSocket daemon. Optional
+Reverb transports only `portal.invalidate` with `topic` and `version` for the
+current authorized App Console policy viewers, including other active accounts
+with the exact topic view permission. It never sends policy values, IDs,
+presence, emails, credentials or access tokens. Delivery rechecks current
+account eligibility, topic permission and proof-complete App Console session
+in stable session-ID pages/batches of 32, with a best-effort 512-session work
+budget. Budget exhaustion is logged without private details; missed signals
+are recovered by ordinary authorized API re-fetch, not a larger broadcast.
+
+The SPA lazily loads the pinned official `pusher-js` client only after eligible
+private channel discovery. No cloud Pusher service, telemetry or HTTP fallback
+is enabled. It subscribes to one exact session channel, disconnects on known
+identity/context/logout changes, ignores duplicate/older policy revisions,
+coalesces bursts, uses bounded reconnect backoff (1–30s), refreshes authorized
+policy data on subscription/reconnect and while visible every 30s for mounted
+policy forms, and rechecks the descriptor every 60s to detect rotation/disablement.
+Clean forms show fresh data; dirty drafts retain their edits and the existing
+CAS conflict/reload behavior. Failed refresh leaves the draft inert with retry,
+not a success or disconnected badge. Team-only and ungranted App accounts
+cannot discover or authorize the policy channel.
+
+This phase intentionally does not enroll own-account notifications or Team-only
+sessions into the policy channel. The existing inbox remains on its 30s visible
+poll and focus refresh. Later realtime candidates require separate, scoped
+review: exact-recipient invitations/access-request state, exact current member
+permission/navigation invalidation, session revocation/identity transition and
+aggregate operations metrics. No general event bus, private records or cross-team
+payloads are admitted by a policy channel.
 
 For local opt-in, use the existing first-party database session driver, set
 `PORTAL_REALTIME_ENABLED=true`, `BROADCAST_CONNECTION=reverb`, and provision a
 unique app ID, public app key and random server-only app secret in the local
 environment. Keep `APP_URL` equal to the exact browser origin (scheme, host,
 port). Do not expose the app secret to the SPA or commit any credentials.
+The discovery response exposes only the public application key, host, port,
+scheme and optional path prefix. For local use, loopback hosts and the same
+HTTP(S) scheme as `APP_URL` are permitted; the dedicated WS port may differ.
+For a non-loopback installation, the reviewed public WS endpoint must use
+HTTPS and the exact application host and port. Optional `REVERB_PUBLIC_HOST`,
+`REVERB_PUBLIC_PORT`, `REVERB_PUBLIC_SCHEME` and `REVERB_PUBLIC_PATH` override
+the backend publish endpoint only for browser discovery; configure the reverse
+proxy separately. An unrelated host, invalid path, mismatched scheme or absent
+public configuration fails closed to API refresh. Never expose the server-only
+secret or app ID, and do not persist the opaque session channel in browser storage.
 With the loopback host/port defaults, run separate long-lived processes:
 
 ```sh

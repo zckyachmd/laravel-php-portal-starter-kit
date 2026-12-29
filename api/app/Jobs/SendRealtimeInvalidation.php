@@ -11,15 +11,22 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Http\Request;
 use Illuminate\Session\Store;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Throwable;
 
 final class SendRealtimeInvalidation implements ShouldBeEncrypted, ShouldQueue
 {
     use Queueable;
+
+    private const BATCH_SIZE = 32;
+
+    // Best-effort bounded delivery; clients retain API refresh fallback.
+    private const SESSION_BUDGET = 512;
 
     public int $tries = 2;
 
@@ -38,41 +45,52 @@ final class SendRealtimeInvalidation implements ShouldBeEncrypted, ShouldQueue
             return;
         }
 
-        $user = User::query()->useWritePdo()->find($this->accountId);
-        if (! $user || ! $user->isActive() || ! $user->hasVerifiedEmail()) {
-            return;
-        }
-        if (! in_array($this->topic->permission(), $portal->grantedCapabilities($user), true)) {
-            return;
-        }
-
-        $ids = DB::connection(config('session.connection'))->table(config('session.table'))->useWritePdo()
-            ->where('user_id', $this->accountId)
+        $seen = 0;
+        // Policy revisions are global, but only currently authorized App Console
+        // policy viewers are recipients. Every candidate session is rechecked.
+        DB::connection(config('session.connection'))->table(config('session.table'))->useWritePdo()
+            ->whereNotNull('user_id')
             ->where('last_activity', '>', now()->subMinutes((int) config('session.lifetime'))->timestamp)
-            ->latest('last_activity')->limit(32)->pluck('id');
+            ->select(['id', 'user_id'])->chunkById(self::BATCH_SIZE, function (Collection $rows) use ($portal, &$seen): bool {
+                $channels = [];
+                foreach ($rows as $row) {
+                    if (++$seen > self::SESSION_BUDGET) {
+                        $this->publish($channels);
+                        Log::warning('Realtime delivery budget reached; clients retain API refresh.');
 
-        $channels = [];
-        foreach ($ids as $id) {
-            if (! is_string($id)) {
-                continue;
-            }
-            // Native session store handles encrypted and serialized database sessions.
-            $store = clone app('session')->driver();
-            if (! $store instanceof Store) {
-                return;
-            }
-            $store->flush();
-            $store->setId($id);
-            $store->start();
-            $request = Request::create('/');
-            $request->setLaravelSession($store);
+                        return false;
+                    }
+                    if (! is_string($row->id)) {
+                        continue;
+                    }
+                    $user = User::query()->useWritePdo()->find($row->user_id);
+                    if (! $user || ! $user->isActive() || ! $user->hasVerifiedEmail()
+                        || ! in_array($this->topic->permission(), $portal->grantedCapabilities($user), true)) {
+                        continue;
+                    }
+                    $store = clone app('session')->driver();
+                    if (! $store instanceof Store) {
+                        continue;
+                    }
+                    $store->flush();
+                    $store->setId($row->id);
+                    $store->start();
+                    $request = Request::create('/');
+                    $request->setLaravelSession($store);
+                    if ((string) $store->get(Auth::guard('web')->getName()) === (string) $user->getKey()
+                        && $portal->stateForUser($request, $user) === 'authenticated') {
+                        $channels[] = Invalidation::channel($user, $row->id);
+                    }
+                }
+                $this->publish($channels);
 
-            if ((string) $store->get(Auth::guard('web')->getName()) === (string) $this->accountId
-                && $portal->stateForUser($request, $user) === 'authenticated') {
-                $channels[] = Invalidation::channel($user, $id);
-            }
-        }
+                return true;
+            });
+    }
 
+    /** @param list<string> $channels */
+    private function publish(array $channels): void
+    {
         if ($channels === []) {
             return;
         }

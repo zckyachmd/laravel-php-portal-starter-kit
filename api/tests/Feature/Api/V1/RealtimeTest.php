@@ -1,12 +1,19 @@
 <?php
 
 use App\Auth\AccessSettings;
+use App\Auth\AuthenticationSettings;
 use App\Auth\PortalSession;
+use App\Installation\ProductProfile;
+use App\Installation\TeamsMode;
 use App\Jobs\SendRealtimeInvalidation;
+use App\Models\Team;
+use App\Models\TeamMembership;
 use App\Models\User;
+use App\Realtime\Invalidation;
 use App\Realtime\InvalidationTopic;
 use Illuminate\Contracts\Broadcasting\Broadcaster;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -36,6 +43,13 @@ function configureRealtime(): void
         'broadcasting.connections.reverb.app_id' => 'fixture-app',
         'broadcasting.connections.reverb.key' => 'fixture-key',
         'broadcasting.connections.reverb.secret' => 'fixture-secret',
+        'broadcasting.connections.reverb.options.host' => '127.0.0.1',
+        'broadcasting.connections.reverb.options.port' => 8080,
+        'broadcasting.connections.reverb.options.scheme' => 'http',
+        'realtime.public_host' => null,
+        'realtime.public_port' => null,
+        'realtime.public_scheme' => null,
+        'realtime.public_path' => '',
     ]);
     app('session')->forgetDrivers();
 }
@@ -44,7 +58,7 @@ it('keeps realtime disabled by default and denies unauthenticated and unrelated 
     $this->getJson('/api/v1/realtime/channel')->assertUnauthorized();
     $user = realtimeActor();
     $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'fixture-password-123'])->assertOk();
-    $this->getJson('/api/v1/realtime/channel')->assertExactJson(['enabled' => false, 'channel' => null])->assertHeader('Cache-Control', 'no-store, private');
+    $this->getJson('/api/v1/realtime/channel')->assertExactJson(['enabled' => false, 'channel' => null, 'transport' => null])->assertHeader('Cache-Control', 'no-store, private');
     $this->postJson('/api/v1/auth/logout')->assertNoContent();
     configureRealtime();
     $user->revokePermissionTo(AccessSettings::VIEW);
@@ -106,4 +120,60 @@ it('drops disabled jobs and retains authoritative settings reads if delivery una
     DB::transaction(fn () => app(AccessSettings::class)->change($user, false, true, true, 1));
     Queue::assertNothingPushed();
     $this->getJson('/api/v1/settings/access-registration')->assertOk()->assertJsonPath('version', 2);
+});
+
+it('exposes only a safe public endpoint and fails closed on an unrelated host or scheme', function (): void {
+    configureRealtime();
+    $user = realtimeActor();
+    $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'fixture-password-123'])->assertOk();
+    $this->withCredentials()->withCookie(config('session.cookie'), session()->getId());
+    $descriptor = $this->getJson('/api/v1/realtime/channel')->assertOk()->json();
+    expect($descriptor['transport'])->toBe(['key' => 'fixture-key', 'host' => '127.0.0.1', 'port' => 8080, 'scheme' => 'http', 'path' => '']);
+    expect(json_encode($descriptor))->not->toContain('fixture-secret', 'fixture-app');
+    config(['realtime.public_host' => 'unrelated.example.test']);
+    $this->getJson('/api/v1/realtime/channel')->assertExactJson(['enabled' => false, 'channel' => null, 'transport' => null]);
+    config(['realtime.public_host' => '127.0.0.1', 'realtime.public_scheme' => 'https']);
+    $this->getJson('/api/v1/realtime/channel')->assertExactJson(['enabled' => false, 'channel' => null, 'transport' => null]);
+});
+
+it('notifies both current authorized App Console viewers but not unrelated or stale fixtures', function (): void {
+    configureRealtime();
+    $actor = realtimeActor();
+    $other = realtimeActor();
+    $denied = realtimeActor(false);
+    $stale = realtimeActor();
+    // Synthetic database session fixtures only; no existing account or live device.
+    $sessionIds = ['a'.str_repeat('a', 39), 'b'.str_repeat('b', 39), 'c'.str_repeat('c', 39), 'd'.str_repeat('d', 39)];
+    foreach ([$actor, $other, $denied, $stale] as $i => $user) {
+        DB::table('sessions')->insert([
+            'id' => $sessionIds[$i], 'user_id' => $user->id,
+            'payload' => base64_encode(json_encode([
+                Auth::guard('web')->getName() => $user->id,
+                'portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user),
+            ], JSON_THROW_ON_ERROR)),
+            'last_activity' => $i === 3 ? now()->subDays(2)->timestamp : now()->timestamp,
+        ]);
+    }
+    $other->givePermissionTo(AuthenticationSettings::VIEW);
+    $expected = [Invalidation::channel($actor, $sessionIds[0]), Invalidation::channel($other, $sessionIds[1])];
+    $broadcaster = Mockery::mock(Broadcaster::class);
+    $broadcaster->shouldReceive('broadcast')->once()->with($expected, 'portal.invalidate', ['topic' => 'access-policy', 'version' => 2]);
+    $broadcaster->shouldReceive('broadcast')->once()->with([Invalidation::channel($other, $sessionIds[1])], 'portal.invalidate', ['topic' => 'mfa-policy', 'version' => 3]);
+    Broadcast::shouldReceive('connection')->twice()->with('reverb')->andReturn($broadcaster);
+    (new SendRealtimeInvalidation((int) $actor->id, InvalidationTopic::AccessPolicy, 2))->handle(app(PortalSession::class));
+    (new SendRealtimeInvalidation((int) $actor->id, InvalidationTopic::MfaPolicy, 3))->handle(app(PortalSession::class));
+});
+
+it('does not enroll a Team-only session in the App Console policy channel', function (): void {
+    if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
+        $this->markTestSkipped('TeamWorkspace required.');
+    }
+    configureRealtime();
+    $user = User::factory()->create(['password' => Hash::make('fixture-password-123')]);
+    $team = Team::create(['name' => 'Realtime fixture team', 'description' => '', 'active' => true]);
+    TeamMembership::create(['team_id' => $team->id, 'user_id' => $user->id, 'active' => true, 'team_admin' => true]);
+    $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'fixture-password-123'])->assertOk();
+    $this->withCredentials()->withCookie(config('session.cookie'), session()->getId());
+    $this->getJson('/api/v1/auth/session')->assertOk()->assertJsonPath('state', 'team_workspace');
+    $this->getJson('/api/v1/realtime/channel')->assertForbidden();
 });
