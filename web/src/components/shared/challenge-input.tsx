@@ -12,6 +12,7 @@ import {
 import { cn } from '@/lib/utils'
 import {
   normalizeFixedChallenge,
+  parseCompleteTotpPaste,
   type FixedChallenge,
 } from './challenge-format'
 
@@ -61,6 +62,7 @@ export function ChallengeInput({
   segmentedWidth = 'compact',
   hideVisibleLabel = false,
   externalDescriptionId,
+  onCompleteTotpPaste,
 }: {
   label: string
   description?: string
@@ -74,6 +76,7 @@ export function ChallengeInput({
   segmentedWidth?: 'compact' | 'full'
   hideVisibleLabel?: boolean
   externalDescriptionId?: string
+  onCompleteTotpPaste?: (code: string) => void
 }) {
   const id = useId()
   const segmented =
@@ -98,6 +101,24 @@ export function ChallengeInput({
           value={value}
           onChange={(next) => onChange(normalizeFixedChallenge(next, format))}
           pasteTransformer={(next) => normalizeFixedChallenge(next, format)}
+          onPasteCapture={(event) => {
+            if (
+              disabled ||
+              !onCompleteTotpPaste ||
+              format.alphabet !== 'digits' ||
+              format.length !== 6
+            )
+              return
+            const code = parseCompleteTotpPaste(
+              event.clipboardData.getData('text/plain'),
+            )
+            if (code === null) return
+            // A complete copied code replaces the field, not the existing cursor
+            // selection. Avoid input-otp's insertion handler for this one case.
+            event.preventDefault()
+            event.stopPropagation()
+            onCompleteTotpPaste(code)
+          }}
           inputMode={format.alphabet === 'digits' ? 'numeric' : 'text'}
           autoComplete="one-time-code"
           autoCapitalize="none"

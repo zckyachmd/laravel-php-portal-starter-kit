@@ -286,19 +286,33 @@ export function ChallengePage() {
             'Kode pemulihan tidak valid atau telah digunakan.',
           )
       : undefined
+  function submitCode(candidate: string) {
+    if (isTotp ? !/^[0-9]{6}$/.test(candidate) : !candidate.trim()) return
+    // useAuthAction guards synchronously against duplicate in-flight operations,
+    // including a manual submit immediately following an auto-submit paste.
+    void action.run(
+      async () => {
+        if (isTotp) setValue(candidate)
+        const receipt = await challenge(
+          isTotp ? { code: candidate } : { recovery_code: candidate },
+        )
+        setValue('')
+        if (receipt) {
+          const nextSession = await getSession()
+          if (!nextSession.user)
+            throw new Error('Recovery sign-in not confirmed')
+          showReceipt({ ...receipt, userId: nextSession.user.id })
+        } else await refresh()
+      },
+      () => {
+        // Never retain or automatically retry a rejected/ambiguous TOTP.
+        if (isTotp) setValue('')
+      },
+    )
+  }
   function submit(event: FormEvent) {
     event.preventDefault()
-    void action.run(async () => {
-      const receipt = await challenge(
-        isTotp ? { code: value } : { recovery_code: value },
-      )
-      setValue('')
-      if (receipt) {
-        const nextSession = await getSession()
-        if (!nextSession.user) throw new Error('Recovery sign-in not confirmed')
-        showReceipt({ ...receipt, userId: nextSession.user.id })
-      } else await refresh()
-    })
+    submitCode(value)
   }
   return (
     <AuthLayout wide="compact">
@@ -324,8 +338,8 @@ export function ChallengePage() {
           isTotp ? (
             <span id="challenge-code-instructions">
               {t(
-                'Enter or paste the six-digit code from your authenticator app.',
-                'Masukkan atau tempel enam digit kode dari aplikasi autentikator Anda.',
+                'Enter the six-digit code from your authenticator app, or paste it to verify automatically.',
+                'Masukkan enam digit kode dari aplikasi autentikator Anda, atau tempel untuk verifikasi otomatis.',
               )}
             </span>
           ) : (
@@ -355,6 +369,7 @@ export function ChallengePage() {
           }
           format={isTotp ? { length: 6, alphabet: 'digits' } : undefined}
           segmentedWidth="full"
+          onCompleteTotpPaste={isTotp ? submitCode : undefined}
           value={value}
           onChange={(value) => {
             setValue(value)
@@ -369,7 +384,7 @@ export function ChallengePage() {
           type="submit"
           busy={action.busy}
           className="w-full min-h-11"
-          disabled={isTotp ? value.length !== 6 : !value.trim()}
+          disabled={isTotp ? !/^[0-9]{6}$/.test(value) : !value.trim()}
         >
           {t('Verify code', 'Verifikasi kode')}
         </WorkingButton>
