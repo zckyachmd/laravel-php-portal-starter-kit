@@ -29,6 +29,18 @@ For a loopback PostgreSQL demo database, use its exact configured database name 
 
 Repeat the same invocation to verify the exact unchanged sample fixture; it performs no application-data mutation. Changed or partial fixtures and reserved-name collisions are refused without overwriting records. To start over, use a separate fresh local fixture database and bootstrap its protected administrator independently. Never reset a database containing data you need.
 
+### Optional invitation sample data
+
+After verifying the unmodified Management demo fixture above and enabling invitations in Settings, explicitly confirm the same local database again:
+
+```sh
+PORTAL_INVITATION_DEMO_DATABASE="$PWD/database/database.sqlite" php artisan db:seed --class=InvitationDemoSeeder
+```
+
+The additional fixture uses only the reserved management identities/roles and, in Teams mode, Demo Operations. It includes pending, accepted, revoked and expired personal offers, a pending App offer to the **not yet registered** synthetic address `invitation-demo-new@example.test`, and (Teams ON only) active, exhausted, revoked and expired team join codes with synthetic history. Historical accepted/redemption rows reference existing ordinary grants; the seeder never creates or changes user accounts, permissions or memberships, and never emits mail or raw codes. Active code digests are deliberately unclaimable until an authorized administrator chooses **Rotate** in the normal invitation or join-code UI; use the resulting one-time receipt. Join-code eligibility is restricted to exact synthetic email addresses. Join-code audit events advance the Demo Operations event revision only.
+
+This seeder is not automatic. It requires an existing single eligible protected administrator with the exact invitation and join-code authorities, refuses production/remote/unconfirmed targets and conflicts, and an unchanged repeat performs no mutation. A progressed or altered fixture may be refused rather than reset; use a separate fresh local database for a clean rerun. Rotate/revoke/accept through the normal UI, not direct database edits. Never use synthetic fixtures in production.
+
 In a separate terminal, from `api/`:
 
 ```sh
