@@ -1,4 +1,11 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, RefreshCw } from 'lucide-react'
 import {
@@ -11,6 +18,8 @@ import {
   useSessionIdentity,
   useSessionRefresh,
 } from '@/features/auth'
+import { PortalErrorPanel } from '@/components/shared/portal-error-panel'
+import { AuthContent } from '@/features/auth/components/auth-layout'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -54,9 +63,11 @@ function requestLabel(
 export function AccessRequestPanel({
   restricted,
   timezone,
+  invitationAction,
 }: {
   restricted: boolean
   timezone: string
+  invitationAction?: ReactNode
 }) {
   const { t, language } = useAuthLanguage()
   const session = useSessionIdentity()
@@ -550,12 +561,38 @@ export function AccessRequestPanel({
     </div>
   )
 
+  if (neutralUnavailable)
+    return (
+      <main className="flex flex-1 items-center justify-center px-4">
+        <PortalErrorPanel
+          code="access"
+          codeLabel={t('Access unavailable', 'Akses tidak tersedia')}
+          standalone
+          title={title}
+          description={description}
+          actions={
+            <>
+              <WorkingButton
+                busy={action.busy}
+                onClick={() => void action.run(checkAccess)}
+              >
+                {t('Check access again', 'Periksa akses kembali')}
+              </WorkingButton>
+              {invitationAction}
+              <SignOutButton />
+              <AuthError error={action.error ?? refreshError} />
+            </>
+          }
+        />
+      </main>
+    )
   if (restricted)
     return (
-      <>
+      <AuthContent gate>
         {heading}
         {content}
-      </>
+        {invitationAction}
+      </AuthContent>
     )
   return (
     <div className="min-w-0 space-y-5">

@@ -26,6 +26,7 @@ export function TimedToast({
   duration = 6000,
   onOpen,
   dismissLabel = 'Dismiss notification',
+  operationId,
 }: { id: string | number } & PortalToastOptions) {
   const root = useRef<HTMLDivElement>(null)
   const bar = useRef<HTMLDivElement>(null)
@@ -106,7 +107,11 @@ export function TimedToast({
     </>
   )
   return (
-    <div className="portal-toast" ref={root}>
+    <div
+      className="portal-toast"
+      ref={root}
+      data-portal-operation={operationId}
+    >
       {onOpen ? (
         <button
           type="button"

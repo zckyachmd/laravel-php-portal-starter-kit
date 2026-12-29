@@ -1,4 +1,10 @@
-import { ApiHttpError, ApiResponseError, assertPortalPrefix } from './client.ts'
+import {
+  ApiHttpError,
+  ApiResponseError,
+  ApiTransportError,
+  assertPortalPrefix,
+  retryAfterSeconds,
+} from './client.ts'
 
 export async function ensureCsrf() {
   const response = await fetch('/sanctum/csrf-cookie', {
@@ -13,52 +19,64 @@ export async function ensureCsrf() {
   return token
 }
 
+let activeMutations = 0
+export function hasActiveSessionMutation() {
+  return activeMutations > 0
+}
+
 export async function sessionMutation(
   path: `/api/v1/${string}`,
   method: 'POST' | 'PATCH' | 'DELETE',
   body: Record<string, unknown> | undefined,
   expected: readonly number[],
 ) {
-  const token = await ensureCsrf()
-  const response = await fetch(path, {
-    method,
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-      'X-XSRF-TOKEN': token,
-      'X-Requested-With': 'XMLHttpRequest',
-    },
-    credentials: 'same-origin',
-    cache: 'no-store',
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
-  if (!response.ok) {
-    let fields: string[] = []
-    if (
-      response.status === 422 &&
-      response.headers.get('Content-Type')?.startsWith('application/json')
-    ) {
-      const data: unknown = await response.json().catch(() => null)
+  if (typeof navigator !== 'undefined' && navigator.onLine === false)
+    throw new ApiTransportError()
+  activeMutations += 1
+  try {
+    const token = await ensureCsrf()
+    const response = await fetch(path, {
+      method,
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'X-XSRF-TOKEN': token,
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      credentials: 'same-origin',
+      cache: 'no-store',
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+    if (!response.ok) {
+      let fields: string[] = []
       if (
-        data &&
-        typeof data === 'object' &&
-        'errors' in data &&
-        data.errors &&
-        typeof data.errors === 'object' &&
-        !Array.isArray(data.errors)
+        response.status === 422 &&
+        response.headers.get('Content-Type')?.startsWith('application/json')
       ) {
-        fields = Object.keys(data.errors)
+        const data: unknown = await response.json().catch(() => null)
+        if (
+          data &&
+          typeof data === 'object' &&
+          'errors' in data &&
+          data.errors &&
+          typeof data.errors === 'object' &&
+          !Array.isArray(data.errors)
+        ) {
+          fields = Object.keys(data.errors)
+        }
       }
+      throw new ApiHttpError(
+        response.status,
+        fields,
+        retryAfterSeconds(response.headers.get('Retry-After')),
+      )
     }
-    throw new ApiHttpError(
-      response.status,
-      fields,
-      retryAfterSeconds(response.headers.get('Retry-After')),
-    )
+    if (!expected.includes(response.status))
+      throw new ApiResponseError('Unexpected authentication response')
+    return response
+  } finally {
+    activeMutations -= 1
   }
-  if (!expected.includes(response.status))
-    throw new ApiResponseError('Unexpected authentication response')
-  return response
 }
 
 export function readXsrfToken(cookie: string): string | undefined {
@@ -74,14 +92,4 @@ export function readXsrfToken(cookie: string): string | undefined {
   }
 }
 
-/** Retry-After may be seconds or an HTTP-date. No invented cooldown. */
-export function retryAfterSeconds(
-  value: string | null,
-  now = Date.now(),
-): number | undefined {
-  if (!value) return undefined
-  const seconds = /^\d+$/.test(value)
-    ? Number(value)
-    : Math.ceil((Date.parse(value) - now) / 1000)
-  return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : undefined
-}
+export { retryAfterSeconds } from './client.ts'

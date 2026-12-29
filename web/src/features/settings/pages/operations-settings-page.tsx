@@ -54,6 +54,15 @@ export function OperationsSettingsPage() {
       [401, 403].includes(query.error.status))
   )
     return <SettingsError code={403} />
+  if (!query.data && query.isError)
+    return (
+      <SettingsError
+        code={500}
+        retry={() => void query.refetch()}
+        error={query.error}
+        updatedAt={query.errorUpdatedAt}
+      />
+    )
   return (
     <div className="min-w-0 space-y-5">
       <header className="space-y-2 border-b pb-4">
@@ -79,15 +88,6 @@ export function OperationsSettingsPage() {
             if (result.error) throw result.error
           }}
         />
-      ) : query.isError ? (
-        <Card>
-          <CardContent className="space-y-3">
-            <AuthError error={query.error} />
-            <Button variant="outline" onClick={() => void query.refetch()}>
-              {t('Try again', 'Coba lagi')}
-            </Button>
-          </CardContent>
-        </Card>
       ) : (
         <Skeleton role="status" className="h-48 w-full" />
       )}

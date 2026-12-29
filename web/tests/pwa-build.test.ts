@@ -1,0 +1,201 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import vm from 'node:vm'
+import { webcrypto } from 'node:crypto'
+import { portalPwa } from '../pwa-build.ts'
+
+test('PWA emits exact absolute prefix, static fallback brand and isolated cache handler', async () => {
+  const output = new Map<string, string>()
+  const plugin = portalPwa('/portal/')
+  const generate = plugin.generateBundle as Function
+  generate.call(
+    {
+      emitFile(file: { fileName: string; source: string }) {
+        output.set(file.fileName, file.source)
+      },
+    },
+    {},
+    {
+      'assets/app-Ab123.js': {},
+      'assets/style-C456.css': {},
+      'index.html': {},
+      'api/private.json': {},
+    },
+  )
+  const manifest = JSON.parse(output.get('manifest.webmanifest')!)
+  assert.equal(manifest.scope, '/portal/')
+  assert.equal(manifest.start_url, '/portal/')
+  assert.deepEqual(
+    manifest.icons.map((x: { src: string }) => x.src),
+    ['/portal/pwa-192.png', '/portal/pwa-512.png'],
+  )
+  const origin = 'https://portal.example.test'
+  const handlers = new Map<string, Function>()
+  const cached = new Map<string, Response>()
+  const fetchCalls: { url: string; init?: RequestInit }[] = []
+  let fail = false
+  let type = 'text/javascript'
+  let status = 200
+  let wrongNeutral = false
+  let cachePolicy = 'public, max-age=3600'
+  let otherClients: { id: string; url: string }[] = []
+  let activated = false
+  const deferred: unknown[] = []
+  const fakeFetch = async (
+    input: string | { url: string },
+    init?: RequestInit,
+  ) => {
+    const url = typeof input === 'string' ? input : input.url
+    fetchCalls.push({ url, init })
+    if (fail) throw Error('offline')
+    const response = new Response(
+      type === 'text/html' && url.includes('/offline-') && !wrongNeutral
+        ? output.get(new URL(url).pathname.split('/').at(-1)!)!
+        : type === 'text/html'
+          ? 'wrong html'
+          : 'static',
+      {
+        status,
+        headers: { 'content-type': type, 'cache-control': cachePolicy },
+      },
+    )
+    Object.defineProperty(response, 'type', { value: 'basic' })
+    return response
+  }
+  const self = {
+    location: { origin },
+    clients: {
+      claim() {},
+      async matchAll() {
+        return otherClients
+      },
+    },
+    skipWaiting() {
+      activated = true
+    },
+    addEventListener(event: string, handler: Function) {
+      handlers.set(event, handler)
+    },
+  }
+  const cache = {
+    async put(key: string, value: Response) {
+      cached.set(key, value)
+    },
+    async match(key: string) {
+      return cached.get(key)
+    },
+  }
+  vm.runInNewContext(output.get('service-worker.js')!, {
+    self,
+    crypto: webcrypto,
+    Uint8Array,
+    URL,
+    Response,
+    Set,
+    Error,
+    fetch: fakeFetch,
+    caches: {
+      async open() {
+        return cache
+      },
+      async keys() {
+        return []
+      },
+      async delete() {},
+    },
+  })
+  type = 'text/html'
+  let work: Promise<unknown> | undefined
+  handlers.get('install')!({
+    waitUntil(p: Promise<unknown>) {
+      work = p
+    },
+  })
+  await work
+  assert.equal(cached.size, 1)
+  wrongNeutral = true
+  handlers.get('install')!({
+    waitUntil(p: Promise<unknown>) {
+      work = p
+    },
+  })
+  await assert.rejects(work!)
+  assert.equal(cached.size, 1)
+  wrongNeutral = false
+  cachePolicy = 'PRIVATE, NO-STORE'
+  handlers.get('install')!({
+    waitUntil(p: Promise<unknown>) {
+      work = p
+    },
+  })
+  await assert.rejects(work!)
+  assert.equal(cached.size, 1)
+  cachePolicy = 'public, max-age=3600'
+  const source = {
+    id: 'current',
+    url: origin + '/portal/guide',
+    postMessage(value: unknown) {
+      deferred.push(value)
+    },
+  }
+  otherClients = [
+    source,
+    { id: 'other', url: origin + '/portal/account/profile/edit' },
+  ]
+  handlers.get('message')!({
+    data: 'portal-activate-update',
+    source,
+    waitUntil(p: Promise<unknown>) {
+      work = p
+    },
+  })
+  await work
+  assert.equal(activated, false)
+  assert.equal((deferred[0] as { type: string }).type, 'portal-update-deferred')
+  otherClients = [source]
+  handlers.get('message')!({
+    data: 'portal-activate-update',
+    source,
+    waitUntil(p: Promise<unknown>) {
+      work = p
+    },
+  })
+  await work
+  assert.equal(activated, true)
+  const fallback = [...cached.keys()][0]
+  assert.match(fallback, /\/portal\/offline-[a-f0-9]+\.html$/)
+  async function request(path: string, method = 'GET', mode = 'cors') {
+    let result: Promise<Response> | undefined
+    handlers.get('fetch')!({
+      request: { url: origin + path, method, mode },
+      respondWith(value: Promise<Response>) {
+        result = value
+      },
+    })
+    return result ? await result : undefined
+  }
+  assert.equal(await request('/api/v1/auth/session'), undefined)
+  assert.equal(await request('/sanctum/csrf-cookie'), undefined)
+  assert.equal(await request('/portal/account/profile', 'PATCH'), undefined)
+  assert.equal(
+    await request('/portal/assets/app-Ab123.js?token=unexpected'),
+    undefined,
+  )
+  assert.equal(await request('/portal/assets/not-built.js'), undefined)
+  assert.equal(await request('/another-app/page', 'GET', 'navigate'), undefined)
+  type = 'text/javascript'
+  await request('/portal/assets/app-Ab123.js')
+  assert.equal(fetchCalls.at(-1)?.init?.credentials, 'omit')
+  assert.equal(cached.size, 2)
+  type = 'text/html'
+  await request('/portal/assets/style-C456.css')
+  assert.equal(cached.size, 2, 'HTML returned for CSS must not enter cache')
+  status = 403
+  const denied = await request('/portal/account/profile', 'GET', 'navigate')
+  assert.equal(denied?.status, 403)
+  assert.equal(cached.size, 2, 'private navigations must not be cached')
+  fail = true
+  const offline = await request('/portal/account/profile', 'GET', 'navigate')
+  assert.equal(offline, cached.get(fallback))
+  assert.equal(cached.size, 2)
+})

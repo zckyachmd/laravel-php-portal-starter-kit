@@ -1,6 +1,4 @@
-import { useSyncExternalStore } from 'react'
-import { usePolicyRealtimeStatus } from '@/features/realtime/policy-realtime-status'
-import { connectivityState } from '../api/connectivity-state'
+import { useMeasuredConnection } from '../api/use-connection'
 import { useHealth } from '../api/use-health'
 import { Link } from '@tanstack/react-router'
 import { version } from '../../../../package.json'
@@ -47,35 +45,11 @@ export function HealthStatus({
   )
 }
 
-function subscribeBrowserConnectivity(notify: () => void) {
-  window.addEventListener('online', notify)
-  window.addEventListener('offline', notify)
-  return () => {
-    window.removeEventListener('online', notify)
-    window.removeEventListener('offline', notify)
-  }
-}
-
 export function PortalReleaseHealth({
   translate,
 }: { translate?: (en: string, id: string) => string } = {}) {
   const t = translate ?? ((en: string) => en)
-  const health = useHealth(true)
-  const browserOnline = useSyncExternalStore(
-    subscribeBrowserConnectivity,
-    () => navigator.onLine,
-    () => true,
-  )
-  const realtime = usePolicyRealtimeStatus()
-  const state = connectivityState({
-    browserOnline,
-    api: health.isError
-      ? 'unavailable'
-      : health.isSuccess && health.fetchStatus !== 'paused'
-        ? 'available'
-        : 'checking',
-    realtime,
-  })
+  const state = useMeasuredConnection()
   const labels = {
     connected: t('Connected', 'Terhubung'),
     online: t('Online', 'Online'),

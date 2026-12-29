@@ -1,3 +1,4 @@
+import { RouteUnexpectedError } from './route-unexpected-error'
 import {
   createRootRoute,
   createRoute,
@@ -549,6 +550,7 @@ const routeTree = rootRoute.addChildren([
 ])
 export const router = createRouter({
   routeTree,
+  defaultErrorComponent: RouteUnexpectedError,
   basepath: import.meta.env.BASE_URL,
   scrollRestoration: true,
   scrollToTopSelectors: ['[data-scroll-restoration-id="portal-content"]'],

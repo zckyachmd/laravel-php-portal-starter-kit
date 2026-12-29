@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { getHealth } from '../src/features/health/api/get-health.ts'
-import { ApiHttpError, ApiResponseError } from '../src/services/api/client.ts'
+import {
+  ApiHttpError,
+  ApiResponseError,
+  ApiTransportError,
+} from '../src/services/api/client.ts'
 
 test('calls same-origin no-store health with JSON Accept and forwards abort signal', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async () =>
@@ -84,5 +88,9 @@ test('propagates fetch failures instead of returning an OK payload', async (t) =
   t.mock.method(globalThis, 'fetch', async () => {
     throw failure
   })
-  await assert.rejects(getHealth(), failure)
+  await assert.rejects(
+    getHealth(),
+    (error: unknown) =>
+      error instanceof ApiTransportError && error.cause === failure,
+  )
 })

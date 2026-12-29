@@ -17,6 +17,24 @@ export class ApiHttpError extends Error {
   }
 }
 
+export class ApiTransportError extends Error {
+  constructor(options?: ErrorOptions) {
+    super('The service could not be reached', options)
+    this.name = 'ApiTransportError'
+  }
+}
+
+export function retryAfterSeconds(
+  value: string | null,
+  now = Date.now(),
+): number | undefined {
+  if (!value) return undefined
+  const seconds = /^\d+$/.test(value)
+    ? Number(value)
+    : Math.ceil((Date.parse(value) - now) / 1000)
+  return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : undefined
+}
+
 export class ApiResponseError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options)
@@ -45,15 +63,26 @@ export async function getJson<T>(
   signal?: AbortSignal,
   cache?: RequestCache,
 ): Promise<T> {
-  const response = await fetch(path, {
-    method: 'GET',
-    headers: { Accept: 'application/json' },
-    credentials: 'same-origin',
-    signal,
-    ...(cache ? { cache } : {}),
-  })
+  let response: Response
+  try {
+    response = await fetch(path, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      credentials: 'same-origin',
+      signal,
+      ...(cache ? { cache } : {}),
+    })
+  } catch (cause) {
+    if (signal?.aborted) throw cause
+    throw new ApiTransportError({ cause })
+  }
   if (path !== '/api/v1/health' && response.ok) assertPortalPrefix(response)
-  if (!response.ok) throw new ApiHttpError(response.status)
+  if (!response.ok)
+    throw new ApiHttpError(
+      response.status,
+      [],
+      retryAfterSeconds(response.headers.get('Retry-After')),
+    )
   if (response.status !== 200) {
     throw new ApiResponseError('Expected a 200 OK response')
   }

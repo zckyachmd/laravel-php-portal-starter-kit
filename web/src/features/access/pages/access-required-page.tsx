@@ -10,18 +10,21 @@ export function AccessRequiredPage() {
   const options = useAuthOptions()
   const { t } = useAuthLanguage()
   return (
-    <AuthLayout gate>
+    <AuthLayout gate full>
       <AccessRequestPanel
         restricted
         timezone={descriptor.data?.default_timezone ?? 'UTC'}
+        invitationAction={
+          !options.isError &&
+          invitationAvailable(options.data) && (
+            <Button asChild variant="outline" className="min-h-11 w-full">
+              <Link to="/invitation">
+                {t('Enter invitation code', 'Masukkan kode undangan')}
+              </Link>
+            </Button>
+          )
+        }
       />
-      {!options.isError && invitationAvailable(options.data) && (
-        <Button asChild variant="outline" className="min-h-11 w-full">
-          <Link to="/invitation">
-            {t('Enter invitation code', 'Masukkan kode undangan')}
-          </Link>
-        </Button>
-      )}
     </AuthLayout>
   )
 }

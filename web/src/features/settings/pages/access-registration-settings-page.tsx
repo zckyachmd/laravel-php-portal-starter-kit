@@ -80,24 +80,18 @@ export function AccessRegistrationPolicyPanel({
       (query.error.status === 401 || query.error.status === 403))
   )
     return <SettingsError code={403} />
-  if (
-    !query.data &&
-    query.error instanceof ApiHttpError &&
-    query.error.status === 500
-  )
-    return <SettingsError code={500} retry={() => void query.refetch()} />
+  if (!query.data && query.isError)
+    return (
+      <SettingsError
+        code={500}
+        retry={() => void query.refetch()}
+        error={query.error}
+        updatedAt={query.errorUpdatedAt}
+      />
+    )
   return (
     <div className="min-w-0 space-y-5">
-      {query.isError && !query.data ? (
-        <Card>
-          <CardContent className="space-y-4">
-            <AuthError error={query.error} />
-            <Button variant="outline" onClick={() => void query.refetch()}>
-              {t('Try again', 'Coba lagi')}
-            </Button>
-          </CardContent>
-        </Card>
-      ) : !query.data ? (
+      {!query.data ? (
         <Card>
           <CardContent
             role="status"

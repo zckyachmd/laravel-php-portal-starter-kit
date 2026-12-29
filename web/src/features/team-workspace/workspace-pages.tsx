@@ -4,7 +4,6 @@ import { Navigate, useNavigate, useParams } from '@tanstack/react-router'
 import {
   ChevronRight,
   Check,
-  LockKeyhole,
   ShieldCheck,
   UsersRound,
   ScrollText,
@@ -24,6 +23,7 @@ import {
   useSessionIdentity,
   useSessionRefresh,
 } from '@/features/auth'
+import { PortalErrorPanel } from '@/components/shared/portal-error-panel'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -134,67 +134,71 @@ function WorkspaceUnavailable({
   const denied =
     !error ||
     (error instanceof ApiHttpError && [403, 404].includes(error.status))
+  const check = () =>
+    void action.run(async () => {
+      const next = await refresh()
+      if (next.state === 'team_workspace' || next.state === 'authenticated')
+        await navigate({ to: '/workspace', replace: true })
+    })
   return (
-    <AuthLayout gate hideHelp hidePreferences>
-      <AuthHeading
-        title={t('Workspace unavailable', 'Ruang kerja tidak tersedia')}
-        description={t(
-          'Your current account cannot open this workspace. Check your access again or contact your administrator.',
-          'Akun Anda tidak dapat membuka ruang kerja ini. Periksa kembali akses atau hubungi administrator.',
-        )}
-      />
-      <VerifiedIdentity />
-      <Alert>
-        <LockKeyhole aria-hidden />
-        <AlertTitle>
-          {t('Access has not been confirmed', 'Akses belum terkonfirmasi')}
-        </AlertTitle>
-        <AlertDescription>
-          {t(
-            'Only current, eligible workspace memberships can be opened.',
-            'Hanya keanggotaan ruang kerja aktif yang memenuhi syarat dapat dibuka.',
-          )}
-        </AlertDescription>
-      </Alert>
-      {!denied && <AuthError error={error} />}
-      <AuthError error={action.error} />
-      <WorkingButton
-        className="w-full min-h-11"
-        busy={action.busy}
-        onClick={() =>
-          void action.run(async () => {
-            const next = await refresh()
-            if (
-              next.state === 'team_workspace' ||
-              next.state === 'authenticated'
-            )
-              await navigate({ to: '/workspace', replace: true })
-          })
-        }
-      >
-        {t('Check access again', 'Periksa akses kembali')}
-      </WorkingButton>
-      {alternatives && (
-        <Button
-          className="w-full min-h-11"
-          variant="outline"
-          onClick={() => void navigate({ to: '/workspace', replace: true })}
-        >
-          {t('Choose workspace', 'Pilih ruang kerja')}
-        </Button>
-      )}
-      {session.state === 'authenticated' && (
-        <Button
-          className="w-full min-h-11"
-          variant="outline"
-          onClick={() => void navigate({ to: '/dashboard' })}
-        >
-          {t('Return to App Console', 'Kembali ke Konsol Aplikasi')}
-        </Button>
-      )}
-      <div className="flex justify-center">
-        <SignOutButton variant="outline" />
-      </div>
+    <AuthLayout gate full hideHelp hidePreferences>
+      <main className="flex flex-1 items-center justify-center px-4">
+        <PortalErrorPanel
+          code={denied ? 'access' : 500}
+          codeLabel={
+            denied
+              ? t('Workspace access', 'Akses ruang kerja')
+              : t('Error', 'Kesalahan')
+          }
+          standalone
+          title={t('Workspace unavailable', 'Ruang kerja tidak tersedia')}
+          description={
+            denied
+              ? t(
+                  'Your current account cannot open this workspace. Check your access again or contact your administrator.',
+                  'Akun Anda tidak dapat membuka ruang kerja ini. Periksa kembali akses atau hubungi administrator.',
+                )
+              : t(
+                  'We could not check your workspace access. Try again before continuing.',
+                  'Akses ruang kerja belum dapat diperiksa. Coba lagi sebelum melanjutkan.',
+                )
+          }
+          actions={
+            <>
+              {!denied && <AuthError error={error} />}
+              <AuthError error={action.error} />
+              <WorkingButton
+                className="w-full min-h-11"
+                busy={action.busy}
+                onClick={check}
+              >
+                {t('Check access again', 'Periksa akses kembali')}
+              </WorkingButton>
+              {alternatives && (
+                <Button
+                  className="w-full min-h-11"
+                  variant="outline"
+                  onClick={() =>
+                    void navigate({ to: '/workspace', replace: true })
+                  }
+                >
+                  {t('Choose workspace', 'Pilih ruang kerja')}
+                </Button>
+              )}
+              {session.state === 'authenticated' && (
+                <Button
+                  className="w-full min-h-11"
+                  variant="outline"
+                  onClick={() => void navigate({ to: '/dashboard' })}
+                >
+                  {t('Return to App Console', 'Kembali ke Konsol Aplikasi')}
+                </Button>
+              )}
+              <SignOutButton variant="outline" />
+            </>
+          }
+        />
+      </main>
     </AuthLayout>
   )
 }

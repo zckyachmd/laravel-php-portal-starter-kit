@@ -56,6 +56,11 @@ export function actionError(error: unknown, t: Translate, invalid?: string) {
     'Permintaan tidak dapat diselesaikan. Silakan coba lagi.',
   )
 }
+let activeActions = 0
+export function hasActiveAuthAction() {
+  return activeActions > 0
+}
+
 export function useAuthAction() {
   const active = useRef(false)
   const [busy, setBusy] = useState(false)
@@ -66,6 +71,7 @@ export function useAuthAction() {
   ) {
     if (active.current) return
     active.current = true
+    activeActions += 1
     setBusy(true)
     setError(null)
     try {
@@ -75,6 +81,7 @@ export function useAuthAction() {
       onError?.(error)
     } finally {
       active.current = false
+      activeActions -= 1
       setBusy(false)
     }
   }

@@ -13,6 +13,7 @@ import {
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { PortalErrorPanel } from '@/components/shared/portal-error-panel'
 import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import {
@@ -126,23 +127,6 @@ type ErrorCopy = {
   readonly retry?: boolean
 }
 
-function StateArtwork({ icon: Icon }: { icon: typeof FileQuestion }) {
-  return (
-    <div
-      aria-hidden="true"
-      className="relative mx-auto grid size-28 shrink-0 place-items-center sm:size-32"
-    >
-      <div className="absolute inset-0 rounded-full bg-primary/5" />
-      <div className="absolute inset-3 rounded-full border border-primary/15" />
-      <div className="absolute inset-6 rounded-full border border-primary/20 bg-primary/5" />
-      <div className="relative grid size-14 place-items-center rounded-2xl border border-border bg-card text-primary shadow-sm">
-        <Icon className="size-7" strokeWidth={1.6} />
-      </div>
-      <span className="absolute right-4 top-4 size-2 rounded-full bg-primary/40 motion-safe:animate-pulse [animation-iteration-count:2]" />
-    </div>
-  )
-}
-
 function ErrorSurface({
   state,
   specimen,
@@ -155,31 +139,33 @@ function ErrorSurface({
       description: 'No server state or product request was changed.',
     })
   return (
-    <div className="mx-auto flex w-full max-w-lg min-w-0 flex-col items-center gap-3 px-2 text-center sm:px-6">
-      <StateArtwork icon={specimen.icon} />
-      <Badge variant="outline">
-        {typeof state === 'number'
-          ? 'HTTP ' + state + ' specimen'
-          : specimen.label + ' specimen'}
-      </Badge>
-      <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-        {specimen.title}
-      </h2>
-      <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
-        {specimen.description}
-      </p>
-      <div className="mt-2 grid w-full gap-2 sm:flex sm:justify-center">
-        {specimen.retry && (
-          <Button onClick={retry}>
-            <RefreshCw /> Retry preview
-          </Button>
-        )}
-        <Button variant={specimen.retry ? 'outline' : 'default'} asChild>
-          <Link to="/preview">
-            <ArrowLeft /> {specimen.action}
-          </Link>
-        </Button>
-      </div>
+    <div className="portal-error-center min-h-[360px]">
+      <PortalErrorPanel
+        code={state === 'maintenance' ? 503 : state}
+        codeLabel={
+          state === 'maintenance'
+            ? 'Maintenance specimen'
+            : state === 'offline'
+              ? 'Offline specimen'
+              : 'HTTP specimen'
+        }
+        title={specimen.title}
+        description={specimen.description}
+        actions={
+          <>
+            {specimen.retry && (
+              <Button onClick={retry}>
+                <RefreshCw /> Retry preview
+              </Button>
+            )}
+            <Button variant={specimen.retry ? 'outline' : 'default'} asChild>
+              <Link to="/preview">
+                <ArrowLeft /> {specimen.action}
+              </Link>
+            </Button>
+          </>
+        }
+      />
     </div>
   )
 }

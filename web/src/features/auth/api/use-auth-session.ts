@@ -9,6 +9,7 @@ export function useAuthSession() {
   return useQuery({
     queryKey: sessionKey,
     queryFn: ({ signal }) => getSession(signal),
+    networkMode: 'always',
     retry: false,
     staleTime: 0,
     refetchOnWindowFocus: 'always',
@@ -17,7 +18,7 @@ export function useAuthSession() {
   })
 }
 
-function identity(session: Session | undefined) {
+export function authBoundaryIdentity(session: Session | undefined) {
   return session
     ? session.state +
         ':' +
@@ -27,9 +28,10 @@ function identity(session: Session | undefined) {
     : ''
 }
 
-export function useAuthBoundary(session?: Session) {
+export function useAuthBoundary(session?: Session, generation = 0) {
   const client = useQueryClient()
-  const key = identity(session)
+  const identity = authBoundaryIdentity(session)
+  const key = identity ? identity + ':' + generation : ''
   const [boundary, setBoundary] = useState({ key, ready: false })
   if (boundary.key !== key) setBoundary({ key, ready: false })
 

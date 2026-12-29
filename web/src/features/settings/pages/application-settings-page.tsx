@@ -66,12 +66,15 @@ export function ApplicationSettingsPage() {
       [401, 403].includes(query.error.status))
   )
     return <SettingsError code={403} />
-  if (
-    !query.data &&
-    query.error instanceof ApiHttpError &&
-    query.error.status === 500
-  )
-    return <SettingsError code={500} retry={() => void query.refetch()} />
+  if (!query.data && query.isError)
+    return (
+      <SettingsError
+        code={500}
+        retry={() => void query.refetch()}
+        error={query.error}
+        updatedAt={query.errorUpdatedAt}
+      />
+    )
   return (
     <div className="min-w-0 space-y-5">
       <header className="space-y-2 border-b pb-4">
@@ -85,16 +88,7 @@ export function ApplicationSettingsPage() {
           )}
         </p>
       </header>
-      {query.isError && !query.data ? (
-        <Card>
-          <CardContent className="space-y-3">
-            <AuthError error={query.error} />
-            <Button variant="outline" onClick={() => void query.refetch()}>
-              {t('Try again', 'Coba lagi')}
-            </Button>
-          </CardContent>
-        </Card>
-      ) : !query.data ? (
+      {!query.data ? (
         <Card>
           <CardContent
             role="status"

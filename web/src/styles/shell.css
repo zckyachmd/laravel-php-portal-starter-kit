@@ -2052,3 +2052,193 @@ button.portal-toast-content:hover {
     min-height: 44px;
   }
 }
+
+/* Open canvas: the shared error family belongs to the surrounding shell, not a card. */
+.portal-error-panel,
+.portal-error-panel.portal-error-standalone {
+  width: min(100%, 860px);
+  grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
+  text-align: start;
+  justify-items: stretch;
+  padding: clamp(16px, 3vw, 40px);
+  gap: clamp(26px, 4vw, 56px);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.portal-error-illustration,
+.portal-error-standalone .portal-error-illustration {
+  width: 100%;
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--sidebar-primary) 12%, transparent),
+    transparent 72%
+  );
+  color: var(--sidebar-primary);
+}
+.portal-error-warning .portal-error-illustration {
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--destructive) 12%, transparent),
+    transparent 72%
+  );
+}
+.portal-error-illustration::before {
+  width: 90%;
+  border-style: dashed;
+  opacity: 0.22;
+}
+.portal-error-illustration::after {
+  width: 75%;
+  opacity: 0.42;
+}
+.portal-error-orbit {
+  position: absolute;
+  width: 58%;
+  aspect-ratio: 1;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  opacity: 0.23;
+}
+.portal-error-emblem {
+  display: grid;
+  place-items: center;
+  z-index: 1;
+  width: 39%;
+  aspect-ratio: 1;
+  background: var(--card);
+  border: 1px solid color-mix(in srgb, currentColor 20%, var(--border));
+  border-radius: 26%;
+  box-shadow: 0 10px 30px color-mix(in srgb, currentColor 10%, transparent);
+}
+.portal-error-emblem svg {
+  width: 58%;
+  height: 58%;
+}
+.portal-error-copy,
+.portal-error-standalone .portal-error-copy {
+  justify-items: start;
+  gap: 12px;
+}
+.portal-error-code,
+.portal-error-standalone .portal-error-code,
+.portal-error-warning .portal-error-code {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.portal-error-code::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.portal-error-copy h1,
+.portal-error-standalone .portal-error-copy h1 {
+  font-size: clamp(27px, 3.3vw, 36px);
+}
+.portal-error-actions,
+.portal-error-standalone .portal-error-actions {
+  justify-content: start;
+}
+.portal-error-checking .portal-error-orbit {
+  border-color: transparent currentColor currentColor transparent;
+  animation: portal-error-check 1.6s linear infinite;
+}
+@keyframes portal-error-check {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-width: 700px) {
+  .portal-error-panel,
+  .portal-error-panel.portal-error-standalone {
+    grid-template-columns: 1fr;
+    width: min(100%, 396px);
+    text-align: center;
+    justify-items: center;
+    gap: 22px;
+    padding: 24px 12px;
+  }
+  .portal-error-illustration,
+  .portal-error-standalone .portal-error-illustration {
+    width: min(160px, 70%);
+  }
+  .portal-error-copy,
+  .portal-error-standalone .portal-error-copy {
+    justify-items: center;
+  }
+  .portal-error-code,
+  .portal-error-standalone .portal-error-code {
+    justify-self: center;
+  }
+  .portal-error-actions,
+  .portal-error-standalone .portal-error-actions {
+    justify-content: center;
+  }
+  .portal-error-copy h1,
+  .portal-error-standalone .portal-error-copy h1 {
+    font-size: clamp(25px, 7vw, 30px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .portal-error-checking .portal-error-orbit {
+    animation: none;
+  }
+}
+
+html[data-portal-connection-blocked] body > :not(#root) {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+html[data-portal-connection-blocked] body {
+  pointer-events: auto !important;
+}
+
+/* Suppress private feedback as well as private content throughout the outage. */
+html[data-portal-connection-blocked]
+  [data-sonner-toast]:not(:has([data-portal-operation='portal.connection'])) {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* Public/verification gates are centered vertically; admitted shell errors
+   keep the side-by-side illustration at desktop widths. */
+@media (min-width: 701px) {
+  .portal-error-panel.portal-error-standalone {
+    width: min(100%, 480px);
+    grid-template-columns: 1fr;
+    justify-items: center;
+    text-align: center;
+    gap: 24px;
+  }
+  .portal-error-standalone .portal-error-illustration {
+    width: 172px;
+  }
+  .portal-error-standalone .portal-error-copy {
+    justify-items: center;
+  }
+  .portal-error-standalone .portal-error-code {
+    justify-self: center;
+  }
+  .portal-error-standalone .portal-error-actions {
+    width: min(100%, 320px);
+    justify-content: center;
+  }
+}

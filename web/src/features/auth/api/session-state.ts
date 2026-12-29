@@ -176,6 +176,7 @@ export function permitsSessionPath(state: SessionState, path: string) {
 }
 
 export const helpTopics = [
+  'install',
   'signin',
   'recovery',
   'email',

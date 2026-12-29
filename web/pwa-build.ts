@@ -1,0 +1,138 @@
+import type { Plugin } from 'vite'
+import { createHash } from 'node:crypto'
+
+const publicAsset =
+  /^assets\/[A-Za-z0-9_.-]+\.(?:js|css|woff2?|png|svg|webp|jpg|jpeg|avif)$/
+
+/** Only build-owned, versioned public bytes may enter this worker's cache. */
+export function portalPwa(base: string): Plugin {
+  return {
+    name: 'portal-pwa',
+    apply: 'build',
+    transformIndexHtml() {
+      return [
+        {
+          tag: 'link',
+          attrs: { rel: 'manifest', href: base + 'manifest.webmanifest' },
+          injectTo: 'head',
+        },
+      ]
+    },
+    generateBundle(_options, bundle) {
+      const assets = Object.keys(bundle)
+        .filter((name) => publicAsset.test(name))
+        .sort()
+      const offline = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>Portal · Offline</title><style>html{color-scheme:light dark;font-family:system-ui,sans-serif;background:#f3f2ee;color:#191b20}body{margin:0;min-height:100dvh;display:grid;place-items:center}main{max-width:440px;padding:22px;text-align:center}svg{width:132px;height:132px;color:#35507a}h1{font-size:clamp(28px,7vw,36px);letter-spacing:-.04em;margin:20px 0 12px}p{line-height:1.6;color:#545b66}a{display:inline-flex;min-height:44px;align-items:center;justify-content:center;padding:0 24px;background:#191b20;color:white;border-radius:8px;text-decoration:none;font-size:15px;font-weight:600;margin-top:14px}@media(prefers-color-scheme:dark){html{background:#15171b;color:#f4f4f6}svg{color:#94b4e0}p{color:#b0b5bc}a{background:#eee;color:#16181b}}</style><main><svg viewBox="0 0 132 132" fill="none" aria-hidden="true"><circle cx="66" cy="66" r="60" stroke="currentColor" opacity=".25" stroke-dasharray="2 5"/><circle cx="66" cy="66" r="47" stroke="currentColor" opacity=".45"/><circle cx="66" cy="66" r="34" stroke="currentColor" opacity=".18"/><rect x="44" y="44" width="44" height="44" rx="12" fill="currentColor" opacity=".09"/><g stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M48 60c11-9 25-9 36 0M55 67c7-6 15-6 22 0M62 74c3-3 5-3 8 0"/><path d="m48 48 36 36"/><circle cx="66" cy="82" r="1" fill="currentColor"/></g></svg><h1>You’re offline</h1><p>Portal needs a connection to confirm your access. Check your connection, then try again.</p><a href="${base}">Open Portal</a><p lang="id">Portal memerlukan koneksi. Sambungkan kembali untuk melanjutkan.</p></main></html>`
+      const version = createHash('sha256')
+        .update(JSON.stringify(assets))
+        .update(offline)
+        .digest('hex')
+        .slice(0, 16)
+      const offlineDigest = createHash('sha256').update(offline).digest('hex')
+      const offlineName = 'offline-' + version + '.html'
+      this.emitFile({ type: 'asset', fileName: offlineName, source: offline })
+      this.emitFile({
+        type: 'asset',
+        fileName: 'manifest.webmanifest',
+        source: JSON.stringify({
+          id: base,
+          name: 'Portal Starter Kit',
+          short_name: 'Portal',
+          start_url: base,
+          scope: base,
+          display: 'standalone',
+          background_color: '#f3f2ee',
+          theme_color: '#35507a',
+          icons: [
+            {
+              src: base + 'pwa-192.png',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: base + 'pwa-512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'any',
+            },
+          ],
+        }),
+      })
+      this.emitFile({
+        type: 'asset',
+        fileName: 'service-worker.js',
+        source: `
+const BASE = ${JSON.stringify(base)};
+const PREFIX = 'portal-public:' + BASE + ':';
+const CACHE = PREFIX + ${JSON.stringify(version)};
+const FALLBACK = new URL(BASE + ${JSON.stringify(offlineName)}, self.location.origin).href;
+const FALLBACK_SHA256 = ${JSON.stringify(offlineDigest)};
+const ASSETS = new Set(${JSON.stringify(assets)}.map(name => new URL(BASE + name, self.location.origin).href));
+const publicFetch = (url) => fetch(url, { credentials:'omit', cache:'no-store', redirect:'error' });
+const safeCachePolicy = response => !/(?:private|no-store)/i.test(response.headers.get('cache-control') || '');
+const isNeutralFallback = async response => {
+  if (response.status !== 200 || response.type !== 'basic' || response.redirected || !safeCachePolicy(response) || !response.headers.get('content-type')?.toLowerCase().startsWith('text/html')) return false;
+  const hash = await crypto.subtle.digest('SHA-256', await response.clone().arrayBuffer());
+  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2,'0')).join('') === FALLBACK_SHA256;
+};
+self.addEventListener('install', event => {
+  event.waitUntil((async () => {
+    const response = await publicFetch(FALLBACK);
+    if (!(await isNeutralFallback(response))) throw new Error('Public offline page unavailable');
+    const cache = await caches.open(CACHE);
+    await cache.put(FALLBACK, response);
+  })());
+});
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(key => key.startsWith(PREFIX) && key !== CACHE).map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
+});
+self.addEventListener('message', event => {
+  const source = event.source;
+  if (event.data !== 'portal-activate-update' || !source?.url) return;
+  const sourceURL = new URL(source.url);
+  if (sourceURL.origin !== self.location.origin || !sourceURL.pathname.startsWith(BASE)) return;
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({type:'window', includeUncontrolled:true});
+    const other = windows.some(client => client.id !== source.id && new URL(client.url).origin === self.location.origin && new URL(client.url).pathname.startsWith(BASE));
+    if (other) {
+      source.postMessage({type:'portal-update-deferred'});
+      return;
+    }
+    await self.skipWaiting();
+  })());
+});
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin || !url.pathname.startsWith(BASE) || url.pathname.startsWith('/api/') || url.pathname === '/api' || url.pathname.startsWith('/sanctum/') || url.pathname === '/up') return;
+  if (request.mode === 'navigate') {
+    // Only a failed navigation can receive a neutral public page; no HTML,
+    // session, error or protected route response is ever stored.
+    event.respondWith(fetch(request, {cache:'no-store'}).catch(async () => await (await caches.open(CACHE)).match(FALLBACK) || Response.error()));
+    return;
+  }
+  if (!ASSETS.has(url.href)) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    const cached = await cache.match(url.href);
+    if (cached) return cached;
+    const response = await publicFetch(url.href);
+    const media = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() || '';
+    const safeType = /\\.(?:js)$/.test(url.pathname) ? ['text/javascript','application/javascript'].includes(media) : /\\.css$/.test(url.pathname) ? media === 'text/css' : /\\.woff2?$/.test(url.pathname) ? media.startsWith('font/') || media === 'application/font-woff' || media === 'application/octet-stream' : media.startsWith('image/');
+    if (response.status === 200 && response.type === 'basic' && !response.redirected && safeType && safeCachePolicy(response)) {
+      await cache.put(url.href, response.clone());
+    }
+    return response;
+  })());
+});
+`,
+      })
+    },
+  }
+}
