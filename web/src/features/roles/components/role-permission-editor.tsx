@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, Lock, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -39,6 +39,7 @@ export function RolePermissionEditor({
             .map((g) => g.key)
         : [],
     )
+  const listRef = useRef<HTMLDivElement>(null)
   const catalog = useMemo(() => permissionMap(groups), [groups])
   const query = search.trim().toLowerCase()
   const visible = groups
@@ -66,23 +67,59 @@ export function RolePermissionEditor({
       )}
       <div
         className={cn(
-          'relative max-w-sm',
-          presentation === 'page' && 'max-w-none',
+          'flex min-w-0 flex-wrap items-center justify-between gap-2',
+          presentation !== 'page' && 'max-w-sm',
         )}
       >
-        <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="min-h-11 pl-9"
-          aria-label={t('Find a permission', 'Cari izin')}
-          placeholder={t('Find a permission…', 'Cari izin…')}
-        />
+        <div
+          className={cn(
+            'relative min-w-0 flex-1',
+            presentation === 'page' && 'basis-full sm:basis-48',
+          )}
+        >
+          <Search
+            aria-hidden
+            className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value)
+              if (listRef.current) listRef.current.scrollTop = 0
+            }}
+            className="min-h-11 pl-9"
+            aria-label={t('Find a permission', 'Cari izin')}
+            placeholder={t('Find a permission…', 'Cari izin…')}
+          />
+        </div>
+        {presentation === 'page' && (
+          <span
+            aria-live="polite"
+            className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-md border bg-muted/30 px-2.5 text-xs text-muted-foreground"
+          >
+            <span className="font-semibold tabular-nums text-foreground">
+              {selected.length}
+            </span>
+            {t('permissions selected', 'izin dipilih')}
+          </span>
+        )}
       </div>
       <div
+        ref={listRef}
+        role={presentation === 'page' ? 'region' : undefined}
+        aria-label={
+          presentation === 'page'
+            ? t('Permission groups', 'Grup izin')
+            : undefined
+        }
+        tabIndex={presentation === 'page' ? 0 : undefined}
+        data-slot={
+          presentation === 'page' ? 'role-permission-scroll' : undefined
+        }
         className={cn(
           'overflow-hidden rounded-lg border',
-          presentation === 'page' && 'space-y-2 overflow-visible border-0',
+          presentation === 'page' &&
+            'max-h-[clamp(14rem,44dvh,24rem)] space-y-2 overflow-x-hidden overflow-y-auto overscroll-contain rounded-lg border-0 p-0.5 [scrollbar-gutter:stable] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring xl:max-h-[clamp(15rem,calc(100dvh-36rem),36rem)]',
         )}
       >
         {visible.map(({ group, permissions }) => {

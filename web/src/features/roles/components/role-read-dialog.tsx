@@ -1,5 +1,11 @@
 import { ArrowUpRight, LockKeyhole } from 'lucide-react'
-import { Badge } from '@/components/ui/badge'
+import { useRef } from 'react'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -44,6 +50,27 @@ export function RoleReadDialog({
 }) {
   const { t } = useAuthLanguage(),
     mobile = useIsMobile()
+  const headerRef = useRef<HTMLDivElement>(null)
+  const protectedLabel = t('Protected system role', 'Peran sistem dilindungi')
+  const protectedMark = role.protected ? (
+    <TooltipProvider delayDuration={150}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span
+            role="img"
+            aria-label={protectedLabel}
+            tabIndex={0}
+            className="inline-flex shrink-0 items-center rounded-sm text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <LockKeyhole aria-hidden="true" className="size-4" />
+          </span>
+        </TooltipTrigger>
+        <TooltipContent side="top" align="center" sideOffset={6}>
+          {protectedLabel}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  ) : null
   const subtitle =
     t('Application role', 'Peran aplikasi') +
     ' · ' +
@@ -131,15 +158,10 @@ export function RoleReadDialog({
         }}
       >
         <DrawerContent showHandle={false}>
-          <DrawerHeader className="border-b text-left">
+          <DrawerHeader className="border-b text-left!">
             <DrawerTitle className="flex flex-wrap items-center gap-2 break-words">
               {role.name}
-              {role.protected && (
-                <Badge variant="outline">
-                  <LockKeyhole aria-hidden="true" />
-                  {t('Protected', 'Dilindungi')}
-                </Badge>
-              )}
+              {protectedMark}
             </DrawerTitle>
             <DrawerDescription>
               {role.protected
@@ -164,18 +186,23 @@ export function RoleReadDialog({
       }}
     >
       <DialogContent
-        size={role.protected ? 'standard' : 'wide'}
+        size={role.protected ? 'lg' : 'wide'}
         layout="scroll"
+        onOpenAutoFocus={(event) => {
+          if (role.protected) {
+            event.preventDefault()
+            headerRef.current?.focus({ preventScroll: true })
+          }
+        }}
       >
-        <DialogHeader className="border-b px-5 py-4 pr-14">
+        <DialogHeader
+          ref={headerRef}
+          tabIndex={-1}
+          className="border-b px-5 py-4 pr-14 outline-none"
+        >
           <DialogTitle className="flex flex-wrap items-center gap-2 break-words">
             {role.name}
-            {role.protected && (
-              <Badge variant="outline">
-                <LockKeyhole aria-hidden="true" />
-                {t('Protected', 'Dilindungi')}
-              </Badge>
-            )}
+            {protectedMark}
           </DialogTitle>
           <DialogDescription>
             {role.protected

@@ -73,10 +73,6 @@ export function RoleEditorPage({
         {t('Back to Roles', 'Kembali ke Peran')}
       </Button>
       <header className="space-y-1.5 border-b pb-4">
-        <p className="flex items-center gap-1.5 text-xs font-medium text-primary">
-          <ShieldCheck aria-hidden className="size-4" />
-          {t('Application role', 'Peran aplikasi')}
-        </p>
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
           {title}
         </h1>
@@ -90,6 +86,10 @@ export function RoleEditorPage({
       <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(16rem,0.85fr)_minmax(0,2fr)]">
         <section className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs">
           <header className="border-b bg-muted/40 p-4">
+            <span className="mb-2 inline-flex items-center gap-1.5 rounded-md border border-primary/15 bg-primary/5 px-2 py-1 text-xs font-medium text-primary">
+              <ShieldCheck aria-hidden className="size-3.5 shrink-0" />
+              {t('Application role', 'Peran aplikasi')}
+            </span>
             <h2 className="font-semibold">
               {t('Role definition', 'Definisi peran')}
             </h2>
@@ -198,12 +198,7 @@ export function RoleEditorPage({
       )}
       {error != null && <AuthError error={error} />}
       <footer className="sticky bottom-0 z-10 -mx-1 min-w-0 rounded-xl border bg-card/95 p-3 shadow-sm backdrop-blur supports-backdrop-filter:bg-card/90">
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-          <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-            <ShieldCheck className="size-4 shrink-0" aria-hidden />
-            {draft.permissions.length}{' '}
-            {t('permissions selected', 'izin dipilih')}
-          </p>
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-3">
           <div className="flex w-full min-w-0 gap-2 sm:w-auto sm:justify-end">
             <Button
               variant="outline"
