@@ -685,10 +685,15 @@ export function DateField({
   const PickerIcon = kind === 'time' ? Clock : CalendarDays
   return (
     <div className="min-w-0 space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <Label htmlFor={id}>{label}</Label>
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <Label htmlFor={id} className="min-w-0">
+          {label}
+        </Label>
         {timezone && (
-          <span className="truncate text-xs text-muted-foreground">
+          <span
+            id={id + '-timezone'}
+            className="min-w-0 truncate text-xs leading-5 text-muted-foreground"
+          >
             {timezone}
           </span>
         )}
@@ -725,7 +730,11 @@ export function DateField({
               autoComplete="off"
               spellCheck={false}
               aria-invalid={invalid}
-              aria-describedby={invalid ? id + '-error' : undefined}
+              aria-describedby={
+                [timezone ? id + '-timezone' : '', invalid ? id + '-error' : '']
+                  .filter(Boolean)
+                  .join(' ') || undefined
+              }
               onChange={(event) => onChange(event.target.value)}
               onBlur={() => {
                 const normalized = normalizeTypedDateValue(
@@ -1549,7 +1558,7 @@ export function MultipleDateField({
   const selected = normalizeDateSelection(values)
   return (
     <fieldset className="min-w-0 space-y-2">
-      <legend className="text-sm font-medium">{label}</legend>
+      <legend className="text-sm leading-5 font-medium">{label}</legend>
       <PickerSurface
         desktop={desktop}
         label={label}
@@ -1675,10 +1684,12 @@ export function DateRange({
   const range = compareRange(start, end, kind, allowOvernight, precision)
   return (
     <fieldset className={cn('min-w-0', !toolbarText && 'space-y-2')}>
-      <legend className={toolbarText ? 'sr-only' : 'text-sm font-medium'}>
+      <legend
+        className={toolbarText ? 'sr-only' : 'text-sm leading-5 font-medium'}
+      >
         {label}
         {kind === 'datetime-local' && timezone && (
-          <span className="ml-2 text-xs font-normal text-muted-foreground">
+          <span className="ml-2 text-xs leading-5 font-normal text-muted-foreground">
             {timezone}
           </span>
         )}
