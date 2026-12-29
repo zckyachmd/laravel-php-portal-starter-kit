@@ -7,6 +7,7 @@ import { getInvitations } from '@/features/access-management/api/invitations-cli
 import { useQuery } from '@tanstack/react-query'
 import {
   DataTable,
+  DataTableOrder,
   DataTableColumnsMenu,
   type DataColumn,
   type DataRowAction,
@@ -226,26 +227,28 @@ export function UsersPage({
           )
         }
         stats={
-          query.data && !query.isError ? (
-            <AccessStats
-              items={[
-                {
-                  count: query.data.stats.total,
-                  label: t('users', 'pengguna'),
-                },
-                { count: query.data.stats.active, label: t('active', 'aktif') },
-                {
-                  count: query.data.stats.inactive,
-                  label: t('inactive', 'nonaktif'),
-                },
-              ]}
-            />
-          ) : (
-            <span
-              className="inline-block h-4 align-middle w-28 animate-pulse rounded bg-muted"
-              aria-hidden="true"
-            />
-          )
+          <AccessStats
+            pending={query.isPending}
+            items={[
+              {
+                count: query.isError ? null : (query.data?.stats.total ?? null),
+                label: t('users', 'pengguna'),
+                singularLabel: t('user', 'pengguna'),
+              },
+              {
+                count: query.isError
+                  ? null
+                  : (query.data?.stats.active ?? null),
+                label: t('active', 'aktif'),
+              },
+              {
+                count: query.isError
+                  ? null
+                  : (query.data?.stats.inactive ?? null),
+                label: t('inactive', 'nonaktif'),
+              },
+            ]}
+          />
         }
       />
       <Tabs
@@ -322,6 +325,24 @@ export function UsersPage({
                   ]
                 : []),
             ]}
+            order={
+              <DataTableOrder
+                columns={columns.filter((c) => !hiddenColumns.includes(c.id))}
+                columnId={sort}
+                direction={direction}
+                label={t('Sort users', 'Urutkan pengguna')}
+                ascendingLabel={t('Ascending', 'Menaik')}
+                descendingLabel={t('Descending', 'Menurun')}
+                compact
+                disabled={
+                  query.isFetching ||
+                  query.isPending ||
+                  query.isPlaceholderData ||
+                  search !== debounced
+                }
+                onSelect={sortBy}
+              />
+            }
             canClear={search !== '' || status !== 'all' || roleFilter !== ''}
             onClear={() => {
               setSearch('')
@@ -406,6 +427,7 @@ export function UsersPage({
                       compact
                     />
                   ),
+                  orderInToolbar: true,
                   sortLabel: t('Sort users', 'Urutkan pengguna'),
                   ascendingLabel: t('Ascending', 'Menaik'),
                   descendingLabel: t('Descending', 'Menurun'),

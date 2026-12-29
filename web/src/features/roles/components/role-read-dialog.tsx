@@ -1,4 +1,6 @@
-import { ArrowUpRight } from 'lucide-react'
+import { ArrowUpRight, LockKeyhole } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -52,12 +54,12 @@ export function RoleReadDialog({
         : t('Read only', 'Hanya baca'))
   const content = (
     <div className="space-y-4">
-      <dl className="grid grid-cols-2 gap-x-3 gap-y-4 text-sm">
-        <div className="border-b pb-3">
+      <dl className="grid grid-cols-2 gap-0 overflow-hidden rounded-lg border text-sm">
+        <div className="min-w-0 border-b border-r p-3">
           <dt className="text-xs text-muted-foreground">
             {t('Status', 'Status')}
           </dt>
-          <dd className="break-words font-semibold">
+          <dd className="mt-1 break-words font-semibold">
             {role.protected
               ? t('Protected system role', 'Peran sistem dilindungi')
               : role.archived
@@ -65,17 +67,19 @@ export function RoleReadDialog({
                 : t('Active', 'Aktif')}
           </dd>
         </div>
-        <div className="border-b pb-3">
+        <div className="min-w-0 border-b p-3">
           <dt className="text-xs text-muted-foreground">
             {t('Assigned users', 'Pengguna ditetapkan')}
           </dt>
-          <dd className="font-semibold">{role.assigned_users}</dd>
+          <dd className="mt-1 font-semibold tabular-nums">
+            {role.assigned_users}
+          </dd>
         </div>
-        <div className="border-b pb-3">
+        <div className="col-span-2 min-w-0 p-3">
           <dt className="text-xs text-muted-foreground">
             {t('Permissions', 'Izin')}
           </dt>
-          <dd className="font-semibold">
+          <dd className="mt-1 font-semibold">
             {role.protected
               ? t('System-managed', 'Dikelola sistem')
               : role.permissions.length}
@@ -88,12 +92,16 @@ export function RoleReadDialog({
         </p>
       )}
       {role.protected ? (
-        <p className="text-sm text-muted-foreground">
-          {t(
-            'This built-in role cannot be edited, duplicated or archived. Its permissions follow the application’s registered capabilities.',
-            'Peran bawaan ini tidak dapat diedit, diduplikasi, atau diarsipkan. Izinnya mengikuti kemampuan terdaftar aplikasi.',
-          )}
-        </p>
+        <Alert className="min-w-0 bg-muted/25">
+          <LockKeyhole aria-hidden="true" />
+          <AlertTitle>{t('Protected role', 'Peran dilindungi')}</AlertTitle>
+          <AlertDescription>
+            {t(
+              'This built-in role cannot be edited, duplicated or archived. Its permissions follow the application’s registered capabilities.',
+              'Peran bawaan ini tidak dapat diedit, diduplikasi, atau diarsipkan. Izinnya mengikuti kemampuan terdaftar aplikasi.',
+            )}
+          </AlertDescription>
+        </Alert>
       ) : (
         <RolePermissionEditor
           groups={groups}
@@ -124,8 +132,20 @@ export function RoleReadDialog({
       >
         <DrawerContent showHandle={false}>
           <DrawerHeader className="border-b text-left">
-            <DrawerTitle>{role.name}</DrawerTitle>
-            <DrawerDescription>{subtitle}</DrawerDescription>
+            <DrawerTitle className="flex flex-wrap items-center gap-2 break-words">
+              {role.name}
+              {role.protected && (
+                <Badge variant="outline">
+                  <LockKeyhole aria-hidden="true" />
+                  {t('Protected', 'Dilindungi')}
+                </Badge>
+              )}
+            </DrawerTitle>
+            <DrawerDescription>
+              {role.protected
+                ? t('Application role', 'Peran aplikasi')
+                : subtitle}
+            </DrawerDescription>
           </DrawerHeader>
           <DrawerBody>{content}</DrawerBody>
           <DrawerFooter className="border-t">
@@ -147,12 +167,24 @@ export function RoleReadDialog({
         size={role.protected ? 'standard' : 'wide'}
         layout="scroll"
       >
-        <DialogHeader className="border-b p-5">
-          <DialogTitle>{role.name}</DialogTitle>
-          <DialogDescription>{subtitle}</DialogDescription>
+        <DialogHeader className="border-b px-5 py-4 pr-14">
+          <DialogTitle className="flex flex-wrap items-center gap-2 break-words">
+            {role.name}
+            {role.protected && (
+              <Badge variant="outline">
+                <LockKeyhole aria-hidden="true" />
+                {t('Protected', 'Dilindungi')}
+              </Badge>
+            )}
+          </DialogTitle>
+          <DialogDescription>
+            {role.protected
+              ? t('Application role', 'Peran aplikasi')
+              : subtitle}
+          </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 overflow-y-auto p-5">{content}</div>
-        <DialogFooter className="border-t p-4">
+        <DialogFooter className="mx-0 mb-0 shrink-0 border-t px-5 py-4">
           <Button className="min-h-11" onClick={onClose}>
             {t('Done', 'Selesai')}
           </Button>

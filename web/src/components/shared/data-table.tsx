@@ -116,6 +116,69 @@ type TableNavigation =
       onLoadMore: () => void
     }
 
+export function DataTableOrder({
+  columns,
+  columnId,
+  direction,
+  onSelect,
+  label,
+  ascendingLabel,
+  descendingLabel,
+  disabled = false,
+  compact = false,
+}: {
+  columns: readonly { id: string; label: string; sortable?: boolean }[]
+  columnId: string
+  direction: 'asc' | 'desc'
+  onSelect: (id: string, direction: 'asc' | 'desc') => void
+  label: string
+  ascendingLabel: string
+  descendingLabel: string
+  disabled?: boolean
+  compact?: boolean
+}) {
+  const sortable = columns.filter((c) => c.sortable)
+  const selected = sortable.find((c) => c.id === columnId)
+  return (
+    <Select
+      value={selected ? `${columnId}:${direction}` : ''}
+      disabled={disabled}
+      onValueChange={(value) => {
+        for (const col of sortable) {
+          if (value === col.id + ':asc') onSelect(col.id, 'asc')
+          else if (value === col.id + ':desc') onSelect(col.id, 'desc')
+        }
+      }}
+    >
+      <SelectTrigger
+        className="w-full min-w-0"
+        size="lg"
+        aria-label={label}
+        title={
+          selected
+            ? `${selected.label} · ${direction === 'asc' ? ascendingLabel : descendingLabel}`
+            : label
+        }
+      >
+        <SelectValue placeholder={label}>
+          {compact && selected
+            ? `${selected.label} ${direction === 'asc' ? '↑' : '↓'}`
+            : undefined}
+        </SelectValue>
+      </SelectTrigger>
+      <SelectContent>
+        {sortable.flatMap((col) => [
+          <SelectItem key={col.id + ':asc'} value={col.id + ':asc'}>
+            {col.label} · {ascendingLabel}
+          </SelectItem>,
+          <SelectItem key={col.id + ':desc'} value={col.id + ':desc'}>
+            {col.label} · {descendingLabel}
+          </SelectItem>,
+        ])}
+      </SelectContent>
+    </Select>
+  )
+}
 interface DataTableProps<T> {
   rows: readonly T[]
   rowId: (row: T) => string
@@ -127,6 +190,7 @@ interface DataTableProps<T> {
     sortLabel: string
     ascendingLabel: string
     descendingLabel: string
+    orderInToolbar?: boolean
   }
   rowLabel?: (row: T) => string
   locale?: 'en' | 'id'
@@ -510,55 +574,21 @@ export function DataTable<T>({
             Select all {visibleIds.length} shown
           </label>
         )}
-        {compactMobile &&
-        sort?.onSelect &&
-        visible.some((column) => column.sortable) ? (
-          <div className="p-3">
-            <Select
-              value={
-                visible.some(
-                  (column) => column.sortable && column.id === sort.columnId,
-                )
-                  ? sort.columnId + ':' + sort.direction
-                  : ''
-              }
-              onValueChange={(option) => {
-                for (const column of visible.filter((item) => item.sortable)) {
-                  if (option === column.id + ':asc')
-                    sort.onSelect?.(column.id, 'asc')
-                  if (option === column.id + ':desc')
-                    sort.onSelect?.(column.id, 'desc')
-                }
-              }}
-            >
-              <SelectTrigger
+        {compactMobile && sort?.onSelect ? (
+          compactMobile.orderInToolbar ? null : (
+            <div className="p-3">
+              <DataTableOrder
+                columns={visible}
+                columnId={sort.columnId}
+                direction={sort.direction}
+                onSelect={sort.onSelect}
+                label={compactMobile.sortLabel}
+                ascendingLabel={compactMobile.ascendingLabel}
+                descendingLabel={compactMobile.descendingLabel}
                 disabled={busy}
-                className="w-full"
-                size="lg"
-                aria-label={compactMobile.sortLabel}
-              >
-                <SelectValue placeholder={compactMobile.sortLabel} />
-              </SelectTrigger>
-              <SelectContent>
-                {visible
-                  .filter((column) => column.sortable)
-                  .flatMap((column) => [
-                    <SelectItem
-                      key={column.id + ':asc'}
-                      value={column.id + ':asc'}
-                    >
-                      {column.label} · {compactMobile.ascendingLabel}
-                    </SelectItem>,
-                    <SelectItem
-                      key={column.id + ':desc'}
-                      value={column.id + ':desc'}
-                    >
-                      {column.label} · {compactMobile.descendingLabel}
-                    </SelectItem>,
-                  ])}
-              </SelectContent>
-            </Select>
-          </div>
+              />
+            </div>
+          )
         ) : (
           sort &&
           visible.some((column) => column.sortable) && (

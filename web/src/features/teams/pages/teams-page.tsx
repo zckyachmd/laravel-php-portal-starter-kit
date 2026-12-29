@@ -6,6 +6,7 @@ import { Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DataTable,
+  DataTableOrder,
   type DataColumn,
   type DataRowAction,
 } from '@/components/shared/data-table'
@@ -20,12 +21,20 @@ import { useDebouncedSearch } from '@/features/access-management/api/use-access-
 import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
 import { SettingsError } from '@/features/settings/components/settings-error'
 import { Badge } from '@/components/ui/badge'
+import { useAccessDate } from '@/features/access-management/components/access-date'
 import { getTeams, type TeamSummary, type TeamQuery } from '../api/teams-client'
 import { TeamEditFlow } from '../components/team-edit-flow'
 export function TeamStatus({ active }: { active: boolean }) {
   const { t } = useAuthLanguage()
   return (
-    <Badge variant="outline" className="font-normal">
+    <Badge
+      variant="outline"
+      className={
+        active
+          ? 'font-normal gap-1 border-emerald-600/35 text-emerald-700 dark:text-emerald-300'
+          : 'font-normal text-muted-foreground'
+      }
+    >
       {active ? t('Active', 'Aktif') : t('Archived', 'Diarsipkan')}
     </Badge>
   )
@@ -37,7 +46,8 @@ export function TeamsPage({
 }) {
   const { t, language } = useAuthLanguage(),
     session = useSessionIdentity(),
-    client = useQueryClient()
+    client = useQueryClient(),
+    format = useAccessDate()
   const accountId = session.user?.id ?? ''
   const view =
     session.capabilities.includes('teams.view') &&
@@ -59,6 +69,8 @@ export function TeamsPage({
     queryKey: ['team-admin', accountId, 'directory', input],
     queryFn: ({ signal }) => getTeams(input, signal),
     enabled: view,
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === accountId ? previous : undefined,
     staleTime: 0,
     retry: false,
     refetchOnWindowFocus: 'always',
@@ -86,7 +98,7 @@ export function TeamsPage({
     },
     {
       id: 'effective_admins',
-      label: t('Team admins', 'Admin tim'),
+      label: t('Effective admins', 'Admin efektif'),
       sortable: true,
       cell: (row) => (
         <span className="tabular-nums">{row.effective_admins ?? '—'}</span>
@@ -96,6 +108,19 @@ export function TeamsPage({
       id: 'status',
       label: t('Status', 'Status'),
       cell: (row) => <TeamStatus active={row.active} />,
+    },
+    {
+      id: 'created',
+      label: t('Created', 'Dibuat'),
+      sortable: true,
+      cell: (row) => (
+        <time
+          dateTime={row.created_at ?? undefined}
+          className="whitespace-nowrap tabular-nums"
+        >
+          {format(row.created_at)}
+        </time>
+      ),
     },
   ]
   const actions: DataRowAction<TeamSummary>[] = [
@@ -120,45 +145,40 @@ export function TeamsPage({
           'Kelola ruang kerja dan keanggotaannya.',
         )}
         stats={
-          query.data && !query.isError ? (
-            <AccessStats
-              items={
-                query.data.counts
-                  ? [
-                      {
-                        count: query.data.counts.total,
-                        label: t('teams', 'tim'),
-                      },
-                      {
-                        count: query.data.counts.active,
-                        label: t('active', 'aktif'),
-                      },
-                      {
-                        count: query.data.counts.archived,
-                        label: t('archived', 'diarsipkan'),
-                      },
-                    ]
-                  : [
-                      {
-                        count: query.data.total,
-                        label: t('matching teams', 'tim yang cocok'),
-                      },
-                    ]
-              }
-            />
-          ) : (
-            <span
-              className="inline-block h-4 align-middle w-32 animate-pulse rounded bg-muted"
-              aria-hidden="true"
-            />
-          )
+          <AccessStats
+            pending={query.isPending}
+            items={[
+              {
+                count: query.isError
+                  ? null
+                  : (query.data?.counts.total ?? null),
+                label: t('teams', 'tim'),
+                singularLabel: t('team', 'tim'),
+              },
+              {
+                count: query.isError
+                  ? null
+                  : (query.data?.counts.active ?? null),
+                label: t('active', 'aktif'),
+              },
+              {
+                count: query.isError
+                  ? null
+                  : (query.data?.counts.archived ?? null),
+                label: t('archived', 'diarsipkan'),
+              },
+            ]}
+          />
         }
         actions={
           manage && (
             <Button
               className="min-h-11 whitespace-nowrap"
               disabled={
-                !query.isSuccess || query.isFetching || search !== debounced
+                !query.isSuccess ||
+                query.isFetching ||
+                query.isPlaceholderData ||
+                search !== debounced
               }
               onClick={() => setCreate(true)}
             >
@@ -197,6 +217,24 @@ export function TeamsPage({
               },
             },
           ]}
+          order={
+            <DataTableOrder
+              columns={columns}
+              columnId={sort}
+              direction={direction}
+              label={t('Sort teams', 'Urutkan tim')}
+              ascendingLabel={t('Ascending', 'Menaik')}
+              descendingLabel={t('Descending', 'Menurun')}
+              compact
+              disabled={
+                query.isFetching ||
+                query.isPending ||
+                query.isPlaceholderData ||
+                search !== debounced
+              }
+              onSelect={selectSort}
+            />
+          }
           canClear={search !== '' || status !== 'all'}
           onClear={() => {
             setSearch('')
@@ -212,7 +250,11 @@ export function TeamsPage({
           {
             <DataTable
               rows={query.data?.items ?? []}
-              loading={query.isPending || search !== debounced}
+              loading={
+                query.isPending ||
+                query.isPlaceholderData ||
+                search !== debounced
+              }
               refreshing={query.isFetching}
               error={query.isError}
               onRetry={() => void query.refetch()}
@@ -229,10 +271,11 @@ export function TeamsPage({
                     secondary={
                       row.members === null
                         ? t('Archived', 'Diarsipkan')
-                        : `${row.members} ${t('members', 'anggota')} · ${row.effective_admins ?? '—'} ${t('admins', 'admin')}`
+                        : `${row.members} ${t(row.members === 1 ? 'member' : 'members', 'anggota')} · ${row.effective_admins ?? '—'} ${t(row.effective_admins === 1 ? 'admin' : 'admins', 'admin')}`
                     }
                   />
                 ),
+                orderInToolbar: true,
                 sortLabel: t('Sort teams', 'Urutkan tim'),
                 ascendingLabel: t('Ascending', 'Menaik'),
                 descendingLabel: t('Descending', 'Menurun'),

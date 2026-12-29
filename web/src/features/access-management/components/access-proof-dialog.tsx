@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Fingerprint } from 'lucide-react'
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fingerprint, KeyRound } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -49,6 +49,7 @@ export function AccessProofDialog({
     [password, setPassword] = useState(''),
     [method, setMethod] = useState<'password' | 'passkey'>('password'),
     action = useAuthAction()
+  const formId = useId()
   const ready = useRef(authorityReady)
   useLayoutEffect(() => {
     ready.current = authorityReady
@@ -69,6 +70,16 @@ export function AccessProofDialog({
     options.data?.passkeys_enabled === true &&
     !!passkeys.data?.passkeys.length &&
     browserPasskeysAvailable()
+  const activeMethod =
+    passwordEligible && passkeyEligible
+      ? method
+      : passwordEligible
+        ? 'password'
+        : 'passkey'
+  const methodReady =
+    activeMethod === 'password'
+      ? passwordEligible && !!password
+      : passkeyEligible
   function close() {
     if (action.busy) return
     setPassword('')
@@ -104,6 +115,12 @@ export function AccessProofDialog({
       },
     )
   }
+  function choose(next: 'password' | 'passkey') {
+    if (action.busy || next === activeMethod) return
+    setPassword('')
+    action.clear()
+    setMethod(next)
+  }
   return (
     <Dialog
       open
@@ -113,6 +130,7 @@ export function AccessProofDialog({
     >
       <DialogContent
         size="standard"
+        layout="scroll"
         showCloseButton={!action.busy}
         onEscapeKeyDown={(e) => {
           if (action.busy) e.preventDefault()
@@ -121,82 +139,115 @@ export function AccessProofDialog({
           if (action.busy) e.preventDefault()
         }}
       >
-        <DialogHeader>
+        <DialogHeader className="border-b px-5 py-4 pr-14">
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        <div className="space-y-3 text-sm">{summary}</div>
-        <p className="text-sm text-muted-foreground">
-          {t(
-            'Verify your identity to complete this change.',
-            'Verifikasi identitas untuk menyelesaikan perubahan ini.',
-          )}
-        </p>
-        {passwordEligible && (
-          <form
-            className="space-y-3"
-            onSubmit={(e) => {
-              e.preventDefault()
-              submit('password')
-            }}
-          >
-            <PasswordField
-              id="access-proof-password"
-              value={password}
-              onChange={setPassword}
-              label={t('Confirm password', 'Konfirmasi kata sandi')}
-              disabled={action.busy}
-            />
-            <WorkingButton
-              className="min-h-11 w-full whitespace-normal"
-              type="submit"
-              disabled={!password || !authorityReady}
-              busy={action.busy}
-              variant={destructive ? 'destructive' : 'default'}
-            >
-              {actionLabel}
-            </WorkingButton>
-          </form>
-        )}
-        {passkeyEligible && (
-          <WorkingButton
-            className="min-h-11 w-full whitespace-normal"
-            variant="outline"
-            busy={action.busy}
-            disabled={!authorityReady}
-            onClick={() => submit('passkey')}
-          >
-            <Fingerprint aria-hidden="true" className="shrink-0" />
-            {t('Confirm with passkey', 'Konfirmasi dengan passkey')}
-          </WorkingButton>
-        )}
-        {!passwordEligible && !passkeyEligible && (
-          <p role="status" className="text-sm text-muted-foreground">
-            {security.isLoading || options.isLoading || passkeys.isLoading
-              ? t(
-                  'Checking available confirmation methods…',
-                  'Memeriksa metode konfirmasi…',
-                )
-              : t(
-                  'A supported confirmation method is not available on this session.',
-                  'Metode konfirmasi yang didukung tidak tersedia pada sesi ini.',
-                )}
+        <div className="min-h-0 overflow-y-auto space-y-4 px-5 py-4">
+          <div className="space-y-3 text-sm">{summary}</div>
+          <p className="text-sm text-muted-foreground">
+            {t(
+              'Verify your identity to complete this change.',
+              'Verifikasi identitas untuk menyelesaikan perubahan ini.',
+            )}
           </p>
-        )}
-        {method === 'passkey' ? (
-          <PasskeyErrorNotice error={action.error} />
-        ) : (
-          <AuthError error={action.error} />
-        )}
-        <DialogFooter>
+          {passwordEligible && passkeyEligible && (
+            <div
+              className="grid grid-cols-2 gap-2"
+              role="group"
+              aria-label={t('Confirmation method', 'Metode konfirmasi')}
+            >
+              <Button
+                type="button"
+                variant={activeMethod === 'password' ? 'secondary' : 'outline'}
+                aria-pressed={activeMethod === 'password'}
+                className="min-h-11 min-w-0 whitespace-normal"
+                disabled={action.busy}
+                onClick={() => choose('password')}
+              >
+                <KeyRound aria-hidden="true" />
+                {t('Password', 'Kata sandi')}
+              </Button>
+              <Button
+                type="button"
+                variant={activeMethod === 'passkey' ? 'secondary' : 'outline'}
+                aria-pressed={activeMethod === 'passkey'}
+                className="min-h-11 min-w-0 whitespace-normal"
+                disabled={action.busy}
+                onClick={() => choose('passkey')}
+              >
+                <Fingerprint aria-hidden="true" />
+                {t('Passkey', 'Passkey')}
+              </Button>
+            </div>
+          )}
+          {passwordEligible && activeMethod === 'password' && (
+            <form
+              id={formId}
+              onSubmit={(e) => {
+                e.preventDefault()
+                submit('password')
+              }}
+            >
+              <PasswordField
+                id="access-proof-password"
+                value={password}
+                onChange={setPassword}
+                label={t('Confirm password', 'Konfirmasi kata sandi')}
+                disabled={action.busy}
+              />
+            </form>
+          )}
+          {passkeyEligible && activeMethod === 'passkey' && (
+            <p className="text-sm text-muted-foreground">
+              {t(
+                'Confirm with the passkey enrolled on your device.',
+                'Konfirmasi dengan passkey yang terdaftar di perangkat Anda.',
+              )}
+            </p>
+          )}
+          {!passwordEligible && !passkeyEligible && (
+            <p role="status" className="text-sm text-muted-foreground">
+              {security.isLoading || options.isLoading || passkeys.isLoading
+                ? t(
+                    'Checking available confirmation methods…',
+                    'Memeriksa metode konfirmasi…',
+                  )
+                : t(
+                    'A supported confirmation method is not available on this session.',
+                    'Metode konfirmasi yang didukung tidak tersedia pada sesi ini.',
+                  )}
+            </p>
+          )}
+          {method === 'passkey' ? (
+            <PasskeyErrorNotice error={action.error} />
+          ) : (
+            <AuthError error={action.error} />
+          )}
+        </div>
+        <DialogFooter className="mx-0 mb-0 shrink-0 flex-col-reverse gap-2 border-t px-5 py-4 sm:flex-row sm:flex-wrap">
           <Button
+            type="button"
             variant="outline"
-            className="min-h-11"
+            className="h-auto min-h-11 w-full flex-none whitespace-normal sm:w-auto"
             disabled={action.busy}
             onClick={close}
           >
             {t('Cancel', 'Batal')}
           </Button>
+          <WorkingButton
+            className="h-auto min-h-11 w-full flex-none whitespace-normal sm:w-auto"
+            type={activeMethod === 'password' ? 'submit' : 'button'}
+            form={activeMethod === 'password' ? formId : undefined}
+            onClick={
+              activeMethod === 'passkey' ? () => submit('passkey') : undefined
+            }
+            disabled={!methodReady || !authorityReady}
+            busy={action.busy}
+            variant={destructive ? 'destructive' : 'default'}
+          >
+            {actionLabel}
+          </WorkingButton>
         </DialogFooter>
       </DialogContent>
     </Dialog>

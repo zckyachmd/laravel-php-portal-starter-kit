@@ -55,7 +55,7 @@ export function AccessPageHeader({
           )}
           {stats && (
             <p
-              className="mt-2 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground"
+              className="mt-2 flex min-h-5 min-w-0 flex-wrap items-center text-xs text-muted-foreground sm:text-sm"
               aria-live="polite"
             >
               {stats}
@@ -73,20 +73,48 @@ export function AccessPageHeader({
 }
 export function AccessStats({
   items,
+  pending = false,
 }: {
-  items: readonly { count: number; label: string }[]
+  items: readonly {
+    count: number | null
+    label: string
+    singularLabel?: string
+  }[]
+  pending?: boolean
 }) {
-  return items.map((item, i) => (
-    <span key={item.label} className="inline-flex items-center gap-1.5">
-      <span>{i > 0 && '·'}</span>
-      <span>
-        <span className="font-medium tabular-nums text-foreground">
-          {item.count}
-        </span>{' '}
-        {item.label}
-      </span>
+  const { t } = useAuthLanguage()
+  return (
+    <span
+      className="inline-flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"
+      aria-busy={pending}
+    >
+      {items.map((item) => (
+        <span
+          key={item.label}
+          className="inline-flex min-w-0 items-center gap-1 whitespace-nowrap"
+        >
+          <span className="inline-flex min-w-4 justify-end font-semibold tabular-nums text-foreground">
+            {item.count !== null ? (
+              item.count
+            ) : pending ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="inline-block h-3 w-4 animate-pulse rounded bg-muted"
+                />
+                <span className="sr-only">{t('Loading', 'Memuat')}</span>
+              </>
+            ) : (
+              '—'
+            )}
+          </span>
+          <span>
+            {item.count === 1 ? (item.singularLabel ?? item.label) : item.label}
+          </span>
+        </span>
+      ))}
     </span>
-  ))
+  )
 }
 export function AccountState({ active }: { active: boolean }) {
   const { t } = useAuthLanguage()
@@ -248,6 +276,7 @@ export function AccessToolbar({
   canClear,
   onClear,
   actions,
+  order,
 }: {
   search: string
   onSearch: (value: string) => void
@@ -256,6 +285,7 @@ export function AccessToolbar({
   canClear?: boolean
   onClear?: () => void
   actions?: ReactNode
+  order?: ReactNode
 }) {
   const { t } = useAuthLanguage()
   const searchRef = useRef<HTMLInputElement>(null)
@@ -264,7 +294,7 @@ export function AccessToolbar({
       className="flex min-w-0 flex-wrap items-center gap-2"
       aria-label={t('Table toolbar', 'Bilah alat tabel')}
     >
-      <div className="relative min-w-0 basis-full sm:min-w-52 sm:flex-[1_1_16rem]">
+      <div className="relative min-w-0 basis-full sm:min-w-52 sm:max-w-[22rem] sm:flex-[0_1_22rem]">
         <Search
           className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
           aria-hidden
@@ -310,7 +340,7 @@ export function AccessToolbar({
           disabled={f.options.length === 0}
         >
           <SelectTrigger
-            className="min-w-0 max-w-full flex-[1_1_10.5rem] sm:flex-initial"
+            className="min-w-0 max-w-full flex-[1_1_10rem] sm:flex-initial"
             size="lg"
             aria-label={f.label}
           >
@@ -325,7 +355,14 @@ export function AccessToolbar({
           </SelectContent>
         </Select>
       ))}
-      {actions}
+      {order && (
+        <div className="min-w-0 flex-[1_1_10rem] md:hidden">{order}</div>
+      )}
+      {actions && (
+        <div className="flex min-w-0 max-w-full basis-full flex-wrap items-center gap-2 sm:ml-auto sm:basis-auto sm:flex-nowrap sm:shrink-0">
+          {actions}
+        </div>
+      )}
     </div>
   )
 }

@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   DataTable,
+  DataTableOrder,
   type DataColumn,
   type DataRowAction,
 } from '@/components/shared/data-table'
@@ -378,6 +379,19 @@ function ScopedInvitationsPanel({
             },
           },
         ]}
+        order={
+          <DataTableOrder
+            columns={columns}
+            columnId={sort}
+            direction={direction}
+            label={t('Sort invitations', 'Urutkan undangan')}
+            ascendingLabel={t('Ascending', 'Menaik')}
+            descendingLabel={t('Descending', 'Menurun')}
+            compact
+            disabled={!fresh}
+            onSelect={sortBy}
+          />
+        }
         canClear={!!search || state !== 'all'}
         onClear={() => {
           setSearch('')
@@ -480,6 +494,7 @@ function ScopedInvitationsPanel({
                   compact
                 />
               ),
+              orderInToolbar: true,
               sortLabel: t('Sort invitations', 'Urutkan undangan'),
               ascendingLabel: t('Ascending', 'Menaik'),
               descendingLabel: t('Descending', 'Menurun'),

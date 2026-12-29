@@ -25,10 +25,15 @@ import {
 } from '@/components/ui/alert-dialog'
 import {
   DataTable,
+  DataTableOrder,
   type DataColumn,
   type DataRowAction,
 } from '@/components/shared/data-table'
-import { AccessToolbar } from '@/features/access-management/components/access-presentation'
+import {
+  AccessPageHeader,
+  AccessStats,
+  AccessToolbar,
+} from '@/features/access-management/components/access-presentation'
 import { useDebouncedSearch } from '@/features/access-management/api/use-access-list'
 import { notifyPortal } from '@/components/shared/notify-portal'
 import {
@@ -122,11 +127,35 @@ function RolesWorkspace({
     staleTime: 0,
     refetchOnWindowFocus: 'always',
   })
+  const activeStats = useQuery({
+    queryKey: ['roles', accountId, 'list', initialFilters],
+    queryFn: ({ signal }) => getRoles(initialFilters, signal),
+    retry: false,
+    staleTime: 20_000,
+    refetchOnWindowFocus: true,
+  })
+  const archivedFilters: RoleFilters = { ...initialFilters, status: 'archived' }
+  const archivedStats = useQuery({
+    queryKey: ['roles', accountId, 'list', archivedFilters],
+    queryFn: ({ signal }) => getRoles(archivedFilters, signal),
+    retry: false,
+    staleTime: 20_000,
+    refetchOnWindowFocus: true,
+  })
+  const activeCount = activeStats.isError
+    ? null
+    : (activeStats.data?.total ?? null)
+  const archivedCount = archivedStats.isError
+    ? null
+    : (archivedStats.data?.total ?? null)
   const groups = useMemo(
     () => query.data?.permission_groups ?? [],
     [query.data?.permission_groups],
   )
-  const denied = accessDenied(query.error)
+  const denied =
+    accessDenied(query.error) ||
+    accessDenied(activeStats.error) ||
+    accessDenied(archivedStats.error)
   const fresh =
     query.isSuccess &&
     !query.isFetching &&
@@ -498,26 +527,42 @@ function RolesWorkspace({
         : t('Confirm role change', 'Konfirmasi perubahan peran')
   return (
     <div className="min-w-0 space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-3 border-b pb-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-            {t('Roles', 'Peran')}
-          </h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {t('Define application permissions.', 'Tentukan izin aplikasi.')}
-          </p>
-        </div>
-        {showManage && (
-          <Button
-            className="min-h-11"
-            disabled={!canManage}
-            onClick={openCreate}
-          >
-            <Plus />
-            {t('Create role', 'Buat peran')}
-          </Button>
+      <AccessPageHeader
+        title={t('Roles', 'Peran')}
+        description={t(
+          'Define application permissions.',
+          'Tentukan izin aplikasi.',
         )}
-      </header>
+        stats={
+          <AccessStats
+            pending={activeStats.isPending || archivedStats.isPending}
+            items={[
+              {
+                count:
+                  activeCount !== null && archivedCount !== null
+                    ? activeCount + archivedCount
+                    : null,
+                label: t('roles', 'peran'),
+                singularLabel: t('role', 'peran'),
+              },
+              { count: activeCount, label: t('active', 'aktif') },
+              { count: archivedCount, label: t('archived', 'diarsipkan') },
+            ]}
+          />
+        }
+        actions={
+          showManage && (
+            <Button
+              className="min-h-11 whitespace-nowrap"
+              disabled={!canManage}
+              onClick={openCreate}
+            >
+              <Plus aria-hidden="true" />
+              {t('Create role', 'Buat peran')}
+            </Button>
+          )
+        }
+      />
       <AccessToolbar
         search={filters.search}
         onSearch={(value) => filter({ search: value.slice(0, 120) })}
@@ -536,6 +581,22 @@ function RolesWorkspace({
             },
           },
         ]}
+        order={
+          <DataTableOrder
+            columns={columns}
+            columnId={filters.sort}
+            direction={filters.direction}
+            label={t('Sort roles', 'Urutkan peran')}
+            ascendingLabel={t('Ascending', 'Naik')}
+            descendingLabel={t('Descending', 'Turun')}
+            compact
+            disabled={!fresh}
+            onSelect={(id, direction) => {
+              if (id === 'name' || id === 'assigned_users')
+                filter({ sort: id, direction })
+            }}
+          />
+        }
         canClear={!!filters.search || filters.status !== 'active'}
         onClear={() => filter({ search: '', status: 'active' })}
       />
@@ -561,6 +622,7 @@ function RolesWorkspace({
               )}
             </span>
           ),
+          orderInToolbar: true,
           sortLabel: t('Sort roles', 'Urutkan peran'),
           ascendingLabel: t('Ascending', 'Naik'),
           descendingLabel: t('Descending', 'Turun'),
