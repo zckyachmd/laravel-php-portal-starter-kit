@@ -139,12 +139,6 @@ export function RoleEditorPage({
               <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
               <div className="space-y-1">
                 <p>
-                  {t(
-                    'Data scope is defined by Modules. Permissions follow the registered catalog.',
-                    'Cakupan data ditentukan oleh Modul. Izin mengikuti katalog terdaftar.',
-                  )}
-                </p>
-                <p>
                   {mode === 'edit'
                     ? t(
                         'Changes affect application permissions for ',
@@ -154,8 +148,8 @@ export function RoleEditorPage({
                       ' ' +
                       t('assigned users.', 'pengguna yang ditetapkan.')
                     : t(
-                        'Saving this definition will not assign it to any user.',
-                        'Menyimpan definisi ini tidak menetapkannya ke pengguna mana pun.',
+                        'This role grants its selected permissions. Assign it to users separately.',
+                        'Peran ini memberikan izin yang dipilih. Tetapkan peran kepada pengguna secara terpisah.',
                       )}
                 </p>
               </div>
@@ -206,7 +200,6 @@ export function RoleEditorPage({
             data-slot="role-selected-count"
             className="inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
           >
-            <ShieldCheck className="size-4 shrink-0" aria-hidden />
             <span>
               <span className="font-semibold tabular-nums text-foreground">
                 {draft.permissions.length}

@@ -1,4 +1,4 @@
-import { Activity, BarChart3, ChevronRight, Info } from 'lucide-react'
+import { BarChart3, ChevronRight, Info } from 'lucide-react'
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from 'recharts'
 import {
   ChartContainer,
@@ -6,12 +6,7 @@ import {
   ChartTooltipContent,
 } from '@/components/ui/chart'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@/components/ui/collapsible'
+import { CollapsibleCard } from '@/components/shared/collapsible-card'
 import {
   Card,
   CardContent,
@@ -254,30 +249,23 @@ export function AnalyticsView({
                     />
                   </AreaChart>
                 </ChartContainer>
-                <Collapsible>
-                  <CollapsibleTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      className="min-h-11 text-xs text-muted-foreground"
-                    >
-                      <Activity aria-hidden className="size-4" />
-                      {t('View chart data', 'Lihat data grafik')}
-                    </Button>
-                  </CollapsibleTrigger>
-                  <CollapsibleContent>
-                    <dl className="max-h-52 space-y-1 overflow-y-auto rounded-md border p-2 text-xs">
-                      {trend.map((d) => (
-                        <div
-                          className="flex items-center justify-between gap-2 border-b pb-1 last:border-b-0"
-                          key={d.date}
-                        >
-                          <dt>{dateLabel(d.date, language)}</dt>
-                          <dd className="tabular-nums">{number(d.actions)}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </CollapsibleContent>
-                </Collapsible>
+                <CollapsibleCard
+                  title={t('View chart data', 'Lihat data grafik')}
+                  unframed
+                  triggerClassName="text-xs text-muted-foreground"
+                >
+                  <dl className="max-h-52 space-y-1 overflow-y-auto rounded-md border p-2 text-xs">
+                    {trend.map((d) => (
+                      <div
+                        className="flex items-center justify-between gap-2 border-b pb-1 last:border-b-0"
+                        key={d.date}
+                      >
+                        <dt>{dateLabel(d.date, language)}</dt>
+                        <dd className="tabular-nums">{number(d.actions)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </CollapsibleCard>
               </>
             ) : (
               <p className="p-6 text-center text-sm text-muted-foreground">

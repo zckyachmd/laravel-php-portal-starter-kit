@@ -1,5 +1,6 @@
-import { useId, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, Lock, Search } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
+import { Lock, Search } from 'lucide-react'
+import { CollapsibleCard } from '@/components/shared/collapsible-card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { useAuthLanguage } from '@/features/auth'
@@ -41,7 +42,6 @@ export function RolePermissionEditor({
     )
   const [searchCollapsed, setSearchCollapsed] = useState<string[]>([])
   const listRef = useRef<HTMLDivElement>(null)
-  const groupIdPrefix = useId()
   const catalog = useMemo(() => permissionMap(groups), [groups])
   const query = search.trim().toLowerCase()
   const visible = groups
@@ -117,20 +117,34 @@ export function RolePermissionEditor({
             group,
             catalog,
           )
-          const panelId = groupIdPrefix + '-' + group.key
           const count = group.permissions.filter((p) =>
             selected.includes(p.key),
           ).length
           return (
-            <div
+            <CollapsibleCard
               key={group.key}
-              className={cn(
-                'border-b last:border-b-0',
-                presentation === 'page' &&
-                  'overflow-hidden rounded-lg border last:border-b',
-              )}
-            >
-              <div className="flex min-w-0 items-stretch gap-1 bg-muted/45 px-2 py-1 sm:py-0.5">
+              open={expanded}
+              onOpenChange={(open) =>
+                (query ? setSearchCollapsed : setCollapsed)((old) =>
+                  open
+                    ? old.filter((key) => key !== group.key)
+                    : [...old, group.key],
+                )
+              }
+              unframed={presentation !== 'page'}
+              compact
+              className={
+                presentation !== 'page' ? 'border-b last:border-b-0' : undefined
+              }
+              headerClassName="bg-muted/45 px-2 py-1 sm:py-0.5"
+              triggerClassName="px-2 py-1"
+              title={label}
+              description={`${count} ${t('of', 'dari')} ${group.permissions.length} ${t('selected', 'dipilih')}`}
+              triggerLabel={
+                (expanded ? t('Collapse ', 'Tutup ') : t('Expand ', 'Buka ')) +
+                label
+              }
+              leading={
                 <label className="grid min-h-11 min-w-11 shrink-0 cursor-pointer place-items-center sm:min-h-9 sm:min-w-9 has-disabled:cursor-not-allowed">
                   <Checkbox
                     checked={
@@ -154,117 +168,79 @@ export function RolePermissionEditor({
                     }
                   />
                 </label>
-                <button
-                  type="button"
-                  className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-2 py-1 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring sm:min-h-9"
-                  aria-expanded={expanded}
-                  aria-controls={panelId}
-                  aria-describedby={panelId + '-count'}
-                  aria-label={
-                    (expanded
-                      ? t('Collapse ', 'Tutup ')
-                      : t('Expand ', 'Buka ')) + label
-                  }
-                  onClick={() =>
-                    (query ? setSearchCollapsed : setCollapsed)((old) =>
-                      expanded
-                        ? [...old, group.key]
-                        : old.filter((key) => key !== group.key),
-                    )
-                  }
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block break-words text-sm font-semibold">
-                      {label}
-                    </span>
-                    <span
-                      id={panelId + '-count'}
-                      className="block text-xs text-muted-foreground"
+              }
+            >
+              {expanded &&
+                permissions.map((permission) => {
+                  const checked = selected.includes(permission.key),
+                    required =
+                      checked &&
+                      isDependency(permission.key, selected, catalog),
+                    locked = readOnly || !permission.grantable || required
+                  const blocked =
+                    permission.grantable &&
+                    !checked &&
+                    togglePermission(selected, permission.key, true, catalog)
+                      .length === selected.length
+                  return (
+                    <label
+                      key={permission.key}
+                      className={cn(
+                        'flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-t px-3 py-1 sm:py-0.5 has-disabled:bg-muted/20',
+                        presentation === 'page' && 'sm:pl-6',
+                      )}
                     >
-                      {count} {t('of', 'dari')} {group.permissions.length}{' '}
-                      {t('selected', 'dipilih')}
-                    </span>
-                  </span>
-                  {expanded ? (
-                    <ChevronDown className="size-4 shrink-0" aria-hidden />
-                  ) : (
-                    <ChevronRight className="size-4 shrink-0" aria-hidden />
-                  )}
-                </button>
-              </div>
-              <div id={panelId} hidden={!expanded}>
-                {expanded &&
-                  permissions.map((permission) => {
-                    const checked = selected.includes(permission.key),
-                      required =
-                        checked &&
-                        isDependency(permission.key, selected, catalog),
-                      locked = readOnly || !permission.grantable || required
-                    const blocked =
-                      permission.grantable &&
-                      !checked &&
-                      togglePermission(selected, permission.key, true, catalog)
-                        .length === selected.length
-                    return (
-                      <label
-                        key={permission.key}
-                        className={cn(
-                          'flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-t px-3 py-1 sm:py-0.5 has-disabled:bg-muted/20',
-                          presentation === 'page' && 'sm:pl-6',
-                        )}
-                      >
-                        <span className="grid min-h-11 min-w-11 shrink-0 place-items-center sm:min-h-9 sm:min-w-9">
-                          <Checkbox
-                            checked={checked}
-                            disabled={locked || blocked}
-                            aria-label={t(
-                              permission.label_en,
-                              permission.label_id,
-                            )}
-                            onCheckedChange={(value) =>
-                              onChange(
-                                togglePermission(
-                                  selected,
-                                  permission.key,
-                                  value === true,
-                                  catalog,
-                                ),
-                              )
-                            }
-                          />
+                      <span className="grid min-h-11 min-w-11 shrink-0 place-items-center sm:min-h-9 sm:min-w-9">
+                        <Checkbox
+                          checked={checked}
+                          disabled={locked || blocked}
+                          aria-label={t(
+                            permission.label_en,
+                            permission.label_id,
+                          )}
+                          onCheckedChange={(value) =>
+                            onChange(
+                              togglePermission(
+                                selected,
+                                permission.key,
+                                value === true,
+                                catalog,
+                              ),
+                            )
+                          }
+                        />
+                      </span>
+                      <span className="min-w-[6rem] flex-1 break-words text-sm">
+                        {t(permission.label_en, permission.label_id)}
+                      </span>
+                      {required ? (
+                        <span className="flex min-w-0 items-center gap-1 pl-[3.5rem] text-xs text-muted-foreground sm:ml-auto sm:pl-0">
+                          <Lock className="size-3 shrink-0" />
+                          {t(
+                            'Required by selected action',
+                            'Diperlukan tindakan terpilih',
+                          )}
                         </span>
-                        <span className="min-w-[6rem] flex-1 break-words text-sm">
-                          {t(permission.label_en, permission.label_id)}
+                      ) : !permission.grantable || blocked ? (
+                        <span className="flex min-w-0 items-center gap-1 pl-[3.5rem] text-xs text-muted-foreground sm:ml-auto sm:pl-0">
+                          <Lock className="size-3 shrink-0" />
+                          {t('Not grantable', 'Tidak dapat diberikan')}
                         </span>
-                        {required ? (
-                          <span className="flex min-w-0 items-center gap-1 pl-[3.5rem] text-xs text-muted-foreground sm:ml-auto sm:pl-0">
-                            <Lock className="size-3 shrink-0" />
-                            {t(
-                              'Required by selected action',
-                              'Diperlukan tindakan terpilih',
-                            )}
-                          </span>
-                        ) : !permission.grantable || blocked ? (
-                          <span className="flex min-w-0 items-center gap-1 pl-[3.5rem] text-xs text-muted-foreground sm:ml-auto sm:pl-0">
-                            <Lock className="size-3 shrink-0" />
-                            {t('Not grantable', 'Tidak dapat diberikan')}
-                          </span>
-                        ) : permission.requires.length > 0 ? (
-                          <span className="min-w-0 pl-[3.5rem] text-xs text-muted-foreground sm:ml-auto sm:pl-0">
-                            {t('Requires', 'Memerlukan')}{' '}
-                            {permission.requires
-                              .map((key) => {
-                                const p = catalog.get(key)
-                                return p ? t(p.label_en, p.label_id) : key
-                              })
-                              .join(', ')}
-                          </span>
-                        ) : null}
-                      </label>
-                    )
-                  })}
-              </div>
-            </div>
+                      ) : permission.requires.length > 0 ? (
+                        <span className="min-w-0 pl-[3.5rem] text-xs text-muted-foreground sm:ml-auto sm:pl-0">
+                          {t('Requires', 'Memerlukan')}{' '}
+                          {permission.requires
+                            .map((key) => {
+                              const p = catalog.get(key)
+                              return p ? t(p.label_en, p.label_id) : key
+                            })
+                            .join(', ')}
+                        </span>
+                      ) : null}
+                    </label>
+                  )
+                })}
+            </CollapsibleCard>
           )
         })}
         {!visible.length && (

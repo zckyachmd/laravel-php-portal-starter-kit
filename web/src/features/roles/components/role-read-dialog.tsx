@@ -2,7 +2,6 @@ import {
   Archive,
   ArchiveRestore,
   ArrowUpRight,
-  ChevronDown,
   Copy,
   LockKeyhole,
   Pencil,
@@ -18,11 +17,7 @@ import {
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@/components/ui/collapsible'
+import { CollapsibleCard } from '@/components/shared/collapsible-card'
 import {
   Dialog,
   DialogContent,
@@ -235,36 +230,25 @@ export function RoleReadDialog({
           ) : (
             <div className="divide-y rounded-lg border">
               {granted.map((group) => (
-                <Collapsible key={group.key} className="group">
-                  <CollapsibleTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      className="min-h-11 h-auto w-full justify-between gap-2 rounded-none px-3 py-2 text-left whitespace-normal"
-                    >
-                      <span className="min-w-0 break-words font-medium">
-                        {t(group.label_en, group.label_id)}
-                      </span>
-                      <span className="flex shrink-0 items-center gap-2 text-muted-foreground">
-                        <span className="tabular-nums text-xs">
-                          {group.permissions.length}
-                        </span>
-                        <ChevronDown
-                          aria-hidden
-                          className="size-4 transition-transform group-data-open:rotate-180"
-                        />
-                      </span>
-                    </Button>
-                  </CollapsibleTrigger>
-                  <CollapsibleContent className="border-t bg-muted/20 px-3 py-2">
-                    <ul className="space-y-1.5 text-sm">
-                      {group.permissions.map((permission) => (
-                        <li className="break-words" key={permission.key}>
-                          {t(permission.label_en, permission.label_id)}
-                        </li>
-                      ))}
-                    </ul>
-                  </CollapsibleContent>
-                </Collapsible>
+                <CollapsibleCard
+                  key={group.key}
+                  title={t(group.label_en, group.label_id)}
+                  trailing={
+                    <span className="shrink-0 tabular-nums text-xs text-muted-foreground">
+                      {group.permissions.length}
+                    </span>
+                  }
+                  unframed
+                  contentClassName="border-t bg-muted/20 px-3 py-2"
+                >
+                  <ul className="space-y-1.5 text-sm">
+                    {group.permissions.map((permission) => (
+                      <li className="break-words" key={permission.key}>
+                        {t(permission.label_en, permission.label_id)}
+                      </li>
+                    ))}
+                  </ul>
+                </CollapsibleCard>
               ))}
               {unavailable > 0 && (
                 <p className="p-3 text-xs text-muted-foreground">

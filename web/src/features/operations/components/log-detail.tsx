@@ -1,14 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Badge } from '@/components/ui/badge'
-import { ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@/components/ui/collapsible'
+import { CollapsibleCard } from '@/components/shared/collapsible-card'
 import {
   Sheet,
   SheetContent,
@@ -43,24 +38,9 @@ function Disclosure({
   children: ReactNode
 }) {
   return (
-    <Collapsible className="group rounded-lg border">
-      <CollapsibleTrigger asChild>
-        <Button
-          variant="ghost"
-          className="min-h-11 w-full justify-between whitespace-normal px-3 text-left"
-          type="button"
-        >
-          {title}
-          <ChevronRight
-            aria-hidden
-            className="size-4 shrink-0 transition-transform group-data-open:rotate-90"
-          />
-        </Button>
-      </CollapsibleTrigger>
-      <CollapsibleContent className="border-t p-3">
-        {children}
-      </CollapsibleContent>
-    </Collapsible>
+    <CollapsibleCard title={title} contentClassName="border-t p-3">
+      {children}
+    </CollapsibleCard>
   )
 }
 function EntityName({
