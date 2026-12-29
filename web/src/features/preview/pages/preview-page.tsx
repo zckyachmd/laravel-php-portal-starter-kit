@@ -397,6 +397,8 @@ export function PreviewComponents() {
                   onChange={setOption}
                 />
                 <SearchableOptionSelect
+                  searchable
+                  responsiveSheet
                   label="Approver role"
                   value={searchOption}
                   onChange={setSearchOption}

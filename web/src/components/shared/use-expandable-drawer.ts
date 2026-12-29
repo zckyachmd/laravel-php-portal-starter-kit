@@ -1,10 +1,9 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 
-const compact = 0.56
 const full = 0.92
-const snapPoints = [compact, full]
 
-export function useExpandableDrawer() {
+export function useExpandableDrawer(compact = 0.56) {
+  const snapPoints = useMemo(() => [compact, full], [compact])
   const [expanded, setExpanded] = useState(false)
   const dragged = useRef(false)
   return {

@@ -1,5 +1,5 @@
 import { useId, useRef, useState, useSyncExternalStore } from 'react'
-import { Check, ChevronsUpDown, Plus, Search, X } from 'lucide-react'
+import { Check, ChevronDown, Plus, Search, X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -25,15 +25,9 @@ import {
   CommandList,
 } from '@/components/ui/command'
 import {
-  Sheet,
-  SheetTrigger,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetDescription,
-} from '@/components/ui/sheet'
-import {
   filterSelectOptions,
+  needsOptionSearch,
+  optionDrawerCompactFraction,
   optionCategories,
   type SelectOption,
 } from './option-value'
@@ -95,9 +89,9 @@ function CategoryFilter({
 function OptionText({ option }: { option: SelectOption }) {
   return (
     <span className="min-w-0 flex-1">
-      <span className="block truncate font-medium">{option.label}</span>
+      <span className="block break-words">{option.label}</span>
       {(option.description || option.category) && (
-        <span className="block truncate text-xs text-muted-foreground">
+        <span className="block break-words text-xs text-muted-foreground">
           {[option.description, option.category].filter(Boolean).join(' · ')}
         </span>
       )}
@@ -107,7 +101,9 @@ function OptionText({ option }: { option: SelectOption }) {
 
 /** Shared searchable single selection. The category is presentation-only. */
 function subscribeSmallPicker(callback: () => void) {
-  const query = window.matchMedia('(max-width: 639px)')
+  const query = window.matchMedia(
+    '(max-width: 639px), (pointer: coarse) and (max-width: 1024px)',
+  )
   query.addEventListener('change', callback)
   return () => query.removeEventListener('change', callback)
 }
@@ -122,6 +118,7 @@ export function SearchableOptionSelect({
   allowClear = true,
   responsiveSheet = false,
   compact = false,
+  searchable,
   hideLabel = false,
   className,
   remoteSearch,
@@ -147,6 +144,7 @@ export function SearchableOptionSelect({
   allowClear?: boolean
   responsiveSheet?: boolean
   compact?: boolean
+  searchable?: boolean
   hideLabel?: boolean
   className?: string
   remoteSearch?: {
@@ -170,18 +168,33 @@ export function SearchableOptionSelect({
 }) {
   const small = useSyncExternalStore(
     subscribeSmallPicker,
-    () => window.matchMedia('(max-width: 639px)').matches,
+    () =>
+      window.matchMedia(
+        '(max-width: 639px), (pointer: coarse) and (max-width: 1024px)',
+      ).matches,
     () => false,
   )
-  const mobile = responsiveSheet && small
-  const drawer = useExpandableDrawer()
-  const id = useId()
+  const defaultSearchMode = needsOptionSearch(
+    options,
+    searchable,
+    !!remoteSearch,
+    filterCategories,
+  )
   const [open, setOpen] = useState(false)
+  const [modeAtOpen, setModeAtOpen] = useState(defaultSearchMode)
+  const canSearch = open ? modeAtOpen : defaultSearchMode
+  const mobile = canSearch && responsiveSheet && small
+  const [compactFraction, setCompactFraction] = useState(0.46)
+  const drawer = useExpandableDrawer(compactFraction)
+  const id = useId()
   const [query, setQuery] = useState('')
+  const queryRef = useRef('')
   const [category, setCategory] = useState<string>()
   const trigger = useRef<HTMLButtonElement>(null)
   const pointerOpen = useRef(false)
   const search = useRef<HTMLInputElement>(null)
+  if (disabled && open) setOpen(false)
+
   const selected =
     options.find((option) => option.value === value) ??
     (remoteSearch?.selectedOption?.value === value
@@ -196,12 +209,24 @@ export function SearchableOptionSelect({
       : options
     : filterSelectOptions(options, query, effectiveCategory)
   function updateQuery(next: string) {
+    if (queryRef.current === next) return
+    queryRef.current = next
     setQuery(next)
     remoteSearch?.onQueryChange(next)
   }
 
   function changeOpen(next: boolean) {
-    if (next && mobile && compact) drawer.reset()
+    if (next) {
+      setModeAtOpen(defaultSearchMode)
+      updateQuery('')
+      setCategory(undefined)
+      if (mobile) {
+        setCompactFraction(
+          optionDrawerCompactFraction(options.length, window.innerHeight),
+        )
+        drawer.reset()
+      }
+    }
     setOpen(next)
     if (!next) {
       updateQuery('')
@@ -215,9 +240,20 @@ export function SearchableOptionSelect({
       onPointerDown={() => {
         pointerOpen.current = true
       }}
-      onKeyDown={() => {
+      onKeyDown={(event) => {
         pointerOpen.current = false
+        if (
+          !open &&
+          ['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(event.key)
+        ) {
+          event.preventDefault()
+          changeOpen(true)
+        } else if (open && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+          event.preventDefault()
+          search.current?.focus()
+        }
       }}
+      data-portal-select-trigger=""
       id={id}
       aria-label={
         label + (selected ? ': ' + selected.label : ': ' + messages.select)
@@ -226,14 +262,14 @@ export function SearchableOptionSelect({
       variant="ghost"
       size={compact ? 'sm' : 'default'}
       className={cn(
-        'min-w-0 flex-1 justify-between rounded-lg px-3 hover:bg-transparent',
-        compact && 'gap-2 px-2.5 max-sm:min-h-11',
+        'portal-select-trigger portal-select-integrated-trigger min-w-0 flex-1 justify-between font-normal px-3 hover:bg-transparent',
+        compact && 'gap-2 px-2.5',
       )}
     >
       <span className={cn('truncate', !selected && 'text-muted-foreground')}>
         {selected?.label ?? messages.select}
       </span>
-      <ChevronsUpDown
+      <ChevronDown
         aria-hidden
         className="size-4 shrink-0 text-muted-foreground"
       />
@@ -246,7 +282,7 @@ export function SearchableOptionSelect({
           type="button"
           variant="ghost"
           size="icon-sm"
-          className="portal-input-affordance mr-1"
+          className="portal-select-clear portal-input-affordance"
           aria-label={messages.clear + ' ' + label}
           onClick={() => {
             onChange('')
@@ -260,15 +296,19 @@ export function SearchableOptionSelect({
   )
   const picker = (
     <>
-      <Command label={messages.search} shouldFilter={false} className="gap-2">
-        <div className="portal-search-select-input flex min-w-0 items-center gap-2 rounded-md border border-input px-2.5">
+      <Command
+        label={messages.search}
+        shouldFilter={false}
+        className="portal-option-command"
+      >
+        <div className="portal-option-search-box flex min-w-0 items-center">
           <CommandInput
             ref={search}
             value={query}
             onValueChange={updateQuery}
             placeholder={messages.search}
             aria-label={messages.search}
-            className="min-h-(--portal-control-height-sm) py-0"
+            className="py-0"
           />
           {!!query && (
             <Button
@@ -276,6 +316,7 @@ export function SearchableOptionSelect({
               size="icon-sm"
               variant="ghost"
               aria-label={messages.clearSearch + ' ' + label}
+              className="portal-option-search-clear"
               onClick={() => {
                 updateQuery('')
                 search.current?.focus()
@@ -291,16 +332,14 @@ export function SearchableOptionSelect({
           category={effectiveCategory}
           onChange={setCategory}
         />
-        <CommandList className={mobile ? 'max-h-[48dvh]' : 'max-h-56'}>
+        <CommandList className="portal-option-list">
           {visible.map((option) => (
             <CommandItem
               key={option.value}
               value={option.value}
               disabled={option.disabled}
-              className={cn(
-                'portal-option-row gap-2 px-2.5',
-                option.value === value && 'bg-accent text-accent-foreground',
-              )}
+              data-current={option.value === value ? 'true' : undefined}
+              className={cn('portal-option-row gap-2 px-2.5')}
               onSelect={() => {
                 onChange(option.value)
                 changeOpen(false)
@@ -309,17 +348,17 @@ export function SearchableOptionSelect({
               <OptionText option={option} />
               {option.value === value && (
                 <>
-                  <Check aria-hidden className="size-4 shrink-0 text-primary" />
+                  <Check
+                    aria-hidden
+                    className="size-4 shrink-0 text-accent-foreground"
+                  />
                   <span className="sr-only">{messages.current}</span>
                 </>
               )}
             </CommandItem>
           ))}
           {!visible.length && (
-            <p
-              role="status"
-              className="text-center p-4 text-sm text-muted-foreground"
-            >
+            <p role="status" className="portal-option-empty">
               {remoteSearch?.pending
                 ? remoteSearch.loadingLabel
                 : messages.empty}
@@ -327,34 +366,90 @@ export function SearchableOptionSelect({
           )}
         </CommandList>
       </Command>
-      <span
-        className="mt-2 border-t pt-2 text-xs text-muted-foreground"
-        aria-live="polite"
-      >
-        {remoteSearch?.pending
-          ? remoteSearch.loadingLabel
-          : messages.count(visible.length)}
-      </span>
+      {visible.length > 0 && (
+        <span className="sr-only" aria-live="polite">
+          {messages.count(visible.length)}
+        </span>
+      )}
     </>
   )
+  if (!canSearch) {
+    return (
+      <div className={cn('min-w-0', !hideLabel && 'space-y-2', className)}>
+        <Label htmlFor={id} className={hideLabel ? 'sr-only' : undefined}>
+          {label}
+        </Label>
+        <Select
+          disabled={disabled || options.length === 0}
+          open={open && !disabled && options.length > 0}
+          onOpenChange={changeOpen}
+          value={selected ? 'option:' + selected.value : ''}
+          onValueChange={(encoded) => {
+            const option = options.find(
+              (item) => 'option:' + item.value === encoded,
+            )
+            if (option && !option.disabled) onChange(option.value)
+          }}
+        >
+          <div
+            className="portal-select-field"
+            data-size={compact ? 'sm' : 'default'}
+          >
+            <SelectTrigger
+              ref={trigger}
+              id={id}
+              size={compact ? 'sm' : 'default'}
+              aria-label={label + ': ' + (selected?.label ?? messages.select)}
+              className="portal-select-integrated-trigger w-full"
+            >
+              <SelectValue placeholder={messages.select} />
+            </SelectTrigger>
+            {clearButton}
+          </div>
+          <SelectContent>
+            {options.map((option) => (
+              <SelectItem
+                key={option.value}
+                value={'option:' + option.value}
+                disabled={option.disabled}
+              >
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+    )
+  }
   return (
     <div className={cn('min-w-0', !hideLabel && 'space-y-2', className)}>
       <Label htmlFor={id} className={hideLabel ? 'sr-only' : undefined}>
         {label}
       </Label>
-      {mobile && compact ? (
+      {mobile ? (
         <Drawer
           open={open && !disabled}
           onOpenChange={changeOpen}
           {...drawer.rootProps}
         >
-          <div className="flex min-w-0 items-center rounded-lg border border-input bg-card">
+          <div
+            className="portal-select-field"
+            data-size={compact ? 'sm' : 'default'}
+          >
             <DrawerTrigger asChild>{triggerButton}</DrawerTrigger>
             {clearButton}
           </div>
           <ExpandableDrawerContent
             size="md"
+            className="portal-option-picker-drawer"
             state={drawer}
+            onOpenAutoFocus={(event) => {
+              event.preventDefault()
+              if (!pointerOpen.current)
+                requestAnimationFrame(() =>
+                  search.current?.focus({ preventScroll: true }),
+                )
+            }}
             expandLabel={messages.expand ?? 'Expand options'}
             collapseLabel={messages.collapse ?? 'Collapse options'}
           >
@@ -375,35 +470,18 @@ export function SearchableOptionSelect({
                 </Button>
               </DrawerClose>
             </div>
-            <DrawerBody className="space-y-2 pt-0 pb-[max(1rem,env(safe-area-inset-bottom))]">
+            <DrawerBody className="flex min-h-0 flex-col overflow-hidden pt-0 pb-[max(1rem,env(safe-area-inset-bottom))]">
               {picker}
             </DrawerBody>
           </ExpandableDrawerContent>
         </Drawer>
-      ) : mobile ? (
-        <Sheet open={open && !disabled} onOpenChange={changeOpen}>
-          <div className="flex min-w-0 items-center rounded-lg border border-input bg-card">
-            <SheetTrigger asChild>{triggerButton}</SheetTrigger>
-            {clearButton}
-          </div>
-          <SheetContent
-            side="bottom"
-            className="rounded-t-2xl gap-3 max-h-[82dvh] p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
-            onOpenAutoFocus={(event) => event.preventDefault()}
-          >
-            <SheetHeader className="p-0">
-              <SheetTitle>{label}</SheetTitle>
-              <SheetDescription className="sr-only">
-                {messages.select}
-              </SheetDescription>
-            </SheetHeader>
-            {picker}
-          </SheetContent>
-        </Sheet>
       ) : (
         <Popover open={open && !disabled} onOpenChange={changeOpen}>
           <PopoverAnchor asChild>
-            <div className="flex min-w-0 items-center rounded-lg border border-input bg-card">
+            <div
+              className="portal-select-field"
+              data-size={compact ? 'sm' : 'default'}
+            >
               <PopoverTrigger asChild>{triggerButton}</PopoverTrigger>
               {clearButton}
             </div>
@@ -412,18 +490,13 @@ export function SearchableOptionSelect({
             align="start"
             sideOffset={6}
             collisionPadding={12}
-            className={cn(
-              'portal-select-options portal-option-search-popover max-w-[calc(100vw-24px)] min-w-0 gap-2 p-3',
-              compact
-                ? 'w-[max(14rem,var(--radix-popover-trigger-width))]'
-                : 'w-[var(--radix-popover-trigger-width)]',
-            )}
+            className="portal-option-menu"
             onOpenAutoFocus={(event) => {
-              if (
-                (remoteSearch && pointerOpen.current) ||
-                window.matchMedia('(pointer: coarse)').matches
-              )
-                event.preventDefault()
+              event.preventDefault()
+              if (!pointerOpen.current)
+                requestAnimationFrame(() =>
+                  search.current?.focus({ preventScroll: true }),
+                )
             }}
           >
             {picker}
@@ -492,6 +565,7 @@ export function BadgeMultiSelect({
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<string>()
   const search = useRef<HTMLInputElement>(null)
+  const pointerOpen = useRef(false)
   const categories = filterCategories ? optionCategories(options) : []
   const effectiveCategory =
     category && categories.includes(category) ? category : undefined
@@ -524,7 +598,7 @@ export function BadgeMultiSelect({
                   <span className="min-w-0 truncate">{option.label}</span>
                   <button
                     type="button"
-                    className="grid min-h-7 min-w-7 shrink-0 place-items-center rounded-sm max-md:min-h-9 max-md:min-w-9 focus-visible:ring-2 focus-visible:ring-ring"
+                    className="grid min-h-7 min-w-7 shrink-0 place-items-center rounded-sm max-md:min-h-11 max-md:min-w-11 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 focus-visible:ring-2 focus-visible:ring-ring"
                     aria-label={'Remove ' + option.label}
                     onClick={() =>
                       onChange(selected.filter((item) => item !== value))
@@ -539,6 +613,12 @@ export function BadgeMultiSelect({
               <Button
                 id={id}
                 type="button"
+                onPointerDown={() => {
+                  pointerOpen.current = true
+                }}
+                onKeyDown={() => {
+                  pointerOpen.current = false
+                }}
                 variant="ghost"
                 className="portal-input-affordance flex-1 min-w-[4.5rem] justify-start gap-1.5 px-2 text-muted-foreground"
                 size="sm"
@@ -550,7 +630,7 @@ export function BadgeMultiSelect({
                 {selected.length ? (
                   <Plus />
                 ) : (
-                  <ChevronsUpDown className="ml-auto" />
+                  <ChevronDown className="ml-auto" />
                 )}
               </Button>
             </PopoverTrigger>
@@ -560,14 +640,17 @@ export function BadgeMultiSelect({
           align="start"
           sideOffset={6}
           collisionPadding={12}
-          className="portal-select-options portal-option-search-popover w-[var(--radix-popover-trigger-width)] min-w-0 max-w-[calc(100vw-24px)] gap-0 p-2"
+          className="portal-option-menu"
           onOpenAutoFocus={(event) => {
-            if (window.matchMedia('(pointer: coarse)').matches)
+            if (
+              pointerOpen.current ||
+              window.matchMedia('(pointer: coarse)').matches
+            )
               event.preventDefault()
           }}
         >
-          <div className="relative">
-            <Search className="absolute top-1/2 -translate-y-1/2 left-3 size-4 text-muted-foreground" />
+          <div className="portal-option-search-box flex min-w-0 items-center">
+            <Search className="size-4 shrink-0 text-muted-foreground" />
             <Input
               ref={search}
               value={query}
@@ -575,14 +658,14 @@ export function BadgeMultiSelect({
               aria-label={'Search ' + label}
               placeholder="Search options…"
               controlSize="sm"
-              className={cn('pl-9', query && 'pr-10')}
+              className="h-auto min-h-0 flex-1 border-0 bg-transparent px-0 py-0 focus-visible:ring-0 dark:bg-transparent"
             />
             {!!query && (
               <Button
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                className="absolute right-0 top-1/2 -translate-y-1/2"
+                className="portal-option-search-clear"
                 aria-label={'Clear search ' + label}
                 onClick={() => {
                   setQuery('')
@@ -599,7 +682,7 @@ export function BadgeMultiSelect({
             category={effectiveCategory}
             onChange={setCategory}
           />
-          <div className="mt-1 max-h-56 overflow-y-auto">
+          <div className="portal-option-list">
             {visible.map((option) => (
               <label
                 key={option.value}
@@ -620,15 +703,10 @@ export function BadgeMultiSelect({
               </label>
             ))}
             {!visible.length && (
-              <p className="p-3 text-sm text-muted-foreground">
-                No matching options.
-              </p>
+              <p className="portal-option-empty">No matching options.</p>
             )}
           </div>
-          <span
-            className="border-t pt-2 mt-1 text-xs text-muted-foreground"
-            aria-live="polite"
-          >
+          <span className="sr-only" aria-live="polite">
             {visible.length} {visible.length === 1 ? 'option' : 'options'} ·{' '}
             {selected.length} selected
           </span>
