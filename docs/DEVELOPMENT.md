@@ -31,6 +31,12 @@ The checked-in Pint preset is `laravel`. API formatting uses four spaces and LF,
 
 The original Laravel welcome page and its Vite files stay available as optional scaffold. Do not run its npm scripts for normal API setup, testing, or deployment. The actual portal builds only from `web/`.
 
+### Configuration ownership
+
+- `api/config/app.php`: application branding and account-profile image upload capabilities (`app.branding.upload_enabled`, `app.profile.cover_upload_enabled`). Existing environment switches `PORTAL_BRANDING_UPLOAD_ENABLED` and `PORTAL_PROFILE_COVER_UPLOAD_ENABLED` default to true, but the server also requires the relevant GD functions. The API returns effective `upload_available`; disabling uploads does not remove already stored images or disable profile templates.
+- `api/config/auth.php`: bootstrap-only password expiry (`auth.password_lifecycle.expiry_days`, environment `PORTAL_PASSWORD_EXPIRY_DAYS`). Valid initial values are 1–36500 days; blank or invalid values disable initial expiry. Migration 000012 stores the initial policy. Existing installations use the persisted value; editing the environment does not silently change password expiry. Rebuild cached configuration as part of the normal deployment when changing runtime switches.
+- Browser UI presentation: the existing `portal-appearance`, `portal-default-appearance`, `portal-account-appearance` and `portal-language` browser storage entries are presentation hints; they do not authorize anything. Keep theme bootstrap parity between `web/index.html` (synchronous prepaint) and `web/src/app/theme-provider.tsx`; `auth-language.tsx` resolves language against actual API policy. Account preferences and application defaults/locks remain API-authoritative. `use-access-list.ts` owns the shared search debounce; the icon picker owns its own display page size. Keep server upload/export limits, permissions and effective capabilities at the API boundary rather than introducing a second web environment flag. `web/.env.example` is transport/deployment configuration (`API_PROXY_TARGET`, `PORTAL_URL_PREFIX`), not a second policy store.
+
 ## Web
 
 ```sh
@@ -86,7 +92,7 @@ Orval runs as a development dependency in `web/`, using the same npm lockfile an
 
 Navigation icons come from the locked `lucide-react` package. New selections use `lucide:<canonical-name>`; the original unprefixed icons retain their established glyph mapping. Deprecated Lucide aliases are searchable but are not persisted as new keys. The server accepts only generated canonical keys or the original legacy keys.
 
-After an intentional Lucide upgrade, run `node web/generate-lucide-icons.mjs --write` from the repository root, then `node web/generate-lucide-icons.mjs --check`. Both the generated PHP allowlist and web JSON manifest are derived from the package's dynamic import map. Normal web tests check the generated files against the actual installed version. The generator rejects removal of a previously accepted canonical key: reconcile existing stored selections and deploy an explicit compatibility transition before removing it. Do not silently rename stored keys or hand-edit the generated files. Then run `node web/generate-lucide-icon-batches.mjs --write` and `node web/generate-lucide-icon-batches.mjs --check` to regenerate and verify the shared frontend lazy loader (44 icons maximum per batch).
+After an intentional Lucide upgrade, run `npm run icons:sync` and `npm run icons:check` in `web/`. One script reads the locked package's canonical icon metadata from its dynamic import map and generates the PHP allowlist, web JSON manifest (including searchable aliases), and bounded lazy frontend imports (44 icons maximum per batch). Normal web tests verify all artifacts against the installed package. The metadata export is validated and fails closed if its shape changes; canonical keys removed or changed into aliases require an explicit compatibility transition before upgrade. Do not silently rename stored keys, hand-edit generated files, or import the full catalogue eagerly in runtime code.
 
 ## One-command local development (optional)
 

@@ -16,7 +16,7 @@ return new class extends Migration
         Schema::table('portal_authentication_settings', function (Blueprint $table): void {
             $table->unsignedSmallInteger('password_expiry_days')->nullable();
         });
-        $days = config('password_lifecycle.expiry_days');
+        $days = config('auth.password_lifecycle.expiry_days');
         if (is_int($days) && $days >= 1 && $days <= 36500) {
             DB::table('portal_authentication_settings')->where('id', 1)->update(['password_expiry_days' => $days]);
         }

@@ -17,8 +17,10 @@ it('preserves existing accounts and only applies explicit password-lifecycle pol
     $lifecycle = app(PasswordLifecycle::class);
     expect($lifecycle->reason($user))->toBeNull();
     $user->forceFill(['password_changed_at' => now()->subDays(100)])->save();
+    config(['auth.password_lifecycle.expiry_days' => 30]);
     expect($lifecycle->reason($user))->toBeNull();
     DB::table('portal_authentication_settings')->where('id', 1)->update(['password_expiry_days' => 30]);
+    config(['auth.password_lifecycle.expiry_days' => null]);
     expect($lifecycle->reason($user->fresh()))->toBe('expired');
     $user->forceFill(['password_changed_at' => now()->subDays(29)])->save();
     expect($lifecycle->reason($user->fresh()))->toBeNull();

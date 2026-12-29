@@ -20,7 +20,7 @@ final class ApplicationBranding
 
     public function canUpload(): bool
     {
-        return config('branding.upload_enabled') === true
+        return config('app.branding.upload_enabled') === true
             && extension_loaded('gd')
             && function_exists('imagecreatefromstring')
             && function_exists('imagepng')

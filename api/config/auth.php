@@ -114,4 +114,12 @@ return [
 
     'password_timeout' => filter_var(env('AUTH_PASSWORD_TIMEOUT', 300), FILTER_VALIDATE_INT, ['options' => ['min_range' => 60, 'max_range' => 900]]) ?: 300,
 
+    'password_lifecycle' => [
+        // Bootstrap policy for a new installation only. The migration persists
+        // this value; subsequent environment changes do not override that policy.
+        'expiry_days' => filter_var(env('PORTAL_PASSWORD_EXPIRY_DAYS'), FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 1, 'max_range' => 36500],
+        ]) ?: null,
+    ],
+
 ];

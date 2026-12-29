@@ -48,6 +48,16 @@ it('defaults safely, exposes only application presentation and rejects unauthori
     $this->patchJson('/api/v1/settings/application', $defaults)->assertForbidden();
 });
 
+it('projects the configured branding upload capability through the public API without a frontend flag', function (): void {
+    config(['app.branding.upload_enabled' => true]);
+    $supported = extension_loaded('gd') && function_exists('imagecreatefromstring') && function_exists('imagepng') && function_exists('imagejpeg');
+    expect(app(ApplicationBranding::class)->canUpload())->toBe($supported);
+    $this->getJson('/api/v1/application')->assertOk()->assertJsonPath('brand.upload_available', $supported);
+    config(['app.branding.upload_enabled' => false]);
+    expect(app(ApplicationBranding::class)->canUpload())->toBeFalse();
+    $this->getJson('/api/v1/application')->assertOk()->assertJsonPath('brand.upload_available', false)->assertJsonPath('version', 1);
+});
+
 it('requires fresh proof and exact version, independently locks effective locale and timezone, and preserves personal values and audit', function (): void {
     $actor = applicationSettingsActor();
     $actor->preferences()->create(['locale' => 'en', 'timezone' => 'UTC', 'appearance' => 'dark']);
@@ -131,7 +141,7 @@ it('saves normalized branding only with current authorized settings proof and ex
         $header = getimagesizefromstring($response->getContent());
         expect([$header[0], $header[1]])->toBe([$w, $h]);
     }
-    config(['branding.upload_enabled' => false]);
+    config(['app.branding.upload_enabled' => false]);
     $proof();
     $this->patchJson($path, array_replace($input, ['version' => 2]))->assertForbidden();
     $proof();

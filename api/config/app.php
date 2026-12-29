@@ -123,4 +123,15 @@ return [
         'store' => env('APP_MAINTENANCE_STORE', 'database'),
     ],
 
+    // Runtime server capabilities. The SPA uses the API's upload_available value
+    // and must not assert capability independently of the installed image codecs.
+    'branding' => [
+        'upload_enabled' => env('PORTAL_BRANDING_UPLOAD_ENABLED', true),
+    ],
+
+    'profile' => [
+        // Templates still work without GD or when custom uploads are disabled.
+        'cover_upload_enabled' => env('PORTAL_PROFILE_COVER_UPLOAD_ENABLED', true) === true,
+    ],
+
 ];

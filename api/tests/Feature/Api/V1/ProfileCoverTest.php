@@ -41,6 +41,19 @@ function coverImage(int $width = ProfileCover::WIDTH, int $height = ProfileCover
     return (string) ob_get_clean();
 }
 
+it('projects the configured profile upload capability and retains template editing', function (): void {
+    $user = coverFixture();
+    $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user)])->actingAs($user, 'web');
+    config(['app.profile.cover_upload_enabled' => true]);
+    $supported = extension_loaded('gd') && function_exists('imagecreatefromstring') && function_exists('imagejpeg');
+    expect(app(ProfileCover::class)->canUpload())->toBe($supported);
+    $this->getJson('/api/v1/account/profile')->assertOk()->assertJsonPath('cover.upload_available', $supported);
+    config(['app.profile.cover_upload_enabled' => false]);
+    expect(app(ProfileCover::class)->canUpload())->toBeFalse();
+    $this->getJson('/api/v1/account/profile')->assertOk()->assertJsonPath('cover.upload_available', false);
+    $this->patchJson('/api/v1/account/profile', coverInput($user, ['template' => 'warm-grid', 'image' => null, 'expected_revision' => null]))->assertOk()->assertJsonPath('cover.template', 'warm-grid');
+});
+
 it('persists template choices for exactly one account and rejects a stale draft atomically', function (): void {
     $user = coverFixture();
     $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user)])->actingAs($user, 'web');
@@ -87,7 +100,7 @@ it('stores only a normalized private cropped image, rejects mismatched revisions
         $revision = $replacement->json('cover.revision');
         $this->get('/api/v1/account/profile/cover?revision='.$revision)->assertOk()->assertHeader('Content-Type', 'image/jpeg');
     }
-    config(['profile.cover_upload_enabled' => false]);
+    config(['app.profile.cover_upload_enabled' => false]);
     $this->getJson('/api/v1/account/profile')->assertOk()->assertJsonPath('cover.upload_available', false)->assertJsonPath('cover.custom', true);
     $this->get('/api/v1/account/profile/cover?revision='.$revision)->assertOk()->assertHeader('Content-Type', 'image/jpeg');
     $this->patchJson('/api/v1/account/profile', coverInput($user, ['template' => 'monolith', 'image' => null, 'expected_revision' => $revision]))->assertOk()->assertJsonPath('cover.custom', false);
@@ -106,7 +119,7 @@ it('retains previous cover and name on invalid input or failed email proof and a
         }
     }
     $this->patchJson('/api/v1/account/profile', coverInput($user, ['template' => 'monolith', 'image' => str_repeat('A', ProfileCover::MAX_BASE64 + 1), 'expected_revision' => $revision], 'Incorrect'))->assertUnprocessable()->assertJsonValidationErrors('cover.image');
-    config(['profile.cover_upload_enabled' => false]);
+    config(['app.profile.cover_upload_enabled' => false]);
     $this->getJson('/api/v1/account/profile')->assertOk()->assertJsonPath('cover.upload_available', false);
     $this->patchJson('/api/v1/account/profile', coverInput($user, ['template' => 'monolith', 'image' => 'YQ==', 'expected_revision' => $revision], 'Incorrect'))->assertForbidden();
     $this->travel(61)->seconds();

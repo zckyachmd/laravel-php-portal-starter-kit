@@ -23,7 +23,7 @@ final class ProfileCover
 
     public function canUpload(): bool
     {
-        return config('profile.cover_upload_enabled') === true
+        return config('app.profile.cover_upload_enabled') === true
             && extension_loaded('gd')
             && function_exists('imagecreatefromstring')
             && function_exists('imagejpeg');
