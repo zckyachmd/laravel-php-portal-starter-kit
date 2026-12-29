@@ -113,14 +113,14 @@ After installing the locked PHP and frontend dependencies, configuring a **local
 reviewed migrations, use the repository launcher from the repository root:
 
 ```sh
-./scripts/dev --check --realtime --mailpit  # preflight only; starts nothing
-./scripts/dev --realtime --mailpit          # API + SPA + both queue workers + Reverb, reusable Mailpit
+./scripts/dev --check --realtime --mailpit --scheduler  # preflight only; starts nothing
+./scripts/dev --realtime --mailpit --scheduler  # API + SPA + both queue workers + scheduler + Reverb, reusable Mailpit
 ```
 
 `./scripts/dev` starts only the Laravel API and Vite. Use `--queue` for the
 normal database worker; `--realtime` adds the dedicated realtime queue and Reverb;
 `--mailpit` reuses the independently managed catch-only
-Docker container `mailpit` and starts the normal queue. The launcher
+Docker container `mailpit` and starts the normal queue. Use `--scheduler` for one project-local Laravel scheduler plus normal queue; it refuses a duplicate scheduler for this exact source root and uses a local process lock against concurrent launches. Cleanup stops only its own child groups. This flag performs scheduled recovery, private export expiry, analytics retention and opt-in health sampling. Analytics remains OFF unless this launch explicitly sets `PORTAL_ANALYTICS_ENABLED=true` together with `--scheduler`; no .env is rewritten. The launcher
 checks the official cached `ghcr.io/axllent/mailpit:v1.33.1` image identity,
 dedicated shared/local-test labels, exact loopback ports and reviewed catch-only
 settings (`MP_MAX_MESSAGES=500`, no relay/forwarding, no custom arguments or

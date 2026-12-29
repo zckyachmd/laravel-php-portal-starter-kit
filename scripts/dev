@@ -5,17 +5,20 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 queue=0
 realtime=0
 mailpit=0
+scheduler=0
 check_only=0
 
 usage() {
   cat <<'HELP'
-Usage: ./scripts/dev [--check] [--queue] [--realtime] [--mailpit]
+Usage: ./scripts/dev [--check] [--queue] [--realtime] [--mailpit] [--scheduler]
 
 Starts only loopback local development processes. Default: API + Vite.
 --check     Preflight only; starts nothing.
 --queue     Start database queue worker.
 --realtime  Start Reverb and its dedicated queue worker, plus normal queue.
 --mailpit   Reuse the verified shared local Mailpit and start normal queue.
+--scheduler Start one project-local Laravel scheduler and normal queue.
+PORTAL_ANALYTICS_ENABLED=true is an explicit process-local opt-in requiring --scheduler.
 No installation, migration, key rotation, .env modification or real email.
 
 Optional port overrides:
@@ -32,19 +35,50 @@ while (($#)); do
     --queue) queue=1 ;;
     --realtime) realtime=1; queue=1 ;;
     --mailpit) mailpit=1; queue=1 ;;
+    --scheduler) scheduler=1; queue=1 ;;
     --help|-h) usage; exit 0 ;;
     *) usage >&2; die "Unknown option: $1" ;;
   esac
   shift
 done
 
-for executable in php node lsof curl; do
+for executable in php node lsof curl ps; do
   command -v "$executable" >/dev/null 2>&1 || die "Missing prerequisite: $executable"
 done
 [[ -f "$root/api/.env" ]] || die 'Missing api/.env. Run the documented setup manually first.'
 [[ -f "$root/api/vendor/autoload.php" ]] || die 'Missing locked PHP dependencies. Run (cd api && composer install) manually.'
 [[ -x "$root/web/node_modules/.bin/vite" ]] || die 'Missing locked frontend dependencies. Run (cd web && npm ci) manually.'
 [[ ! -f "$root/api/bootstrap/cache/config.php" ]] || die 'Laravel config is cached. Review local config and clear it manually first.'
+
+# Analytics is never silently inherited from .env by this local launcher.
+analytics=${PORTAL_ANALYTICS_ENABLED:-false}
+[[ "$analytics" == true || "$analytics" == false ]] || die 'PORTAL_ANALYTICS_ENABLED must be true or false.'
+if [[ "$analytics" == true ]] && ((!scheduler)); then
+  die 'Explicit local analytics collection requires --scheduler (health and expiry).'
+fi
+export PORTAL_ANALYTICS_ENABLED="$analytics"
+scheduler_lock="$root/api/storage/framework/schedule-dev-launcher.lock"
+if ((scheduler)); then
+  # Detect a manually started scheduler for this exact source root; never
+  # terminate it or any process from another project.
+  while IFS= read -r pid; do
+    [[ "$pid" =~ ^[0-9]+$ ]] || continue
+    command_line=$(ps -p "$pid" -o command= 2>/dev/null || true)
+    [[ "$command_line" == *'artisan schedule:work'* ]] || continue
+    if [[ "$command_line" == *"$root/api/artisan schedule:work"* ]]; then
+      die 'A scheduler is already running for this project. Stop it yourself before launching another.'
+    fi
+    cwd=$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -n 1 || true)
+    if [[ "$cwd" == "$root/api" || "$cwd" == "$root" ]]; then
+      die 'A scheduler is already running for this project. Stop it yourself before launching another.'
+    fi
+  done < <(ps -axo pid=,comm= | awk '$2 ~ /(^|\/)php([0-9.]*)?$/ {print $1}')
+  # A held launcher lock also handles concurrent launches on different ports.
+  if [[ -f "$scheduler_lock" ]]; then
+    php -r '$h=@fopen($argv[1],"r");if(!$h||!flock($h,LOCK_EX|LOCK_NB))exit(1);fclose($h);' "$scheduler_lock" ||
+      die 'The project scheduler launch lock is held. No process was stopped.'
+  fi
+fi
 
 api_port=${PORTAL_DEV_API_PORT:-8000}
 web_port=${PORTAL_DEV_WEB_PORT:-5173}
@@ -192,6 +226,19 @@ if ((realtime)); then
 fi
 if ((queue)); then
   launch 'Default queue' "$root/api" php artisan queue:work database --queue=default --sleep=1 --tries=1 --timeout=30 --no-interaction
+fi
+if ((scheduler)); then
+  # The wrapper owns a nonblocking exact-project lock for the child lifetime.
+  # Process-group cleanup already stops only children created by this launch.
+  launch Scheduler "$root/api" php -r '
+    $lock=@fopen($argv[1],"c");
+    if(!$lock||!flock($lock,LOCK_EX|LOCK_NB)){
+      fwrite(STDERR,"Project scheduler is already active. No other process was stopped.\n");
+      exit(1);
+    }
+    passthru(escapeshellarg(PHP_BINARY)." artisan schedule:work --no-interaction",$status);
+    exit($status);
+  ' "$scheduler_lock"
 fi
 launch API "$root/api" php artisan serve --host=127.0.0.1 --port="$api_port" --no-reload --no-interaction
 wait_http "http://127.0.0.1:$api_port/api/v1/health" API
