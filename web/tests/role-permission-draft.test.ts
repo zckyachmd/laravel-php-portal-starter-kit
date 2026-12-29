@@ -6,6 +6,7 @@ import {
   togglePermissionGroup,
   isDependency,
   permissionGroupState,
+  permissionGroupToggleState,
   roleDraftSame,
   type PermissionGroup,
 } from '../src/features/roles/permission-draft.ts'
@@ -103,4 +104,37 @@ test('draft dirty compares normalized names, description and unordered permissio
     ),
     false,
   )
+})
+
+test('master checkbox selects all selectable grants and allows clearing without touching non-grantable grants', () => {
+  assert.deepEqual(permissionGroupToggleState([], groups[0], catalog), {
+    checked: false,
+    canToggle: true,
+  })
+  const partial = togglePermission([], 'a.view', true, catalog)
+  assert.deepEqual(permissionGroupToggleState(partial, groups[0], catalog), {
+    checked: 'indeterminate',
+    canToggle: true,
+  })
+  const all = togglePermissionGroup(['a.protected'], groups[0], true, catalog)
+  assert.deepEqual(permissionGroupToggleState(all, groups[0], catalog), {
+    checked: true,
+    canToggle: true,
+  })
+  assert.deepEqual(togglePermissionGroup(all, groups[0], false, catalog), [
+    'a.protected',
+  ])
+  const required = togglePermission([], 'b.export', true, catalog)
+  assert.deepEqual(permissionGroupToggleState(required, groups[0], catalog), {
+    checked: true,
+    canToggle: false,
+  })
+  assert.deepEqual(permissionGroupToggleState(required, groups[1], catalog), {
+    checked: true,
+    canToggle: true,
+  })
+  assert.deepEqual(togglePermissionGroup(required, groups[1], false, catalog), [
+    'a.edit',
+    'a.view',
+  ])
 })

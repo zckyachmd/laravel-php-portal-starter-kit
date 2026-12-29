@@ -105,6 +105,33 @@ export function permissionGroupState(
       ? true
       : 'indeterminate'
 }
+/** The master checkbox represents only permissions this actor can actually select or clear.
+ * Permission counts still report every existing grant; the mutation helpers remain the authority.
+ */
+export function permissionGroupToggleState(
+  selected: readonly string[],
+  group: PermissionGroup,
+  catalog: ReadonlyMap<string, RolePermission>,
+): { checked: boolean | 'indeterminate'; canToggle: boolean } {
+  const eligible = group.permissions.filter(
+    (permission) =>
+      permission.grantable &&
+      (selected.includes(permission.key) ||
+        togglePermission(selected, permission.key, true, catalog).includes(
+          permission.key,
+        )),
+  )
+  const count = eligible.filter((permission) =>
+    selected.includes(permission.key),
+  ).length
+  const checked =
+    count === 0 ? false : count === eligible.length ? true : 'indeterminate'
+  const next = togglePermissionGroup(selected, group, checked !== true, catalog)
+  const canToggle =
+    JSON.stringify([...next].sort()) !== JSON.stringify([...selected].sort())
+  return { checked, canToggle }
+}
+
 export function roleDraftSame(
   a: { name: string; description: string; permissions: string[] },
   b: { name: string; description: string; permissions: string[] },

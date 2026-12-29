@@ -86,13 +86,15 @@ export function RoleEditorPage({
       <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(16rem,0.85fr)_minmax(0,2fr)]">
         <section className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs">
           <header className="border-b bg-muted/40 p-4">
-            <span className="mb-2 inline-flex items-center gap-1.5 rounded-md border border-primary/15 bg-primary/5 px-2 py-1 text-xs font-medium text-primary">
-              <ShieldCheck aria-hidden className="size-3.5 shrink-0" />
-              {t('Application role', 'Peran aplikasi')}
-            </span>
-            <h2 className="font-semibold">
-              {t('Role definition', 'Definisi peran')}
-            </h2>
+            <div className="flex min-w-0 flex-col items-start gap-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <h2 className="font-semibold">
+                {t('Role definition', 'Definisi peran')}
+              </h2>
+              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-primary/15 bg-primary/5 px-2 py-1 text-xs font-medium text-primary">
+                <ShieldCheck aria-hidden className="size-3.5 shrink-0" />
+                {t('Application role', 'Peran aplikasi')}
+              </span>
+            </div>
             <p className="mt-1 text-sm text-muted-foreground">
               {t(
                 'Give the role a clear name and description.',
@@ -198,8 +200,21 @@ export function RoleEditorPage({
       )}
       {error != null && <AuthError error={error} />}
       <footer className="sticky bottom-0 z-10 -mx-1 min-w-0 rounded-xl border bg-card/95 p-3 shadow-sm backdrop-blur supports-backdrop-filter:bg-card/90">
-        <div className="flex min-w-0 flex-wrap items-center justify-end gap-3">
-          <div className="flex w-full min-w-0 gap-2 sm:w-auto sm:justify-end">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <p
+            aria-live="polite"
+            data-slot="role-selected-count"
+            className="inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
+          >
+            <ShieldCheck className="size-4 shrink-0" aria-hidden />
+            <span>
+              <span className="font-semibold tabular-nums text-foreground">
+                {draft.permissions.length}
+              </span>{' '}
+              {t('permissions selected', 'izin dipilih')}
+            </span>
+          </p>
+          <div className="ml-auto flex w-full min-w-0 gap-2 sm:w-auto sm:justify-end">
             <Button
               variant="outline"
               disabled={busy}
