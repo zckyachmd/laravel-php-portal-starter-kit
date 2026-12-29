@@ -1,3 +1,4 @@
+import { OwnAvatar } from '@/features/account/components/own-avatar'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
@@ -275,6 +276,13 @@ export function TeamContextShell({
       account={{
         name: session.user?.name ?? t('Account', 'Akun'),
         initials: workspaceInitials(session.user?.name ?? ''),
+        avatar: session.user?.avatar_revision ? (
+          <OwnAvatar
+            name={session.user.name}
+            revision={session.user.avatar_revision}
+            className="size-full overflow-hidden rounded-[inherit]"
+          />
+        ) : undefined,
         actions: [
           ...accountItems.map((item) => ({
             label: item.label,

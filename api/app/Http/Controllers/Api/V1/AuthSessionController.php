@@ -6,6 +6,7 @@ use App\Access\InvitationService;
 use App\Auth\AccessSettings;
 use App\Auth\PasswordLifecycle;
 use App\Auth\PortalSession;
+use App\Auth\ProfileAvatar;
 use App\Services\Settings\PasskeyPolicy;
 use App\Services\Settings\PasswordPolicy;
 use App\Services\Settings\RuntimeSettings;
@@ -48,6 +49,7 @@ final class AuthSessionController
                 'username' => $user->username,
                 'email' => $user->email,
                 'email_verified' => $user->hasVerifiedEmail(),
+                'avatar_revision' => in_array($state, ['authenticated', 'team_workspace'], true) ? app(ProfileAvatar::class)->savedRevision($user) : null,
             ] : null,
             'capabilities' => $portal->capabilities($request),
             'mfa_required' => $portal->mfaRequired(),

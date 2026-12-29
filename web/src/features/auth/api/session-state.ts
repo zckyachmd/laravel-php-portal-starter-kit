@@ -1,3 +1,4 @@
+import { validAvatarRevision } from '../../account/components/avatar-state.ts'
 import { isWorkspacePath } from '../../team-workspace/workspace-state.ts'
 import { isTeamDetailPath } from '../../access-management/route-state.ts'
 import { ApiResponseError } from '../../../services/api/client.ts'
@@ -50,7 +51,10 @@ export function decodeSession(value: unknown): Session {
         typeof value.user.username !== 'string' ||
         !validUsername(value.user.username) ||
         typeof value.user.email !== 'string' ||
-        typeof value.user.email_verified !== 'boolean')) ||
+        typeof value.user.email_verified !== 'boolean' ||
+        (value.user.avatar_revision !== null &&
+          (!validAvatarRevision(value.user.avatar_revision) ||
+            (state !== 'authenticated' && state !== 'team_workspace'))))) ||
     (state === 'password_change_required' &&
       ((reason !== 'first_login' && reason !== 'expired') ||
         !(value.user as NonNullable<Session['user']>).email_verified)) ||

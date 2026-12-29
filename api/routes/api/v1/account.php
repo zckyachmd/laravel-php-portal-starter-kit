@@ -22,6 +22,7 @@ Route::prefix('account')->name('api.v1.account.')->middleware([PortalAuthBoundar
     Route::post('/notifications/read-all', [AccountNotificationController::class, 'markAllRead'])->middleware('throttle:30,1,account-notices')->name('notifications.read-all');
     Route::post('/notifications/{id}/read', [AccountNotificationController::class, 'markRead'])->whereUuid('id')->middleware('throttle:30,1,account-notices')->name('notifications.read');
     Route::get('/profile', [AccountController::class, 'profile'])->name('profile.show');
+    Route::get('/profile/avatar', [AccountController::class, 'avatarImage'])->name('profile.avatar');
     Route::get('/profile/cover', [AccountController::class, 'coverImage'])->name('profile.cover');
     Route::patch('/profile', [AccountController::class, 'updateProfile'])->middleware('throttle:portal-email-change')->block(10, 10)->name('profile.update');
     Route::post('/email/resend', [AccountEmailController::class, 'resend'])->middleware(['password.confirm', 'throttle:portal-email-change'])->block(10, 10)->name('email.resend');

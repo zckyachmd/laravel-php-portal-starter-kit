@@ -17,4 +17,9 @@ export interface AuthIdentity {
   username: string;
   email: string;
   email_verified: boolean;
+  /**
+     * Current own avatar revision only for the security-complete authenticated or team workspace session; null for restrictions or initials fallback.
+     * @nullable
+     */
+  avatar_revision: string | null;
 }

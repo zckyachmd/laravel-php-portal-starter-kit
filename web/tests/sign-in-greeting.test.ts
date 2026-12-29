@@ -18,6 +18,7 @@ function session(state: SessionState, id = '1'): Session {
             username: 'zacky',
             email: 'fixture@example.test',
             email_verified: true,
+            avatar_revision: null,
           },
     capabilities: state === 'authenticated' ? ['admin.console.enter'] : [],
     mfa_required: false,

@@ -48,6 +48,7 @@ test('account response decoders reject invalid identity and preference data', ()
       pending_email_expires_at: null,
       profile_updated_at: null,
       cover: defaultCover,
+      avatar: { custom: false, revision: null, upload_available: true },
       username_policy: {
         allow_username_edit: true,
         username_pattern: 'standard',
@@ -264,6 +265,7 @@ test('pending email remains separate from verified identity and nullable timesta
     pending_email_expires_at: '2026-12-23T08:00:00Z',
     profile_updated_at: null,
     cover: defaultCover,
+    avatar: { custom: false, revision: null, upload_available: true },
     username_policy: {
       allow_username_edit: true,
       username_pattern: 'standard',

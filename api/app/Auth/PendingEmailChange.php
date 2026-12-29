@@ -2,6 +2,7 @@
 
 namespace App\Auth;
 
+use App\Access\AccessMutationLock;
 use App\Models\User;
 use App\Notifications\AccountEmailChanged;
 use App\Notifications\VerifyPendingEmailChange;
@@ -18,12 +19,16 @@ use Illuminate\Validation\ValidationException;
 
 final class PendingEmailChange
 {
-    public function __construct(private readonly PortalSession $portal, private readonly DatabaseSessions $sessions, private readonly VerificationLink $links, private readonly ProfileCover $covers) {}
+    public function __construct(private readonly PortalSession $portal, private readonly DatabaseSessions $sessions, private readonly VerificationLink $links, private readonly ProfileCover $covers, private readonly ProfileAvatar $avatars) {}
 
-    /** @param array{template:string,image:?string,expected_revision:?string}|null $cover */
-    public function update(Request $request, User $user, string $name, string $username, string $email, ?array $cover = null): void
+    /**
+     * @param  array{template:string,image:?string,expected_revision:?string}|null  $cover
+     * @param  array{image:?string,expected_revision:?string}|null  $avatar
+     */
+    public function update(Request $request, User $user, string $name, string $username, string $email, ?array $cover = null, ?array $avatar = null): void
     {
-        DB::transaction(function () use ($request, $user, $name, $username, $email, $cover): void {
+        DB::transaction(function () use ($request, $user, $name, $username, $email, $cover, $avatar): void {
+            AccessMutationLock::acquire();
             $locked = $this->lockUser($request, $user);
             app(RuntimeSettings::class)->revision('authentication', true);
             app(RuntimeSettings::class)->revision('application', true);
@@ -31,6 +36,9 @@ final class PendingEmailChange
                 app(UsernamePolicy::class)->validate($username);
             }
             if ($cover !== null && $this->covers->apply($locked, $cover)) {
+                $locked->forceFill(['profile_updated_at' => now()])->save();
+            }
+            if ($avatar !== null && $this->avatars->apply($locked, $avatar)) {
                 $locked->forceFill(['profile_updated_at' => now()])->save();
             }
             if ($locked->name !== $name || $locked->username !== $username) {

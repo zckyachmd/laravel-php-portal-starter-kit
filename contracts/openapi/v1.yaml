@@ -902,7 +902,7 @@ paths:
         - sessionCookie: []
       responses:
         "200":
-          description: Current user profile, pending-email status and cover metadata; image bytes are never included.
+          description: Current user profile, pending-email status, cover and avatar metadata; image bytes are never included.
           content:
             application/json:
               schema:
@@ -914,7 +914,7 @@ paths:
     patch:
       operationId: updateAccountProfile
       summary: Update the current user's profile
-      description: A new email remains pending until an exact signed, expiring verification link is successfully verified by the same authenticated user. Requires fresh proof; current verified address/sign-in remains active. Name or cover changes alone do not require fresh proof. Optional cover revision must match the current profile; normalized crop and identity are saved in one transaction.
+      description: A new email remains pending until an exact signed, expiring verification link is successfully verified by the same authenticated user. Requires fresh proof; current verified address/sign-in remains active. Name, cover or avatar changes alone do not require fresh proof. Optional media revisions must match current saved revisions; normalized crops and identity are saved in one transaction.
       security:
         - sessionCookie: []
       parameters:
@@ -965,6 +965,37 @@ paths:
       responses:
         "200":
           description: Normalized private 1440 by 240 JPEG.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/account/profile/avatar:
+    get:
+      operationId: getAccountProfileAvatar
+      summary: Read the current user’s exact saved custom avatar
+      description: Only the current authorized account and current avatar revision are eligible. No original file or public URL is exposed; the result is a normalized JPEG.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: revision
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Normalized private 256 by 256 JPEG.
           headers:
             Cache-Control:
               $ref: "#/components/headers/NoStore"
@@ -5247,7 +5278,7 @@ components:
     AuthIdentity:
       type: object
       additionalProperties: false
-      required: [id, name, username, email, email_verified]
+      required: [id, name, username, email, email_verified, avatar_revision]
       properties:
         id:
           type: string
@@ -5264,6 +5295,10 @@ components:
           format: email
         email_verified:
           type: boolean
+        avatar_revision:
+          type: [string, "null"]
+          format: uuid
+          description: Current own avatar revision only for the security-complete authenticated or team workspace session; null for restrictions or initials fallback.
     AuthSession:
       type: object
       additionalProperties: false
@@ -5538,6 +5573,7 @@ components:
           pending_email_expires_at,
           profile_updated_at,
           cover,
+          avatar,
           username_policy,
         ]
       properties:
@@ -5565,9 +5601,11 @@ components:
         profile_updated_at:
           type: [string, "null"]
           format: date-time
-          description: Last actual profile-specific name, username, verified email or cover change; null when not recorded.
+          description: Last actual profile-specific name, username, verified email, cover or avatar change; null when not recorded.
         cover:
           $ref: "#/components/schemas/AccountProfileCover"
+        avatar:
+          $ref: "#/components/schemas/AccountProfileAvatar"
         username_policy:
           $ref: "#/components/schemas/UsernameProfilePolicy"
     UsernameProfilePolicy:
@@ -5615,6 +5653,8 @@ components:
           format: email
         cover:
           $ref: "#/components/schemas/AccountProfileCoverInput"
+        avatar:
+          $ref: "#/components/schemas/AccountProfileAvatarInput"
     AccountProfileCoverTemplate:
       type: string
       enum: [slate-contour, warm-grid, horizon-arc, monolith]
@@ -5649,6 +5689,33 @@ components:
           type: [string, "null"]
           format: uuid
           description: Current saved cover revision from profile metadata. Null only for an untouched default.
+    AccountProfileAvatar:
+      type: object
+      additionalProperties: false
+      required: [custom, revision, upload_available]
+      properties:
+        custom:
+          type: boolean
+        revision:
+          type: [string, "null"]
+          format: uuid
+          description: Opaque current avatar revision; null for untouched initials. Removal retains a new revision.
+        upload_available:
+          type: boolean
+          description: Server raster-processing capability; removing a saved avatar does not require raster support.
+    AccountProfileAvatarInput:
+      type: object
+      additionalProperties: false
+      required: [image, expected_revision]
+      properties:
+        image:
+          type: [string, "null"]
+          maxLength: 699052
+          description: Canonical base64 of a 256 by 256 JPEG, PNG or WebP crop up to 512 KiB, never the original upload. Null explicitly removes the saved avatar; omit avatar to leave it unchanged.
+        expected_revision:
+          type: [string, "null"]
+          format: uuid
+          description: Current saved avatar revision from profile metadata; null only for untouched initials.
     AccountPasswordInput:
       type: object
       additionalProperties: false

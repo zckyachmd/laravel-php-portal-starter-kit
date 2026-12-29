@@ -1,3 +1,4 @@
+import { OwnAvatar } from './own-avatar'
 import {
   useWorkspaceList,
   workspaceInitials,
@@ -267,6 +268,13 @@ export function AuthenticatedPortalShell({
       account={{
         name: user?.name ?? t('Account', 'Akun'),
         initials,
+        avatar: user?.avatar_revision ? (
+          <OwnAvatar
+            name={user.name}
+            revision={user.avatar_revision}
+            className="size-full overflow-hidden rounded-[inherit]"
+          />
+        ) : undefined,
         actions: [
           ...accountItems.map((item) => ({
             label: item.label,

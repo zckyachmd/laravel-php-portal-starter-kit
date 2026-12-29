@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Auth\PendingEmailChange;
 use App\Auth\PortalSession;
+use App\Auth\ProfileAvatar;
 use App\Auth\ProfileCover;
 use App\Models\User;
 use App\Services\Settings\UsernamePolicy;
@@ -17,7 +18,7 @@ use Illuminate\Validation\Rule;
 
 final class AccountController
 {
-    public function __construct(private readonly PortalSession $portal, private readonly PendingEmailChange $pending, private readonly ProfileCover $covers) {}
+    public function __construct(private readonly PortalSession $portal, private readonly PendingEmailChange $pending, private readonly ProfileCover $covers, private readonly ProfileAvatar $avatars) {}
 
     public function profile(): JsonResponse
     {
@@ -43,13 +44,19 @@ final class AccountController
             'cover.template' => ['required_with:cover', Rule::in(ProfileCover::TEMPLATES)],
             'cover.image' => ['nullable', 'string', 'max:'.ProfileCover::MAX_BASE64],
             'cover.expected_revision' => ['nullable', 'uuid'],
+            'avatar' => ['sometimes', 'array:image,expected_revision', 'required_array_keys:image,expected_revision'],
+            'avatar.image' => ['nullable', 'string', 'max:'.ProfileAvatar::MAX_BASE64],
+            'avatar.expected_revision' => ['nullable', 'uuid'],
         ]);
 
         $update = function () use ($request, $user, $validated): JsonResponse {
             /** @var array{template:string,image:?string,expected_revision:?string}|null $cover */
             $cover = $validated['cover'] ?? null;
             $prepared = $cover === null ? null : $this->covers->prepare($cover['template'], $cover['image'], $cover['expected_revision']);
-            $this->pending->update($request, $user, $validated['name'], $validated['username'], $validated['email'], $prepared);
+            /** @var array{image:?string,expected_revision:?string}|null $avatar */
+            $avatar = $validated['avatar'] ?? null;
+            $preparedAvatar = $avatar === null ? null : $this->avatars->prepare($avatar['image'], $avatar['expected_revision']);
+            $this->pending->update($request, $user, $validated['name'], $validated['username'], $validated['email'], $prepared, $preparedAvatar);
 
             return response()->json($this->identity($user));
         };
@@ -65,6 +72,19 @@ final class AccountController
         return response($this->covers->currentImage($this->user(), $revision), 200, [
             'Content-Type' => 'image/jpeg',
             'Content-Disposition' => 'inline; filename="profile-cover.jpg"',
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    public function avatarImage(Request $request): Response
+    {
+        $revision = $request->query('revision');
+        abort_unless(is_string($revision) && Str::isUuid($revision), 404);
+
+        return response($this->avatars->currentImage($this->user(), $revision), 200, [
+            'Content-Type' => 'image/jpeg',
+            'Content-Disposition' => 'inline; filename="profile-avatar.jpg"',
             'Cache-Control' => 'private, no-store',
             'X-Content-Type-Options' => 'nosniff',
         ]);
@@ -125,7 +145,7 @@ final class AccountController
         return $user;
     }
 
-    /** @return array{id:string,name:string,username:string,email:string,email_verified:bool,pending_email:?string,pending_email_expires_at:?string,profile_updated_at:?string,cover:array{template:string,custom:bool,revision:?string,upload_available:bool},username_policy:array{allow_username_edit:bool,username_pattern:string,username_min_length:int,username_max_length:int,username_allowed_separators:list<string>}} */
+    /** @return array{id:string,name:string,username:string,email:string,email_verified:bool,pending_email:?string,pending_email_expires_at:?string,profile_updated_at:?string,cover:array{template:string,custom:bool,revision:?string,upload_available:bool},avatar:array{custom:bool,revision:?string,upload_available:bool},username_policy:array{allow_username_edit:bool,username_pattern:string,username_min_length:int,username_max_length:int,username_allowed_separators:list<string>}} */
     private function identity(User $user): array
     {
         return [
@@ -138,6 +158,7 @@ final class AccountController
             'pending_email_expires_at' => $user->pendingEmailExpiry()?->toISOString(),
             'profile_updated_at' => $user->profileUpdatedAt()?->toISOString(),
             'cover' => $this->covers->metadata($user),
+            'avatar' => $this->avatars->metadata($user),
             'username_policy' => app(UsernamePolicy::class)->presentation(),
         ];
     }

@@ -15,6 +15,7 @@ const user = {
   username: 'synthetic-user',
   email: 'synthetic@example.invalid',
   email_verified: true,
+  avatar_revision: null,
 }
 const receipt = { userId: user.id, remaining: 7, total: 8 }
 

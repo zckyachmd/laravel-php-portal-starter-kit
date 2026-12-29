@@ -1,14 +1,15 @@
 import { useRef, useState } from 'react'
-import { Mail, Monitor, UsersRound } from 'lucide-react'
+import { useNavigate, useRouter } from '@tanstack/react-router'
+import {
+  ChevronLeft,
+  ChevronRight,
+  Mail,
+  Monitor,
+  UsersRound,
+} from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-} from '@/components/ui/card'
+import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   AuthError,
@@ -17,10 +18,12 @@ import {
   useSessionIdentity,
 } from '@/features/auth'
 import { useWorkspaceList } from '@/features/team-workspace/workspace-queries'
+import { eligibleWorkspace } from '@/features/team-workspace/workspace-state'
+import { requestContextSwitch } from '@/features/team-workspace/context-switch-feedback'
 import { invitationAvailable } from '@/features/invitations/api/invitation-client'
 import { AccountInvitationDialog } from '@/features/invitations/pages/invitation-page'
 import { ApiHttpError } from '@/services/api/client'
-
+const pageSize = 4
 export function AccountAccessSection({
   timezone,
   denied,
@@ -28,156 +31,239 @@ export function AccountAccessSection({
   timezone: string
   denied: boolean
 }) {
-  const { t } = useAuthLanguage()
-  const session = useSessionIdentity()
-  const options = useAuthOptions()
-  // Both account shells already own this query, including the installation's
-  // workspace availability probe. Observe the identical self-only cache.
+  const { t } = useAuthLanguage(),
+    session = useSessionIdentity(),
+    options = useAuthOptions()
+  const navigate = useNavigate(),
+    router = useRouter()
   const ownTeams = useWorkspaceList(true)
-  const [entry, setEntry] = useState(false)
-  const trigger = useRef<HTMLButtonElement>(null)
-  const available = invitationAvailable(options.data) && !options.isError
+  const [entry, setEntry] = useState(false),
+    [requestedPage, setRequestedPage] = useState(0),
+    [switching, setSwitching] = useState<string | null>(null)
+  const switchPending = useRef(false),
+    trigger = useRef<HTMLButtonElement>(null)
   const appAvailable = session.state === 'authenticated'
-  const noTeamsRoute =
+  const admitted = appAvailable || session.state === 'team_workspace'
+  const unavailable =
     ownTeams.isError &&
+    ownTeams.error instanceof ApiHttpError &&
+    [401, 403].includes(ownTeams.error.status)
+  const noTeamsRoute =
     appAvailable &&
+    ownTeams.isError &&
     ownTeams.error instanceof ApiHttpError &&
     ownTeams.error.status === 404
-
+  const available =
+    admitted &&
+    invitationAvailable(options.data) &&
+    !options.isError &&
+    !unavailable
+  const teams = ownTeams.isSuccess && !ownTeams.isError ? ownTeams.data : []
+  const totalPages = Math.max(1, Math.ceil(teams.length / pageSize)),
+    page = Math.min(requestedPage, totalPages - 1)
   if (entry && (!available || denied)) setEntry(false)
-
-  if (denied) return null
-
+  if (denied || !admitted || unavailable) return null
+  async function switchTeam(id: string) {
+    if (
+      switchPending.current ||
+      ownTeams.isFetching ||
+      ownTeams.isError ||
+      !eligibleWorkspace(teams, id) ||
+      !session.user
+    )
+      return
+    switchPending.current = true
+    setSwitching(id)
+    try {
+      await requestContextSwitch(
+        session.user.id,
+        id,
+        '/workspace/' + id,
+        () => navigate({ to: '/workspace/$teamId', params: { teamId: id } }),
+        () => router.state.location.pathname,
+      )
+    } finally {
+      switchPending.current = false
+      setSwitching(null)
+    }
+  }
   return (
     <Card
       className="min-w-0 gap-0 py-0 shadow-sm"
       role="region"
       aria-label={t('Access', 'Akses')}
     >
-      <CardHeader className="flex min-w-0 flex-col gap-3 border-b px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-        <div className="min-w-0 space-y-1">
-          <CardTitle
-            role="heading"
-            aria-level={2}
-            className="text-base font-semibold"
-          >
-            {t('Access', 'Akses')}
-          </CardTitle>
-          <CardDescription>
-            {t(
-              'View the access available to your account.',
-              'Lihat akses yang tersedia untuk akun Anda.',
-            )}
-          </CardDescription>
-        </div>
-        {available && (
-          <Button
-            ref={trigger}
-            variant="outline"
-            className="min-h-11 w-full whitespace-normal sm:w-auto sm:shrink-0"
-            onClick={() => setEntry(true)}
-          >
-            <Mail aria-hidden="true" />
-            {t('Enter invitation code', 'Masukkan kode undangan')}
-          </Button>
-        )}
+      <CardHeader className="border-b px-4 py-4 sm:px-6">
+        <CardTitle role="heading" aria-level={2} className="font-semibold">
+          {t('Access', 'Akses')}
+        </CardTitle>
       </CardHeader>
-      <CardContent className="min-w-0 divide-y p-0">
-        <div className="flex min-w-0 items-center gap-3 px-4 py-3 sm:px-6">
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-            <Monitor className="size-5" aria-hidden="true" />
+      <CardContent className="divide-y min-w-0 p-0">
+        {appAvailable && (
+          <div className="flex min-w-0 items-center gap-3 px-4 py-3 sm:px-6">
+            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+              <Monitor className="size-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="font-medium">
+                  {t('App Console', 'Konsol aplikasi')}
+                </p>
+                <Badge
+                  variant="secondary"
+                  className="bg-emerald-600/10 text-emerald-700 dark:text-emerald-300"
+                >
+                  {t('Available', 'Tersedia')}
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {t('Application-wide access', 'Akses seluruh aplikasi')}
+              </p>
+            </div>
           </div>
-          <div className="min-w-0 flex-1">
-            <p className="font-medium">{t('App Console', 'Konsol aplikasi')}</p>
-            <p className="text-sm text-muted-foreground">
-              {t('Application-wide access', 'Akses seluruh aplikasi')}
-            </p>
-          </div>
-          <Badge
-            variant="secondary"
-            className={
-              appAvailable
-                ? 'h-auto min-h-5 whitespace-normal bg-emerald-600/10 text-emerald-700 dark:text-emerald-300'
-                : 'h-auto min-h-5 whitespace-normal'
-            }
+        )}
+        {!noTeamsRoute && (
+          <section
+            className="min-w-0 px-4 py-3 sm:px-6"
+            aria-label={t('Team memberships', 'Keanggotaan tim')}
           >
-            {appAvailable
-              ? t('Available', 'Tersedia')
-              : t('Not available', 'Tidak tersedia')}
-          </Badge>
-        </div>
-        {ownTeams.isSuccess &&
-          !ownTeams.isError &&
-          (ownTeams.data.length > 0 ? (
-            ownTeams.data.map((team) => (
+            <h3 className="text-sm font-medium pb-2">
+              {t('Team memberships', 'Keanggotaan tim')}
+            </h3>
+            {ownTeams.isPending ? (
               <div
-                key={team.id}
-                className="flex min-w-0 items-start gap-3 px-4 py-3 sm:px-6"
+                className="flex items-center gap-3 py-2"
+                role="status"
+                aria-label={t('Checking access', 'Memeriksa akses')}
               >
-                <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                  <UsersRound className="size-5" aria-hidden="true" />
-                </div>
-                <div className="min-w-0 flex-1 space-y-1">
-                  <p className="font-medium [overflow-wrap:anywhere]">
-                    {team.name}
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    {team.team_admin
-                      ? t('Team Admin', 'Admin tim')
-                      : t('Team member', 'Anggota tim')}
-                  </p>
-                  {team.roles.length > 0 && (
-                    <div className="flex min-w-0 flex-wrap gap-1.5">
-                      {team.roles.map((role) => (
-                        <Badge
-                          key={role.id}
-                          variant="outline"
-                          className="h-auto min-h-5 max-w-full whitespace-normal [overflow-wrap:anywhere]"
-                        >
-                          {role.name}
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
+                <Skeleton className="size-9 shrink-0" />
+                <div className="flex-1 space-y-2">
+                  <Skeleton className="h-4 w-1/3" />
+                  <Skeleton className="h-3 w-1/2" />
                 </div>
               </div>
-            ))
-          ) : (
-            <div className="px-4 py-3 sm:px-6 text-sm text-muted-foreground">
-              {t(
-                'No eligible team memberships.',
-                'Tidak ada keanggotaan tim yang memenuhi syarat.',
-              )}
-            </div>
-          ))}
-        {ownTeams.isPending && (
-          <div
-            className="flex items-center gap-3 px-4 py-3 sm:px-6"
-            role="status"
-            aria-label={t('Checking access', 'Memeriksa akses')}
-          >
-            <Skeleton className="size-10 shrink-0" />
-            <div className="flex-1 space-y-2">
-              <Skeleton className="h-4 w-1/3" />
-              <Skeleton className="h-3 w-1/2" />
-            </div>
-          </div>
+            ) : ownTeams.isError ? (
+              <div className="space-y-2">
+                <p className="text-sm font-medium">
+                  {t(
+                    'Unable to check team memberships',
+                    'Tidak dapat memeriksa keanggotaan tim',
+                  )}
+                </p>
+                <AuthError error={ownTeams.error} />
+                <Button
+                  variant="outline"
+                  className="min-h-11"
+                  onClick={() => void ownTeams.refetch()}
+                >
+                  {t('Try again', 'Coba lagi')}
+                </Button>
+              </div>
+            ) : teams.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  'No eligible team memberships.',
+                  'Tidak ada keanggotaan tim yang memenuhi syarat.',
+                )}
+              </p>
+            ) : (
+              <>
+                <div className="divide-y">
+                  {teams
+                    .slice(page * pageSize, page * pageSize + pageSize)
+                    .map((team) => (
+                      <button
+                        type="button"
+                        key={team.id}
+                        aria-label={
+                          t('Open team workspace: ', 'Buka ruang kerja tim: ') +
+                          team.name
+                        }
+                        disabled={ownTeams.isFetching || switching !== null}
+                        onClick={() => void switchTeam(team.id)}
+                        className="flex w-full min-w-0 min-h-11 items-center gap-3 rounded-md py-2.5 text-left hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-65"
+                      >
+                        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+                          <UsersRound className="size-4" aria-hidden="true" />
+                        </span>
+                        <span className="min-w-0 flex-1 space-y-0.5">
+                          <span className="block text-sm font-medium [overflow-wrap:anywhere]">
+                            {team.name}
+                          </span>
+                          <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                            {team.team_admin
+                              ? t('Team Admin', 'Admin tim')
+                              : t('Team member', 'Anggota tim')}
+                            {team.roles.length
+                              ? ' · ' +
+                                team.roles.map((role) => role.name).join(', ')
+                              : ''}
+                          </span>
+                        </span>
+                        <ChevronRight
+                          className="size-4 shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                      </button>
+                    ))}
+                </div>
+                {totalPages > 1 && (
+                  <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-t pt-3">
+                    <span
+                      className="text-xs text-muted-foreground"
+                      aria-live="polite"
+                    >
+                      {t('Page', 'Halaman')} {page + 1} / {totalPages}
+                    </span>
+                    <div className="flex gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="min-h-11 sm:min-h-9"
+                        disabled={page === 0}
+                        onClick={() => setRequestedPage(page - 1)}
+                        aria-label={t('Previous page', 'Halaman sebelumnya')}
+                      >
+                        <ChevronLeft aria-hidden="true" />
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="min-h-11 sm:min-h-9"
+                        disabled={page === totalPages - 1}
+                        onClick={() => setRequestedPage(page + 1)}
+                        aria-label={t('Next page', 'Halaman berikutnya')}
+                      >
+                        <ChevronRight aria-hidden="true" />
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </section>
         )}
-        {ownTeams.isError && !noTeamsRoute && (
-          <div className="space-y-3 px-4 py-3 sm:px-6">
-            <p className="text-sm font-medium">
-              {t(
-                'Unable to check team memberships',
-                'Tidak dapat memeriksa keanggotaan tim',
-              )}
-            </p>
-            <AuthError error={ownTeams.error} />
+        {available && (
+          <div className="flex min-w-0 flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <div className="min-w-0 space-y-1">
+              <p className="text-sm font-medium">
+                {t('Have an invitation?', 'Punya undangan?')}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  'Enter the code to review the access offered to you.',
+                  'Masukkan kode untuk meninjau akses yang ditawarkan.',
+                )}
+              </p>
+            </div>
             <Button
+              ref={trigger}
               variant="outline"
-              className="min-h-11"
-              onClick={() => void ownTeams.refetch()}
+              className="min-h-11 w-full whitespace-normal sm:w-auto sm:shrink-0"
+              onClick={() => setEntry(true)}
             >
-              {t('Try again', 'Coba lagi')}
+              <Mail aria-hidden="true" />
+              {t('Enter invitation code', 'Masukkan kode undangan')}
             </Button>
           </div>
         )}

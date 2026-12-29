@@ -21,6 +21,7 @@ const user = {
   username: 'sample-user',
   email: 'sample@example.test',
   email_verified: true,
+  avatar_revision: null,
 }
 const guest = {
   state: 'guest',

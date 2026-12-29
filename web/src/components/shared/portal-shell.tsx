@@ -129,6 +129,7 @@ interface PortalShellProps {
   account: {
     name: string
     initials: string
+    avatar?: ReactNode
     actions: ReadonlyArray<{
       label: string
       icon?: LucideIcon
@@ -1131,7 +1132,7 @@ export function PortalShell(props: PortalShellProps) {
                   }
                 >
                   <span className="portal-account-avatar">
-                    {props.account.initials}
+                    {props.account.avatar ?? props.account.initials}
                   </span>
                   <span className="portal-account-name">
                     {props.account.name}
@@ -1149,7 +1150,7 @@ export function PortalShell(props: PortalShellProps) {
               >
                 <DropdownMenuLabel className="portal-account-mobile-identity">
                   <span className="portal-account-avatar">
-                    {props.account.initials}
+                    {props.account.avatar ?? props.account.initials}
                   </span>
                   <span className="min-w-0 truncate">{props.account.name}</span>
                 </DropdownMenuLabel>
