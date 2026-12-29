@@ -35,15 +35,21 @@ function invitationDemoAdmin(): User
     return $actor;
 }
 
-it('seeds deterministic local invitation samples without granting access or sending mail, and reruns without mutation', function (): void {
+it('seeds independent synthetic invitation samples without modifying existing accounts or sending mail, and reruns without mutation', function (): void {
     Notification::fake();
     Mail::fake();
     invitationDemoAdmin();
     User::factory()->create();
     $this->seed(ManagementDemoSeeder::class);
     $teams = app(InstallationProfile::class)->verifyMarker() === TeamsMode::TeamWorkspace;
-    $tables = ['users', 'model_has_roles', 'app_role_definitions', ...($teams ? ['team_memberships', 'team_role_assignments', 'team_roles'] : [])];
-    $snapshots = array_map(fn ($table) => DB::table($table)->get()->toJson(), $tables);
+    // Model the real UAT change: existing Management fixture role archived and grants removed.
+    $oldRole = Role::query()->where('name', 'Demo Directory Viewer')->sole();
+    DB::table('model_has_roles')->where('role_id', $oldRole->getKey())->delete();
+    DB::table('app_role_definitions')->where('role_id', $oldRole->getKey())->update(['archived_at' => now()]);
+    $oldIds = DB::table('users')->pluck('id')->all();
+    $oldRoles = DB::table('roles')->pluck('id')->all();
+    $snapshot = fn () => [DB::table('users')->whereIn('id', $oldIds)->get()->toJson(), DB::table('model_has_roles')->whereIn('model_id', $oldIds)->get()->toJson(), DB::table('app_role_definitions')->whereIn('role_id', $oldRoles)->get()->toJson(), ...($teams ? [DB::table('team_memberships')->whereIn('user_id', $oldIds)->get()->toJson()] : [])];
+    $beforeExisting = $snapshot();
     $this->seed(InvitationDemoSeeder::class);
     $this->assertDatabaseCount('portal_invitations', $teams ? 9 : 5);
     expect(DB::table('portal_invitations')->where('state', 'accepted')->count())->toBe($teams ? 2 : 1);
@@ -66,7 +72,17 @@ it('seeds deterministic local invitation samples without granting access or send
     } else {
         expect(DB::connection()->getSchemaBuilder()->hasTable('portal_team_join_codes'))->toBeFalse();
     }
-    expect(array_map(fn ($table) => DB::table($table)->get()->toJson(), $tables))->toBe($snapshots);
+    expect($snapshot())->toBe($beforeExisting);
+    $newUsers = User::query()->where('username', 'like', 'invitation-demo-%')->get();
+    expect($newUsers->count())->toBe(4);
+    expect(DB::table('model_has_roles')->whereIn('model_id', $newUsers->pluck('id'))->count())->toBe(1);
+    expect(DB::table('model_has_permissions')->whereIn('model_id', $newUsers->pluck('id'))->count())->toBe(0);
+    if ($teams) {
+        $newTeam = DB::table('teams')->where('name', 'Invitation Demo Operations')->sole();
+        expect(DB::table('team_memberships')->where('team_id', $newTeam->id)->count())->toBe(3);
+        expect(DB::table('team_memberships')->where('team_id', $newTeam->id)->where('team_admin', true)->count())->toBe(1);
+        expect(DB::table('team_role_assignments')->where('team_id', $newTeam->id)->count())->toBe(2);
+    }
     $fixtureTables = ['portal_invitations', 'portal_admission_events', 'portal_access_mutation_lock', ...($teams ? ['portal_team_join_codes', 'portal_team_join_redemptions', 'team_events', 'teams'] : [])];
     $before = array_map(fn ($table) => DB::table($table)->get()->toJson(), $fixtureTables);
     $this->seed(InvitationDemoSeeder::class);
@@ -75,9 +91,9 @@ it('seeds deterministic local invitation samples without granting access or send
     Mail::assertNothingSent();
 });
 
-it('refuses production, wrong database, and missing sample identities', function (): void {
-    invitationDemoAdmin();
+it('refuses production, wrong database, and missing protected administrator', function (): void {
     expect(fn () => $this->seed(InvitationDemoSeeder::class))->toThrow(RuntimeException::class);
+    invitationDemoAdmin();
     putenv('PORTAL_INVITATION_DEMO_DATABASE=wrong-target');
     expect(fn () => $this->seed(InvitationDemoSeeder::class))->toThrow(RuntimeException::class, 'Confirm the exact');
     putenv('PORTAL_INVITATION_DEMO_DATABASE='.DB::connection()->getDatabaseName());
@@ -109,7 +125,6 @@ it('refuses partial or tampered fixture without overwriting it', function (): vo
 it('presents all intended states through the real manager APIs and rotates only through the ordinary fresh-proof receipt', function (): void {
     setForceMfaFixture(false);
     $actor = invitationDemoAdmin();
-    $this->seed(ManagementDemoSeeder::class);
     $this->seed(InvitationDemoSeeder::class);
     $session = ['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor), 'auth.password_confirmed_at' => now()->timestamp];
     $this->actingAs($actor, 'web')->withSession($session);
@@ -124,7 +139,7 @@ it('presents all intended states through the real manager APIs and rotates only 
     expect(DB::table('portal_invitations')->where('id', $row->id)->value('token_digest'))->toBe(hash('sha256', $receipt['manual_code']));
     expect(json_encode($this->getJson($base)->assertOk()->json()))->not->toContain($receipt['manual_code'], 'token_digest');
     if (app(InstallationProfile::class)->verifyMarker() === TeamsMode::TeamWorkspace) {
-        $team = DB::table('teams')->where('name', 'Demo Operations')->sole();
+        $team = DB::table('teams')->where('name', 'Invitation Demo Operations')->sole();
         $join = '/api/v1/teams/'.$team->id.'/join-codes';
         foreach (['active', 'exhausted', 'revoked', 'expired'] as $state) {
             $this->getJson($join.'?state='.$state)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.state', $state);

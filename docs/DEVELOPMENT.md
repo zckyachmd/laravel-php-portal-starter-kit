@@ -31,15 +31,17 @@ Repeat the same invocation to verify the exact unchanged sample fixture; it perf
 
 ### Optional invitation sample data
 
-After verifying the unmodified Management demo fixture above and enabling invitations in Settings, explicitly confirm the same local database again:
+Enable invitations in Settings and explicitly confirm the intended local database. This independent fixture does not require or modify Management demo samples:
 
 ```sh
 PORTAL_INVITATION_DEMO_DATABASE="$PWD/database/database.sqlite" php artisan db:seed --class=InvitationDemoSeeder
 ```
 
-The additional fixture uses only the reserved management identities/roles and, in Teams mode, Demo Operations. It includes pending, accepted, revoked and expired personal offers, a pending App offer to the **not yet registered** synthetic address `invitation-demo-new@example.test`, and (Teams ON only) active, exhausted, revoked and expired team join codes with synthetic history. Historical accepted/redemption rows reference existing ordinary grants; the seeder never creates or changes user accounts, permissions or memberships, and never emits mail or raw codes. Active code digests are deliberately unclaimable until an authorized administrator chooses **Rotate** in the normal invitation or join-code UI; use the resulting one-time receipt. Join-code eligibility is restricted to exact synthetic email addresses. Join-code audit events advance the Demo Operations event revision only.
+The independent v2 fixture creates four synthetic `invitation-demo-* @example.test` identities with undisclosed random password hashes, one ordinary marked **Invitation Demo Viewer** role (App entry and Modules view) assigned only to Nadia, and in Teams ON a dedicated marked **Invitation Demo Operations** team. Raka is admin only for that new team; Ayu and Nadia each receive the ordinary **Invitation Demo Participant** role (`team.members.view`); Dimas has no grants. No existing account, membership or role is modified. There is no extra protected/global administrator.
 
-This seeder is not automatic. It requires an existing single eligible protected administrator with the exact invitation and join-code authorities, refuses production/remote/unconfirmed targets and conflicts, and an unchanged repeat performs no mutation. A progressed or altered fixture may be refused rather than reset; use a separate fresh local database for a clean rerun. Rotate/revoke/accept through the normal UI, not direct database edits. Never use synthetic fixtures in production.
+It includes pending, accepted, revoked and expired personal offers, a pending App offer to the **not yet registered** synthetic address `invitation-demo-new@example.test`, and (Teams ON only) active, exhausted, revoked and expired team join codes with synthetic history. Historical accepted/redemption rows reference the newly created ordinary demo grants. No email or raw code is emitted. Initial active digests are deliberately unclaimable until the authorized administrator chooses **Rotate** in the normal UI; use the resulting one-time receipt. Join-code eligibility is restricted to exact synthetic addresses, and its audit events are confined to the new demo team.
+
+Not automatic: a single existing eligible protected administrator must have the exact fixture creation, assignment, invitation and join-code authorities. The seeder refuses production/remote/unconfirmed targets, reserved collisions and incomplete/progressed fixtures instead of recreating or overwriting them. An unchanged repeat performs no mutation. Use a separate fresh local database for a clean rerun; never reset a database containing data you need. Never populate production with synthetic fixtures.
 
 In a separate terminal, from `api/`:
 

@@ -7,6 +7,7 @@ use App\Access\AdmissionAccess;
 use App\Access\AppAdminInvariant;
 use App\Access\AppRoleDirectory;
 use App\Access\JoinCodeEligibility;
+use App\Access\PermissionCatalog;
 use App\Auth\AccessSettings;
 use App\Installation\InstallationProfile;
 use App\Installation\TeamsMode;
@@ -17,15 +18,25 @@ use App\Teams\TeamAccess;
 use App\Teams\TeamMembershipService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Ramsey\Uuid\Uuid;
 use RuntimeException;
 use Spatie\Permission\Models\Role;
 
 final class InvitationDemoSeeder extends Seeder
 {
-    private const MANAGEMENT_MARKER = 'Management demo fixture v1; synthetic data.';
+    private const MARKER = 'Invitation demo fixture v2; synthetic data.';
 
-    private const MARKER = 'Invitation demo fixture v1; synthetic data.';
+    private const ACCOUNTS = ['raka' => 'Invitation Demo Raka', 'ayu' => 'Invitation Demo Ayu', 'nadia' => 'Invitation Demo Nadia', 'dimas' => 'Invitation Demo Dimas'];
+
+    private const APP_ROLE = 'Invitation Demo Viewer';
+
+    private const TEAM = 'Invitation Demo Operations';
+
+    private const TEAM_ROLE = 'Invitation Demo Participant';
+
+    private const APP_PERMISSIONS = ['admin.console.enter', 'modules.view'];
 
     private const NEW_EMAIL = 'invitation-demo-new@example.test';
 
@@ -79,48 +90,86 @@ final class InvitationDemoSeeder extends Seeder
 
     private function id(string $key): string
     {
-        return Uuid::uuid5(Uuid::NAMESPACE_URL, 'portal-starter-kit/invitation-demo-v1/'.$key)->toString();
+        return Uuid::uuid5(Uuid::NAMESPACE_URL, 'portal-starter-kit/invitation-demo-v2/'.$key)->toString();
     }
 
     private function seedLocked(bool $teams): bool
     {
+        $before = AppAdminInvariant::before();
         $policy = app(AccessSettings::class)->current(lock: true);
         $this->requireFixture($policy['invitation_enabled']);
         $ids = DB::table('model_has_roles')->join('app_role_definitions', 'app_role_definitions.role_id', '=', 'model_has_roles.role_id')
             ->where('system_kind', 'super_admin')->whereNull('archived_at')->where('model_type', User::class)->pluck('model_id');
-        $this->requireFixture($ids->count() === 1 && AppAdminInvariant::before()['protected'] === 1);
+        $this->requireFixture($ids->count() === 1 && $before['protected'] === 1);
         $actor = User::query()->whereKey($ids->sole())->lockForUpdate()->firstOrFail();
         $this->requireFixture($actor->hasAllPermissions(['admin.console.enter', 'users.view', 'users.invitations.manage', 'users.invitations.provision']));
-        $accounts = [];
-        foreach (['raka' => 'Raka Pratama', 'ayu' => 'Ayu Prasetya', 'nadia' => 'Nadia Arini', 'maya' => 'Maya Putri', 'dimas' => 'Dimas Hartono'] as $key => $name) {
-            $username = 'management-demo-'.$key;
-            $user = User::query()->where('username', $username)->first();
-            $this->requireFixture($user !== null && $user->name === $name && $user->email === $username.'@example.test' && $user->isActive() && $user->hasVerifiedEmail() && ! $user->permissions()->exists());
-            $this->requireFixture($user->roles()->pluck('name')->all() === (in_array($key, ['maya', 'dimas'], true) ? ['Demo Directory Viewer'] : []));
-            $accounts[$key] = $user;
+        $required = ['roles.view', 'roles.manage', 'users.assign', 'modules.view'];
+        if ($teams) {
+            $required = [...$required, 'teams.view', 'teams.manage', 'teams.members.manage', 'teams.admins.manage', 'teams.roles.manage', 'teams.invitations.manage', 'teams.join_codes.manage'];
         }
-        $appRole = Role::query()->where('name', 'Demo Directory Viewer')->where('guard_name', 'web')->firstOrFail();
+        $this->requireFixture($actor->hasAllPermissions($required));
+        $reserved = User::query()->where(fn ($query) => $query->whereRaw('lower(username) like ?', ['invitation-demo-%'])->orWhereRaw('lower(email) like ?', ['invitation-demo-%@example.test']))->get();
+        $appRole = Role::query()->whereRaw('lower(name) = ?', [strtolower(self::APP_ROLE)])->first();
+        $team = $teams ? Team::query()->whereRaw('lower(name) = ?', [strtolower(self::TEAM)])->first() : null;
+        $hasFixture = $reserved->isNotEmpty() || $appRole !== null || $team !== null;
+        $accounts = [];
+        if (! $hasFixture) {
+            $this->requireFixture(! DB::table('portal_invitations')->whereRaw('lower(recipient_email) like ?', ['invitation-demo-%@example.test'])->exists());
+            foreach (self::ACCOUNTS as $key => $name) {
+                $username = 'invitation-demo-'.$key;
+                $accounts[$key] = User::withoutEvents(fn () => User::query()->forceCreate([
+                    'name' => $name, 'username' => $username, 'email' => $username.'@example.test',
+                    'email_verified_at' => now(), 'password' => Hash::make(Str::random(64)), 'password_changed_at' => now(),
+                ]));
+            }
+            $directory = app(AppRoleDirectory::class);
+            $createdRole = $directory->create($actor, self::APP_ROLE, self::MARKER, self::APP_PERMISSIONS);
+            $appRole = Role::query()->whereKey($createdRole['id'])->firstOrFail();
+            $directory->grantLocked($actor, $accounts['nadia'], $createdRole['id']);
+            if ($teams) {
+                $service = app(TeamMembershipService::class);
+                $team = Team::create(['name' => self::TEAM, 'description' => self::MARKER, 'active' => true, 'access_requests_open' => false])->refresh();
+                $initial = $service->grantLocked($team, $accounts['raka'], [], true);
+                $service->recordChangeLocked($team, $actor, 'team.created', (string) $team->getKey(), ['initial_admin_membership_id' => $initial->getKey(), 'access_requests_open' => false]);
+                PermissionCatalog::assertTeamRolePermissions($actor, ['team.members.view']);
+                $role = TeamRole::create(['team_id' => $team->getKey(), 'name' => self::TEAM_ROLE, 'description' => self::MARKER, 'active' => true]);
+                DB::table('team_role_permissions')->insert(['team_id' => $team->getKey(), 'team_role_id' => $role->getKey(), 'permission_key' => 'team.members.view']);
+                $service->recordChangeLocked($team, $actor, 'role.created', (string) $role->getKey(), ['permissions' => ['team.members.view']]);
+                foreach (['ayu', 'nadia'] as $key) {
+                    $membership = $service->grantLocked($team, $accounts[$key], [(string) $role->getKey()]);
+                    $service->recordChangeLocked($team, $actor, 'member.assigned', (string) $membership->getKey(), ['role_ids' => [(string) $role->getKey()], 'team_admin' => false]);
+                }
+            }
+        } else {
+            $this->requireFixture($reserved->count() === count(self::ACCOUNTS) && $appRole !== null && (! $teams || $team !== null));
+            foreach (self::ACCOUNTS as $key => $name) {
+                $username = 'invitation-demo-'.$key;
+                $user = $reserved->firstWhere('username', $username);
+                $this->requireFixture($user !== null && $user->name === $name && $user->email === $username.'@example.test' && $user->isActive() && $user->hasVerifiedEmail() && ! $user->permissions()->exists());
+                $this->requireFixture($user->roles()->pluck('name')->all() === ($key === 'nadia' ? [self::APP_ROLE] : []));
+                $accounts[$key] = $user;
+            }
+        }
+        $this->requireFixture($appRole !== null && $appRole->name === self::APP_ROLE && $appRole->guard_name === 'web');
         $definition = app(AppRoleDirectory::class)->show((string) $appRole->getKey());
-        $this->requireFixture($definition['description'] === self::MANAGEMENT_MARKER && ! $definition['protected'] && ! $definition['archived'] && $definition['permissions'] === ['admin.console.enter', 'modules.view'] && $definition['assigned_users'] === 2);
+        $this->requireFixture($definition['description'] === self::MARKER && ! $definition['protected'] && ! $definition['archived'] && $definition['permissions'] === self::APP_PERMISSIONS && $definition['assigned_users'] === 1);
         $access = app(AdmissionAccess::class);
         $access->authorizeManager($actor, null, true);
         $app = $access->role($actor, null, (string) $appRole->getKey(), invitation: true);
         $offers = [
             'app-pending' => [$accounts['raka'], 'pending'],
-            'app-accepted' => [$accounts['maya'], 'accepted'],
+            'app-accepted' => [$accounts['nadia'], 'accepted'],
             'app-revoked' => [$accounts['ayu'], 'revoked'],
-            'app-expired' => [$accounts['nadia'], 'expired'],
+            'app-expired' => [$accounts['dimas'], 'expired'],
             'app-new-account' => [null, 'pending'],
         ];
-        $team = null;
         $teamRole = null;
         $teamOffers = [];
         $joinStates = [];
         if ($teams) {
-            $team = Team::query()->where('name', 'Demo Operations')->firstOrFail();
-            $this->requireFixture($team->description === self::MANAGEMENT_MARKER && $team->active && ! $team->access_requests_open);
-            $teamRole = TeamRole::query()->where('team_id', $team->getKey())->where('name', 'Demo Participant')->firstOrFail();
-            $this->requireFixture($teamRole->description === self::MANAGEMENT_MARKER && $teamRole->active);
+            $this->requireFixture($team !== null && $team->name === self::TEAM && $team->description === self::MARKER && $team->active && ! $team->access_requests_open);
+            $teamRole = TeamRole::query()->where('team_id', $team->getKey())->where('name', self::TEAM_ROLE)->firstOrFail();
+            $this->requireFixture($teamRole->description === self::MARKER && $teamRole->active);
             $teamAccess = app(TeamAccess::class);
             $access->authorizeManager($actor, $team, true);
             $this->requireFixture($teamAccess->canManageJoinCodes($actor, $team));
@@ -137,7 +186,7 @@ final class InvitationDemoSeeder extends Seeder
             $teamOffers = [
                 'team-pending' => [$accounts['dimas'], 'pending'],
                 'team-accepted' => [$accounts['nadia'], 'accepted'],
-                'team-revoked' => [$accounts['maya'], 'revoked'],
+                'team-revoked' => [$accounts['dimas'], 'revoked'],
                 'team-expired' => [$accounts['dimas'], 'expired'],
             ];
             $joinStates = ['active', 'exhausted', 'revoked', 'expired'];
@@ -145,8 +194,8 @@ final class InvitationDemoSeeder extends Seeder
         $allOffers = [...$offers, ...$teamOffers];
         $existing = DB::table('portal_invitations')->whereIn('id', array_map($this->id(...), array_keys($allOffers)))->get()->keyBy('id');
         $existingJoin = $teams ? DB::table('portal_team_join_codes')->whereIn('id', array_map(fn ($s) => $this->id('join-'.$s), $joinStates))->get()->keyBy('id') : collect();
-        if ($existing->isNotEmpty() || $existingJoin->isNotEmpty()) {
-            $this->requireFixture($existing->count() === count($allOffers) && $existingJoin->count() === count($joinStates));
+        if ($hasFixture || $existing->isNotEmpty() || $existingJoin->isNotEmpty()) {
+            $this->requireFixture($hasFixture && $existing->count() === count($allOffers) && $existingJoin->count() === count($joinStates));
             foreach ($allOffers as $key => [$user, $state]) {
                 $row = $existing->get($this->id($key));
                 $isTeam = str_starts_with($key, 'team-');
@@ -200,6 +249,8 @@ final class InvitationDemoSeeder extends Seeder
         if ($teams) {
             $this->seedJoinCodes($actor, $team, $teamRole, $accounts, $policy['invitation_epoch'], $joinStates);
         }
+
+        AppAdminInvariant::assertPreserved($before);
 
         return true;
     }
