@@ -15,17 +15,14 @@ Starts only loopback local development processes. Default: API + Vite.
 --check     Preflight only; starts nothing.
 --queue     Start database queue worker.
 --realtime  Start Reverb and its dedicated queue worker, plus normal queue.
---mailpit   Start catch-only local Mailpit and normal queue.
+--mailpit   Reuse the verified shared local Mailpit and start normal queue.
 No installation, migration, key rotation, .env modification or real email.
 
 Optional port overrides:
   PORTAL_DEV_API_PORT=8000
   PORTAL_DEV_WEB_PORT=5173
   PORTAL_DEV_REVERB_PORT=8080
-  PORTAL_DEV_SMTP_PORT=1025
-  PORTAL_DEV_MAILPIT_PORT=8025
   PORTAL_DEV_BROWSER_HOST=localhost (or 127.0.0.1)
-  PORTAL_DEV_MAILPIT_IMAGE=ghcr.io/axllent/mailpit:v1.33.1
 HELP
 }
 die() { printf 'Dev preflight: %s\n' "$*" >&2; exit 1; }
@@ -72,18 +69,23 @@ check_port() {
 check_port "$api_port" API
 check_port "$web_port" Vite
 if ((realtime)); then check_port "$reverb_port" Reverb; fi
-mailpit_binary=
-mailpit_image=${PORTAL_DEV_MAILPIT_IMAGE:-ghcr.io/axllent/mailpit:v1.33.1}
 if ((mailpit)); then
-  check_port "$smtp_port" 'Mailpit SMTP'
-  check_port "$mailpit_port" 'Mailpit web'
-  if command -v mailpit >/dev/null 2>&1; then
-    mailpit_binary=$(command -v mailpit)
-  else
-    [[ "$mailpit_image" =~ ^[A-Za-z0-9][A-Za-z0-9._:/@-]+$ ]] || die 'Invalid local Mailpit image reference.'
-    command -v docker >/dev/null 2>&1 || die 'Install Mailpit locally or use a local Docker Mailpit image.'
-    docker image inspect "$mailpit_image" >/dev/null 2>&1 || die 'Mailpit image is not available locally. No image is downloaded automatically.'
-  fi
+  # One deliberately managed, catch-only service shared across local projects.
+  [[ "$smtp_port" == 1025 && "$mailpit_port" == 8025 ]] || die 'Shared Mailpit uses fixed local SMTP 1025 and web 8025.'
+  for previous in "${ports[@]:-}"; do
+    [[ "$previous" != 1025 && "$previous" != 8025 ]] || die 'An app service conflicts with shared Mailpit.'
+  done
+  command -v docker >/dev/null 2>&1 || die 'Docker is required for the shared Mailpit check.'
+  mailpit_image=ghcr.io/axllent/mailpit:v1.33.1
+  image_id=$(docker image inspect "$mailpit_image" --format '{{.Id}}' 2>/dev/null) || die 'Official pinned local Mailpit image is unavailable.'
+  # Inspect only the exact service, never arbitrary listener processes. No
+  # image is pulled, no service started, and no environment values printed.
+  actual=$(docker inspect --type container mailpit --format '{{.State.Running}}|{{.Image}}|{{.Config.Image}}|{{index .Config.Labels "com.zckyachmd.local.shared"}}|{{index .Config.Labels "com.zckyachmd.local.purpose"}}|{{.HostConfig.NetworkMode}}|{{json .Config.Entrypoint}}|{{json .Config.Cmd}}|{{len .Mounts}}|{{json .HostConfig.PortBindings}}' 2>/dev/null) || die 'Shared Mailpit is not configured. Start it separately; this launcher changes nothing.'
+  expected="true|$image_id|$mailpit_image|mailpit|local-test-mail-only|bridge|[\"/mailpit\"]|[]|0|{\"1025/tcp\":[{\"HostIp\":\"127.0.0.1\",\"HostPort\":\"1025\"}],\"8025/tcp\":[{\"HostIp\":\"127.0.0.1\",\"HostPort\":\"8025\"}]}"
+  [[ "$actual" == "$expected" ]] || die 'Shared Mailpit identity, configuration, or loopback bindings do not match.'
+  docker inspect --type container mailpit --format '{{json .Config.Env}}' 2>/dev/null | php -r '$e=json_decode(stream_get_contents(STDIN),true); if(!is_array($e)||count($e)!==2||!in_array("MP_MAX_MESSAGES=500",$e,true)||count(array_filter($e,fn($v)=>is_string($v)&&str_starts_with($v,"PATH=")))!==1) exit(1);' || die 'Shared Mailpit is not the reviewed catch-only environment.'
+  curl --noproxy '*' --silent --fail --max-time 2 http://127.0.0.1:8025/ >/dev/null 2>&1 || die 'Shared Mailpit UI is unavailable.'
+  php -r '$s=@stream_socket_client("tcp://127.0.0.1:1025",$e,$m,1);if(!$s)exit(1);fclose($s);' 2>/dev/null || die 'Shared Mailpit SMTP is unavailable.'
 fi
 
 # These overrides apply to child processes only. Never source or rewrite .env.
@@ -115,7 +117,7 @@ printf 'Dev preflight passed. API: http://127.0.0.1:%s · Browser: %s%s/\n' "$ap
 if ((check_only)); then exit 0; fi
 
 # Each asynchronous process is created in its own job/process group. Cleanup
-# addresses only these groups and the exact Docker container ID we started.
+# addresses only these groups; the shared Mailpit is never a child.
 set -m
 pids=()
 labels=()
@@ -128,13 +130,6 @@ cleanup() {
   for pid in "${pids[@]:-}"; do
     [[ -n "$pid" ]] && kill -TERM -- "-$pid" 2>/dev/null
   done
-  if [[ -f "$run_dir/mailpit.cid" ]]; then
-    local cid
-    cid=$(cat "$run_dir/mailpit.cid")
-    if [[ "$cid" =~ ^[a-f0-9]{64}$ ]]; then
-      docker rm -f "$cid" >/dev/null 2>&1 || true
-    fi
-  fi
   local i running
   for ((i=0;i<30;i++)); do
     running=0
@@ -182,14 +177,7 @@ wait_http() {
   die "$label did not become ready. See its terminal output."
 }
 if ((mailpit)); then
-  if [[ -n "$mailpit_binary" ]]; then
-    # Fresh environment excludes inherited MP_SMTP_RELAY_* / forwarding config.
-    launch Mailpit "$run_dir" env -i PATH="$PATH" HOME="$run_dir" TMPDIR="$run_dir" "$mailpit_binary" --smtp "127.0.0.1:$smtp_port" --listen "127.0.0.1:$mailpit_port"
-  else
-    launch Mailpit "$run_dir" docker run --rm --pull=never --cidfile "$run_dir/mailpit.cid" -p "127.0.0.1:$smtp_port:1025" -p "127.0.0.1:$mailpit_port:8025" "$mailpit_image"
-  fi
-  wait_http "http://127.0.0.1:$mailpit_port/" Mailpit
-  printf 'Mailpit catch-only UI: http://127.0.0.1:%s/\n' "$mailpit_port"
+  printf 'Shared Mailpit catch-only UI: http://127.0.0.1:%s/ (independent lifecycle)\n' "$mailpit_port"
 fi
 if ((realtime)); then
   launch Reverb "$root/api" php artisan reverb:start --host=127.0.0.1 --port="$reverb_port" --no-interaction

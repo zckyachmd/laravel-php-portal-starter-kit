@@ -96,18 +96,53 @@ reviewed migrations, use the repository launcher from the repository root:
 
 ```sh
 ./scripts/dev --check --realtime --mailpit  # preflight only; starts nothing
-./scripts/dev --realtime --mailpit          # API + SPA + both queue workers + Reverb + local Mailpit
+./scripts/dev --realtime --mailpit          # API + SPA + both queue workers + Reverb, reusable Mailpit
 ```
 
 `./scripts/dev` starts only the Laravel API and Vite. Use `--queue` for the
 normal database worker; `--realtime` adds the dedicated realtime queue and Reverb;
-`--mailpit` starts catch-only Mailpit plus the normal queue. Without Mailpit,
-the launcher selects the array mailer, so local emails are not delivered or logged.
-The launcher uses a local Mailpit executable with a clean environment or the
-already present Docker image `ghcr.io/axllent/mailpit:v1.33.1` (no automatic pull);
-a user may supply a trusted existing local image via `PORTAL_DEV_MAILPIT_IMAGE`.
-Only its own disposable container is removed on shutdown. No SMTP relay or
-forwarding is configured.
+`--mailpit` reuses the independently managed catch-only
+Docker container `mailpit` and starts the normal queue. The launcher
+checks the official cached `ghcr.io/axllent/mailpit:v1.33.1` image identity,
+dedicated shared/local-test labels, exact loopback ports and reviewed catch-only
+settings (`MP_MAX_MESSAGES=500`, no relay/forwarding, no custom arguments or
+mounts). It requires a running shared instance; it never starts, stops, removes
+or pulls Mailpit. Without the flag, the launcher uses the array mailer and does
+not deliver email. Only test mail should be sent to this shared instance.
+
+Create the shared service once, separately from any application launcher. The
+command requires the already cached official image; it never pulls implicitly.
+If the container name is already in use, inspect it rather than replacing it.
+
+```sh
+docker run -d --pull=never --name mailpit --restart unless-stopped \
+  --label com.zckyachmd.local.shared=mailpit \
+  --label com.zckyachmd.local.purpose=local-test-mail-only \
+  -e MP_MAX_MESSAGES=500 \
+  -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 \
+  ghcr.io/axllent/mailpit:v1.33.1
+```
+
+For other host-native local Laravel applications, configure their **local**
+environment with the SMTP transport; do not change production settings:
+
+```dotenv
+MAIL_MAILER=smtp
+MAIL_HOST=127.0.0.1
+MAIL_PORT=1025
+MAIL_SCHEME=smtp
+MAIL_USERNAME=null
+MAIL_PASSWORD=null
+MAIL_FROM_ADDRESS=local-dev@example.invalid
+```
+
+A Docker-based local application may use `host.docker.internal` instead of
+`127.0.0.1` only if its Docker host supports that address and the loopback-bound
+SMTP service is actually reachable from the container. Verify reachability
+locally before enabling SMTP. Do not publish Mailpit on a public or LAN
+interface to make it reachable. There is no persistent mail volume or SMTP
+relay; treat messages as temporary test data, not a backup.
+
 
 Open `http://localhost:5173/` (or the configured SPA prefix) and Mailpit at
 `http://127.0.0.1:8025/`. API listens on `127.0.0.1:8000`, Reverb on
@@ -115,8 +150,8 @@ Open `http://localhost:5173/` (or the configured SPA prefix) and Mailpit at
 published ports bind loopback only. Use `PORTAL_DEV_BROWSER_HOST=127.0.0.1`
 if you intend to use that exact browser origin instead of localhost; avoid
 mixing origins. Optional port environment overrides:
-`PORTAL_DEV_API_PORT`, `PORTAL_DEV_WEB_PORT`, `PORTAL_DEV_REVERB_PORT`,
-`PORTAL_DEV_SMTP_PORT`, `PORTAL_DEV_MAILPIT_PORT`. A port conflict is
+`PORTAL_DEV_API_PORT`, `PORTAL_DEV_WEB_PORT`, `PORTAL_DEV_REVERB_PORT`. Shared
+Mailpit uses fixed 1025 and 8025; a port conflict is
 reported rather than choosing a new port or stopping another process.
 
 The launcher reads Laravel configuration and the local migration ledger; it
@@ -132,9 +167,8 @@ printed, written to `.env` or committed; a restart generates new dev credentials
 Frontend realtime transport is not enabled by this backend setup.
 
 The launcher starts no WFI or other project services, and will never stop
-someone else's listener. Ctrl-C stops the processes and disposable Mailpit
-container launched by that command. In the optional mode, real Mailpit data
-belongs only to the local test run; do not use it for production delivery.
+someone else's listener. Ctrl-C stops only the application processes launched by that command. Shared
+Mailpit continues running independently and must not be used for production delivery.
 
 If separate terminals are preferred, run the same ordinary local API and web
 commands described above, after verifying local env and matching origin:
