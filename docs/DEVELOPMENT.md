@@ -17,6 +17,18 @@ composer dev
 
 `composer dev` starts Laravel's loopback HTTP server; it does not call the Node-powered Laravel `artisan dev` runner or start a queue worker. If an API feature needs a worker, start `php artisan queue:work` separately with the intended queue environment.
 
+### Optional management sample data
+
+Only in a local/test database that you explicitly intend to populate, with an already reviewed single protected Super Admin account, run the dedicated seeder from `api/`. The environment value must exactly equal the configured database name/path (the example uses the default SQLite path):
+
+```sh
+PORTAL_MANAGEMENT_DEMO_DATABASE="$PWD/database/database.sqlite" php artisan db:seed --class=ManagementDemoSeeder
+```
+
+For a loopback PostgreSQL demo database, use its exact configured database name instead. The seeder refuses production, other database providers, remote PostgreSQL, unconfirmed targets, or missing protected management capabilities. It creates seven synthetic `@example.test` accounts (including unverified/deactivated variants), ordinary read-only roles (assigned/unassigned/archived), and, only in Teams mode, three isolated sample teams with six memberships. No extra protected role, no real messages, no invitation codes, no usable shared password. Existing sample credentials are randomly generated and not shown; the existing administrator can inspect the screens. This is not called by `DatabaseSeeder` or migration.
+
+Repeat the same invocation to verify the exact unchanged sample fixture; it performs no application-data mutation. Changed or partial fixtures and reserved-name collisions are refused without overwriting records. To start over, use a separate fresh local fixture database and bootstrap its protected administrator independently. Never reset a database containing data you need.
+
 In a separate terminal, from `api/`:
 
 ```sh
