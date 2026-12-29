@@ -4,7 +4,11 @@ import { WorkingButton } from '../components/auth-action'
 import { useAuthAction } from '../components/auth-action-state'
 import { SignOutButton } from '../components/sign-out-button'
 import { PasskeyErrorNotice, PasskeyVisual } from '../components/passkey-action'
-import { browserPasskeysAvailable, verifyPasskey } from '../api/passkey-client'
+import {
+  browserPasskeysAvailable,
+  PasskeyUnavailable,
+  verifyPasskey,
+} from '../api/passkey-client'
 import { useSessionRefresh, useAuthOptions } from '../api/use-auth-session'
 export function PasskeyChallengePage() {
   const { t } = useAuthLanguage()
@@ -14,7 +18,8 @@ export function PasskeyChallengePage() {
   const eligible =
     options.data?.passkeys_enabled &&
     !options.isError &&
-    browserPasskeysAvailable()
+    browserPasskeysAvailable() &&
+    !(action.error instanceof PasskeyUnavailable)
   return (
     <AuthLayout>
       <AuthHeading
@@ -24,18 +29,20 @@ export function PasskeyChallengePage() {
           'Gunakan perangkat keamanan terdaftar untuk menyelesaikan proses masuk.',
         )}
       />
-      <PasskeyVisual guest pending={action.busy}>
-        {action.busy
-          ? t(
-              'Follow the prompt on your device.',
-              'Ikuti petunjuk pada perangkat Anda.',
-            )
-          : t(
-              'Your browser securely connects to your registered device.',
-              'Browser terhubung secara aman dengan perangkat terdaftar.',
-            )}
-      </PasskeyVisual>
-      <PasskeyErrorNotice guest error={action.error} />
+      {eligible && (
+        <PasskeyVisual guest pending={action.busy}>
+          {action.busy
+            ? t(
+                'Follow the prompt on your device.',
+                'Ikuti petunjuk pada perangkat Anda.',
+              )
+            : t(
+                'Your browser securely connects to your registered device.',
+                'Browser terhubung secara aman dengan perangkat terdaftar.',
+              )}
+        </PasskeyVisual>
+      )}
+      {eligible && <PasskeyErrorNotice guest error={action.error} />}
       {eligible ? (
         <WorkingButton
           className="w-full"

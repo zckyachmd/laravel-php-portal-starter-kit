@@ -175,7 +175,7 @@ export function AuthLayout({
 }: {
   children: ReactNode
   split?: boolean
-  wide?: boolean | 'recovery'
+  wide?: boolean | 'recovery' | 'compact'
   exit?: ReactNode
   intent?: 'login' | 'register'
   hideHelp?: boolean
@@ -336,9 +336,11 @@ export function AuthLayout({
               'auth-review-card w-full overflow-hidden border p-0 ' +
               (wide === 'recovery'
                 ? 'max-w-[760px]'
-                : wide
-                  ? 'max-w-[640px]'
-                  : 'max-w-[500px]')
+                : wide === 'compact'
+                  ? 'max-w-[420px]'
+                  : wide
+                    ? 'max-w-[640px]'
+                    : 'max-w-[500px]')
             }
           >
             <section className="auth-review-card-body mx-auto w-full min-w-0 space-y-5">

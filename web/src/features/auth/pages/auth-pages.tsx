@@ -27,7 +27,11 @@ import { registrationAvailability } from '../api/registration-availability'
 import { useApplicationDescriptor } from '@/features/settings/api/application-settings-client'
 import { useSessionIdentity } from '../components/auth-session-context'
 import { PasskeyErrorNotice, PasskeyVisual } from '../components/passkey-action'
-import { browserPasskeysAvailable, verifyPasskey } from '../api/passkey-client'
+import {
+  browserPasskeysAvailable,
+  PasskeyUnavailable,
+  verifyPasskey,
+} from '../api/passkey-client'
 import { PasswordField } from '../components/password-field'
 import { SignOutButton } from '../components/sign-out-button'
 import {
@@ -44,6 +48,11 @@ export function LoginPage() {
   const passkey = useAuthAction()
   const refresh = useSessionRefresh()
   const options = useAuthOptions()
+  const showOptionalPasskey =
+    !options.isError &&
+    options.data?.passkeys_enabled === true &&
+    browserPasskeysAvailable() &&
+    !(passkey.error instanceof PasskeyUnavailable)
   const { invitation: invitationContinuation } = useSearch({ strict: false })
   const navigate = useNavigate()
   const cancelInvite = useAuthAction()
@@ -69,10 +78,10 @@ export function LoginPage() {
           t('Sign in to ', 'Masuk ke ') + (descriptor.data?.name ?? 'Portal')
         }
         description={t(
-          options.data?.passkeys_enabled
+          showOptionalPasskey
             ? 'Use your organization credentials or an enrolled passkey to continue.'
             : 'Use your account credentials to continue.',
-          options.data?.passkeys_enabled
+          showOptionalPasskey
             ? 'Gunakan kredensial organisasi atau passkey yang sudah terdaftar.'
             : 'Gunakan kredensial akun Anda untuk melanjutkan.',
         )}
@@ -133,7 +142,7 @@ export function LoginPage() {
           {t('Sign in', 'Masuk')}
         </WorkingButton>
       </form>
-      {!options.isError && options.data?.passkeys_enabled && (
+      {showOptionalPasskey && (
         <div className="space-y-4">
           <div className="flex items-center gap-3 text-xs text-muted-foreground">
             <span className="h-px flex-1 bg-border" />
@@ -149,31 +158,22 @@ export function LoginPage() {
               )}
             </PasskeyVisual>
           )}
-          {browserPasskeysAvailable() ? (
-            <WorkingButton
-              type="button"
-              variant="outline"
-              busy={passkey.busy}
-              disabled={action.busy}
-              className="w-full"
-              onClick={() =>
-                void passkey.run(async () => {
-                  await verifyPasskey('login')
-                  await refresh()
-                })
-              }
-            >
-              <KeyRound aria-hidden="true" />
-              {t('Sign in with passkey', 'Masuk dengan passkey')}
-            </WorkingButton>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              {t(
-                'Passkeys are not supported on this browser. You can still sign in with a password.',
-                'Passkey tidak didukung pada browser ini. Masuk dengan kata sandi tetap tersedia.',
-              )}
-            </p>
-          )}
+          <WorkingButton
+            type="button"
+            variant="outline"
+            busy={passkey.busy}
+            disabled={action.busy}
+            className="w-full"
+            onClick={() =>
+              void passkey.run(async () => {
+                await verifyPasskey('login')
+                await refresh()
+              })
+            }
+          >
+            <KeyRound aria-hidden="true" />
+            {t('Sign in with passkey', 'Masuk dengan passkey')}
+          </WorkingButton>
         </div>
       )}
       {!options.isError &&
@@ -277,7 +277,7 @@ export function ChallengePage() {
     })
   }
   return (
-    <AuthLayout>
+    <AuthLayout wide="compact">
       <BackAction
         disabled={action.busy}
         onClick={() =>
@@ -297,18 +297,22 @@ export function ChallengePage() {
             : t('Enter a recovery code', 'Masukkan kode pemulihan')
         }
         description={
-          isTotp
-            ? t(
-                'Enter the six-digit code from your authenticator app.',
-                'Masukkan enam digit kode dari aplikasi autentikator Anda.',
-              )
-            : t(
-                'Use a saved recovery code exactly as it was issued. Each code is single-use.',
-                'Gunakan kode pemulihan tersimpan sesuai format aslinya. Setiap kode hanya dapat digunakan sekali.',
-              )
+          isTotp ? (
+            <span id="challenge-code-instructions">
+              {t(
+                'Enter or paste the six-digit code from your authenticator app.',
+                'Masukkan atau tempel enam digit kode dari aplikasi autentikator Anda.',
+              )}
+            </span>
+          ) : (
+            t(
+              'Use a saved recovery code exactly as it was issued. Each code is single-use.',
+              'Gunakan kode pemulihan tersimpan sesuai format aslinya. Setiap kode hanya dapat digunakan sekali.',
+            )
+          )
         }
       />
-      <form ref={formRef} onSubmit={submit} className="space-y-5">
+      <form ref={formRef} onSubmit={submit} className="space-y-4">
         <AuthOperationFeedback
           error={action.error}
           operationId="auth.challenge"
@@ -321,13 +325,9 @@ export function ChallengePage() {
               ? t('Authenticator code', 'Kode autentikator')
               : t('Recovery code', 'Kode pemulihan')
           }
-          description={
-            isTotp
-              ? t(
-                  'Enter or paste the full code.',
-                  'Masukkan atau tempel kode lengkap.',
-                )
-              : undefined
+          hideVisibleLabel={isTotp}
+          externalDescriptionId={
+            isTotp ? 'challenge-code-instructions' : undefined
           }
           format={isTotp ? { length: 6, alphabet: 'digits' } : undefined}
           segmentedWidth="full"
@@ -344,7 +344,7 @@ export function ChallengePage() {
         <WorkingButton
           type="submit"
           busy={action.busy}
-          className="w-full"
+          className="w-full min-h-11"
           disabled={isTotp ? value.length !== 6 : !value.trim()}
         >
           {t('Verify code', 'Verifikasi kode')}
@@ -355,7 +355,7 @@ export function ChallengePage() {
           type="button"
           variant="ghost"
           disabled={action.busy}
-          className="w-full"
+          className="w-full min-h-11"
           onClick={() => {
             setMode(isTotp ? 'recovery' : 'totp')
             setValue('')

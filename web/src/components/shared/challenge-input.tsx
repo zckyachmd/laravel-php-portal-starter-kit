@@ -59,6 +59,8 @@ export function ChallengeInput({
   showLabel,
   hideLabel,
   segmentedWidth = 'compact',
+  hideVisibleLabel = false,
+  externalDescriptionId,
 }: {
   label: string
   description?: string
@@ -70,6 +72,8 @@ export function ChallengeInput({
   showLabel?: string
   hideLabel?: string
   segmentedWidth?: 'compact' | 'full'
+  hideVisibleLabel?: boolean
+  externalDescriptionId?: string
 }) {
   const id = useId()
   const segmented =
@@ -79,7 +83,9 @@ export function ChallengeInput({
     format.length <= 8
   return (
     <div className="space-y-2 min-w-0">
-      <Label htmlFor={id}>{label}</Label>
+      <Label htmlFor={id} className={hideVisibleLabel ? 'sr-only' : undefined}>
+        {label}
+      </Label>
       {description && (
         <p id={id + '-description'} className="text-sm text-muted-foreground">
           {description}
@@ -99,13 +105,17 @@ export function ChallengeInput({
           spellCheck={false}
           aria-invalid={!!error}
           aria-describedby={
-            [description ? id + '-description' : '', error ? id + '-error' : '']
+            [
+              externalDescriptionId,
+              description ? id + '-description' : '',
+              error ? id + '-error' : '',
+            ]
               .filter(Boolean)
               .join(' ') || undefined
           }
           disabled={disabled}
           containerClassName={cn(
-            'w-full gap-2',
+            'w-full min-h-11 gap-2',
             segmentedWidth === 'compact' && 'max-w-[19rem]',
           )}
         >
@@ -136,7 +146,11 @@ export function ChallengeInput({
           spellCheck={false}
           autoComplete="off"
           aria-invalid={!!error}
-          aria-describedby={description ? id + '-description' : undefined}
+          aria-describedby={
+            [externalDescriptionId, description ? id + '-description' : '']
+              .filter(Boolean)
+              .join(' ') || undefined
+          }
           aria-errormessage={error ? id + '-error' : undefined}
           disabled={disabled}
         />
