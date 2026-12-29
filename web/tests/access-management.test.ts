@@ -98,7 +98,9 @@ test('unknown presence stays unknown and invalid user stats do not display', () 
   assert.equal(result.teams_enabled, false)
   assert.deepEqual(result.role_filters, [{ id: '3', name: 'Viewer' }])
 
-  assert.throws(() => decodeUserSummary({ ...user, presence: 'online' }))
+  for (const presence of ['online', 'idle', 'offline', 'unknown'])
+    assert.equal(decodeUserSummary({ ...user, presence }).presence, presence)
+  assert.throws(() => decodeUserSummary({ ...user, presence: 'guessed' }))
   assert.throws(() =>
     decodeUsers({
       data: [user],

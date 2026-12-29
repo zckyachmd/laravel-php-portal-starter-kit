@@ -16,7 +16,8 @@ Route::middleware([PortalAuthBoundary::class, 'auth:sanctum', RequireTeamWorkspa
         Route::get('/', [TeamsController::class, 'show'])->name('show');
         Route::get('/candidates', [TeamsController::class, 'candidates'])->name('members.candidates');
         Route::get('/members', [TeamsController::class, 'members'])->name('members.index');
-        Route::get('/roles', [TeamsController::class, 'roles'])->name('roles.index');
+        Route::get('/members/{membership}', [TeamsController::class, 'memberInspector'])->whereUuid('membership')->name('members.inspector');
+        Route::get('/role-options', [TeamsController::class, 'roleOptions'])->name('role-options.index');
         Route::get('/activity', [TeamsController::class, 'activity'])->name('activity');
         Route::get('/audit', [TeamsController::class, 'audit'])->name('audit');
         Route::prefix('join-codes')->name('join-codes.')->group(function (): void {

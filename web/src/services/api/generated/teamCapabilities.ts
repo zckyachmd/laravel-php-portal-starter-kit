@@ -11,6 +11,7 @@ export interface TeamCapabilities {
   view_members: boolean;
   manage_members: boolean;
   manage_admins: boolean;
+  /** App Console role-definition management authority; archived teams are read-only. */
   view_roles: boolean;
   manage_roles: boolean;
   manage_invitations: boolean;

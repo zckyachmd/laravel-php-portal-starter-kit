@@ -2,6 +2,7 @@
 
 use App\Auth\PortalUrl;
 use App\Http\Middleware\NoStoreAuthResponses;
+use App\Http\Middleware\PortalStartSession;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Application;
@@ -27,7 +28,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->group('api.session', [
             EncryptCookies::class,
             AddQueuedCookiesToResponse::class,
-            StartSession::class,
+            PortalStartSession::class,
             PreventRequestForgery::class,
             NoStoreAuthResponses::class,
         ]);

@@ -1,0 +1,324 @@
+<?php
+
+use App\Auth\PortalSession;
+use App\Auth\PortalUrl;
+use App\Installation\InstallationProfile;
+use App\Installation\ProductProfile;
+use App\Installation\TeamsMode;
+use App\Jobs\SendPresenceInvalidation;
+use App\Models\Team;
+use App\Models\TeamMembership;
+use App\Models\TeamRole;
+use App\Models\TeamRoleAssignment;
+use App\Models\User;
+use App\Realtime\Invalidation;
+use App\Realtime\Presence;
+use App\Teams\TeamAccess;
+use Illuminate\Contracts\Broadcasting\Broadcaster;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Broadcast;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
+
+uses(RefreshDatabase::class);
+
+function presenceConfiguration(): void
+{
+    setForceMfaFixture(false);
+    config([
+        'session.driver' => 'database', 'realtime.enabled' => true,
+        'realtime.presence_enabled' => true, 'realtime.presence_store' => 'array',
+        'app.url' => 'http://localhost:5173', 'broadcasting.default' => 'reverb',
+        'broadcasting.connections.reverb.app_id' => 'fixture-app',
+        'broadcasting.connections.reverb.key' => 'fixture-key',
+        'broadcasting.connections.reverb.secret' => 'fixture-secret',
+        'broadcasting.connections.reverb.options.host' => '127.0.0.1',
+        'broadcasting.connections.reverb.options.port' => 8080,
+        'broadcasting.connections.reverb.options.scheme' => 'http',
+        'realtime.public_host' => null, 'realtime.public_port' => null,
+        'realtime.public_scheme' => null, 'realtime.public_path' => '',
+    ]);
+    app('session')->forgetDrivers();
+}
+
+function presenceAccount(array $permissions = ['admin.console.enter']): User
+{
+    $user = User::factory()->create(['password' => Hash::make('fixture-password-123')]);
+    if ($permissions !== []) {
+        $user->givePermissionTo($permissions);
+    }
+
+    return $user;
+}
+
+function presenceSession(User $user, string $id): void
+{
+    DB::table('sessions')->insert([
+        'id' => $id, 'user_id' => $user->id,
+        'payload' => base64_encode(json_encode([
+            Auth::guard('web')->getName() => $user->id,
+            'portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user),
+        ], JSON_THROW_ON_ERROR)),
+        'last_activity' => now()->timestamp,
+    ]);
+}
+
+it('requires admitted own-session heartbeat, exact Origin and bounded validated input', function (): void {
+    presenceConfiguration();
+    Queue::fake();
+    $body = ['client_id' => (string) Str::uuid(), 'focused' => true];
+    $path = 'http://localhost:5173/api/v1/realtime/presence';
+    $headers = ['Origin' => 'http://localhost:5173'];
+    $this->postJson($path, $body, $headers)->assertUnauthorized();
+    $user = presenceAccount(['admin.console.enter', 'users.view']);
+    $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'fixture-password-123'])->assertOk();
+    $this->withCredentials()->withCookie(config('session.cookie'), session()->getId());
+    $this->getJson('/api/v1/realtime/channel')->assertOk()->assertJsonPath('enabled', true);
+    $this->postJson($path, $body, ['Origin' => 'http://localhost:9999'])->assertForbidden();
+    $this->postJson($path, [...$body, 'user_id' => '123'], $headers)->assertUnprocessable();
+    $this->postJson($path, [...$body, 'client_id' => 'bad'], $headers)->assertUnprocessable();
+    $this->postJson($path, [...$body, 'focused' => '1'], $headers)->assertUnprocessable();
+    $this->postJson($path, $body, $headers)->assertOk()->assertExactJson(['enabled' => true])->assertHeader('Cache-Control', 'no-store, private')->assertHeader('X-Portal-Url-Prefix', PortalUrl::header());
+    $this->getJson('/api/v1/users/'.$user->id)->assertOk()->assertJsonPath('user.presence', 'online');
+    $this->postJson('/api/v1/auth/logout')->assertNoContent();
+    expect(app(Presence::class)->states([(string) $user->id])[(string) $user->id])->toBe('offline');
+    $this->postJson($path, $body, $headers)->assertUnauthorized();
+});
+
+it('does not renew unchanged heartbeat sessions or sliding cookies and normal activity still renews', function (): void {
+    presenceConfiguration();
+    // The inherited StartSession locking path must still use the configured cache factory.
+    config(['session.block' => true, 'session.block_store' => 'array']);
+    Queue::fake();
+    $user = presenceAccount();
+    $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'fixture-password-123'])->assertOk();
+    $session = session()->getId();
+    $cookie = config('session.cookie');
+    $this->withCredentials()->withCookie($cookie, $session);
+    $before = DB::table('sessions')->where('id', $session)->first();
+    expect($before)->not->toBeNull();
+    $body = ['client_id' => (string) Str::uuid(), 'focused' => false];
+    $path = 'http://localhost:5173/api/v1/realtime/presence';
+    $headers = ['Origin' => 'http://localhost:5173'];
+    $this->travel(30)->seconds();
+    Auth::forgetGuards();
+    $this->postJson($path, $body, $headers)->assertOk()->assertCookieMissing($cookie);
+    $this->travel(30)->seconds();
+    Auth::forgetGuards();
+    $this->postJson($path, [...$body, 'focused' => true], $headers)->assertOk()->assertCookieMissing($cookie);
+    $after = DB::table('sessions')->where('id', $session)->first();
+    expect($after->last_activity)->toBe($before->last_activity);
+    expect($after->payload)->toBe($before->payload);
+    Auth::forgetGuards();
+    $this->getJson('/api/v1/auth/session')->assertOk()->assertCookie($cookie)->assertJsonPath('state', 'authenticated');
+    expect((int) DB::table('sessions')->where('id', $session)->value('last_activity'))->toBeGreaterThan((int) $before->last_activity);
+});
+
+it('rejects an expired presence session without revival and retains credential invalidation', function (): void {
+    presenceConfiguration();
+    Queue::fake();
+    $user = presenceAccount();
+    $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'fixture-password-123'])->assertOk();
+    $id = session()->getId();
+    $cookie = config('session.cookie');
+    $this->withCredentials()->withCookie($cookie, $id);
+    $body = ['client_id' => (string) Str::uuid(), 'focused' => false];
+    $path = 'http://localhost:5173/api/v1/realtime/presence';
+    $headers = ['Origin' => 'http://localhost:5173'];
+    $this->travel((int) config('session.lifetime') + 1)->minutes();
+    Auth::forgetGuards();
+    app('session')->forgetDrivers();
+    app()->forgetInstance('session.store');
+    $this->postJson($path, $body, $headers)->assertUnauthorized()->assertCookieMissing($cookie);
+    expect(DB::table('sessions')->where('user_id', $user->id)->where('last_activity', '>=', now()->subMinutes((int) config('session.lifetime'))->timestamp)->exists())->toBeFalse();
+    $this->travelBack();
+    Auth::forgetGuards();
+    app('session')->forgetDrivers();
+    app()->forgetInstance('session.store');
+    $this->withCredentials()->withCookie($cookie, str_repeat('a', 40));
+    $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'fixture-password-123'])->assertOk();
+    $newId = session()->getId();
+    $this->withCredentials()->withCookie($cookie, $newId);
+    $user->forceFill(['password' => Hash::make('new-fixture-password-456')])->save();
+    Auth::forgetGuards();
+    app('session')->forgetDrivers();
+    app()->forgetInstance('session.store');
+    $this->postJson($path, $body, $headers)->assertUnauthorized();
+    expect(DB::table('sessions')->where('id', $newId)->exists())->toBeFalse();
+});
+
+it('aggregates bounded tabs across valid sessions, never broadcasts unchanged pulses, and expires or revokes precisely', function (): void {
+    presenceConfiguration();
+    Queue::fake();
+    $user = presenceAccount();
+    $a = str_repeat('a', 40);
+    $b = str_repeat('b', 40);
+    presenceSession($user, $a);
+    presenceSession($user, $b);
+    $p = app(Presence::class);
+    $id = (string) $user->id;
+    $tabA = (string) Str::uuid();
+    $tabB = (string) Str::uuid();
+    $tabC = (string) Str::uuid();
+    expect($p->states([$id])[$id])->toBe('offline');
+    expect($p->beat($user, $a, $tabA, true))->toBeTrue();
+    expect($p->states([$id])[$id])->toBe('online');
+    $this->travel(5)->seconds();
+    expect($p->beat($user, $a, $tabB, false))->toBeTrue();
+    Queue::assertPushed(SendPresenceInvalidation::class, 1);
+    expect($p->states([$id])[$id])->toBe('online');
+    $this->travel(5)->seconds();
+    expect($p->beat($user, $a, $tabA, false))->toBeTrue();
+    expect($p->states([$id])[$id])->toBe('idle');
+    Queue::assertPushed(SendPresenceInvalidation::class, 2);
+    $this->travel(5)->seconds();
+    expect($p->beat($user, $b, $tabC, true))->toBeTrue();
+    expect($p->states([$id])[$id])->toBe('online');
+    Queue::assertPushed(SendPresenceInvalidation::class, 3);
+    DB::table('sessions')->where('id', $b)->delete();
+    expect($p->states([$id])[$id])->toBe('idle');
+    $this->travel(91)->seconds();
+    expect($p->states([$id])[$id])->toBe('offline');
+    // A burst of many distinct synthetic tab IDs cannot grow the account map.
+    foreach (range(1, 20) as $ignored) {
+        $p->beat($user, $a, (string) Str::uuid(), false);
+    }
+    $records = array_filter(Cache::store('array')->getStore()->all(), fn ($key) => str_starts_with($key, 'portal:presence:') && ! str_ends_with($key, ':notify'), ARRAY_FILTER_USE_KEY);
+    expect(count($records))->toBe(1);
+    $tabs = array_values($records)[0]['value'];
+    expect($tabs)->toHaveCount(12);
+    expect(json_encode($tabs))->not->toContain($a, $tabA, $tabB, $tabC);
+    config(['realtime.presence_store' => 'invalid']);
+    expect($p->states([$id])[$id])->toBe('unknown');
+    expect($p->beat($user, $a, $tabA, true))->toBeFalse();
+});
+
+it('coalesces a rapid trailing focus edge into a single delayed authoritative invalidation', function (): void {
+    presenceConfiguration();
+    Queue::fake();
+    $user = presenceAccount();
+    $session = str_repeat('a', 40);
+    presenceSession($user, $session);
+    $tab = (string) Str::uuid();
+    $presence = app(Presence::class);
+    $id = (string) $user->id;
+    $presence->beat($user, $session, $tab, true);
+    $presence->beat($user, $session, $tab, false);
+    expect($presence->states([$id])[$id])->toBe('idle');
+    Queue::assertPushed(SendPresenceInvalidation::class, 1);
+    Queue::assertPushed(SendPresenceInvalidation::class, fn ($job) => $job->delay === 3);
+    $this->travel(4)->seconds();
+    $presence->beat($user, $session, $tab, true);
+    $presence->beat($user, $session, $tab, true);
+    expect($presence->states([$id])[$id])->toBe('online');
+    Queue::assertPushed(SendPresenceInvalidation::class, 2);
+});
+
+it('returns unknown when disabled and rejects non-admitted and over-budget heartbeat requests', function (): void {
+    presenceConfiguration();
+    Queue::fake();
+    $user = presenceAccount();
+    $body = ['client_id' => (string) Str::uuid(), 'focused' => false];
+    $headers = ['Origin' => 'http://localhost:5173'];
+    $path = 'http://localhost:5173/api/v1/realtime/presence';
+    $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'fixture-password-123'])->assertOk();
+    $this->withCredentials()->withCookie(config('session.cookie'), session()->getId());
+    config(['realtime.presence_enabled' => false]);
+    $this->postJson($path, $body, $headers)->assertOk()->assertExactJson(['enabled' => false]);
+    expect(app(Presence::class)->states([(string) $user->id])[(string) $user->id])->toBe('unknown');
+    config(['realtime.presence_enabled' => true]);
+    for ($i = 0; $i < 59; $i++) {
+        $this->postJson($path, $body, $headers)->assertOk();
+    }
+    $this->postJson($path, $body, $headers)->assertTooManyRequests();
+    expect(app(Presence::class)->states([(string) $user->id])[(string) $user->id])->toBe('idle');
+    $this->postJson('/api/v1/auth/logout')->assertNoContent();
+    $this->travel(61)->seconds();
+    auth()->forgetGuards();
+    $pending = presenceAccount([]);
+    $this->postJson('/api/v1/auth/login', ['identifier' => $pending->email, 'password' => 'fixture-password-123'])->assertOk();
+    $this->withCredentials()->withCookie(config('session.cookie'), session()->getId());
+    $this->postJson($path, $body, $headers)->assertForbidden();
+    $this->getJson('/api/v1/realtime/channel')->assertForbidden();
+});
+
+it('notifies only existing authorized global Users viewers, never a stale session or unrelated capability', function (): void {
+    presenceConfiguration();
+    $subject = presenceAccount();
+    $viewer = presenceAccount(['admin.console.enter', 'users.view']);
+    $unrelated = presenceAccount();
+    $revoked = presenceAccount(['admin.console.enter', 'users.view']);
+    foreach ([[$subject, 'a'], [$viewer, 'b'], [$unrelated, 'c'], [$revoked, 'd']] as [$user, $char]) {
+        presenceSession($user, str_repeat($char, 40));
+    }
+    $revoked->revokePermissionTo('users.view');
+    $broadcast = Mockery::mock(Broadcaster::class);
+    $broadcast->shouldReceive('broadcast')->once()->with([Invalidation::channel($viewer, str_repeat('b', 40))], 'portal.invalidate', ['topic' => 'presence', 'version' => 123]);
+    Broadcast::shouldReceive('connection')->once()->with('reverb')->andReturn($broadcast);
+    DB::enableQueryLog();
+    (new SendPresenceInvalidation((int) $subject->id, 123))->handle(app(PortalSession::class), app(Presence::class), app(TeamAccess::class), app(InstallationProfile::class));
+    $sessionReads = collect(DB::getQueryLog())->filter(fn ($query) => str_contains(strtolower($query['query']), 'sessions') && str_contains(strtolower($query['query']), 'where'));
+    DB::disableQueryLog();
+    expect($sessionReads->contains(fn ($query) => in_array(str_repeat('b', 40), $query['bindings'], true)))->toBeTrue();
+    expect($sessionReads->contains(fn ($query) => in_array(str_repeat('c', 40), $query['bindings'], true) || in_array(str_repeat('d', 40), $query['bindings'], true)))->toBeFalse();
+    DB::table('sessions')->where('id', str_repeat('b', 40))->delete();
+    (new SendPresenceInvalidation((int) $subject->id, 124))->handle(app(PortalSession::class), app(Presence::class), app(TeamAccess::class), app(InstallationProfile::class));
+});
+
+it('allows exact Team-only session and member presence without cross-team exposure or global policy grants', function (): void {
+    if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
+        $this->markTestSkipped('TeamWorkspace required.');
+    }
+    presenceConfiguration();
+    Queue::fake();
+    $member = presenceAccount([]);
+    $viewer = presenceAccount([]);
+    $outside = presenceAccount([]);
+    $restricted = presenceAccount([]);
+    $team = Team::create(['name' => 'Presence fixture', 'description' => '', 'active' => true]);
+    $other = Team::create(['name' => 'Other fixture', 'description' => '', 'active' => true]);
+    $memberRow = TeamMembership::create(['team_id' => $team->id, 'user_id' => $member->id, 'active' => true, 'team_admin' => true]);
+    $viewerRow = TeamMembership::create(['team_id' => $team->id, 'user_id' => $viewer->id, 'active' => true, 'team_admin' => true]);
+    TeamMembership::create(['team_id' => $other->id, 'user_id' => $outside->id, 'active' => true, 'team_admin' => true]);
+    $restrictedMembership = TeamMembership::create(['team_id' => $team->id, 'user_id' => $restricted->id, 'active' => true, 'team_admin' => false]);
+    $restrictedRole = TeamRole::create(['team_id' => $team->id, 'name' => 'Activity only', 'active' => true]);
+    DB::table('team_role_permissions')->insert(['team_id' => $team->id, 'team_role_id' => $restrictedRole->id, 'permission_key' => 'team.activity.view']);
+    TeamRoleAssignment::create(['team_id' => $team->id, 'team_role_id' => $restrictedRole->id, 'membership_id' => $restrictedMembership->id]);
+
+    $this->postJson('/api/v1/auth/login', ['identifier' => $member->email, 'password' => 'fixture-password-123'])->assertOk();
+    $this->withCredentials()->withCookie(config('session.cookie'), session()->getId());
+    $this->getJson('/api/v1/auth/session')->assertOk()->assertJsonPath('state', 'team_workspace');
+    $this->getJson('/api/v1/realtime/channel')->assertOk()->assertJsonPath('enabled', true);
+    $this->postJson('http://localhost:5173/api/v1/realtime/presence', ['client_id' => (string) Str::uuid(), 'focused' => true], ['Origin' => 'http://localhost:5173'])->assertOk()->assertJsonPath('enabled', true);
+    $scope = '/api/v1/workspace/'.$team->id.'/members';
+    $this->getJson($scope.'/'.$memberRow->id)->assertOk()->assertJsonPath('presence', 'online');
+    $this->getJson('/api/v1/users/'.$member->id)->assertForbidden();
+    $this->getJson('/api/v1/workspace/'.$other->id.'/members')->assertNotFound();
+    $this->getJson($scope.'/'.$viewerRow->id)->assertOk()->assertJsonPath('presence', 'offline');
+    $memberSession = session()->getId();
+    presenceSession($viewer, str_repeat('v', 40));
+    presenceSession($outside, str_repeat('z', 40));
+    presenceSession($restricted, str_repeat('r', 40));
+    $expected = [Invalidation::channel($member, $memberSession), Invalidation::channel($viewer, str_repeat('v', 40))];
+    sort($expected);
+    $broadcast = Mockery::mock(Broadcaster::class);
+    $broadcast->shouldReceive('broadcast')->once()->withArgs(function ($channels, $event, $payload) use ($expected): bool {
+        sort($channels);
+
+        return $channels === $expected && $event === 'portal.invalidate' && $payload === ['topic' => 'presence', 'version' => 123];
+    });
+    $broadcast->shouldReceive('broadcast')->once()->with([Invalidation::channel($member, $memberSession)], 'portal.invalidate', ['topic' => 'presence', 'version' => 124]);
+    Broadcast::shouldReceive('connection')->twice()->with('reverb')->andReturn($broadcast);
+    (new SendPresenceInvalidation((int) $member->id, 123))->handle(app(PortalSession::class), app(Presence::class), app(TeamAccess::class), app(InstallationProfile::class));
+    // An account may remain online via another context, but historical team
+    // membership must not expose it or receive presence invalidations.
+    $viewer->givePermissionTo('admin.console.enter');
+    expect(app(Presence::class)->beat($viewer, str_repeat('v', 40), (string) Str::uuid(), true))->toBeTrue();
+    $viewerRow->update(['active' => false]);
+    $this->getJson($scope.'/'.$viewerRow->id)->assertOk()->assertJsonPath('presence', 'unknown');
+    (new SendPresenceInvalidation((int) $member->id, 124))->handle(app(PortalSession::class), app(Presence::class), app(TeamAccess::class), app(InstallationProfile::class));
+});

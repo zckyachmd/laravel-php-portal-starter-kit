@@ -593,6 +593,7 @@ export function DataTable<T>({
                 const rowElement = (
                   <TableRow
                     key={id}
+                    data-row-id={id}
                     data-state={
                       selection?.selected.includes(id) ? 'selected' : undefined
                     }
@@ -788,6 +789,7 @@ export function DataTable<T>({
             return (
               <div
                 key={id}
+                data-row-id={id}
                 data-primary-row={primary ? 'true' : undefined}
                 className={cn('p-3', primary && 'cursor-pointer')}
                 {...primaryHandlers(

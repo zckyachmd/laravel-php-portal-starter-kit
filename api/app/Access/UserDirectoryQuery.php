@@ -5,6 +5,7 @@ namespace App\Access;
 use App\Installation\InstallationProfile;
 use App\Installation\TeamsMode;
 use App\Models\User;
+use App\Realtime\Presence;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -77,9 +78,10 @@ final class UserDirectoryQuery
     /** @param list<\stdClass> $rows
      * @return list<array<string,mixed>>
      */
-    public function summaries(array $rows): array
+    public function summaries(array $rows, bool $includePresence = false): array
     {
         $ids = array_map(fn ($row) => $row->id, $rows);
+        $presence = $includePresence ? app(Presence::class)->states(array_map(fn ($id): string => (string) $id, $ids)) : [];
         $roleMap = DB::table('model_has_roles as assignment')->useWritePdo()
             ->join('roles', 'roles.id', '=', 'assignment.role_id')
             ->join('app_role_definitions as definition', 'definition.role_id', '=', 'assignment.role_id')
@@ -98,7 +100,7 @@ final class UserDirectoryQuery
             'email_verified' => $row->email_verified_at !== null,
             'status' => $row->deactivated_at === null ? 'active' : 'inactive',
             'last_sign_in_at' => $row->last_sign_in_at === null ? null : Carbon::parse($row->last_sign_in_at, 'UTC')->toISOString(),
-            'presence' => 'unknown', 'access_revision' => (int) $row->access_revision,
+            'presence' => $presence[(string) $row->id] ?? 'unknown', 'access_revision' => (int) $row->access_revision,
             'app_roles' => ($roleMap->get($row->id) ?? collect())->map(fn ($role) => ['id' => (string) $role->id, 'name' => (string) $role->name, 'protected' => $role->system_kind !== null])->values()->all(),
             'team_count' => $teams ? (int) ($teamMap->get($row->id) ?? 0) : null,
         ], $rows);

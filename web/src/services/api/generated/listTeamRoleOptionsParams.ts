@@ -5,7 +5,9 @@
  * OpenAPI spec version: 1.0.0
  */
 
-export type WorkspaceListTeamRolesParams = {
+export type ListTeamRoleOptionsParams = {
+  /** @maxLength 100 */
+  search?: string;
   /**
    * @minimum 1
    * @maximum 10000

@@ -101,7 +101,8 @@ it('admits only exact active same-team roles after security gates and denies cro
     $this->getJson($scope.'/members')->assertOk()->assertJsonPath('items.0.effective', true)->assertJsonPath('items.0.console_access', false);
     $this->getJson($scope.'/activity')->assertOk();
     $this->getJson($scope.'/audit')->assertForbidden();
-    $this->getJson($scope.'/roles')->assertForbidden();
+    $this->getJson($scope.'/roles')->assertNotFound();
+    $this->getJson($scope.'/role-options')->assertForbidden();
     foreach ([$two, $archived, $private] as $otherTeam) {
         $this->getJson('/api/v1/workspace/'.$otherTeam->id)->assertNotFound();
     }
@@ -154,6 +155,9 @@ it('lets a scoped Team Admin manage only exact non-admin membership with fresh o
     $this->actingAs($admin, 'web')->withSession(workspaceProof($admin));
     $scope = '/api/v1/workspace/'.$team->id;
     $this->getJson($scope)->assertOk()->assertHeader('Cache-Control', 'no-store, private')->assertHeader('X-Portal-Url-Prefix', PortalUrl::header())->assertJsonPath('capabilities.manage_members', true)->assertJsonPath('capabilities.manage_roles', false)->assertJsonPath('capabilities.manage_admins', false);
+    $this->getJson($scope.'/roles')->assertNotFound();
+    $this->getJson($scope.'/role-options')->assertOk()->assertJsonPath('items.0.id', $role->id)->assertJsonPath('items.0.can_assign', true)->assertJsonMissingPath('items.0.permissions')->assertJsonMissingPath('permission_catalog');
+    $this->getJson('/api/v1/workspace/'.$foreign->id.'/role-options')->assertNotFound();
     $this->getJson($scope.'/candidates')->assertOk()->assertJsonPath('total', 0);
     $this->getJson($scope.'/candidates?search='.substr($target->username, 0, 8))->assertOk()->assertJsonPath('total', 0);
     $this->getJson($scope.'/candidates?search='.$target->username)->assertOk()->assertJsonPath('items.0.id', (string) $target->id)->assertJsonPath('items.0.workspace_eligible', true);
@@ -264,7 +268,7 @@ it('returns private no-store and nested deployment prefix headers on each worksp
     foreach ([
         ['GET', '/api/v1/workspace'], ['GET', $team], ['GET', $team.'/candidates'],
         ['GET', $team.'/members'], ['POST', $team.'/members'], ['PATCH', $team.'/members/'.$id],
-        ['POST', $team.'/members/'.$id.'/remove'], ['GET', $team.'/roles'], ['GET', $team.'/activity'],
+        ['POST', $team.'/members/'.$id.'/remove'], ['GET', $team.'/role-options'], ['GET', $team.'/activity'],
         ['GET', $team.'/audit'], ['GET', $team.'/access-requests'], ['GET', $team.'/access-requests/'.$id.'/roles'],
         ['POST', $team.'/access-requests/'.$id.'/review'],
         ['GET', $team.'/invitations'], ['POST', $team.'/invitations'],
@@ -318,4 +322,91 @@ it('filters team members by exact active role only with role visibility and corr
     $this->getJson($app.'?role_id='.$outsideRole->getKey())->assertOk()->assertJsonPath('total', 0);
     $role->update(['active' => false]);
     $this->getJson($app.'?role_id='.$role->getKey())->assertOk()->assertJsonPath('total', 0);
+});
+
+it('revalidates exact team member inspector scope without exposing global account or session fields', function (): void {
+    if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
+        $this->markTestSkipped('TeamWorkspace required.');
+    }
+    $team = workspaceTeam('Inspector team');
+    $other = workspaceTeam('Other inspector team');
+    $viewer = workspaceAccount([PortalSession::ENTRY_PERMISSION, 'teams.view']);
+    $unprivileged = workspaceAccount([PortalSession::ENTRY_PERMISSION]);
+    $member = workspaceAccount();
+    $member->forceFill(['last_sign_in_at' => now()])->save();
+    $unverified = User::factory()->unverified()->create();
+    $role = workspaceRole($team, 'Reader');
+    $membership = workspaceMembership($team, $member, true, [$role]);
+    $unverifiedMembership = workspaceMembership($team, $unverified, roles: [$role]);
+    $otherMembership = workspaceMembership($other, $member, true);
+    $app = '/api/v1/teams/'.$team->id.'/members';
+    $this->actingAs($viewer, 'web')->withSession(workspaceProof($viewer));
+    $list = $this->getJson($app)->assertOk()->json('items');
+    $indexed = array_column($list, null, 'id');
+    expect($indexed[$membership->id]['presence'])->toBe('unknown')->and($indexed[$membership->id]['email_verified'])->toBeTrue()->and($indexed[$unverifiedMembership->id]['email_verified'])->toBeFalse();
+    $detail = $this->getJson($app.'/'.$membership->id)->assertOk()->assertHeader('Cache-Control', 'no-store, private')->assertHeader('X-Portal-Url-Prefix', PortalUrl::header())
+        ->assertJsonPath('team_id', $team->id)->assertJsonPath('id', $membership->id)->assertJsonPath('user_id', (string) $member->id)
+        ->assertJsonPath('email_verified', true)->assertJsonPath('presence', 'unknown')->assertJsonPath('team_admin', true)->assertJsonPath('effective', true)->assertJsonPath('roles.0.id', $role->id)->json();
+    $keys = array_keys($detail);
+    sort($keys);
+    $expected = ['team_id', 'id', 'user_id', 'name', 'username', 'email_verified', 'presence', 'active', 'team_admin', 'effective', 'workspace_eligible', 'roles', 'created_at', 'updated_at'];
+    sort($expected);
+    expect($keys)->toBe($expected);
+    expect(json_encode($detail))->not->toContain($member->email, 'last_sign_in_at', 'last_active_at', 'session', 'password', 'console_access', 'can_reset_email');
+    $this->getJson('/api/v1/users/'.$member->id)->assertForbidden();
+    $this->getJson($app.'/'.$otherMembership->id)->assertNotFound();
+    $this->getJson($app.'/'.$unverifiedMembership->id)->assertOk()->assertJsonPath('email_verified', false)->assertJsonPath('effective', false);
+    $team->update(['active' => false]);
+    $this->getJson($app.'/'.$membership->id)->assertOk()->assertJsonPath('effective', false)->assertJsonPath('presence', 'unknown');
+    $this->actingAs($unprivileged, 'web')->withSession(workspaceProof($unprivileged));
+    $this->getJson($app.'/'.$membership->id)->assertForbidden();
+    $this->getJson('/api/v1/teams/'.Str::uuid7().'/members/'.Str::uuid7())->assertForbidden();
+});
+
+it('requires current workspace member-view capability and never uses global directory authority in that context', function (): void {
+    if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
+        $this->markTestSkipped('TeamWorkspace required.');
+    }
+    $team = workspaceTeam('Scoped inspector');
+    $other = workspaceTeam('Private inspector');
+    $reader = workspaceAccount();
+    $historyOnly = workspaceAccount([PortalSession::ENTRY_PERMISSION, 'teams.view', 'users.view']);
+    $target = workspaceAccount();
+    $readRole = workspaceRole($team, 'Member reader');
+    $historyRole = workspaceRole($team, 'History reader', ['team.activity.view']);
+    $readerMembership = workspaceMembership($team, $reader, roles: [$readRole, $historyRole]);
+    workspaceMembership($team, $historyOnly, roles: [$historyRole]);
+    $targetMembership = workspaceMembership($team, $target, roles: [$readRole]);
+    $outside = workspaceMembership($other, $target, true);
+    $scope = '/api/v1/workspace/'.$team->id.'/members';
+    $this->actingAs($reader, 'web')->withSession(workspaceProof($reader));
+    $this->getJson($scope.'/'.$targetMembership->id)->assertOk()->assertJsonPath('team_id', $team->id)->assertJsonPath('presence', 'unknown')->assertJsonMissingPath('console_access')->assertJsonMissingPath('can_reset_email');
+    $this->getJson($scope.'/'.$outside->id)->assertNotFound();
+    $this->getJson('/api/v1/workspace/'.$other->id.'/members/'.$outside->id)->assertNotFound();
+    $this->getJson('/api/v1/users/'.$target->id)->assertForbidden();
+    $this->actingAs($historyOnly, 'web')->withSession(workspaceProof($historyOnly));
+    $this->getJson($scope.'/'.$targetMembership->id)->assertForbidden();
+    $this->actingAs($reader->fresh(), 'web')->withSession(workspaceProof($reader->fresh()));
+    DB::table('team_role_assignments')->where('membership_id', $readerMembership->id)->where('team_role_id', $readRole->id)->delete();
+    $this->getJson($scope.'/'.$targetMembership->id)->assertForbidden();
+    $readerMembership->update(['team_admin' => true]);
+    $this->getJson($scope.'/'.$targetMembership->id)->assertOk();
+    $team->update(['active' => false]);
+    $this->getJson($scope.'/'.$targetMembership->id)->assertForbidden();
+    $team->update(['active' => true]);
+    $readerMembership->update(['active' => false]);
+    // Current membership is gone, regardless of the previous successful read.
+    $this->getJson($scope.'/'.$targetMembership->id)->assertForbidden();
+});
+
+it('does not expose the scoped member inspector when Teams mode is disabled', function (): void {
+    if (ProductProfile::TEAMS_MODE === TeamsMode::TeamWorkspace) {
+        $this->markTestSkipped('Teams OFF required.');
+    }
+    $user = workspaceAccount([PortalSession::ENTRY_PERMISSION]);
+    $this->actingAs($user, 'web')->withSession(workspaceProof($user));
+    $team = Str::uuid7();
+    $id = Str::uuid7();
+    $this->getJson('/api/v1/teams/'.$team.'/members/'.$id)->assertNotFound();
+    $this->getJson('/api/v1/workspace/'.$team.'/members/'.$id)->assertNotFound();
 });

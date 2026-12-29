@@ -84,7 +84,7 @@ final class TeamsController
         [$search, $page] = $this->searchPage($request);
         $input = $request->validate(['status' => ['sometimes', 'in:active,inactive,all'], 'role_id' => ['sometimes', 'uuid']]);
         if (isset($input['role_id'])) {
-            $this->access->authorize($actor, $record, 'view_roles', TeamWorkspaceAccess::scopedRequest($request));
+            abort_unless($this->access->canViewRoleOptions($actor, $record, TeamWorkspaceAccess::scopedRequest($request)), 403);
         }
 
         $allowReset = $this->access->capabilities($actor, $record, TeamWorkspaceAccess::scopedRequest($request))['request_reset_email'] && ! (app()->environment('production') && config('queue.default') === 'sync');
@@ -96,12 +96,26 @@ final class TeamsController
         return $this->json($this->read->memberPage($record, $search, $input['status'] ?? 'all', $page, (int) $actor->getKey(), $allowReset, $input['role_id'] ?? null));
     }
 
+    public function memberInspector(Request $request, string $team, string $membership): JsonResponse
+    {
+        $actor = $this->actor($request);
+        $workspace = TeamWorkspaceAccess::scopedRequest($request);
+        // App Console must not use a scoped membership to discover private teams by id.
+        abort_unless($workspace || $this->access->global($actor), 403);
+        $record = $this->team($team);
+        $this->access->authorize($actor, $record, 'view_members', $workspace);
+
+        return $this->json($this->read->memberInspector($record, $membership));
+    }
+
     public function roles(Request $request, string $team): JsonResponse
     {
         $actor = $this->actor($request);
         $record = $this->team($team);
         $this->access->authorize($actor, $record, 'view_roles', TeamWorkspaceAccess::scopedRequest($request));
-        $result = $this->read->roles($record, $this->page($request));
+        [$search, $page] = $this->searchPage($request);
+        $input = $request->validate(['status' => ['sometimes', 'in:active,archived,all']]);
+        $result = $this->read->roles($record, $page, $search, $input['status'] ?? 'all');
         $caps = $this->access->capabilities($actor, $record, TeamWorkspaceAccess::scopedRequest($request));
         $grantKeys = [
             'can_assign' => $caps['manage_members'] ? $this->access->grantableRoleKeys($actor, $record, TeamAccess::MEMBERS, TeamWorkspaceAccess::scopedRequest($request)) : null,
@@ -125,6 +139,20 @@ final class TeamsController
         }
 
         return $this->json($result);
+    }
+
+    public function roleOptions(Request $request, string $team): JsonResponse
+    {
+        $actor = $this->actor($request);
+        $record = $this->team($team);
+        $workspace = TeamWorkspaceAccess::scopedRequest($request);
+        $this->access->authorize($actor, $record, 'view_members', $workspace);
+        abort_unless($this->access->canViewRoleOptions($actor, $record, $workspace), 403);
+        [$search, $page] = $this->searchPage($request);
+        $grantKeys = $this->access->capabilities($actor, $record, $workspace)['manage_members']
+            ? $this->access->grantableRoleKeys($actor, $record, TeamAccess::MEMBERS, $workspace) : null;
+
+        return $this->json($this->read->roleOptions($record, $search, $page, $grantKeys));
     }
 
     public function activity(Request $request, string $team): JsonResponse

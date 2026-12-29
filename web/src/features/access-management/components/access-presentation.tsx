@@ -1,7 +1,7 @@
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useRef } from 'react'
 import type { ReactNode } from 'react'
-import { UsersRound, ListFilter } from 'lucide-react'
+import { UsersRound, ListFilter, Crown } from 'lucide-react'
 import { VerifiedEmailMark } from '@/components/shared/verified-email-mark'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import {
@@ -202,14 +202,19 @@ export function AccessIdentity({
   compact = false,
   wrap = false,
   tertiary,
+  administratorLabel,
 }: {
   name: string
   secondary?: string | null
   verified?: boolean
-  presence?: { state: 'online' | 'offline' | 'unknown'; description?: string }
+  presence?: {
+    state: 'online' | 'idle' | 'offline' | 'unknown'
+    description?: string
+  }
   compact?: boolean
   wrap?: boolean
   tertiary?: string
+  administratorLabel?: string
 }) {
   const { t } = useAuthLanguage()
   const initials = name
@@ -222,50 +227,68 @@ export function AccessIdentity({
   const status =
     presence?.state === 'online'
       ? t('Online', 'Daring')
-      : presence?.state === 'offline'
-        ? t('Offline', 'Luring')
-        : t('Presence unknown', 'Status kehadiran tidak diketahui')
+      : presence?.state === 'idle'
+        ? t('Idle', 'Tidak aktif sementara')
+        : presence?.state === 'offline'
+          ? t('Offline', 'Luring')
+          : t('Presence unknown', 'Status kehadiran tidak diketahui')
   const statusLabel = presence?.description
     ? status + ' · ' + presence.description
     : status
   const avatar = (
-    <span
-      className="relative grid size-11 shrink-0 place-items-center rounded-full focus-visible:outline focus-visible:outline-ring"
-      tabIndex={presence && !compact ? 0 : undefined}
-      role={presence ? 'img' : undefined}
-      aria-label={presence ? statusLabel : undefined}
-    >
+    <span className="relative grid size-11 shrink-0 place-items-center rounded-full">
       <Avatar className="size-9">
         <AvatarFallback>{initials || '?'}</AvatarFallback>
       </Avatar>
       {presence && (
-        <span
-          className={cn(
-            'absolute right-0.5 bottom-0.5 size-3 rounded-full border-2 border-background',
-            presence.state === 'online'
-              ? 'bg-emerald-500'
-              : presence.state === 'offline'
-                ? 'bg-slate-400'
-                : 'bg-muted-foreground/50',
-          )}
-          aria-hidden="true"
-        />
+        <TooltipProvider delayDuration={150}>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span
+                role="img"
+                aria-label={statusLabel}
+                tabIndex={compact ? undefined : 0}
+                data-row-action-ignore
+                className={cn(
+                  'absolute right-0.5 bottom-0.5 size-3 rounded-full border-2 border-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                  presence.state === 'online'
+                    ? 'bg-emerald-500'
+                    : presence.state === 'idle'
+                      ? 'bg-amber-500'
+                      : presence.state === 'offline'
+                        ? 'bg-slate-400'
+                        : 'bg-background ring-1 ring-muted-foreground/60',
+                )}
+              />
+            </TooltipTrigger>
+            <TooltipContent>{statusLabel}</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      )}
+      {administratorLabel && (
+        <TooltipProvider delayDuration={150}>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span
+                role="img"
+                aria-label={administratorLabel}
+                tabIndex={compact ? undefined : 0}
+                data-row-action-ignore
+                className="absolute -top-0.5 right-0 grid size-4 place-items-center rounded-full border border-background bg-card text-foreground shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                <Crown aria-hidden className="size-3" />
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>{administratorLabel}</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
       )}
     </span>
   )
   const verifiedLabel = t('Email verified', 'Email terverifikasi')
   return (
     <div className="flex min-w-0 items-center gap-2.5">
-      {presence ? (
-        <TooltipProvider delayDuration={150}>
-          <Tooltip>
-            <TooltipTrigger asChild>{avatar}</TooltipTrigger>
-            <TooltipContent>{statusLabel}</TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
-      ) : (
-        avatar
-      )}
+      {avatar}
       <div className="min-w-0 text-left">
         <div className="flex min-w-0 items-center gap-1.5">
           <span

@@ -1,3 +1,4 @@
+import { decodePresence } from '../../realtime/presence-state.ts'
 import {
   accessGet,
   accessMutate,
@@ -19,12 +20,18 @@ import {
 import type { TeamSummary } from '@/services/api/generated/teamSummary'
 import type { TeamDetail as GeneratedTeamDetail } from '@/services/api/generated/teamDetail'
 import type { TeamMember as GeneratedTeamMember } from '@/services/api/generated/teamMember'
+import type { TeamMemberInspector } from '@/services/api/generated/teamMemberInspector'
+import {
+  validTeamId,
+  validUserId,
+} from '../../access-management/route-state.ts'
 import type { TeamRole } from '@/services/api/generated/teamRole'
 import type { TeamMutationResult } from '@/services/api/generated/teamMutationResult'
 import type { TeamsPage } from '@/services/api/generated/teamsPage'
+import type { TeamRoleOption } from '@/services/api/generated/teamRoleOption'
 import type { TeamRolesPage } from '@/services/api/generated/teamRolesPage'
 import type { TeamCandidate as GeneratedTeamCandidate } from '@/services/api/generated/teamCandidate'
-export type { TeamSummary, TeamRole }
+export type { TeamSummary, TeamRole, TeamMemberInspector }
 export type TeamDetail = GeneratedTeamDetail
 export type TeamMember = GeneratedTeamMember & {
   console_access: boolean
@@ -87,19 +94,22 @@ export function decodeTeamMutation(value: unknown): TeamMutationResult {
     return { id: string(r.id), version: int(r.version) }
   return decodeTeamDetail(value)
 }
-export function decodeMember(value: unknown): TeamMember {
-  const r = record(value)
+function decodeMemberProjection(
+  r: Record<string, unknown>,
+): Omit<TeamMemberInspector, 'team_id'> {
+  if (!validTeamId(r.id) || !validUserId(r.user_id))
+    throw new ApiResponseError('Invalid team member identity')
   return {
-    id: string(r.id),
-    user_id: string(r.user_id),
+    id: r.id,
+    user_id: r.user_id,
     name: string(r.name),
     username: string(r.username),
     active: bool(r.active),
     team_admin: bool(r.team_admin),
     effective: bool(r.effective),
-    console_access: bool(r.console_access),
     workspace_eligible: bool(r.workspace_eligible),
-    can_reset_email: bool(r.can_reset_email),
+    email_verified: bool(r.email_verified),
+    presence: decodePresence(r.presence),
     roles: list(r.roles, (x) => {
       const role = record(x)
       return {
@@ -111,6 +121,46 @@ export function decodeMember(value: unknown): TeamMember {
     created_at: nullableString(r.created_at),
     updated_at: nullableString(r.updated_at),
   }
+}
+export function decodeMember(value: unknown): TeamMember {
+  const r = record(value)
+  return {
+    ...decodeMemberProjection(r),
+    console_access: bool(r.console_access),
+    can_reset_email: bool(r.can_reset_email),
+  }
+}
+const scopedMemberFields = new Set([
+  'team_id',
+  'id',
+  'user_id',
+  'name',
+  'username',
+  'active',
+  'team_admin',
+  'effective',
+  'roles',
+  'created_at',
+  'updated_at',
+  'workspace_eligible',
+  'email_verified',
+  'presence',
+])
+export function decodeMemberInspector(
+  value: unknown,
+  teamId: string,
+  membershipId: string,
+): TeamMemberInspector {
+  const r = record(value)
+  if (
+    !validTeamId(teamId) ||
+    !validTeamId(membershipId) ||
+    r.team_id !== teamId ||
+    r.id !== membershipId ||
+    Object.keys(r).some((key) => !scopedMemberFields.has(key))
+  )
+    throw new ApiResponseError('Invalid scoped member response')
+  return { team_id: teamId, ...decodeMemberProjection(r) }
 }
 export type TeamApiScope = 'console' | 'workspace'
 export const teamQueryPrefix = (scope: TeamApiScope) =>
@@ -161,6 +211,20 @@ export function getTeam(
         throw new ApiResponseError('Invalid scoped team response')
       return team
     },
+    signal,
+  )
+}
+export function getTeamMemberInspector(
+  teamId: string,
+  membershipId: string,
+  signal?: AbortSignal,
+  scope: TeamApiScope = 'console',
+) {
+  if (!validTeamId(teamId) || !validTeamId(membershipId))
+    throw new ApiResponseError('Invalid scoped membership')
+  return accessGet(
+    `${teamPath(teamId, scope)}/members/${accessSegment(membershipId)}`,
+    (value) => decodeMemberInspector(value, teamId, membershipId),
     signal,
   )
 }
@@ -326,12 +390,11 @@ export function getTeamCandidates(
 }
 export function getTeamRoles(
   team: string,
-  pageNumber: number,
+  query: { page: number; search: string; status: string },
   signal?: AbortSignal,
-  scope: TeamApiScope = 'console',
 ) {
   return accessGet(
-    accessPath(`${teamPath(team, scope)}/roles`, { page: pageNumber }),
+    accessPath(`${teamPath(team, 'console')}/roles`, query),
     (v): TeamRolesPage => {
       const r = record(v)
       return {
@@ -348,6 +411,26 @@ export function getTeamRoles(
         }),
       }
     },
+    signal,
+  )
+}
+export function getTeamRoleOptions(
+  team: string,
+  pageNumber: number,
+  signal?: AbortSignal,
+  scope: TeamApiScope = 'console',
+) {
+  return accessGet(
+    accessPath(`${teamPath(team, scope)}/role-options`, { page: pageNumber }),
+    (value) =>
+      page(value, (item): TeamRoleOption => {
+        const role = record(item)
+        return {
+          id: string(role.id),
+          name: string(role.name),
+          can_assign: bool(role.can_assign),
+        }
+      }),
     signal,
   )
 }

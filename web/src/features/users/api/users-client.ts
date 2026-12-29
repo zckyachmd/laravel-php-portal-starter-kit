@@ -10,6 +10,7 @@ import {
   record,
   string,
 } from '../../access-management/api/access-client.ts'
+import { decodePresence } from '../../realtime/presence-state.ts'
 import { ApiResponseError } from '../../../services/api/client.ts'
 import type { UserSummary } from '@/services/api/generated/userSummary'
 import type { UserDetailResult } from '@/services/api/generated/userDetailResult'
@@ -28,8 +29,6 @@ export function decodeUserSummary(value: unknown): UserSummary {
   const r = record(value)
   if (r.status !== 'active' && r.status !== 'inactive')
     throw new ApiResponseError('Invalid account status')
-  if (r.presence !== 'unknown')
-    throw new ApiResponseError('Unsupported presence signal')
   return {
     id: string(r.id),
     name: string(r.name),
@@ -38,7 +37,7 @@ export function decodeUserSummary(value: unknown): UserSummary {
     email_verified: bool(r.email_verified),
     status: r.status,
     last_sign_in_at: nullableString(r.last_sign_in_at),
-    presence: r.presence,
+    presence: decodePresence(r.presence),
     access_revision: int(r.access_revision),
     app_roles: list(r.app_roles, (x) => {
       const role = record(x)

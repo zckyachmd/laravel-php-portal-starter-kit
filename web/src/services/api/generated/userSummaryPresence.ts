@@ -9,5 +9,8 @@ export type UserSummaryPresence = typeof UserSummaryPresence[keyof typeof UserSu
 
 
 export const UserSummaryPresence = {
+  online: 'online',
+  idle: 'idle',
+  offline: 'offline',
   unknown: 'unknown',
 } as const;

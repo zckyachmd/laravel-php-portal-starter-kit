@@ -13,7 +13,9 @@ Route::middleware([PortalAuthBoundary::class, 'auth:sanctum', RequirePortalAcces
         Route::get('/', [TeamsController::class, 'show'])->name('api.v1.teams.show');
         Route::get('/candidates', [TeamsController::class, 'candidates'])->name('api.v1.teams.members.candidates');
         Route::get('/members', [TeamsController::class, 'members'])->name('api.v1.teams.members.index');
+        Route::get('/members/{membership}', [TeamsController::class, 'memberInspector'])->whereUuid('membership')->name('api.v1.teams.members.inspector');
         Route::get('/roles', [TeamsController::class, 'roles'])->name('api.v1.teams.roles.index');
+        Route::get('/role-options', [TeamsController::class, 'roleOptions'])->name('api.v1.teams.role-options.index');
         Route::get('/activity', [TeamsController::class, 'activity'])->name('api.v1.teams.activity');
         Route::get('/audit', [TeamsController::class, 'audit'])->name('api.v1.teams.audit');
         Route::middleware('throttle:12,1,teams-write')->group(function (): void {

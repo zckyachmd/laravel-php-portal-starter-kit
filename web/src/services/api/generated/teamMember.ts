@@ -4,6 +4,7 @@
  * Portal API
  * OpenAPI spec version: 1.0.0
  */
+import type { TeamMemberPresence } from './teamMemberPresence';
 import type { TeamMemberRoleSummary } from './teamMemberRoleSummary';
 
 export interface TeamMember {
@@ -23,4 +24,7 @@ export interface TeamMember {
   console_access: boolean;
   workspace_eligible: boolean;
   can_reset_email: boolean;
+  email_verified: boolean;
+  /** Authoritative ephemeral presence from admitted session heartbeats; unknown when unavailable or outside the effective membership. Never infer from sign-in history. */
+  presence: TeamMemberPresence;
 }

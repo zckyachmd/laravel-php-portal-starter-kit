@@ -4,8 +4,12 @@
  * Portal API
  * OpenAPI spec version: 1.0.0
  */
+import type { ListTeamRolesStatus } from './listTeamRolesStatus';
 
 export type ListTeamRolesParams = {
+  /** @maxLength 100 */
+  search?: string;
+  status?: ListTeamRolesStatus;
   /**
    * @minimum 1
    * @maximum 10000

@@ -1,6 +1,6 @@
 import { Eye, Mail, Pencil, UserMinus } from 'lucide-react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { UserPlus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -11,7 +11,6 @@ import {
   type DataRowAction,
 } from '@/components/shared/data-table'
 import {
-  AccessIdentity,
   AccessLoadState,
   AccessToolbar,
   AccountState,
@@ -20,7 +19,7 @@ import { useDebouncedSearch } from '@/features/access-management/api/use-access-
 import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
 import {
   getTeamMembers,
-  getTeamRoles,
+  getTeamRoleOptions,
   teamQueryPrefix,
   type TeamApiScope,
   removeTeamMember,
@@ -29,6 +28,7 @@ import {
   type TeamMember,
 } from '../api/teams-client'
 import { TeamMemberFlow } from './team-member-flow'
+import { TeamMemberDrawer, TeamMemberIdentity } from './team-member-inspector'
 import { TeamStateFlow } from './team-state-flow'
 import { AccessProofDialog } from '@/features/access-management/components/access-proof-dialog'
 import { notifyPortal } from '@/components/shared/notify-portal'
@@ -36,17 +36,43 @@ export function TeamMembersPanel({
   accountId,
   team,
   onSaved,
-  onOpenUser,
   scope = 'console',
 }: {
   accountId: string
   team: TeamDetail
   onSaved: () => void | Promise<void>
-  onOpenUser?: (id: string) => void
   scope?: TeamApiScope
 }) {
-  const { t, language } = useAuthLanguage(),
-    session = useSessionIdentity()
+  const { t, language } = useAuthLanguage()
+  const session = useSessionIdentity()
+  const panel = useRef<HTMLElement>(null)
+  const focusMember = useRef<string | null>(null)
+  const [selectedMember, setSelectedMember] = useState<string | null>(null)
+  const closeMember = useCallback(() => setSelectedMember(null), [])
+  const restoreFocus = useCallback(() => {
+    const rows = Array.from(
+      panel.current?.querySelectorAll<HTMLElement>('[data-row-id]') ?? [],
+    )
+    const row = rows.find(
+      (element) =>
+        element.dataset.rowId === focusMember.current &&
+        element.getClientRects().length > 0,
+    )
+    const target =
+      row?.tagName === 'TR'
+        ? row
+        : row?.querySelector<HTMLButtonElement>('button[aria-label]')
+    if (target && !target.matches(':disabled'))
+      target.focus({ preventScroll: true })
+    else
+      panel.current
+        ?.querySelector<HTMLInputElement>('input[aria-label]')
+        ?.focus({ preventScroll: true })
+  }, [])
+  function inspectMember(row: TeamMember) {
+    focusMember.current = row.id
+    setSelectedMember(row.id)
+  }
   const [search, setSearch] = useState(''),
     [status, setStatus] = useState('all'),
     [roleId, setRoleId] = useState('all'),
@@ -55,6 +81,9 @@ export function TeamMembersPanel({
       kind: 'assign' | 'edit' | 'remove' | 'reset-email'
       member?: TeamMember
     } | null>(null)
+  const canFilterRole =
+    team.capabilities.manage_members ||
+    (scope === 'console' && session.capabilities.includes('teams.view'))
   const debounced = useDebouncedSearch(search)
   const roleChoices = useQuery({
     queryKey: [
@@ -64,7 +93,7 @@ export function TeamMembersPanel({
       'member-filter-roles',
     ],
     queryFn: async ({ signal }) => {
-      const first = await getTeamRoles(team.id, 1, signal, scope)
+      const first = await getTeamRoleOptions(team.id, 1, signal, scope)
       const roles = [...first.items]
       for (
         let page = 2;
@@ -72,17 +101,18 @@ export function TeamMembersPanel({
         page++
       ) {
         if (page > 50) throw new Error('Too many roles to safely load')
-        roles.push(...(await getTeamRoles(team.id, page, signal, scope)).items)
+        roles.push(
+          ...(await getTeamRoleOptions(team.id, page, signal, scope)).items,
+        )
       }
-      return roles.filter((role) => role.active)
+      return roles
     },
-    enabled: team.capabilities.view_roles,
+    enabled: canFilterRole,
     retry: false,
     staleTime: 0,
     refetchOnWindowFocus: 'always',
   })
-  const filterRole =
-    team.capabilities.view_roles && roleId !== 'all' ? roleId : undefined
+  const filterRole = canFilterRole && roleId !== 'all' ? roleId : undefined
   const query = useQuery({
     queryKey: [
       teamQueryPrefix(scope),
@@ -98,13 +128,14 @@ export function TeamMembersPanel({
         signal,
         scope,
       ),
+    enabled: team.capabilities.view_members,
     retry: false,
     staleTime: 0,
     refetchOnWindowFocus: 'always',
   })
   useEffect(() => {
     if (
-      !team.capabilities.view_roles ||
+      !canFilterRole ||
       roleChoices.isError ||
       (roleChoices.isSuccess &&
         roleId !== 'all' &&
@@ -116,13 +147,16 @@ export function TeamMembersPanel({
       })
     }
   }, [
-    team.capabilities.view_roles,
+    canFilterRole,
     roleChoices.isError,
     roleChoices.isSuccess,
     roleChoices.data,
     roleId,
   ])
-  const denied = accessDenied(query.error)
+  const denied = accessDenied(query.error) || !team.capabilities.view_members
+  useEffect(() => {
+    if (denied) queueMicrotask(closeMember)
+  }, [denied, closeMember])
   const fresh = query.isSuccess && !query.isFetching && search === debounced
   const manage = team.active && team.capabilities.manage_members
   const lostAction =
@@ -159,24 +193,21 @@ export function TeamMembersPanel({
       id: 'name',
       label: t('Member', 'Anggota'),
       required: true,
-      cell: (row) => (
-        <AccessIdentity name={row.name} secondary={'@' + row.username} />
-      ),
+      cell: (row) => <TeamMemberIdentity member={row} wrap />,
     },
     {
       id: 'roles',
       label: t('Roles', 'Peran'),
       cell: (row) => (
         <div className="flex max-w-56 flex-wrap gap-1">
-          {row.team_admin && (
-            <Badge variant="secondary">{t('Team Admin', 'Admin Tim')}</Badge>
-          )}
           {row.roles.map((role) => (
             <Badge variant="outline" key={role.id} className="font-normal">
               {role.name}
             </Badge>
           ))}
-          {!row.team_admin && !row.roles.length && '—'}
+          {!row.roles.length && (
+            <span aria-label={t('No team roles', 'Tanpa peran tim')}>—</span>
+          )}
         </div>
       ),
     },
@@ -195,15 +226,12 @@ export function TeamMembersPanel({
     },
   ]
   const actions: DataRowAction<TeamMember>[] = [
-    ...(onOpenUser && session.capabilities.includes('users.view')
-      ? [
-          {
-            label: t('View account', 'Lihat akun'),
-            icon: Eye,
-            onSelect: (row: TeamMember) => onOpenUser(row.user_id),
-          },
-        ]
-      : []),
+    {
+      label: t('View account', 'Lihat akun'),
+      icon: Eye,
+      available: () => fresh && team.capabilities.view_members,
+      onSelect: inspectMember,
+    },
     {
       label: t('Edit access', 'Edit akses'),
       icon: Pencil,
@@ -228,7 +256,7 @@ export function TeamMembersPanel({
     },
   ]
   return (
-    <section className="min-w-0 space-y-3">
+    <section ref={panel} className="min-w-0 space-y-3">
       <AccessToolbar
         search={search}
         onSearch={(v) => {
@@ -253,7 +281,7 @@ export function TeamMembersPanel({
               setPage(1)
             },
           },
-          ...(team.capabilities.view_roles
+          ...(canFilterRole
             ? [
                 {
                   label: t('Role', 'Peran'),
@@ -282,7 +310,8 @@ export function TeamMembersPanel({
         actions={
           manage && (
             <Button
-              className="min-h-11 whitespace-nowrap"
+              size="sm"
+              className="min-h-(--portal-control-height-sm) w-full whitespace-nowrap sm:w-auto"
               disabled={!fresh}
               onClick={() => setAction({ kind: 'assign' })}
             >
@@ -292,7 +321,7 @@ export function TeamMembersPanel({
           )
         }
       />
-      {team.capabilities.view_roles &&
+      {canFilterRole &&
         roleChoices.isError &&
         !accessDenied(roleChoices.error) && (
           <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted-foreground">
@@ -316,7 +345,7 @@ export function TeamMembersPanel({
       >
         {
           <DataTable
-            rows={query.data?.items ?? []}
+            rows={denied ? [] : (query.data?.items ?? [])}
             loading={query.isPending || search !== debounced}
             refreshing={query.isFetching}
             error={query.isError}
@@ -326,25 +355,31 @@ export function TeamMembersPanel({
             columns={columns}
             hiddenColumns={[]}
             actions={actions}
+            getRowAction={() => actions[0]}
             compactMobile={{
               identity: (row) => (
-                <div className="min-w-0 space-y-1">
-                  <AccessIdentity
-                    name={row.name}
-                    secondary={'@' + row.username}
-                    compact
-                  />
-                  <p className="min-w-0 break-words pl-1 text-left text-xs leading-snug text-muted-foreground">
-                    {[
-                      ...row.roles.map((role) => role.name),
-                      ...(row.team_admin ? [t('Team Admin', 'Admin Tim')] : []),
-                      row.active
-                        ? t('Active', 'Aktif')
-                        : t('Inactive', 'Nonaktif'),
-                    ].join(' · ')}
-                  </p>
+                <TeamMemberIdentity member={row} compact wrap />
+              ),
+              summary: (row) => (
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  {row.team_admin && (
+                    <span className="sr-only">
+                      {t('Team Admin', 'Admin tim')}
+                    </span>
+                  )}
+                  {row.roles.map((role) => (
+                    <Badge
+                      key={role.id}
+                      variant="outline"
+                      className="max-w-full whitespace-normal break-words font-normal"
+                    >
+                      {role.name}
+                    </Badge>
+                  ))}
+                  <AccountState active={row.active} />
                 </div>
               ),
+              summaryColumnIds: ['roles', 'status'],
               sortLabel: t('Order', 'Urutan'),
               ascendingLabel: t('Ascending', 'Menaik'),
               descendingLabel: t('Descending', 'Menurun'),
@@ -360,6 +395,17 @@ export function TeamMembersPanel({
           />
         }
       </AccessLoadState>
+      {selectedMember && !denied && (
+        <TeamMemberDrawer
+          key={team.id + ':' + selectedMember}
+          team={team}
+          accountId={accountId}
+          membershipId={selectedMember}
+          scope={scope}
+          onClose={closeMember}
+          onRestoreFocus={restoreFocus}
+        />
+      )}
       {!lostAction &&
         (action?.kind === 'assign' || action?.kind === 'edit') &&
         manage && (

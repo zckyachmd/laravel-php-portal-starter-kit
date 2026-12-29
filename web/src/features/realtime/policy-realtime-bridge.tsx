@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   PolicyRealtimeStatusContext,
   type PolicyRealtimeStatus,
@@ -25,6 +25,14 @@ import {
   type RealtimeDiscovery,
 } from './policy-realtime-state'
 
+import { createPresenceHeartbeat } from './presence-heartbeat'
+import {
+  decodePresenceEvent,
+  postPresence,
+  presenceQueryMatches,
+  PRESENCE_REFRESH_MS,
+} from './presence-state'
+
 const DISCOVERY_PATH = '/api/v1/realtime/channel'
 const AUTH_OPTIONS = ['auth', 'options'] as const
 const REFRESH_MS = 30_000
@@ -49,11 +57,9 @@ export function PolicyRealtimeBridge({
   const identity = sessionIdentity(session)
   const capabilitiesKey = [...session.capabilities].sort().join(',')
   const active =
-    session.state === 'authenticated' &&
-    !!id &&
-    Object.values(POLICY_PERMISSION).some((permission) =>
-      session.capabilities.includes(permission),
-    )
+    (session.state === 'authenticated' || session.state === 'team_workspace') &&
+    !!id
+  const tabId = useRef<{ accountId: string; value: string } | null>(null)
   // Realtime discovery and private channel authorization identify only the
   // admitted account/session and granted global policy topics. Workspace
   // navigation does not create a new channel or change its authority.
@@ -68,7 +74,10 @@ export function PolicyRealtimeBridge({
       ? observed.state
       : 'checking'
   useEffect(() => {
-    if (!active) return
+    if (!active) {
+      tabId.current = null
+      return
+    }
     const capabilities = capabilitiesKey.split(',')
     const topics = (Object.keys(POLICY_PERMISSION) as PolicyTopic[]).filter(
       (topic) => capabilities.includes(POLICY_PERMISSION[topic]),
@@ -83,11 +92,15 @@ export function PolicyRealtimeBridge({
     let discovering = false
     let reconciling = false
     let endpointOff = false
+    let presenceBurst: ReturnType<typeof setTimeout> | undefined
+    let presenceVersion = 0
+    let heartbeat: ReturnType<typeof createPresenceHeartbeat> | undefined
     const abort = new AbortController()
     const highest = new Map<PolicyTopic, number>()
     const pending = new Set<PolicyTopic>()
 
     const visible = () => document.visibilityState === 'visible'
+    const focused = () => visible() && document.hasFocus()
     const current = () =>
       !disposed &&
       sessionIdentity(client.getQueryData<Session>(sessionKey)) === identity
@@ -159,8 +172,59 @@ export function PolicyRealtimeBridge({
         reconciling = false
       }
     }
+    function privateReadsVisible() {
+      return (
+        focused() &&
+        navigator.onLine &&
+        document.documentElement.dataset.portalCheckingSession !== 'true'
+      )
+    }
+    function refreshPresence() {
+      if (!current() || endpointOff || !privateReadsVisible()) return
+      void client.invalidateQueries(
+        {
+          predicate: (query) =>
+            presenceQueryMatches(query.queryKey, id, capabilities) &&
+            query.isActive() &&
+            query.state.fetchStatus === 'idle',
+          refetchType: 'active',
+        },
+        { cancelRefetch: false },
+      )
+    }
+    function startHeartbeat() {
+      heartbeat?.stop()
+      if (!globalThis.crypto?.randomUUID) return
+      if (tabId.current?.accountId !== id)
+        tabId.current = { accountId: id, value: crypto.randomUUID() }
+      const clientId = tabId.current.value
+      heartbeat = createPresenceHeartbeat({
+        focused,
+        eligible: () =>
+          current() &&
+          connected &&
+          connection?.connection.state === 'connected' &&
+          navigator.onLine,
+        send: (focused, signal) => postPresence(clientId, focused, signal),
+        onError: (error) => {
+          if (
+            error instanceof ApiHttpError &&
+            [401, 403, 419].includes(error.status)
+          ) {
+            heartbeat?.stop()
+            void reconcile()
+          }
+        },
+      })
+      heartbeat.start()
+    }
+    function focusChanged() {
+      heartbeat?.changed()
+    }
     function closeConnection() {
       connected = false
+      heartbeat?.stop()
+      heartbeat = undefined
       const existing = connection
       connection = undefined
       descriptor = undefined
@@ -171,7 +235,7 @@ export function PolicyRealtimeBridge({
       }
     }
     function schedule() {
-      if (!current() || retry || endpointOff || !visible() || !navigator.onLine)
+      if (!current() || retry || endpointOff || !focused() || !navigator.onLine)
         return
       retry = setTimeout(() => {
         retry = undefined
@@ -193,6 +257,17 @@ export function PolicyRealtimeBridge({
     }
     function received(value: unknown) {
       if (!current() || !connected) return
+      const version = decodePresenceEvent(value)
+      if (version !== null) {
+        if (version <= presenceVersion) return
+        presenceVersion = version
+        if (!presenceBurst)
+          presenceBurst = setTimeout(() => {
+            presenceBurst = undefined
+            refreshPresence()
+          }, 1000)
+        return
+      }
       const event = decodePolicyEvent(value, capabilities)
       if (!event || !acceptPolicyVersion(highest, event)) return
       pending.add(event.topic)
@@ -210,7 +285,7 @@ export function PolicyRealtimeBridge({
         !current() ||
         discovering ||
         connection ||
-        !visible() ||
+        !focused() ||
         !navigator.onLine
       )
         return
@@ -311,6 +386,8 @@ export function PolicyRealtimeBridge({
           publish('connected')
           attempts = 0
           invalidate(topics)
+          startHeartbeat()
+          refreshPresence()
           void reconcile()
         })
         channel.bind('pusher:subscription_error', () => {
@@ -347,14 +424,15 @@ export function PolicyRealtimeBridge({
       }
     }
     const refreshTimer = setInterval(() => {
-      if (!current() || !visible()) return
+      if (!current() || !focused()) return
       if (activePolicy()) {
         invalidate(topics)
         void reconcile()
       }
     }, REFRESH_MS)
+    const presenceTimer = setInterval(refreshPresence, PRESENCE_REFRESH_MS)
     const channelTimer = setInterval(() => {
-      if (!current() || !visible() || discovering) return
+      if (!current() || !focused() || discovering) return
       if (!connection) {
         endpointOff = false
         void connect()
@@ -381,8 +459,10 @@ export function PolicyRealtimeBridge({
         })
     }, CHANNEL_CHECK_MS)
     function resume() {
-      if (!current() || !visible()) return
+      focusChanged()
+      if (!current() || !focused()) return
       invalidate(topics)
+      refreshPresence()
       void reconcile()
       if (!connection) {
         endpointOff = false
@@ -403,6 +483,8 @@ export function PolicyRealtimeBridge({
       if (!endpointOff) publish('degraded')
     }
     document.addEventListener('visibilitychange', resume)
+    window.addEventListener('focus', resume)
+    window.addEventListener('blur', focusChanged)
     window.addEventListener('online', resume)
     window.addEventListener('offline', offline)
     void connect()
@@ -411,9 +493,13 @@ export function PolicyRealtimeBridge({
       abort.abort()
       if (retry) clearTimeout(retry)
       if (burst) clearTimeout(burst)
+      if (presenceBurst) clearTimeout(presenceBurst)
+      clearInterval(presenceTimer)
       clearInterval(refreshTimer)
       clearInterval(channelTimer)
       document.removeEventListener('visibilitychange', resume)
+      window.removeEventListener('focus', resume)
+      window.removeEventListener('blur', focusChanged)
       window.removeEventListener('online', resume)
       window.removeEventListener('offline', offline)
       closeConnection()

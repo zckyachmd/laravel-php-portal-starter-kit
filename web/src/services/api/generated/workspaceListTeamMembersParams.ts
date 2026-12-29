@@ -10,7 +10,7 @@ export type WorkspaceListTeamMembersParams = {
   /** @maxLength 100 */
   search?: string;
   status?: WorkspaceListTeamMembersStatus;
-  /** Optional active role in this exact team; requires view_roles; no cross-team matching. */
+  /** Optional active role in this exact team; requires membership management or global App Console team view; no cross-team matching. */
   role_id?: string;
   /**
    * @minimum 1

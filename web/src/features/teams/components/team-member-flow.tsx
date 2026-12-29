@@ -11,7 +11,7 @@ import { AccessProofDialog } from '@/features/access-management/components/acces
 import {
   assignTeamMember,
   getTeamCandidates,
-  getTeamRoles,
+  getTeamRoleOptions,
   teamQueryPrefix,
   type TeamApiScope,
   updateTeamMember,
@@ -67,7 +67,7 @@ export function TeamMemberFlow({
   const roleQuery = useQuery({
     queryKey: [teamQueryPrefix(scope), accountId, team.id, 'assignable-roles'],
     queryFn: async ({ signal }) => {
-      const first = await getTeamRoles(team.id, 1, signal, scope)
+      const first = await getTeamRoleOptions(team.id, 1, signal, scope)
       const all = [...first.items]
       for (
         let page = 2;
@@ -75,15 +75,16 @@ export function TeamMemberFlow({
         page++
       ) {
         if (page > 50) throw new Error('Too many roles to safely load')
-        all.push(...(await getTeamRoles(team.id, page, signal, scope)).items)
+        all.push(
+          ...(await getTeamRoleOptions(team.id, page, signal, scope)).items,
+        )
       }
       return all
     },
     retry: false,
     staleTime: 0,
   })
-  const allowed =
-    roleQuery.data?.filter((role) => role.active && role.can_assign) ?? []
+  const allowed = roleQuery.data?.filter((role) => role.can_assign) ?? []
   const validUser = member
     ? member.active
     : !candidates.isError &&

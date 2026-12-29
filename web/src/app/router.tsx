@@ -1,3 +1,4 @@
+import { validateTeamTabSearch } from '@/features/teams/team-tab-state'
 import { RouteUnexpectedError } from './route-unexpected-error'
 import { queryClient } from './query-client'
 import { WorkspaceRoutePending } from '@/features/team-workspace/workspace-route-pending'
@@ -197,6 +198,7 @@ const workspaceIndexRoute = createRoute({
 const workspaceDetailRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/workspace/$teamId',
+  validateSearch: validateTeamTabSearch,
   loader: {
     staleReloadMode: 'blocking',
     handler: async ({ params, abortController }) => {
@@ -261,6 +263,7 @@ const teamsRoute = createRoute({
 const teamDetailRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/teams/$teamId',
+  validateSearch: validateTeamTabSearch,
   component: lazyRouteComponent(
     () => import('@/features/teams/pages/team-detail-route'),
     'TeamDetailRoutePage',

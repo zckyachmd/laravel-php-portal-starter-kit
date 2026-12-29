@@ -48,7 +48,7 @@ paths:
     get:
       operationId: getRealtimeChannel
       summary: Discover current optional private realtime invalidation channel
-      description: Realtime is opt-in for authorized App Console policy viewers; disabled or unsuitable public endpoints return no channel. The opaque channel is session-bound and must never be persisted or logged. Transport exposes only the reviewed public endpoint and public application key; always read authoritative data from the API.
+      description: Realtime is opt-in for admitted portal sessions when presence is enabled, or authorized App Console policy viewers otherwise; disabled or unsuitable public endpoints return no channel. The opaque channel is session-bound and must never be persisted or logged. Transport exposes only the reviewed public endpoint and public application key; always read authoritative data from the API.
       security:
         - sessionCookie: []
       responses:
@@ -98,7 +98,7 @@ paths:
     post:
       operationId: authorizeRealtimeChannel
       summary: Authorize a Reverb private subscription
-      description: Requires current verified portal session, exact same application Origin, CSRF and exact session-bound channel; no presence or public subscription.
+      description: Requires current verified portal session, exact same application Origin, CSRF and exact session-bound channel; only this private session channel; no public subscription.
       security:
         - sessionCookie: []
       parameters:
@@ -143,6 +143,56 @@ paths:
           description: CSRF verification failed.
         "422":
           description: Invalid subscription fields.
+  /api/v1/realtime/presence:
+    post:
+      operationId: heartbeatPresence
+      summary: Refresh ephemeral presence for this admitted session and browser tab
+      description: Exact same application Origin and CSRF are required. No target user or team IDs are accepted. Focus is a client visibility hint, not an authentication signal. Send every 30 seconds while subscribed; heartbeat expires after 90 seconds.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [client_id, focused]
+              properties:
+                client_id:
+                  type: string
+                  format: uuid
+                  description: Random in-memory UUIDv4 for this tab only.
+                focused:
+                  type: boolean
+      responses:
+        "200":
+          description: Presence heartbeat accepted, or enabled false if the optional service is unavailable.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Portal-Url-Prefix:
+              $ref: "#/components/headers/PortalUrlPrefix"
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [enabled]
+                properties:
+                  enabled: {type: boolean}
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          description: CSRF verification failed.
+        "422":
+          description: Invalid heartbeat fields.
+        "429":
+          description: Heartbeat rate limit reached.
   /api/v1/auth/session:
     get:
       operationId: getAuthSession
@@ -2544,7 +2594,7 @@ paths:
       operationId: "listTeamMembers"
       summary: "Read exact authorized team members"
       security: [{"sessionCookie": []}]
-      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "search", "in": "query", "schema": {"type": "string", "maxLength": 100}}, {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["active", "inactive", "all"]}}, {"name": "role_id", "in": "query", "description": "Optional active role in this exact team; requires view_roles; no cross-team matching.", "schema": {"type": "string", "format": "uuid"}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "search", "in": "query", "schema": {"type": "string", "maxLength": 100}}, {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["active", "inactive", "all"]}}, {"name": "role_id", "in": "query", "description": "Optional active role in this exact team; requires membership management or global App Console team view; no cross-team matching.", "schema": {"type": "string", "format": "uuid"}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
       responses:
         "200":
           description: "Authorized response."
@@ -2586,6 +2636,23 @@ paths:
         "423":
           description: "Fresh identity confirmation required."
   /api/v1/teams/{team}/members/{membership}:
+    get:
+      operationId: "getTeamMemberInspector"
+      summary: "Read an exact authorized member for the scoped inspector"
+      description: "Read-only team membership and verified-email boolean. No global account directory, contact or security metadata. Presence is unknown until an authoritative signal is available."
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "membership", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      responses:
+        "200":
+          description: "Exact authorized team member."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamMemberInspector"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
     patch:
       operationId: "updateTeamMember"
       summary: "Update exact team membership grants"
@@ -2643,12 +2710,32 @@ paths:
         "503": {"$ref": "#/components/responses/ServiceUnavailable"}
         "423":
           description: "Fresh identity confirmation required."
+  /api/v1/teams/{team}/role-options:
+    get:
+      operationId: "listTeamRoleOptions"
+      summary: "Read active membership role options only"
+      description: Requires authorized membership management or global App Console team view for this exact team. Only active names, IDs and assignment eligibility; no permission definitions or catalogue.
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "search", "in": "query", "schema": {"type": "string", "maxLength": 100}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamRoleOptionsPage"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
   /api/v1/teams/{team}/roles:
     get:
       operationId: "listTeamRoles"
-      summary: "Read authorized team role definitions and permission catalogue"
+      summary: "Read App Console team role definitions and permission catalogue"
+      description: Requires App Console entry, global teams.view and teams.roles.manage. Archived team definitions are read-only.
       security: [{"sessionCookie": []}]
-      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "search", "in": "query", "schema": {"type": "string", "maxLength": 100}}, {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["all", "active", "archived"]}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
       responses:
         "200":
           description: "Authorized response."
@@ -3644,7 +3731,7 @@ paths:
       summary: "Read exact authorized team members"
       description: Exact current eligible membership and scoped Team role or independent Team Admin flag only. Existing global App Console grants never authorize this workspace action.
       security: [{"sessionCookie": []}]
-      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "search", "in": "query", "schema": {"type": "string", "maxLength": 100}}, {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["active", "inactive", "all"]}}, {"name": "role_id", "in": "query", "description": "Optional active role in this exact team; requires view_roles; no cross-team matching.", "schema": {"type": "string", "format": "uuid"}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "search", "in": "query", "schema": {"type": "string", "maxLength": 100}}, {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["active", "inactive", "all"]}}, {"name": "role_id", "in": "query", "description": "Optional active role in this exact team; requires membership management or global App Console team view; no cross-team matching.", "schema": {"type": "string", "format": "uuid"}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
       responses:
         "200":
           description: "Authorized response."
@@ -3687,6 +3774,23 @@ paths:
         "423":
           description: "Fresh identity confirmation required."
   /api/v1/workspace/{team}/members/{membership}:
+    get:
+      operationId: "workspaceGetTeamMemberInspector"
+      summary: "Read an exact authorized member for the scoped inspector"
+      description: "Read-only team membership and verified-email boolean. No global account directory, contact or security metadata. Presence is unknown until an authoritative signal is available."
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "membership", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      responses:
+        "200":
+          description: "Exact authorized team member."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamMemberInspector"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
     patch:
       operationId: "workspaceUpdateTeamMember"
       summary: "Update exact team membership grants"
@@ -3746,13 +3850,13 @@ paths:
         "503": {"$ref": "#/components/responses/ServiceUnavailable"}
         "423":
           description: "Fresh identity confirmation required."
-  /api/v1/workspace/{team}/roles:
+  /api/v1/workspace/{team}/role-options:
     get:
-      operationId: "workspaceListTeamRoles"
-      summary: "Read authorized team role definitions and permission catalogue"
-      description: Exact current eligible membership and scoped Team role or independent Team Admin flag only. Existing global App Console grants never authorize this workspace action.
+      operationId: "workspaceListTeamRoleOptions"
+      summary: "Read active membership role options only"
+      description: Exact current eligible Team Admin membership; existing global grants do not authorize this workspace action. No permission definitions or catalogue are returned.
       security: [{"sessionCookie": []}]
-      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "search", "in": "query", "schema": {"type": "string", "maxLength": 100}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
       responses:
         "200":
           description: "Authorized response."
@@ -3760,7 +3864,7 @@ paths:
             Cache-Control: {"$ref": "#/components/headers/NoStore"}
           content:
             application/json:
-              schema: {"$ref": "#/components/schemas/TeamRolesPage"}
+              schema: {"$ref": "#/components/schemas/TeamRoleOptionsPage"}
         "401": {"$ref": "#/components/responses/Unauthenticated"}
         "403": {"$ref": "#/components/responses/Forbidden"}
         "404": {"$ref": "#/components/responses/NotFound"}
@@ -4631,7 +4735,7 @@ components:
         email_verified: {"type": "boolean"}
         status: {"type": "string", "enum": ["active", "inactive"]}
         last_sign_in_at: {"type": ["string", "null"], "format": "date-time"}
-        presence: {"type": "string", "enum": ["unknown"]}
+        presence: {"type": "string", "enum": ["online", "idle", "offline", "unknown"]}
         access_revision: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
         app_roles: {"type": "array", "items": {"$ref": "#/components/schemas/UserRoleSummary"}}
         team_count: {"type": ["integer", "null"], "minimum": 0}
@@ -4647,7 +4751,7 @@ components:
         email_verified: {"type": "boolean"}
         status: {"type": "string", "enum": ["active", "inactive"]}
         last_sign_in_at: {"type": ["string", "null"], "format": "date-time"}
-        presence: {"type": "string", "enum": ["unknown"]}
+        presence: {"type": "string", "enum": ["online", "idle", "offline", "unknown"]}
         access_revision: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
         app_roles: {"type": "array", "items": {"$ref": "#/components/schemas/UserRoleSummary"}}
         team_count: {"type": ["integer", "null"], "minimum": 0}
@@ -4752,7 +4856,7 @@ components:
         view_members: {"type": "boolean"}
         manage_members: {"type": "boolean"}
         manage_admins: {"type": "boolean"}
-        view_roles: {"type": "boolean"}
+        view_roles: {"type": "boolean", "description": "App Console role-definition management authority; archived teams are read-only."}
         manage_roles: {"type": "boolean"}
         manage_invitations: {"type": "boolean"}
         manage_join_codes: {"type": "boolean"}
@@ -4806,7 +4910,7 @@ components:
     TeamMember:
       type: "object"
       additionalProperties: false
-      required: ["id", "user_id", "name", "username", "active", "team_admin", "effective", "roles", "created_at", "updated_at", "console_access", "workspace_eligible", "can_reset_email"]
+      required: ["id", "user_id", "name", "username", "active", "team_admin", "effective", "roles", "created_at", "updated_at", "console_access", "workspace_eligible", "can_reset_email", "email_verified", "presence"]
       properties:
         id: {"type": "string", "format": "uuid"}
         user_id: {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}
@@ -4821,6 +4925,27 @@ components:
         console_access: {"type": "boolean"}
         workspace_eligible: {"type": "boolean"}
         can_reset_email: {"type": "boolean"}
+        email_verified: {"type": "boolean"}
+        presence: {"type": "string", "enum": ["online", "idle", "offline", "unknown"], "description": "Authoritative ephemeral presence from admitted session heartbeats; unknown when unavailable or outside the effective membership. Never infer from sign-in history."}
+    TeamMemberInspector:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "user_id", "name", "username", "active", "team_admin", "effective", "roles", "created_at", "updated_at", "team_id", "workspace_eligible", "email_verified", "presence"]
+      properties:
+        team_id: {"type": "string", "format": "uuid"}
+        id: {"type": "string", "format": "uuid"}
+        user_id: {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}
+        name: {"type": "string"}
+        username: {"type": "string"}
+        active: {"type": "boolean"}
+        team_admin: {"type": "boolean"}
+        effective: {"type": "boolean"}
+        roles: {"type": "array", "items": {"$ref": "#/components/schemas/TeamMemberRoleSummary"}}
+        created_at: {"type": ["string", "null"], "format": "date-time"}
+        updated_at: {"type": ["string", "null"], "format": "date-time"}
+        workspace_eligible: {"type": "boolean"}
+        email_verified: {"type": "boolean"}
+        presence: {"type": "string", "enum": ["online", "idle", "offline", "unknown"], "description": "Authoritative ephemeral presence from admitted session heartbeats; unknown when unavailable or outside the effective membership. Never infer from sign-in history."}
     TeamMembersPage:
       type: "object"
       additionalProperties: false
@@ -4857,6 +4982,23 @@ components:
         page: {"type": "integer", "minimum": 1}
         per_page: {"type": "integer", "minimum": 1}
         permission_catalog: {"type": "array", "items": {"$ref": "#/components/schemas/RolePermissionItem"}}
+    TeamRoleOption:
+      type: object
+      additionalProperties: false
+      required: ["id", "name", "can_assign"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        name: {"type": "string"}
+        can_assign: {"type": "boolean"}
+    TeamRoleOptionsPage:
+      type: object
+      additionalProperties: false
+      required: ["items", "total", "page", "per_page"]
+      properties:
+        items: {"type": "array", "items": {"$ref": "#/components/schemas/TeamRoleOption"}}
+        total: {"type": "integer", "minimum": 0}
+        page: {"type": "integer", "minimum": 1}
+        per_page: {"type": "integer", "minimum": 1}
     TeamCandidate:
       type: "object"
       additionalProperties: false

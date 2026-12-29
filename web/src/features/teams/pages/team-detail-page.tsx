@@ -1,8 +1,9 @@
+import { resolveTeamTab, type TeamTab } from '../team-tab-state'
 import {
   RowActionMenuContent,
   RowActionMenuItem,
 } from '@/components/shared/action-menu'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ChevronLeft,
@@ -36,13 +37,15 @@ import { TeamStatus } from './teams-page'
 export function TeamDetailPage({
   teamId,
   onBack,
-  onOpenUser,
+  activeTab,
+  onTabChange,
   renderInvitations,
   renderRequests,
 }: {
   teamId: string
   onBack?: () => void
-  onOpenUser?: (id: string) => void
+  activeTab?: TeamTab
+  onTabChange: (tab: TeamTab, replace: boolean) => void
   renderInvitations?: (team: TeamDetail) => ReactNode
   renderRequests?: (team: TeamDetail) => ReactNode
 }) {
@@ -70,7 +73,8 @@ export function TeamDetailPage({
           team={query.data}
           accountId={accountId}
           onBack={onBack}
-          onOpenUser={onOpenUser}
+          activeTab={activeTab}
+          onTabChange={onTabChange}
           renderInvitations={renderInvitations}
           renderRequests={renderRequests}
           onSaved={async () => {
@@ -87,7 +91,8 @@ function TeamDetailContent({
   team,
   accountId,
   onBack,
-  onOpenUser,
+  activeTab,
+  onTabChange,
   renderInvitations,
   renderRequests,
   onSaved,
@@ -95,14 +100,14 @@ function TeamDetailContent({
   team: TeamDetail
   accountId: string
   onBack?: () => void
-  onOpenUser?: (id: string) => void
+  activeTab?: TeamTab
+  onTabChange: (tab: TeamTab, replace: boolean) => void
   renderInvitations?: (team: TeamDetail) => ReactNode
   renderRequests?: (team: TeamDetail) => ReactNode
   onSaved: () => Promise<void>
 }) {
   const { t } = useAuthLanguage(),
-    [action, setAction] = useState<'edit' | 'archive' | 'restore' | null>(null),
-    [selectedTab, setSelectedTab] = useState('members')
+    [action, setAction] = useState<'edit' | 'archive' | 'restore' | null>(null)
   const caps = team.capabilities
   const tabList = [
     ...(caps.view_members
@@ -115,7 +120,6 @@ function TeamDetailContent({
                 accountId={accountId}
                 team={team}
                 onSaved={onSaved}
-                onOpenUser={onOpenUser}
               />
             ),
           },
@@ -201,9 +205,13 @@ function TeamDetailContent({
         ]
       : []),
   ]
-  const selected = tabList.some((tab) => tab.id === selectedTab)
-    ? selectedTab
-    : tabList[0]?.id
+  const selected = resolveTeamTab(
+    activeTab,
+    tabList.map((tab) => tab.id),
+  ) as TeamTab | undefined
+  useEffect(() => {
+    if (selected && selected !== activeTab) onTabChange(selected, true)
+  }, [activeTab, selected, onTabChange])
   const close = () => setAction(null)
   const saved = async () => {
     close()
@@ -227,7 +235,7 @@ function TeamDetailContent({
           )
         }
         stats={
-          <>
+          <span className="inline-flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
             <TeamStatus active={team.active} />
             {team.members !== null && team.effective_admins !== null && (
               <AccessStats
@@ -240,7 +248,7 @@ function TeamDetailContent({
                 ]}
               />
             )}
-          </>
+          </span>
         }
         actions={
           caps.manage && (
@@ -293,14 +301,23 @@ function TeamDetailContent({
         }
       />
       {selected && (
-        <Tabs value={selected} onValueChange={setSelectedTab}>
+        <Tabs
+          value={selected}
+          onValueChange={(tab) => {
+            if (tabList.some((item) => item.id === tab))
+              onTabChange(tab as TeamTab, false)
+          }}
+        >
           <div className="min-w-0 overflow-x-auto border-b">
-            <TabsList variant="line" className="min-h-11 justify-start">
+            <TabsList
+              variant="line"
+              className="min-h-11 w-max min-w-full justify-start lg:min-w-0"
+            >
               {tabList.map((tab) => (
                 <TabsTrigger
                   key={tab.id}
                   value={tab.id}
-                  className="min-h-11 px-3 whitespace-nowrap"
+                  className="min-h-11 px-3 whitespace-nowrap group-data-horizontal/tabs:after:bottom-0"
                 >
                   {tab.label}
                 </TabsTrigger>

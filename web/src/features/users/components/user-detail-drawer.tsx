@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
@@ -11,13 +11,9 @@ import {
   UserRoundX,
 } from 'lucide-react'
 import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetDescription,
-  SheetBody,
-} from '@/components/ui/sheet'
+  AccountInspector,
+  InspectorFacts,
+} from '@/features/access-management/components/account-inspector'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   AccessIdentity,
@@ -56,84 +52,57 @@ export function UserDetailDrawer({
     staleTime: 0,
     refetchOnWindowFocus: 'always',
   })
-  const openingFocus = useRef<HTMLDivElement>(null)
   const denied = accessDenied(query.error)
   useEffect(() => {
     if (denied) queueMicrotask(onClose)
   }, [denied, onClose])
   if (denied) return null
   return (
-    <Sheet
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose()
-      }}
+    <AccountInspector
+      title={query.data?.user.name ?? t('Account details', 'Detail akun')}
+      description={
+        query.data?.user.email ??
+        t('Account information and access', 'Informasi dan akses akun')
+      }
+      identity={
+        query.data && (
+          <AccessIdentity
+            name={query.data.user.name}
+            secondary={query.data.user.email}
+            verified={query.data.user.email_verified}
+            presence={{ state: query.data.user.presence }}
+            wrap
+            tertiary={'@' + query.data.user.username}
+          />
+        )
+      }
+      onClose={onClose}
+      onRestoreFocus={onRestoreFocus}
     >
-      <SheetContent
-        presentation="inspector"
-        size="xl"
-        className="min-w-0 gap-0 [&>[data-slot=sheet-close]]:size-11"
-        onOpenAutoFocus={(event) => {
-          event.preventDefault()
-          openingFocus.current?.focus({ preventScroll: true })
-        }}
-        onCloseAutoFocus={(event) => {
-          if (onRestoreFocus) {
-            event.preventDefault()
-            requestAnimationFrame(onRestoreFocus)
-          }
-        }}
+      <AccessLoadState
+        loading={query.isPending}
+        error={query.error}
+        onRetry={() => void query.refetch()}
       >
-        <SheetHeader
-          ref={openingFocus}
-          tabIndex={-1}
-          className="min-h-20 justify-center border-b pr-14 outline-none"
-        >
-          <SheetTitle className={query.data ? 'sr-only' : undefined}>
-            {query.data?.user.name ?? t('Account details', 'Detail akun')}
-          </SheetTitle>
-          <SheetDescription className={query.data ? 'sr-only' : undefined}>
-            {query.data?.user.email ??
-              t('Account information and access', 'Informasi dan akses akun')}
-          </SheetDescription>
-          {query.data && (
-            <AccessIdentity
-              name={query.data.user.name}
-              secondary={query.data.user.email}
-              verified={query.data.user.email_verified}
-              presence={{ state: query.data.user.presence }}
-              wrap
-              tertiary={'@' + query.data.user.username}
-            />
-          )}
-        </SheetHeader>
-        <SheetBody className="bg-muted/25 py-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          <AccessLoadState
-            loading={query.isPending}
-            error={query.error}
-            onRetry={() => void query.refetch()}
-          >
-            {query.data && (
-              <UserDetailContent
-                key={userId}
-                detail={query.data}
-                authorityReady={query.isSuccess && !query.isFetching}
-                accountId={accountId}
-                onOpenTeam={onOpenTeam}
-                onSaved={async () => {
-                  await client.invalidateQueries({
-                    queryKey: ['user-admin', accountId],
-                  })
-                  await client.invalidateQueries({
-                    queryKey: ['team-admin', accountId],
-                  })
-                }}
-              />
-            )}
-          </AccessLoadState>
-        </SheetBody>
-      </SheetContent>
-    </Sheet>
+        {query.data && (
+          <UserDetailContent
+            key={userId}
+            detail={query.data}
+            authorityReady={query.isSuccess && !query.isFetching}
+            accountId={accountId}
+            onOpenTeam={onOpenTeam}
+            onSaved={async () => {
+              await client.invalidateQueries({
+                queryKey: ['user-admin', accountId],
+              })
+              await client.invalidateQueries({
+                queryKey: ['team-admin', accountId],
+              })
+            }}
+          />
+        )}
+      </AccessLoadState>
+    </AccountInspector>
   )
 }
 function UserDetailContent({
@@ -218,8 +187,8 @@ function UserDetailContent({
             <h3 className="font-semibold">
               {t('Account overview', 'Ringkasan akun')}
             </h3>
-            <dl className="divide-y rounded-xl border bg-card text-sm">
-              {[
+            <InspectorFacts
+              items={[
                 {
                   label: t('Account status', 'Status akun'),
                   value: <AccountState active={user.status === 'active'} />,
@@ -238,18 +207,8 @@ function UserDetailContent({
                   label: t('Member since', 'Anggota sejak'),
                   value: format(user.created_at),
                 },
-              ].map((item) => (
-                <div
-                  key={item.label}
-                  className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] gap-3 p-3"
-                >
-                  <dt className="text-muted-foreground">{item.label}</dt>
-                  <dd className="min-w-0 break-words font-medium">
-                    {item.value}
-                  </dd>
-                </div>
-              ))}
-            </dl>
+              ]}
+            />
           </section>
           {manage && (
             <section className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-3">

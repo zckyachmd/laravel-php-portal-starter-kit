@@ -259,6 +259,7 @@ export function TeamContextShell({
                       navigate({
                         to: '/workspace/$teamId',
                         params: { teamId: id },
+                        search: {},
                       }),
                     () => router.state.location.pathname,
                   )

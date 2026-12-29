@@ -38,6 +38,7 @@ function configureRealtime(): void
     config([
         'session.driver' => 'database',
         'realtime.enabled' => true,
+        'realtime.presence_enabled' => false,
         'app.url' => 'http://localhost:5173',
         'broadcasting.default' => 'reverb',
         'broadcasting.connections.reverb.app_id' => 'fixture-app',

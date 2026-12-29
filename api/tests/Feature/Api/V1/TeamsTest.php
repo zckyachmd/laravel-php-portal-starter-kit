@@ -119,6 +119,8 @@ it('keeps exact scoped own-team rights and global-only directory/role definition
     $this->getJson($url.'/candidates')->assertOk()->assertJsonPath('total', 0);
     $this->getJson($url.'/candidates?search='.$candidate->username)->assertOk()->assertJsonPath('total', 1);
     $this->getJson($url.'/audit')->assertForbidden();
+    $this->getJson($url.'/roles')->assertForbidden();
+    $this->getJson($url.'/role-options')->assertOk()->assertJsonMissingPath('permission_catalog')->assertJsonMissingPath('items.0.permissions')->assertJsonPath('items.0.can_assign', false)->assertJsonPath('items.1.can_assign', true);
     $this->getJson($url.'/members')->assertOk()->assertJsonPath('items.0.can_reset_email', false)->assertJsonMissingPath('items.0.has_local_password')->assertJsonMissingPath('items.0.password');
     $this->withSession(['auth.password_confirmed_at' => now()->timestamp])->postJson($url.'/roles', ['version' => 1, 'name' => 'Forbidden', 'description' => '', 'permissions' => ['team.members.view']])->assertForbidden();
     $base = ['version' => 1, 'user_id' => (string) $candidate->getKey(), 'role_ids' => [(string) $role->getKey()]];
@@ -270,7 +272,8 @@ it('never grants inactive accounts, exposes only delegated roles, and advances r
     DB::table('users')->where('id', $inactive->getKey())->update(['deactivated_at' => now()]);
     $url = '/api/v1/teams/'.$team->getKey();
     $this->actingAs($actor, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor), 'auth.password_confirmed_at' => now()->timestamp]);
-    $this->getJson($url.'/roles')->assertOk()->assertJsonPath('items.0.name', 'Auditor')->assertJsonPath('items.0.can_assign', false)->assertJsonPath('items.1.can_assign', true);
+    $this->getJson($url.'/roles')->assertForbidden();
+    $this->getJson($url.'/role-options')->assertOk()->assertJsonMissingPath('permission_catalog')->assertJsonMissingPath('items.0.permissions')->assertJsonPath('items.0.name', 'Auditor')->assertJsonPath('items.0.can_assign', false)->assertJsonPath('items.1.can_assign', true);
     $this->getJson($url.'/candidates?search='.$inactive->username)->assertOk()->assertJsonPath('total', 0);
     $body = ['version' => 1, 'user_id' => (string) $inactive->getKey(), 'role_ids' => [(string) $viewer->getKey()]];
     $this->postJson($url.'/members', $body)->assertUnprocessable();
@@ -352,4 +355,33 @@ it('rejects new grants to inactive memberships and refuses to restore an invalid
     $this->withSession(['auth.password_confirmed_at' => now()->timestamp])->postJson($url.'/restore', ['version' => 2, 'reason' => 'Restore old grants'])->assertConflict();
     $this->assertDatabaseHas('teams', ['id' => $team->getKey(), 'active' => false, 'version' => 2]);
     $this->assertDatabaseHas('team_memberships', ['id' => $membership->getKey(), 'active' => true]);
+});
+
+it('restricts role definitions to App Console role managers and filters exact team definitions', function (): void {
+    if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
+        $this->markTestSkipped('TeamWorkspace required.');
+    }
+    $team = teamFixture(User::factory()->create());
+    $other = teamFixture(User::factory()->create(), 'Other fixture');
+    $active = teamRoleFixture($team, 'Active viewer');
+    $archived = teamRoleFixture($team, 'Archived viewer');
+    $archived->update(['active' => false]);
+    teamRoleFixture($other, 'Active foreign');
+    $path = '/api/v1/teams/'.$team->id;
+    $viewer = teamApiActor([TeamAccess::VIEW]);
+    $this->actingAs($viewer, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($viewer)]);
+    $this->getJson($path)->assertOk()->assertJsonPath('capabilities.view_roles', false);
+    $this->getJson($path.'/roles')->assertForbidden();
+    $this->getJson($path.'/role-options')->assertOk()->assertJsonPath('items.0.can_assign', false)->assertJsonMissingPath('items.0.permissions');
+    $manager = teamApiActor([TeamAccess::VIEW, TeamAccess::ROLES]);
+    $this->actingAs($manager, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($manager)]);
+    $this->getJson($path)->assertOk()->assertJsonPath('capabilities.view_roles', true);
+    $this->getJson($path.'/roles?search=viewer&status=active&page=99')->assertOk()->assertJsonPath('page', 1)->assertJsonPath('total', 1)->assertJsonPath('items.0.id', $active->id)->assertJsonStructure(['permission_catalog']);
+    $this->getJson($path.'/roles?status=archived')->assertOk()->assertJsonPath('total', 1)->assertJsonPath('items.0.id', $archived->id);
+    $this->getJson($path.'/roles?status=all&search=foreign')->assertOk()->assertJsonPath('total', 0);
+    $this->getJson($path.'/roles?status=unknown')->assertUnprocessable();
+    $this->getJson($path.'/role-options')->assertOk()->assertJsonPath('total', 1)->assertJsonPath('items.0.can_assign', false)->assertJsonMissingPath('items.0.permissions');
+    $team->update(['active' => false]);
+    $this->getJson($path)->assertOk()->assertJsonPath('capabilities.view_roles', true)->assertJsonPath('capabilities.manage_roles', false);
+    $this->getJson($path.'/roles')->assertOk()->assertJsonCount(0, 'permission_catalog');
 });

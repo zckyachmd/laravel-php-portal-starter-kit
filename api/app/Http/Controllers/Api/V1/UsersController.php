@@ -48,7 +48,7 @@ final class UsersController
         $lastPage = max(1, (int) ceil($total / $perPage));
         $page = min((int) ($filters['page'] ?? 1), $lastPage);
         $rows = $this->directory->ordered($query, $filters)->forPage($page, $perPage)->get($this->directory->summaryColumns());
-        $summaries = $this->directory->summaries($rows->all());
+        $summaries = $this->directory->summaries($rows->all(), includePresence: true);
         $counts = DB::table('users')->useWritePdo()->selectRaw('COUNT(*) AS total, COUNT(deactivated_at) AS inactive')->first();
         abort_unless($counts !== null, 503);
         $roleOptions = DB::table('roles')->useWritePdo()
@@ -266,7 +266,7 @@ final class UsersController
     {
         $row = DB::table('users')->useWritePdo()->where('id', $id)->first([...$this->directory->summaryColumns(), 'users.created_at', 'users.two_factor_confirmed_at']);
         abort_unless($row !== null, 404);
-        $summary = $this->directory->summaries([$row])[0];
+        $summary = $this->directory->summaries([$row], includePresence: true)[0];
         $memberships = [];
         if ($this->profile->verifyMarker() === TeamsMode::TeamWorkspace) {
             $memberships = DB::table('team_memberships as membership')->useWritePdo()->join('teams', 'teams.id', '=', 'membership.team_id')

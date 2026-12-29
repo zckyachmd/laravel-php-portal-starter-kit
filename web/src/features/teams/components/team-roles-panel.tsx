@@ -11,7 +11,11 @@ import {
   type DataColumn,
   type DataRowAction,
 } from '@/components/shared/data-table'
-import { AccessLoadState } from '@/features/access-management/components/access-presentation'
+import {
+  AccessLoadState,
+  AccessToolbar,
+} from '@/features/access-management/components/access-presentation'
+import { useDebouncedSearch } from '@/features/access-management/api/use-access-list'
 import { AccessActionDialog } from '@/features/access-management/components/access-action-dialog'
 import { AccessProofDialog } from '@/features/access-management/components/access-proof-dialog'
 import { useAuthLanguage } from '@/features/auth'
@@ -25,7 +29,6 @@ import {
   changeTeamRoleState,
   getTeamRoles,
   teamQueryPrefix,
-  type TeamApiScope,
   saveTeamRole,
   type TeamDetail,
   type TeamRole,
@@ -35,22 +38,32 @@ export function TeamRolesPanel({
   accountId,
   team,
   onSaved,
-  scope = 'console',
 }: {
   accountId: string
   team: TeamDetail
   onSaved: () => void | Promise<void>
-  scope?: TeamApiScope
 }) {
   const { t, language } = useAuthLanguage(),
     [page, setPage] = useState(1),
+    [search, setSearch] = useState(''),
+    [status, setStatus] = useState('all'),
     [action, setAction] = useState<{
       kind: 'create' | 'edit' | 'view' | 'archive' | 'restore'
       role?: TeamRole
     } | null>(null)
+  const debounced = useDebouncedSearch(search)
   const query = useQuery({
-    queryKey: [teamQueryPrefix(scope), accountId, team.id, 'roles', page],
-    queryFn: ({ signal }) => getTeamRoles(team.id, page, signal, scope),
+    queryKey: [
+      teamQueryPrefix('console'),
+      accountId,
+      team.id,
+      'roles',
+      page,
+      debounced,
+      status,
+    ],
+    queryFn: ({ signal }) =>
+      getTeamRoles(team.id, { page, search: debounced, status }, signal),
     retry: false,
     staleTime: 0,
     refetchOnWindowFocus: 'always',
@@ -64,8 +77,7 @@ export function TeamRolesPanel({
       permissions: catalog,
     },
   ]
-  const manage =
-    scope === 'console' && team.active && team.capabilities.manage_roles
+  const manage = team.active && team.capabilities.manage_roles
   const canChange = (row: TeamRole) =>
     !!(
       manage &&
@@ -142,17 +154,49 @@ export function TeamRolesPanel({
   ]
   return (
     <section className="min-w-0 space-y-3">
-      {manage && query.isSuccess && (
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button
-            onClick={() => setAction({ kind: 'create' })}
-            className="min-h-11"
-          >
-            <Plus aria-hidden />
-            {t('Create team role', 'Buat peran tim')}
-          </Button>
-        </div>
-      )}
+      <AccessToolbar
+        search={search}
+        placeholder={t('Search roles', 'Cari peran')}
+        onSearch={(value) => {
+          setSearch(value)
+          setPage(1)
+        }}
+        filters={[
+          {
+            label: t('Status', 'Status'),
+            value: status,
+            options: [
+              { value: 'all', label: t('All statuses', 'Semua status') },
+              { value: 'active', label: t('Active', 'Aktif') },
+              { value: 'archived', label: t('Archived', 'Diarsipkan') },
+            ],
+            onChange: (value) => {
+              setStatus(value)
+              setPage(1)
+            },
+          },
+        ]}
+        canClear={search !== '' || status !== 'all'}
+        onClear={() => {
+          setSearch('')
+          setStatus('all')
+          setPage(1)
+        }}
+        actions={
+          manage && (
+            <Button
+              className="min-h-11 whitespace-nowrap"
+              disabled={
+                !query.isSuccess || query.isFetching || search !== debounced
+              }
+              onClick={() => setAction({ kind: 'create' })}
+            >
+              <Plus aria-hidden />
+              {t('Create team role', 'Buat peran tim')}
+            </Button>
+          )
+        }
+      />
       <AccessLoadState
         loading={query.isPending}
         error={query.error}
@@ -161,7 +205,11 @@ export function TeamRolesPanel({
         {query.data && (
           <DataTable
             rows={query.data.items}
-            emptyTitle={t('No custom team roles', 'Belum ada peran tim khusus')}
+            emptyTitle={
+              search.trim() || status !== 'all'
+                ? t('No matching roles', 'Tidak ada peran yang cocok')
+                : t('No custom team roles', 'Belum ada peran tim khusus')
+            }
             emptyDescription={t(
               'Available team roles will appear here.',
               'Peran tim yang tersedia akan muncul di sini.',

@@ -87,7 +87,7 @@ final class TeamAccess
             'view_members' => $global || $own['admin'] || in_array('team.members.view', $own['permissions'], true),
             'manage_members' => $active && (($global && $this->global($actor, self::MEMBERS)) || $own['admin']),
             'manage_admins' => $active && $global && $this->global($actor, self::MEMBERS) && $this->global($actor, self::ADMINS),
-            'view_roles' => $global || $own['admin'],
+            'view_roles' => $global && $this->global($actor, self::ROLES),
             'manage_roles' => $active && $global && $this->global($actor, self::ROLES),
             'manage_join_codes' => $this->canManageJoinCodes($actor, $team, $workspace),
             'manage_invitations' => $active && isset(PermissionCatalog::availableGlobal()[self::INVITATIONS]) && (($global && $this->global($actor, self::INVITATIONS)) || $own['admin']),
@@ -109,6 +109,13 @@ final class TeamAccess
         $scope = $this->scoped($actor, $team);
 
         return $scope['admin'] && in_array('team.join_codes.manage', $scope['permissions'], true);
+    }
+
+    public function canViewRoleOptions(User $actor, Team $team, bool $workspace = false): bool
+    {
+        $caps = $this->capabilities($actor, $team, $workspace);
+
+        return $caps['view_members'] && ($caps['manage_members'] || (! $workspace && $this->global($actor)));
     }
 
     public function authorize(User $actor, Team $team, string $capability, bool $workspace = false): void
