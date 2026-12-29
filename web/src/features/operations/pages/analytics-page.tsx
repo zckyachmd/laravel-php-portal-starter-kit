@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
+import { AnalyticsLoadingSkeleton } from '@/components/shared/page-loading-skeleton'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   AccessPageHeader,
@@ -52,7 +53,13 @@ export function AnalyticsPage() {
         </Button>
       </div>
     )
-  if (!access.data) return <Skeleton className="h-64 w-full" />
+  if (!access.data)
+    return (
+      <AnalyticsLoadingSkeleton
+        label={t('Loading analytics', 'Memuat analitik')}
+        chrome
+      />
+    )
   return <AnalyticsPanel scope={null} scopes={access.data.scopes} />
 }
 export function AnalyticsPanel({
@@ -76,13 +83,10 @@ export function AnalyticsPanel({
     )
   if (!timezone)
     return (
-      <div
-        role="status"
-        aria-label={t('Loading preferences', 'Memuat preferensi')}
-      >
-        <Skeleton className="h-11 w-48" />
-        <Skeleton className="mt-3 h-64 w-full" />
-      </div>
+      <AnalyticsLoadingSkeleton
+        label={t('Loading preferences', 'Memuat preferensi')}
+        chrome
+      />
     )
   return (
     <AnalyticsWorkspace
@@ -134,7 +138,7 @@ function AnalyticsWorkspace({
     refetchOnReconnect: 'always',
   })
   if (accessDenied(q.error)) return <SettingsError code={403} />
-  const current = q.data,
+  const current = q.isPlaceholderData ? undefined : q.data,
     ready = q.isSuccess && !q.isFetching && !q.isPlaceholderData
   const selected = current?.filters.modules.find(
     (m) => m.key === filters.module,
@@ -164,7 +168,7 @@ function AnalyticsWorkspace({
                 {t('All modules', 'Semua modul')}
               </Button>
             )}
-            {ready && current ? (
+            {current ? (
               <CollectionBadge status={current.collection_status} />
             ) : (
               <Skeleton className="h-6 w-24" />
@@ -237,17 +241,10 @@ function AnalyticsWorkspace({
             {t('Retry', 'Coba lagi')}
           </Button>
         </div>
-      ) : !ready || !current ? (
-        <div
-          role="status"
-          aria-label={t('Loading analytics', 'Memuat analitik')}
-          className="grid gap-3 lg:grid-cols-3"
-        >
-          <Skeleton className="h-64 lg:col-span-2" />
-          <Skeleton className="h-64" />
-          <Skeleton className="h-40 lg:col-span-2" />
-          <Skeleton className="h-40" />
-        </div>
+      ) : !current ? (
+        <AnalyticsLoadingSkeleton
+          label={t('Loading analytics', 'Memuat analitik')}
+        />
       ) : (
         <AnalyticsView
           data={current}

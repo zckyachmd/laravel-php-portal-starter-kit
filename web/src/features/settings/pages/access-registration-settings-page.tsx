@@ -24,7 +24,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { SettingsDiscardDialog } from '../components/settings-discard-dialog'
-import { Skeleton } from '@/components/ui/skeleton'
+import { SettingsLoadingSkeleton } from '@/components/shared/page-loading-skeleton'
 import { notifyPortal } from '@/components/shared/notify-portal'
 import { useAccountSecurity, useAccountPasskeys } from '@/features/account'
 import {
@@ -92,17 +92,11 @@ export function AccessRegistrationPolicyPanel({
   return (
     <div className="min-w-0 space-y-5">
       {!query.data ? (
-        <Card>
-          <CardContent
-            role="status"
-            aria-label={t('Loading access settings', 'Memuat pengaturan akses')}
-            className="space-y-4"
-          >
-            <Skeleton className="h-6 w-1/3" />
-            <Skeleton className="h-20 w-full" />
-            <Skeleton className="h-28 w-full" />
-          </CardContent>
-        </Card>
+        <SettingsLoadingSkeleton
+          label={t('Loading access settings', 'Memuat pengaturan akses')}
+          variant={section}
+          canManage={canManage}
+        />
       ) : (
         <PolicyEditor
           section={section}

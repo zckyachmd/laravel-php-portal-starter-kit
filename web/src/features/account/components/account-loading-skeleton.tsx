@@ -96,34 +96,38 @@ function Profile() {
 
 function ProfileEdit() {
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(260px,1fr)] items-start">
-      <Panel>
-        <Bar className="h-3.5 w-24" />
-        <Bar className="h-24 sm:h-28 rounded-lg" />
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {[0, 1, 2, 3].map((i) => (
-            <Bar key={i} className="h-16 rounded-lg" />
+    <div className="min-w-0 space-y-4">
+      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-2">
+        <Panel description={false}>
+          {[0, 1, 2].map((i) => (
+            <FormField key={i} help={i !== 0} />
           ))}
-        </div>
-        <Bar className="h-16 rounded-lg" />
-        {[0, 1, 2].map((i) => (
-          <FormField key={i} help={i !== 0} />
-        ))}
-        <Actions />
-      </Panel>
-      <div className="hidden lg:block">
-        <Panel>
-          <Bar className="h-20 sm:h-24 rounded-lg" />
-          <div className="flex items-center gap-3">
-            <Bar className="size-12 rounded-full shrink-0" />
-            <div className="space-y-2 flex-1">
-              <Bar className="h-4 w-32 max-w-full" />
-              <Bar className="h-3 w-24 max-w-full" />
+        </Panel>
+        <Panel description={false}>
+          <div className="overflow-hidden rounded-lg border">
+            <Bar className="h-24 w-full rounded-none sm:h-28" />
+            <div className="flex min-w-0 flex-wrap items-center gap-3 p-3">
+              <Bar className="size-14 shrink-0 rounded-full" />
+              <div className="min-w-0 flex-1 space-y-2">
+                <Bar className="h-4 w-32 max-w-full" />
+                <Bar className="h-3 w-24 max-w-full" />
+              </div>
+              <Bar className="h-10 w-24 max-w-full" />
             </div>
           </div>
-          <Bar className="h-3.5 w-40 max-w-full" />
+          <Bar className="h-3.5 w-24" />
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {[0, 1, 2, 3].map((i) => (
+              <Bar key={i} className="h-16 rounded-lg" />
+            ))}
+          </div>
+          <div className="space-y-2 rounded-lg border p-3">
+            <Bar className="h-4 w-32 max-w-full" />
+            <Bar className="h-10 w-28 max-w-full" />
+          </div>
         </Panel>
       </div>
+      <Actions />
     </div>
   )
 }

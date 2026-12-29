@@ -14,7 +14,7 @@ import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
+import { SettingsLoadingSkeleton } from '@/components/shared/page-loading-skeleton'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   useAuthLanguage,
@@ -89,7 +89,11 @@ export function OperationsSettingsPage() {
           }}
         />
       ) : (
-        <Skeleton role="status" className="h-48 w-full" />
+        <SettingsLoadingSkeleton
+          label={t('Loading operations settings', 'Memuat pengaturan operasi')}
+          variant="operations"
+          canManage={canManage}
+        />
       )}
     </div>
   )

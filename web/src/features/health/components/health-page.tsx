@@ -9,6 +9,7 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { Skeleton } from '@/components/ui/skeleton'
 
 export function HealthPage() {
   const query = useHealth()
@@ -63,6 +64,17 @@ export function HealthPage() {
               The API did not return the expected liveness response. Refresh to
               retry.
             </p>
+          ) : query.isPending ? (
+            <div
+              role="status"
+              aria-label="Loading API health"
+              aria-busy="true"
+              className="space-y-2 rounded-lg border bg-muted/40 p-3"
+            >
+              <Skeleton aria-hidden="true" className="h-3.5 w-28" />
+              <Skeleton aria-hidden="true" className="h-3.5 w-40 max-w-full" />
+              <Skeleton aria-hidden="true" className="h-3.5 w-24" />
+            </div>
           ) : (
             query.data && (
               <pre className="rounded-lg border bg-muted p-3 text-xs overflow-x-auto">

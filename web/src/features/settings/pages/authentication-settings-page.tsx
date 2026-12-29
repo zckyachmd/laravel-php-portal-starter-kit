@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/card'
 import { AccessProofDialog } from '@/features/access-management/components/access-proof-dialog'
 import { SettingsDiscardDialog } from '../components/settings-discard-dialog'
-import { Skeleton } from '@/components/ui/skeleton'
+import { SettingsLoadingSkeleton } from '@/components/shared/page-loading-skeleton'
 import { notifyPortal } from '@/components/shared/notify-portal'
 import {
   AuthError,
@@ -71,20 +71,14 @@ export function AuthenticationPolicyPanel() {
   return (
     <div data-security-policy className="min-w-0 space-y-5">
       {!query.data ? (
-        <Card>
-          <CardContent
-            role="status"
-            aria-label={t(
-              'Loading authentication settings',
-              'Memuat pengaturan autentikasi',
-            )}
-            className="space-y-4"
-          >
-            <Skeleton className="h-6 w-1/3" />
-            <Skeleton className="h-20 w-full" />
-            <Skeleton className="h-28 w-full" />
-          </CardContent>
-        </Card>
+        <SettingsLoadingSkeleton
+          label={t(
+            'Loading authentication settings',
+            'Memuat pengaturan autentikasi',
+          )}
+          variant="security"
+          canManage={canManage}
+        />
       ) : (
         <PolicyEditor
           current={query.data}

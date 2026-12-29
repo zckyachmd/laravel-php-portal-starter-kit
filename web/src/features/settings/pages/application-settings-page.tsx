@@ -22,7 +22,7 @@ import {
 import { AccessProofDialog } from '@/features/access-management/components/access-proof-dialog'
 import { SettingsDiscardDialog } from '../components/settings-discard-dialog'
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert'
-import { Skeleton } from '@/components/ui/skeleton'
+import { SettingsLoadingSkeleton } from '@/components/shared/page-loading-skeleton'
 import { SearchableOptionSelect } from '@/components/shared/option-select'
 import { notifyPortal } from '@/components/shared/notify-portal'
 import {
@@ -89,20 +89,14 @@ export function ApplicationSettingsPage() {
         </p>
       </header>
       {!query.data ? (
-        <Card>
-          <CardContent
-            role="status"
-            aria-label={t(
-              'Loading application settings',
-              'Memuat pengaturan aplikasi',
-            )}
-            className="space-y-4"
-          >
-            <Skeleton className="h-8 w-1/3" />
-            <Skeleton className="h-24 w-full" />
-            <Skeleton className="h-24 w-full" />
-          </CardContent>
-        </Card>
+        <SettingsLoadingSkeleton
+          label={t(
+            'Loading application settings',
+            'Memuat pengaturan aplikasi',
+          )}
+          variant="application"
+          canManage={canManage}
+        />
       ) : (
         <Editor
           current={query.data}
