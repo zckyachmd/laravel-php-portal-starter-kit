@@ -7,7 +7,6 @@ import {
   SlidersHorizontal,
   ShieldCheck,
   LogOut,
-  MailPlus,
 } from 'lucide-react'
 import {
   PortalShell,
@@ -19,9 +18,7 @@ import {
   useSessionIdentity,
   useAuthAction,
   useLogout,
-  useAuthOptions,
 } from '@/features/auth'
-import { invitationAvailable } from '@/features/invitations/api/invitation-client'
 import { useAccountPreferences } from '@/features/account/api/account-queries'
 import { updatePreferences } from '@/features/account/api/account-client'
 import { useAccountInbox } from '@/features/account/components/use-account-inbox'
@@ -64,7 +61,6 @@ export function TeamContextShell({
       state.matches.at(-1)?.pathname ?? state.location.pathname,
   })
   const descriptor = useApplicationDescriptor()
-  const invitationOptions = useAuthOptions()
   const preferences = useAccountPreferences(accountId)
   const action = useAuthAction(),
     signout = useLogout()
@@ -270,16 +266,6 @@ export function TeamContextShell({
             icon: item.icon,
             onSelect: () => go(item.id),
           })),
-          ...(!invitationOptions.isError &&
-          invitationAvailable(invitationOptions.data)
-            ? [
-                {
-                  label: t('Enter invitation code', 'Masukkan kode undangan'),
-                  icon: MailPlus,
-                  onSelect: () => void navigate({ to: '/invitation' }),
-                },
-              ]
-            : []),
           {
             label: t('Sign out', 'Keluar'),
             icon: LogOut,

@@ -64,6 +64,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { ApiHttpError } from '@/services/api/client'
 import { AccountLayout, AccountPending } from '../components/account-layout'
+import { AccountAccessSection } from '../components/account-access-section'
 import {
   useAccountProfile,
   useAccountSecurity,
@@ -228,6 +229,13 @@ export function ProfilePage() {
           onChanged={() => ctx.profile.refetch()}
         />
       )}
+      <AccountAccessSection
+        timezone={ctx.timezone}
+        denied={
+          ctx.profile.error instanceof ApiHttpError &&
+          [401, 403].includes(ctx.profile.error.status)
+        }
+      />
     </AccountLayout>
   )
 }

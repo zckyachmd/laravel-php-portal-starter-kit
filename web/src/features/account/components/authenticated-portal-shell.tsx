@@ -13,7 +13,6 @@ import {
   ShieldCheck,
   LogOut,
   UserPlus,
-  MailPlus,
 } from 'lucide-react'
 import { PortalShell } from '@/components/shared/portal-shell'
 import { useTeamRequestEntry } from '@/features/access/api/use-access-request'
@@ -29,11 +28,9 @@ import {
   useAuthAction,
   useLogout,
   useAuthLanguage,
-  useAuthOptions,
   useSessionIdentity,
 } from '@/features/auth'
 import { notifyPortal } from '@/components/shared/notify-portal'
-import { invitationAvailable } from '@/features/invitations/api/invitation-client'
 import { PortalReleaseHealth } from '@/features/health'
 import { useTheme } from '@/lib/theme-context'
 import { BrandMark } from '@/features/settings/components/branding-media'
@@ -105,7 +102,6 @@ export function AuthenticatedPortalShell({
     },
   ]
   const requestEntry = useTeamRequestEntry()
-  const invitationOptions = useAuthOptions()
   const workspaceList = useWorkspaceList()
   const workspaceOptions = !workspaceList.isError
     ? (workspaceList.data ?? [])
@@ -261,16 +257,6 @@ export function AuthenticatedPortalShell({
                   label: t('Request access', 'Ajukan akses'),
                   icon: UserPlus,
                   onSelect: () => go('/access-request'),
-                },
-              ]
-            : []),
-          ...(!invitationOptions.isError &&
-          invitationAvailable(invitationOptions.data)
-            ? [
-                {
-                  label: t('Enter invitation code', 'Masukkan kode undangan'),
-                  icon: MailPlus,
-                  onSelect: () => void navigate({ to: '/invitation' }),
                 },
               ]
             : []),

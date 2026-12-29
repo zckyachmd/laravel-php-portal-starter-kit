@@ -1,13 +1,25 @@
 import {
   useEffect,
+  useId,
   useRef,
   useState,
   type FormEvent,
   type ReactNode,
+  type RefObject,
 } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { CircleAlert, MailCheck, ShieldCheck } from 'lucide-react'
+import { CircleAlert, MailCheck, ShieldCheck, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { notifyPortal } from '@/components/shared/notify-portal'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -184,10 +196,30 @@ export function InvitationPage() {
   )
 }
 
+type AccountInvitationPresentation = {
+  onDismiss: () => void
+  trigger: RefObject<HTMLButtonElement | null>
+  timezone: string
+}
+
+export function AccountInvitationDialog(
+  presentation: AccountInvitationPresentation,
+) {
+  return (
+    <InvitationFlow
+      incoming={undefined}
+      consume={() => {}}
+      account={presentation}
+    />
+  )
+}
+
 function InvitationFlow({
   incoming,
   consume,
+  account,
 }: {
+  account?: AccountInvitationPresentation
   incoming: InvitationFragment | undefined
   consume: () => void
 }) {
@@ -200,6 +232,7 @@ function InvitationFlow({
   const decisionAction = useAuthAction()
   const cancelAction = useAuthAction()
   const continuationAction = useAuthAction()
+  const formId = useId()
   const [code, setCode] = useState('')
   // A failed transport may be retried only with this in-memory copy; it is
   // cleared on success, cancel, replacement, or route unmount.
@@ -207,7 +240,7 @@ function InvitationFlow({
   const [prepared, setPrepared] = useState(false)
   const [mode, setMode] = useState<
     'entry' | 'prepared' | 'review' | 'unavailable' | 'done'
-  >(incoming || !readyForReview(session) ? 'entry' : 'review')
+  >(account || incoming || !readyForReview(session) ? 'entry' : 'review')
   const [review, setReview] = useState<ReviewState>({ state: 'loading' })
   const [reviewAttempt, setReviewAttempt] = useState(0)
   const [declineOpen, setDeclineOpen] = useState(false)
@@ -221,6 +254,10 @@ function InvitationFlow({
     continuationAction.busy
 
   async function continueAfterPrepare(next: Session) {
+    if (account && next.state === 'access_required') {
+      await navigate({ to: '/invitation', replace: true })
+      return
+    }
     if (next.state === 'guest') {
       setMode('prepared')
       return
@@ -246,14 +283,26 @@ function InvitationFlow({
     setMode('entry')
     setReview({ state: 'loading' })
     preparedAction.clear()
-    void preparedAction.run(async () => {
-      await prepareInvitation(value)
-      setRetryCode(undefined)
-      setPrepared(true)
-      // The generic prepare acknowledgement does not establish validity.
-      const next = await refresh()
-      await continueAfterPrepare(next)
-    })
+    void preparedAction.run(
+      async () => {
+        await prepareInvitation(value)
+        setRetryCode(undefined)
+        setPrepared(true)
+        // The generic prepare acknowledgement does not establish validity.
+        const next = account ? session : await refresh()
+        await continueAfterPrepare(next)
+      },
+      (error) => {
+        if (
+          account &&
+          error instanceof ApiHttpError &&
+          [401, 403].includes(error.status)
+        ) {
+          setCode('')
+          setRetryCode(undefined)
+        }
+      },
+    )
   }
   prepareRef.current = prepare
 
@@ -294,8 +343,34 @@ function InvitationFlow({
     // Session boundary remounts children on an identity/capability change.
   }, [incoming, mode, reviewAttempt, session.state, session.user?.id])
 
-  async function finish() {
+  async function finish(outcome?: 'accept' | 'decline' | 'cancel') {
     const next = await refresh()
+    if (
+      account &&
+      next.user?.id === session.user?.id &&
+      (next.state === 'authenticated' || next.state === 'team_workspace')
+    ) {
+      account.onDismiss()
+      if (outcome && outcome !== 'cancel') {
+        notifyPortal({
+          operationId: 'account.invitation',
+          title:
+            outcome === 'accept'
+              ? t('Invitation accepted', 'Undangan diterima')
+              : t('Invitation declined', 'Undangan ditolak'),
+          description:
+            outcome === 'accept'
+              ? t(
+                  'Your access has been updated.',
+                  'Akses Anda telah diperbarui.',
+                )
+              : t('No access was granted.', 'Tidak ada akses yang diberikan.'),
+          variant: 'success',
+          dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
+        })
+      }
+      return
+    }
     await navigate({
       to: sessionRoutes[next.state],
       replace: true,
@@ -309,6 +384,10 @@ function InvitationFlow({
     setPrepared(false)
     void cancelAction.run(async () => {
       await clearInvitation()
+      if (account) {
+        account.onDismiss()
+        return
+      }
       setCompleted('cancel')
       setMode('done')
       await finish()
@@ -326,9 +405,19 @@ function InvitationFlow({
         setCompleted(decision)
         setMode('done')
         // The server, not the offered role or frontend, resolves the next gate.
-        await finish()
+        await finish(decision)
       },
       (error) => {
+        if (
+          account &&
+          error instanceof ApiHttpError &&
+          [401, 403].includes(error.status)
+        ) {
+          setReview({ state: 'error', error })
+          setDeclineOpen(false)
+          setMode('review')
+          return
+        }
         if (isUnavailable(error)) {
           setReview({ state: 'unavailable' })
           setDeclineOpen(false)
@@ -365,6 +454,344 @@ function InvitationFlow({
       {t('Cancel', 'Batal')}
     </WorkingButton>
   )
+
+  const declineDialog = (
+    <AlertDialog
+      open={declineOpen}
+      onOpenChange={(open) => !busy && setDeclineOpen(open)}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {t('Decline invitation?', 'Tolak undangan?')}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {t(
+              'This invitation will no longer be usable. No access will be granted.',
+              'Undangan ini tidak dapat digunakan kembali. Tidak ada akses yang diberikan.',
+            )}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AuthError error={decisionAction.error} />
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={busy}>
+            {t('Keep invitation', 'Simpan undangan')}
+          </AlertDialogCancel>
+          <AlertDialogAction
+            disabled={busy}
+            className="min-h-11"
+            onClick={(event) => {
+              event.preventDefault()
+              decide('decline')
+            }}
+          >
+            {t('Decline invitation', 'Tolak undangan')}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+
+  if (account) {
+    const details =
+      mode === 'review' && review.state === 'ready' ? review.review : undefined
+    const checking =
+      preparedAction.busy || (mode === 'review' && review.state === 'loading')
+    const unavailable =
+      mode === 'unavailable' ||
+      (mode === 'review' && review.state === 'unavailable')
+    const reviewError =
+      mode === 'review' && review.state === 'error' ? review.error : undefined
+    const done = mode === 'done'
+    const title =
+      details || checking
+        ? t('Review invitation', 'Tinjau undangan')
+        : unavailable
+          ? t('Invitation unavailable', 'Undangan tidak tersedia')
+          : reviewError
+            ? t('Cannot review invitation', 'Tidak dapat meninjau undangan')
+            : done
+              ? t('Updating your access', 'Memperbarui akses Anda')
+              : t('Enter invitation code', 'Masukkan kode undangan')
+    const description = details
+      ? t(
+          'Confirm the access offered to your current account.',
+          'Konfirmasi akses yang ditawarkan ke akun Anda saat ini.',
+        )
+      : unavailable
+        ? t(
+            'This invitation cannot be used. Check the code with your organization.',
+            'Undangan ini tidak dapat digunakan. Periksa kode dengan organisasi Anda.',
+          )
+        : reviewError
+          ? t(
+              'Check your session or try again.',
+              'Periksa sesi Anda atau coba lagi.',
+            )
+          : done
+            ? t(
+                'Refresh the access confirmed by the server.',
+                'Perbarui akses yang dikonfirmasi server.',
+              )
+            : checking
+              ? t(
+                  'Checking your invitation against your account.',
+                  'Memeriksa undangan terhadap akun Anda.',
+                )
+              : t(
+                  'Use the code shared by your organization.',
+                  'Gunakan kode yang dibagikan organisasi Anda.',
+                )
+    const expires =
+      details &&
+      new Intl.DateTimeFormat(language === 'id' ? 'id-ID' : 'en-US', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: account.timezone,
+      }).format(new Date(details.expires_at))
+    const dismiss = () => {
+      if (!busy && !done) cancel()
+      else if (!busy && done)
+        void continuationAction.run(() => finish(completed))
+    }
+    const retryReview = () => {
+      if (
+        reviewError instanceof ApiHttpError &&
+        [401, 403].includes(reviewError.status)
+      ) {
+        void continuationAction.run(async () => {
+          const next = await refresh()
+          await continueAfterPrepare(next)
+        })
+      } else setReviewAttempt((value) => value + 1)
+    }
+    return (
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) dismiss()
+        }}
+      >
+        <DialogContent
+          size="standard"
+          layout="scroll"
+          showCloseButton={false}
+          onInteractOutside={(event) => event.preventDefault()}
+          onEscapeKeyDown={(event) => {
+            event.preventDefault()
+            dismiss()
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            account.trigger.current?.focus()
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{title}</DialogTitle>
+            <DialogDescription>{description}</DialogDescription>
+          </DialogHeader>
+          <Button
+            aria-label={t('Close', 'Tutup')}
+            variant="ghost"
+            size="icon"
+            className="absolute right-1 top-1 size-11"
+            disabled={busy}
+            onClick={dismiss}
+          >
+            <X aria-hidden="true" />
+          </Button>
+          <DialogBody className="space-y-4">
+            {checking ? (
+              <InvitationLoading />
+            ) : details ? (
+              <>
+                <dl className="space-y-3 rounded-lg border p-4 text-sm">
+                  <div className="min-w-0 space-y-1">
+                    <dt className="text-muted-foreground">
+                      {details.scope === 'team'
+                        ? t('Team', 'Tim')
+                        : t('Access to', 'Akses ke')}
+                    </dt>
+                    <dd className="font-semibold [overflow-wrap:anywhere]">
+                      {details.scope === 'team'
+                        ? details.team_name
+                        : t('Application', 'Aplikasi')}
+                    </dd>
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <dt className="text-muted-foreground">
+                      {t('Offered role', 'Peran yang ditawarkan')}
+                    </dt>
+                    <dd className="font-semibold [overflow-wrap:anywhere]">
+                      {details.role_name}
+                    </dd>
+                  </div>
+                  <div className="space-y-1">
+                    <dt className="text-muted-foreground">
+                      {t('Expires', 'Berakhir')}
+                    </dt>
+                    <dd>{expires}</dd>
+                  </div>
+                </dl>
+                <Alert>
+                  <AlertDescription>
+                    {t(
+                      'Accept only if these details match the invitation you expect. No access is granted until you explicitly accept.',
+                      'Terima hanya jika detail ini sesuai dengan undangan yang Anda harapkan. Akses tidak diberikan sebelum Anda menyetujuinya.',
+                    )}
+                  </AlertDescription>
+                </Alert>
+                <Button
+                  variant="ghost"
+                  className="min-h-11 whitespace-normal text-destructive"
+                  disabled={busy}
+                  onClick={() => setDeclineOpen(true)}
+                >
+                  {t('Decline invitation', 'Tolak undangan')}
+                </Button>
+              </>
+            ) : unavailable ? (
+              <Alert>
+                <AlertDescription>
+                  {t(
+                    'Check the code or link with your organization and use the intended account.',
+                    'Periksa kode atau tautan dengan organisasi Anda dan gunakan akun yang dituju.',
+                  )}
+                </AlertDescription>
+              </Alert>
+            ) : reviewError || done ? null : (
+              <form id={formId} className="space-y-3" onSubmit={submit}>
+                <div className="space-y-2">
+                  <Label htmlFor="invitation-code">
+                    {t('Invitation code', 'Kode undangan')}
+                  </Label>
+                  <Input
+                    id="invitation-code"
+                    type="password"
+                    placeholder={t(
+                      'Paste invitation code',
+                      'Tempel kode undangan',
+                    )}
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    maxLength={128}
+                    value={code}
+                    onChange={(event) => {
+                      setCode(event.target.value.trim())
+                      setRetryCode(undefined)
+                      setPrepared(false)
+                      preparedAction.clear()
+                    }}
+                    disabled={busy}
+                    className="min-h-11"
+                    aria-describedby="invitation-code-help"
+                  />
+                  <p
+                    id="invitation-code-help"
+                    className="text-sm text-muted-foreground"
+                  >
+                    {t(
+                      'Paste the complete code. It is case-sensitive.',
+                      'Tempel seluruh kode. Huruf besar dan kecil berbeda.',
+                    )}
+                  </p>
+                </div>
+                <Alert>
+                  <AlertDescription>
+                    {t(
+                      'This checks an invitation only. It does not grant access.',
+                      'Ini hanya memeriksa undangan. Akses belum diberikan.',
+                    )}
+                  </AlertDescription>
+                </Alert>
+              </form>
+            )}
+            <AuthError
+              error={
+                preparedAction.error ||
+                reviewError ||
+                decisionAction.error ||
+                cancelAction.error ||
+                continuationAction.error
+              }
+            />
+          </DialogBody>
+          <DialogFooter className="flex-col-reverse sm:flex-row">
+            {!done && (
+              <WorkingButton
+                type="button"
+                variant="outline"
+                busy={cancelAction.busy}
+                disabled={busy}
+                className="min-h-11 whitespace-normal"
+                onClick={cancel}
+              >
+                {t('Cancel', 'Batal')}
+              </WorkingButton>
+            )}
+            {checking ? null : details ? (
+              <WorkingButton
+                busy={decisionAction.busy}
+                disabled={busy}
+                className="min-h-11 whitespace-normal"
+                onClick={() => decide('accept')}
+              >
+                {t('Accept invitation', 'Terima undangan')}
+              </WorkingButton>
+            ) : done ? (
+              <WorkingButton
+                busy={busy}
+                className="min-h-11 whitespace-normal"
+                onClick={() =>
+                  void continuationAction.run(() => finish(completed))
+                }
+              >
+                {t('Refresh access', 'Perbarui akses')}
+              </WorkingButton>
+            ) : unavailable ? (
+              <Button
+                className="min-h-11 whitespace-normal"
+                disabled={busy}
+                onClick={changeCode}
+              >
+                {t('Enter another code', 'Masukkan kode lain')}
+              </Button>
+            ) : reviewError ? (
+              <WorkingButton
+                busy={continuationAction.busy}
+                disabled={busy}
+                className="min-h-11 whitespace-normal"
+                onClick={retryReview}
+              >
+                {t('Try again', 'Coba lagi')}
+              </WorkingButton>
+            ) : retryCode && preparedAction.error ? (
+              <WorkingButton
+                busy={preparedAction.busy}
+                disabled={busy}
+                className="min-h-11 whitespace-normal"
+                onClick={() => prepare(retryCode)}
+              >
+                {t('Try again', 'Coba lagi')}
+              </WorkingButton>
+            ) : (
+              <WorkingButton
+                type="submit"
+                form={formId}
+                busy={preparedAction.busy}
+                disabled={!validInvitationCode(code) || busy}
+                className="min-h-11 whitespace-normal"
+              >
+                {t('Review invitation', 'Tinjau undangan')}
+              </WorkingButton>
+            )}
+          </DialogFooter>
+          {declineDialog}
+        </DialogContent>
+      </Dialog>
+    )
+  }
 
   if (mode === 'done')
     return (
@@ -537,40 +964,7 @@ function InvitationFlow({
             </Button>
             {cancelButton}
           </div>
-          <AlertDialog
-            open={declineOpen}
-            onOpenChange={(open) => !busy && setDeclineOpen(open)}
-          >
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>
-                  {t('Decline invitation?', 'Tolak undangan?')}
-                </AlertDialogTitle>
-                <AlertDialogDescription>
-                  {t(
-                    'This invitation will no longer be usable. No access will be granted.',
-                    'Undangan ini tidak dapat digunakan kembali. Tidak ada akses yang diberikan.',
-                  )}
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AuthError error={decisionAction.error} />
-              <AlertDialogFooter>
-                <AlertDialogCancel disabled={busy}>
-                  {t('Keep invitation', 'Simpan undangan')}
-                </AlertDialogCancel>
-                <AlertDialogAction
-                  disabled={busy}
-                  className="min-h-11"
-                  onClick={(event) => {
-                    event.preventDefault()
-                    decide('decline')
-                  }}
-                >
-                  {t('Decline invitation', 'Tolak undangan')}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
+          {declineDialog}
         </>
       )
     }

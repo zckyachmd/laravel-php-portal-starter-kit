@@ -6,13 +6,14 @@ import {
   type WorkspaceMembership,
 } from './workspace-state'
 
-export function useWorkspaceList() {
+export function useWorkspaceList(observeOnly = false) {
   const session = useSessionIdentity()
   return useQuery({
     queryKey: workspaceKey(session.user?.id ?? ''),
     queryFn: ({ signal }) => getWorkspaces(signal),
     enabled:
-      session.state === 'team_workspace' || session.state === 'authenticated',
+      !observeOnly &&
+      (session.state === 'team_workspace' || session.state === 'authenticated'),
     retry: false,
     staleTime: 0,
     refetchOnWindowFocus: 'always',
