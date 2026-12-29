@@ -70,6 +70,7 @@ export function decodeTeamDetail(value: unknown): TeamDetail {
     view_roles: bool(caps.view_roles),
     manage_roles: bool(caps.manage_roles),
     manage_invitations: bool(caps.manage_invitations),
+    manage_join_codes: bool(caps.manage_join_codes),
     manage_requests: bool(caps.manage_requests),
     view_activity: bool(caps.view_activity),
     view_audit: bool(caps.view_audit),

@@ -22,6 +22,8 @@ final class TeamAccess
 
     public const ROLES = 'teams.roles.manage';
 
+    public const JOIN_CODES = 'teams.join_codes.manage';
+
     public const INVITATIONS = 'teams.invitations.manage';
 
     public const REQUESTS = 'teams.requests.manage';
@@ -87,12 +89,26 @@ final class TeamAccess
             'manage_admins' => $active && $global && $this->global($actor, self::MEMBERS) && $this->global($actor, self::ADMINS),
             'view_roles' => $global || $own['admin'],
             'manage_roles' => $active && $global && $this->global($actor, self::ROLES),
+            'manage_join_codes' => $this->canManageJoinCodes($actor, $team, $workspace),
             'manage_invitations' => $active && isset(PermissionCatalog::availableGlobal()[self::INVITATIONS]) && (($global && $this->global($actor, self::INVITATIONS)) || $own['admin']),
             'manage_requests' => $active && (($global && $this->global($actor, self::REQUESTS) && $this->global($actor, self::MEMBERS)) || $own['admin']),
             'view_activity' => ($global && $this->global($actor, self::ACTIVITY)) || in_array('team.activity.view', $own['permissions'], true),
             'view_audit' => ($global && $this->global($actor, self::AUDIT)) || in_array('team.audit.view', $own['permissions'], true),
             'request_reset_email' => ! $workspace && $active && $own['admin'] && in_array('team.members.reset_email', $own['permissions'], true),
         ];
+    }
+
+    public function canManageJoinCodes(User $actor, Team $team, bool $workspace = false): bool
+    {
+        if (! $team->active || ! isset(PermissionCatalog::availableGlobal()[self::JOIN_CODES])) {
+            return false;
+        }
+        if (! $workspace) {
+            return $this->global($actor, self::JOIN_CODES);
+        }
+        $scope = $this->scoped($actor, $team);
+
+        return $scope['admin'] && in_array('team.join_codes.manage', $scope['permissions'], true);
     }
 
     public function authorize(User $actor, Team $team, string $capability, bool $workspace = false): void
@@ -119,7 +135,10 @@ final class TeamAccess
     /** @return list<string>|null */
     public function grantableRoleKeys(User $actor, Team $team, string $action, bool $workspace = false): ?array
     {
-        if (! in_array($action, [self::MEMBERS, self::INVITATIONS, self::REQUESTS], true) || ! $team->active || ! isset(PermissionCatalog::availableGlobal()[$action])) {
+        if (! in_array($action, [self::MEMBERS, self::INVITATIONS, self::REQUESTS, self::JOIN_CODES], true) || ! $team->active || ! isset(PermissionCatalog::availableGlobal()[$action])) {
+            return null;
+        }
+        if ($action === self::JOIN_CODES && ! $this->canManageJoinCodes($actor, $team, $workspace)) {
             return null;
         }
         if (! $workspace && $this->global($actor, $action)) {

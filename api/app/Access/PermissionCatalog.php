@@ -32,6 +32,7 @@ final class PermissionCatalog
             'teams.members.reset_email' => ['Request member password reset email', 'Minta email pengaturan ulang kata sandi anggota', 'teams', ['teams.view']],
             'teams.admins.manage' => ['Manage team administrators', 'Kelola administrator tim', 'teams', ['teams.view', 'teams.members.manage']],
             'teams.roles.manage' => ['Manage team role definitions', 'Kelola definisi peran tim', 'teams', ['teams.view']],
+            'teams.join_codes.manage' => ['Manage team join codes', 'Kelola kode bergabung tim', 'teams', ['teams.view']],
             'teams.invitations.manage' => ['Manage team invitations', 'Kelola undangan tim', 'teams', ['teams.view']],
             'teams.requests.manage' => ['Review team access requests', 'Tinjau permintaan akses tim', 'teams', ['teams.view', 'teams.members.manage']],
             'teams.activity.view' => ['View team activity', 'Lihat aktivitas tim', 'teams', ['teams.view']],
@@ -70,6 +71,7 @@ final class PermissionCatalog
     public static function team(): array
     {
         return [
+            'team.join_codes.manage' => ['label_en' => 'Manage team join codes', 'label_id' => 'Kelola kode bergabung tim', 'requires' => [], 'delegate' => 'teams.join_codes.manage'],
             'team.members.view' => ['label_en' => 'View team members', 'label_id' => 'Lihat anggota tim', 'requires' => [], 'delegate' => 'teams.view'],
             'team.members.reset_email' => ['label_en' => 'Request member password reset email', 'label_id' => 'Minta email pengaturan ulang kata sandi anggota', 'requires' => ['team.members.view'], 'delegate' => 'teams.members.reset_email'],
             'team.activity.view' => ['label_en' => 'View team activity', 'label_id' => 'Lihat aktivitas tim', 'requires' => [], 'delegate' => 'teams.activity.view'],

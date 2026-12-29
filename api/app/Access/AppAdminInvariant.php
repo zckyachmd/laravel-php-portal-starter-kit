@@ -41,6 +41,17 @@ final class AppAdminInvariant
             });
     }
 
+    /** @param list<string> $permissions */
+    public static function eligibleAccountsWithPermissions(array $permissions): Builder
+    {
+        $query = self::eligibleVerifiedAccounts();
+        foreach ($permissions as $permission) {
+            self::requires($query, $permission);
+        }
+
+        return $query;
+    }
+
     public static function eligibleConsoleAccounts(): Builder
     {
         $console = self::eligibleVerifiedAccounts();

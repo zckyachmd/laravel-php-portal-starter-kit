@@ -224,7 +224,11 @@ export function RegisterPage() {
       return
     void action.run(async () => {
       try {
-        await (invited ? registerInvited : register)({
+        await (
+          invited && options.data?.registration_enabled !== true
+            ? registerInvited
+            : register
+        )({
           name: name.trim(),
           email: email.trim(),
           password,
@@ -290,15 +294,20 @@ export function RegisterPage() {
                 'We could not check whether registration is available. Try again.',
                 'Kami tidak dapat memeriksa ketersediaan pendaftaran. Coba lagi.',
               )
-            : invited
+            : invited && options.data?.registration_enabled === true
               ? t(
-                  'Use the email intended for this invitation. You will verify it before reviewing access.',
-                  'Gunakan email yang dituju oleh undangan. Verifikasi dulu sebelum meninjau akses.',
+                  'Create your account using your email. Verify it before reviewing access.',
+                  'Buat akun menggunakan email Anda. Verifikasi sebelum meninjau akses.',
                 )
-              : t(
-                  'Register with your email to verify your identity and request workspace access.',
-                  'Daftar dengan email Anda untuk verifikasi identitas dan meminta akses ruang kerja.',
-                )
+              : invited
+                ? t(
+                    'Use the email intended for this invitation. You will verify it before reviewing access.',
+                    'Gunakan email yang dituju oleh undangan. Verifikasi dulu sebelum meninjau akses.',
+                  )
+                : t(
+                    'Register with your email to verify your identity and request workspace access.',
+                    'Daftar dengan email Anda untuk verifikasi identitas dan meminta akses ruang kerja.',
+                  )
         }
       />
       {invited && (

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Access\AccessMutationLock;
 use App\Access\AccessRequestService;
 use App\Access\InvitationService;
+use App\Access\JoinCodeService;
 use App\Access\PermissionCatalog;
 use App\Auth\AccessSettings;
 use App\Auth\PortalSession;
@@ -161,6 +162,7 @@ final class TeamsController
             $this->memberships->assertEligible($recipient);
             $record = Team::create(['name' => trim($input['name']), 'description' => trim($input['description'] ?? ''), 'active' => true, 'access_requests_open' => $input['access_requests_open'] ?? false])->refresh();
             $membership = $this->memberships->grantLocked($record, $recipient, [], true);
+            $this->requests->supersedeByDirectAssignmentLocked($actor, $recipient->fresh(), $record);
             $this->memberships->recordChangeLocked($record, $actor, 'team.created', (string) $record->getKey(), ['initial_admin_membership_id' => $membership->getKey(), 'access_requests_open' => $record->access_requests_open]);
 
             return $record;
@@ -208,6 +210,7 @@ final class TeamsController
             $record->update(['active' => $active]);
             if (! $active) {
                 app(InvitationService::class)->invalidateTeamLocked($actor, $record);
+                app(JoinCodeService::class)->invalidateTeamLocked($record);
             }
             $this->memberships->recordChangeLocked($record, $actor, $active ? 'team.restored' : 'team.archived', (string) $record->getKey(), ['reason' => trim($input['reason'])]);
         });

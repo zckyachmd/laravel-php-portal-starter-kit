@@ -93,7 +93,7 @@ it('discloses a manual code once only to the authorized freshly confirmed issuer
     $this->postJson('/api/v1/auth/login', ['identifier' => $target->email, 'password' => 'synthetic-invite-password'])->assertOk();
     $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'access_required');
     $review = $this->getJson('/api/v1/invitations/review')->assertOk()->json('invitation');
-    expect(array_keys($review))->toBe(['id', 'scope', 'team_name', 'role_name', 'version', 'expires_at']);
+    expect(array_keys($review))->toBe(['id', 'scope', 'team_name', 'role_name', 'version', 'expires_at', 'kind']);
     $this->postJson('/api/v1/invitations/accept', ['version' => 2])->assertConflict();
     $this->postJson('/api/v1/invitations/accept', ['version' => 1])->assertNoContent();
     $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'authenticated');

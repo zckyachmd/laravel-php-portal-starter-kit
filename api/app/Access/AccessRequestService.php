@@ -2,6 +2,7 @@
 
 namespace App\Access;
 
+use App\Auth\PortalSession;
 use App\Models\Team;
 use App\Models\TeamMembership;
 use App\Models\User;
@@ -32,6 +33,7 @@ final class AccessRequestService
     public function targets(Request $request): array
     {
         $actor = $this->access->actor($request);
+        abort_unless(app(PortalSession::class)->state($request) === 'access_required', 403);
         if (! $this->access->teamsEnabled()) {
             return ['scope' => 'app', 'teams' => []];
         }
@@ -50,6 +52,7 @@ final class AccessRequestService
         $id = DB::transaction(function () use ($request, $teamId, $reason): string {
             AccessMutationLock::acquire();
             $actor = $this->access->actor($request, lock: true);
+            abort_unless(app(PortalSession::class)->state($request) === 'access_required', 403);
             $teams = $this->access->teamsEnabled();
             abort_unless($teams === ($teamId !== null), 404);
             // A security-complete no-entry account may address only an explicit active opt-in target.
@@ -146,6 +149,11 @@ final class AccessRequestService
             $this->assertPending($row, $version);
             $target = User::query()->whereKey($row->user_id)->lockForUpdate()->firstOrFail();
             abort_if($actor->is($target), 403);
+            if ($this->admitted($target)) {
+                $this->resolve($row, $actor, 'superseded');
+
+                return;
+            }
             if ($approve) {
                 abort_unless($roleId !== null && $roleVersion !== null, 422, 'Choose an eligible role.');
                 $this->assertRequestEligibility($target, $team);
@@ -167,15 +175,10 @@ final class AccessRequestService
     public function supersedeByDirectAssignmentLocked(User $actor, User $target, ?Team $team): void
     {
         throw_unless(DB::transactionLevel() > 0, \LogicException::class, 'Request reconciliation requires a transaction.');
-        if ($this->access->teamsEnabled() !== ($team !== null)
-            || ($team === null && ! $this->access->hasEntry($target))
-            || ($team !== null && ! app(TeamWorkspaceAccess::class)->eligible($target, (string) $team->getKey()))) {
+        if (! $this->admitted($target)) {
             return;
         }
-        if ($team !== null && ! TeamMembership::query()->where('team_id', $team->getKey())->where('user_id', $target->getKey())->where('active', true)->exists()) {
-            return;
-        }
-        $row = $this->query($team === null ? null : (string) $team->getKey())->where('pending_user_id', $target->getKey())->where('state', 'pending')->lockForUpdate()->first();
+        $row = DB::table('portal_access_requests')->where('pending_user_id', $target->getKey())->where('state', 'pending')->lockForUpdate()->first();
         if ($row !== null) {
             $this->assertPending($row, (int) $row->version);
             $this->resolve($row, $actor, 'superseded');
@@ -185,6 +188,7 @@ final class AccessRequestService
     private function assertRequestEligibility(User $target, ?Team $team): void
     {
         abort_unless($target->isActive() && $target->hasVerifiedEmail(), 403);
+        abort_if($this->admitted($target), 409, 'Access is already available.');
         if ($team === null) {
             abort_if($this->access->hasEntry($target), 409, 'Application access is already available.');
 
@@ -192,6 +196,11 @@ final class AccessRequestService
         }
         abort_unless($this->access->canRequestTeam($target, $team), 409, 'The account is not eligible for this team.');
         abort_if(TeamMembership::query()->where('team_id', $team->getKey())->where('user_id', $target->getKey())->where('active', true)->exists(), 409, 'The account already belongs to this team.');
+    }
+
+    private function admitted(User $target): bool
+    {
+        return $this->access->hasEntry($target) || app(TeamWorkspaceAccess::class)->hasEligibleWorkspace($target);
     }
 
     private function query(?string $teamId): Builder

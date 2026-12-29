@@ -1,10 +1,18 @@
 import { Ban, Eye, RefreshCw } from 'lucide-react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { MailPlus } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { JoinCodesPanel } from '@/features/team-join-codes/join-code-panel'
 import {
   DataTable,
   DataTableOrder,
@@ -61,14 +69,60 @@ type Action =
 export function InvitationsPanel(
   scope: InvitationScope & {
     allowTeamScope?: boolean
+    canPersonalInvitations?: boolean
+    canJoinCodes?: boolean
     issueRequested?: boolean
     onIssueRequestHandled?: () => void
     onOpenTeam?: (id: string) => void
   },
 ) {
-  const { language } = useAuthLanguage()
+  const { language, t } = useAuthLanguage()
   const session = useSessionIdentity()
   const accountId = session.user?.id ?? ''
+  const [mode, setMode] = useState<'personal' | 'join'>('personal')
+  const personal = scope.canPersonalInvitations !== false
+  const join = scope.teamId !== null && scope.canJoinCodes === true
+  const current = join && (!personal || mode === 'join') ? 'join' : 'personal'
+  const typeSelect =
+    personal && join ? (
+      <Select
+        value={current}
+        onValueChange={(value) => {
+          if (value === 'personal' || value === 'join') setMode(value)
+        }}
+      >
+        <SelectTrigger
+          aria-label={t('Invitation type', 'Jenis undangan')}
+          size="sm"
+          className="min-w-0 flex-1 sm:flex-none"
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="personal">
+            {t('Personal invitations', 'Undangan pribadi')}
+          </SelectItem>
+          <SelectItem value="join">
+            {t('Join codes', 'Kode bergabung')}
+          </SelectItem>
+        </SelectContent>
+      </Select>
+    ) : undefined
+  if (current === 'join' && scope.teamId && scope.teamName)
+    return (
+      <JoinCodesPanel
+        key={
+          accountId + ':' + scope.teamId + ':' + (scope.transport ?? 'console')
+        }
+        accountId={accountId}
+        teamId={scope.teamId}
+        teamName={scope.teamName}
+        transport={scope.transport ?? 'console'}
+        authority={join}
+        modeSelect={typeSelect}
+      />
+    )
+  if (!personal) return null
   return (
     <ScopedInvitationsPanel
       key={
@@ -81,6 +135,7 @@ export function InvitationsPanel(
       {...scope}
       accountId={accountId}
       language={language}
+      modeSelect={typeSelect}
     />
   )
 }
@@ -95,6 +150,7 @@ function ScopedInvitationsPanel({
   issueRequested,
   onIssueRequestHandled,
   onOpenTeam,
+  modeSelect,
 }: InvitationScope & {
   allowTeamScope?: boolean
   issueRequested?: boolean
@@ -102,6 +158,7 @@ function ScopedInvitationsPanel({
   onOpenTeam?: (id: string) => void
   accountId: string
   language: 'en' | 'id'
+  modeSelect?: ReactNode
 }) {
   const { t } = useAuthLanguage(),
     format = useAccessDate(),
@@ -400,15 +457,19 @@ function ScopedInvitationsPanel({
           setPage(1)
         }}
         actions={
-          <Button
-            type="button"
-            className="min-h-11 whitespace-nowrap"
-            disabled={!canIssue}
-            onClick={() => open({ kind: 'issue' })}
-          >
-            <MailPlus aria-hidden />
-            {t('Invite user', 'Undang pengguna')}
-          </Button>
+          <>
+            {modeSelect}
+            <Button
+              type="button"
+              size="sm"
+              className="min-h-(--portal-control-height-sm) flex-1 whitespace-nowrap sm:flex-none"
+              disabled={!canIssue}
+              onClick={() => open({ kind: 'issue' })}
+            >
+              <MailPlus aria-hidden />
+              {t('Invite user', 'Undang pengguna')}
+            </Button>
+          </>
         }
       />
       {fresh && !query.data.can_issue && (

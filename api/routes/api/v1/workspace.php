@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\V1\AccessRequestController;
 use App\Http\Controllers\Api\V1\InvitationController;
+use App\Http\Controllers\Api\V1\JoinCodeController;
 use App\Http\Controllers\Api\V1\TeamsController;
 use App\Http\Controllers\Api\V1\TeamWorkspaceController;
 use App\Http\Middleware\PortalAuthBoundary;
@@ -18,6 +19,13 @@ Route::middleware([PortalAuthBoundary::class, 'auth:sanctum', RequireTeamWorkspa
         Route::get('/roles', [TeamsController::class, 'roles'])->name('roles.index');
         Route::get('/activity', [TeamsController::class, 'activity'])->name('activity');
         Route::get('/audit', [TeamsController::class, 'audit'])->name('audit');
+        Route::prefix('join-codes')->name('join-codes.')->group(function (): void {
+            Route::get('/', [JoinCodeController::class, 'index'])->name('index');
+            Route::get('/roles', [JoinCodeController::class, 'roles'])->middleware('throttle:20,1,join-code-roles')->name('roles');
+            Route::post('/', [JoinCodeController::class, 'issue'])->middleware('throttle:6,1,join-code-issue')->block(10, 10)->name('issue');
+            Route::post('/{id}/rotate', [JoinCodeController::class, 'rotate'])->whereUuid('id')->middleware('throttle:6,1,join-code-rotate')->block(10, 10)->name('rotate');
+            Route::post('/{id}/revoke', [JoinCodeController::class, 'revoke'])->whereUuid('id')->middleware('throttle:6,1,join-code-revoke')->block(10, 10)->name('revoke');
+        });
         Route::prefix('invitations')->name('invitations.')->group(function (): void {
             Route::get('/', [InvitationController::class, 'index'])->name('index');
             Route::get('/recipients', [InvitationController::class, 'recipients'])->middleware('throttle:20,1,invitation-recipient')->name('recipients');

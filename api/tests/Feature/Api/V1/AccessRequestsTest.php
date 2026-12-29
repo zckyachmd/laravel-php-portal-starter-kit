@@ -59,16 +59,16 @@ it('enforces one pending team request and exact role revision, grants only the r
     if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
         $this->markTestSkipped('Team-mode scenario.');
     }
-    $team = Team::create(['name' => 'Operations', 'active' => true]);
-    $other = Team::create(['name' => 'Quality', 'active' => true]);
+    $team = Team::create(['name' => 'Operations', 'active' => true, 'access_requests_open' => true]);
+    $other = Team::create(['name' => 'Quality', 'active' => true, 'access_requests_open' => true]);
     $role = admissionTeamRole($team);
-    $target = admissionUser([PortalSession::ENTRY_PERMISSION, 'teams.view']);
+    $target = admissionUser();
     $manager = admissionUser([PortalSession::ENTRY_PERMISSION, 'teams.view', 'teams.members.manage', 'teams.requests.manage']);
     $ordinary = admissionUser([PortalSession::ENTRY_PERMISSION]);
     $this->withSession(admissionSession($ordinary))->actingAs($ordinary, 'web');
-    $this->getJson('/api/v1/access/request/targets')->assertOk()->assertExactJson(['scope' => 'team', 'teams' => []]);
-    $this->postJson('/api/v1/access/request', ['team_id' => $team->id])->assertNotFound();
-    $this->postJson('/api/v1/access/request', ['team_id' => (string) Str::uuid7()])->assertNotFound();
+    $this->getJson('/api/v1/access/request/targets')->assertForbidden();
+    $this->postJson('/api/v1/access/request', ['team_id' => $team->id])->assertForbidden();
+    $this->postJson('/api/v1/access/request', ['team_id' => (string) Str::uuid7()])->assertForbidden();
     $this->withSession(admissionSession($target))->actingAs($target, 'web');
     $this->getJson('/api/v1/access/request/targets')->assertOk()->assertJsonPath('scope', 'team');
     $id = $this->postJson('/api/v1/access/request', ['team_id' => $team->id, 'reason' => 'Work scope'])->assertCreated()->assertJsonPath('request.state', 'pending')->json('request.id');
@@ -89,21 +89,21 @@ it('enforces one pending team request and exact role revision, grants only the r
     $this->assertDatabaseHas('team_memberships', ['team_id' => $team->id, 'user_id' => $target->id, 'active' => true]);
     $this->assertDatabaseMissing('team_memberships', ['team_id' => $other->id, 'user_id' => $target->id]);
     $this->assertDatabaseHas('portal_access_requests', ['id' => $id, 'pending_user_id' => null]);
-    expect($target->fresh()->getAllPermissions()->pluck('name')->all())->toBe([PortalSession::ENTRY_PERMISSION, 'teams.view']);
+    expect($target->fresh()->getAllPermissions()->pluck('name')->all())->toBe([]);
     expect($target->fresh()->access_revision)->toBe(2);
     $this->withSession(admissionSession($manager, true));
     $this->postJson('/api/v1/teams/'.$team->id.'/access-requests/'.$id.'/review', $review)->assertConflict();
 });
 
-it('rejects without grant and supersedes only a matching direct assignment', function (): void {
+it('rejects without grant and supersedes a pending onboarding request when any admission is granted', function (): void {
     if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
         $this->markTestSkipped('Team-mode scenario.');
     }
-    $team = Team::create(['name' => 'Operations', 'active' => true]);
-    $other = Team::create(['name' => 'Quality', 'active' => true]);
+    $team = Team::create(['name' => 'Operations', 'active' => true, 'access_requests_open' => true]);
+    $other = Team::create(['name' => 'Quality', 'active' => true, 'access_requests_open' => true]);
     $role = admissionTeamRole($team);
     $otherRole = admissionTeamRole($other);
-    $target = admissionUser([PortalSession::ENTRY_PERMISSION, 'teams.view']);
+    $target = admissionUser();
     $manager = admissionUser([PortalSession::ENTRY_PERMISSION, 'teams.view', 'teams.members.manage', 'teams.requests.manage']);
     $this->withSession(admissionSession($target))->actingAs($target, 'web');
     $id = $this->postJson('/api/v1/access/request', ['team_id' => $team->id])->assertCreated()->json('request.id');
@@ -121,7 +121,9 @@ it('rejects without grant and supersedes only a matching direct assignment', fun
         $membership->grantLocked($locked, $target, [$role->id]);
         app(AccessRequestService::class)->supersedeByDirectAssignmentLocked($manager, $target, $locked);
     });
-    $this->assertDatabaseHas('portal_access_requests', ['id' => $pending, 'state' => 'pending']);
+    $this->assertDatabaseHas('portal_access_requests', ['id' => $pending, 'state' => 'superseded']);
+    $this->withSession(admissionSession($target->fresh()))->actingAs($target->fresh(), 'web');
+    $this->postJson('/api/v1/access/request', ['team_id' => $other->id])->assertForbidden();
     DB::transaction(function () use ($manager, $target, $other, $otherRole): void {
         AccessMutationLock::acquire();
         $membership = app(TeamMembershipService::class);

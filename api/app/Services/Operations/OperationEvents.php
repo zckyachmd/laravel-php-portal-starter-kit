@@ -28,6 +28,10 @@ final class OperationEvents
             'recovery_codes_viewed' => ['Recovery codes viewed', 'succeeded', false, true],
         ],
         'team' => [
+            'join_code.issued' => ['Join code created', 'succeeded', true, true],
+            'join_code.rotated' => ['Join code rotated', 'succeeded', true, true],
+            'join_code.revoked' => ['Join code revoked', 'cancelled', true, true],
+            'join_code.redeemed' => ['Joined by code', 'succeeded', true, true],
             'team.created' => ['Team created', 'succeeded', true, true],
             'team.updated' => ['Team updated', 'succeeded', true, true],
             'team.archived' => ['Team archived', 'succeeded', true, true],

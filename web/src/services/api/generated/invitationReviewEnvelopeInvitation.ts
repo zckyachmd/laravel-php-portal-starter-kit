@@ -4,6 +4,7 @@
  * Portal API
  * OpenAPI spec version: 1.0.0
  */
+import type { InvitationReviewEnvelopeInvitationKind } from './invitationReviewEnvelopeInvitationKind';
 import type { InvitationReviewEnvelopeInvitationScope } from './invitationReviewEnvelopeInvitationScope';
 
 export type InvitationReviewEnvelopeInvitation = {
@@ -18,4 +19,5 @@ export type InvitationReviewEnvelopeInvitation = {
      */
   version: number;
   expires_at: string;
+  kind: InvitationReviewEnvelopeInvitationKind;
 };

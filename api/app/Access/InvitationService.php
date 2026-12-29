@@ -36,7 +36,7 @@ final class InvitationService
 
     private const INTENT = 'portal.invitation_intent';
 
-    public function __construct(private readonly AdmissionAccess $access, private readonly AccessSettings $settings, private readonly AccessRequestService $requests) {}
+    public function __construct(private readonly AdmissionAccess $access, private readonly AccessSettings $settings, private readonly AccessRequestService $requests, private readonly JoinCodeService $joinCodes) {}
 
     public function available(): bool
     {
@@ -322,6 +322,7 @@ final class InvitationService
     public function prepare(Request $request, string $code): void
     {
         $request->session()->forget(self::CLAIM);
+        $this->joinCodes->clear($request);
         // Preserve UI continuation independently of code validity or delivery type.
         $request->session()->put(self::INTENT, true);
         if (! $this->available()) {
@@ -331,6 +332,8 @@ final class InvitationService
         $row = DB::table('portal_invitations')->useWritePdo()->where('token_digest', $this->digest($code))->first(['id', 'generation', 'state', 'expires_at', 'invitation_epoch']);
         if ($row !== null && $this->state($row, $policy) === 'pending') {
             $request->session()->put(self::CLAIM, ['id' => (string) $row->id, 'generation' => (int) $row->generation]);
+        } else {
+            $this->joinCodes->prepare($request, $code);
         }
     }
 
@@ -376,10 +379,14 @@ final class InvitationService
     public function clear(Request $request): void
     {
         $request->session()->forget([self::CLAIM, self::INTENT]);
+        $this->joinCodes->clear($request);
     }
 
     public function review(Request $request): array
     {
+        if ($this->joinCodes->hasClaim($request)) {
+            return $this->joinCodes->review($request);
+        }
         abort_unless($this->available(), 404);
         $recipient = $this->access->actor($request);
         $row = $this->claim($request, $recipient);
@@ -387,11 +394,17 @@ final class InvitationService
         abort_unless($this->state($row, $policy) === 'pending', 404);
         $this->reviewOffer($recipient, $row);
 
-        return ['invitation' => ['id' => (string) $row->id, 'scope' => $row->scope, 'team_name' => $this->teamName($row), 'role_name' => $this->roleName($row), 'version' => (int) $row->version, 'expires_at' => $this->time($row->expires_at)]];
+        return ['invitation' => ['id' => (string) $row->id, 'scope' => $row->scope, 'team_name' => $this->teamName($row), 'role_name' => $this->roleName($row), 'version' => (int) $row->version, 'expires_at' => $this->time($row->expires_at), 'kind' => 'personal']];
     }
 
     public function decide(Request $request, int $version, bool $accept): void
     {
+        if ($this->joinCodes->hasClaim($request)) {
+            $this->joinCodes->decide($request, $version, $accept);
+            $request->session()->forget(self::INTENT);
+
+            return;
+        }
         abort_unless($this->available(), 404);
         DB::transaction(function () use ($request, $version, $accept): void {
             AccessMutationLock::acquire();

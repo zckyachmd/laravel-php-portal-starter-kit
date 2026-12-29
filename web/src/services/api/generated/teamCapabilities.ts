@@ -14,6 +14,7 @@ export interface TeamCapabilities {
   view_roles: boolean;
   manage_roles: boolean;
   manage_invitations: boolean;
+  manage_join_codes: boolean;
   manage_requests: boolean;
   view_activity: boolean;
   view_audit: boolean;

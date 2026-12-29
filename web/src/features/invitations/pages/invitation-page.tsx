@@ -106,10 +106,10 @@ function InvitationUnavailable({ children }: { children: ReactNode }) {
         />
       </div>
       <AuthHeading
-        title={t('Invitation unavailable', 'Undangan tidak tersedia')}
+        title={t('Code unavailable', 'Kode tidak tersedia')}
         description={t(
-          'This invitation cannot be used. Check the code or link with your organization and sign in to the intended account.',
-          'Undangan ini tidak dapat digunakan. Periksa kode atau tautan dengan organisasi Anda dan masuk ke akun yang dituju.',
+          'This code cannot be used. Check the code or ask your organization for a new one.',
+          'Kode ini tidak dapat digunakan. Periksa kode atau minta kode baru kepada organisasi Anda.',
         )}
       />
       {children}
@@ -245,6 +245,7 @@ function InvitationFlow({
   const [reviewAttempt, setReviewAttempt] = useState(0)
   const [declineOpen, setDeclineOpen] = useState(false)
   const [completed, setCompleted] = useState<'accept' | 'decline' | 'cancel'>()
+  const completedKind = useRef<'personal' | 'join_code'>('personal')
   const handled = useRef(false)
   const prepareRef = useRef<(code: string) => void>(() => {})
   const busy =
@@ -356,7 +357,9 @@ function InvitationFlow({
           operationId: 'account.invitation',
           title:
             outcome === 'accept'
-              ? t('Invitation accepted', 'Undangan diterima')
+              ? completedKind.current === 'join_code'
+                ? t('Team joined', 'Bergabung dengan tim')
+                : t('Invitation accepted', 'Undangan diterima')
               : t('Invitation declined', 'Undangan ditolak'),
           description:
             outcome === 'accept'
@@ -396,7 +399,8 @@ function InvitationFlow({
 
   function decide(decision: 'accept' | 'decline') {
     if (review.state !== 'ready' || !readyForReview(session) || busy) return
-    const { version } = review.review
+    const { version, kind } = review.review
+    completedKind.current = kind
     void decisionAction.run(
       async () => {
         await decideInvitation(decision, version)
@@ -503,11 +507,14 @@ function InvitationFlow({
     const reviewError =
       mode === 'review' && review.state === 'error' ? review.error : undefined
     const done = mode === 'done'
-    const title =
-      details || checking
+    const title = details
+      ? details.scope === 'team'
+        ? t('Review team access', 'Tinjau akses tim')
+        : t('Review application access', 'Tinjau akses aplikasi')
+      : checking
         ? t('Review invitation', 'Tinjau undangan')
         : unavailable
-          ? t('Invitation unavailable', 'Undangan tidak tersedia')
+          ? t('Code unavailable', 'Kode tidak tersedia')
           : reviewError
             ? t('Cannot review invitation', 'Tidak dapat meninjau undangan')
             : done
@@ -515,8 +522,12 @@ function InvitationFlow({
               : t('Enter invitation code', 'Masukkan kode undangan')
     const description = details
       ? t(
-          'Confirm the access offered to your current account.',
-          'Konfirmasi akses yang ditawarkan ke akun Anda saat ini.',
+          details.kind === 'join_code'
+            ? 'Confirm before joining.'
+            : 'Confirm before accepting.',
+          details.kind === 'join_code'
+            ? 'Konfirmasi sebelum bergabung.'
+            : 'Konfirmasi sebelum menerima.',
         )
       : unavailable
         ? t(
@@ -605,50 +616,55 @@ function InvitationFlow({
               <InvitationLoading />
             ) : details ? (
               <>
-                <dl className="space-y-3 rounded-lg border p-4 text-sm">
-                  <div className="min-w-0 space-y-1">
-                    <dt className="text-muted-foreground">
-                      {details.scope === 'team'
-                        ? t('Team', 'Tim')
-                        : t('Access to', 'Akses ke')}
-                    </dt>
-                    <dd className="font-semibold [overflow-wrap:anywhere]">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="grid size-11 shrink-0 place-items-center rounded-lg bg-muted text-sm font-semibold">
+                    {details.scope === 'team'
+                      ? (details.team_name?.slice(0, 1) ?? 'T')
+                      : 'P'}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="break-words font-semibold">
                       {details.scope === 'team'
                         ? details.team_name
                         : t('Application', 'Aplikasi')}
-                    </dd>
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {details.scope === 'team'
+                        ? t('Team membership', 'Keanggotaan tim')
+                        : t('Application access', 'Akses aplikasi')}
+                    </p>
                   </div>
-                  <div className="min-w-0 space-y-1">
-                    <dt className="text-muted-foreground">
-                      {t('Offered role', 'Peran yang ditawarkan')}
-                    </dt>
-                    <dd className="font-semibold [overflow-wrap:anywhere]">
-                      {details.role_name}
-                    </dd>
-                  </div>
-                  <div className="space-y-1">
-                    <dt className="text-muted-foreground">
-                      {t('Expires', 'Berakhir')}
-                    </dt>
-                    <dd>{expires}</dd>
-                  </div>
+                </div>
+                <dl className="divide-y rounded-lg border text-sm">
+                  {[
+                    [t('Role', 'Peran'), details.role_name],
+                    [
+                      t('Verified email', 'Email terverifikasi'),
+                      session.user?.email ?? '—',
+                    ],
+                    [t('Expires', 'Kedaluwarsa'), expires],
+                  ].map(([label, value]) => (
+                    <div
+                      key={label}
+                      className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-2 p-3"
+                    >
+                      <dt className="text-muted-foreground">{label}</dt>
+                      <dd className="break-words text-right font-medium">
+                        {value}
+                      </dd>
+                    </div>
+                  ))}
                 </dl>
-                <Alert>
-                  <AlertDescription>
-                    {t(
-                      'Accept only if these details match the invitation you expect. No access is granted until you explicitly accept.',
-                      'Terima hanya jika detail ini sesuai dengan undangan yang Anda harapkan. Akses tidak diberikan sebelum Anda menyetujuinya.',
-                    )}
-                  </AlertDescription>
-                </Alert>
-                <Button
-                  variant="ghost"
-                  className="min-h-11 whitespace-normal text-destructive"
-                  disabled={busy}
-                  onClick={() => setDeclineOpen(true)}
-                >
-                  {t('Decline invitation', 'Tolak undangan')}
-                </Button>
+                {details.kind === 'personal' && (
+                  <Button
+                    variant="ghost"
+                    className="min-h-11 whitespace-normal text-destructive"
+                    disabled={busy}
+                    onClick={() => setDeclineOpen(true)}
+                  >
+                    {t('Decline invitation', 'Tolak undangan')}
+                  </Button>
+                )}
               </>
             ) : unavailable ? (
               <Alert>
@@ -697,14 +713,6 @@ function InvitationFlow({
                     )}
                   </p>
                 </div>
-                <Alert>
-                  <AlertDescription>
-                    {t(
-                      'This checks an invitation only. It does not grant access.',
-                      'Ini hanya memeriksa undangan. Akses belum diberikan.',
-                    )}
-                  </AlertDescription>
-                </Alert>
               </form>
             )}
             <AuthError
@@ -737,7 +745,9 @@ function InvitationFlow({
                 className="min-h-11 whitespace-normal"
                 onClick={() => decide('accept')}
               >
-                {t('Accept invitation', 'Terima undangan')}
+                {details.kind === 'join_code'
+                  ? t('Join team', 'Bergabung dengan tim')
+                  : t('Accept invitation', 'Terima undangan')}
               </WorkingButton>
             ) : done ? (
               <WorkingButton
@@ -783,7 +793,7 @@ function InvitationFlow({
                 disabled={!validInvitationCode(code) || busy}
                 className="min-h-11 whitespace-normal"
               >
-                {t('Review invitation', 'Tinjau undangan')}
+                {t('Continue', 'Lanjutkan')}
               </WorkingButton>
             )}
           </DialogFooter>
@@ -898,15 +908,17 @@ function InvitationFlow({
       ).format(new Date(details.expires_at))
       return (
         <>
-          <div className="flex size-11 items-center justify-center rounded-lg border bg-primary/10 text-primary">
-            <MailCheck className="size-5" aria-hidden="true" />
-          </div>
           <AuthHeading
-            title={t('Review invitation', 'Tinjau undangan')}
-            description={t(
-              'Review the offered access before choosing whether to accept.',
-              'Tinjau akses yang ditawarkan sebelum memilih untuk menerima.',
-            )}
+            title={
+              details.scope === 'team'
+                ? t('Review team access', 'Tinjau akses tim')
+                : t('Review application access', 'Tinjau akses aplikasi')
+            }
+            description={
+              details.kind === 'join_code'
+                ? t('Confirm before joining.', 'Konfirmasi sebelum bergabung.')
+                : t('Confirm before accepting.', 'Konfirmasi sebelum menerima.')
+            }
           />
           <dl className="space-y-3 rounded-lg border p-4 text-sm">
             <div className="min-w-0 space-y-1">
@@ -929,21 +941,17 @@ function InvitationFlow({
             </div>
             <div className="space-y-1">
               <dt className="text-muted-foreground">
+                {t('Verified email', 'Email terverifikasi')}
+              </dt>
+              <dd className="break-all font-medium">{session.user?.email}</dd>
+            </div>
+            <div className="space-y-1">
+              <dt className="text-muted-foreground">
                 {t('Expires', 'Berakhir')}
               </dt>
               <dd>{expires}</dd>
             </div>
           </dl>
-          <Alert>
-            <ShieldCheck aria-hidden="true" />
-            <AlertTitle>{t('You decide', 'Anda yang menentukan')}</AlertTitle>
-            <AlertDescription>
-              {t(
-                'Access is not granted until you explicitly accept this invitation.',
-                'Akses tidak diberikan sebelum Anda secara eksplisit menerima undangan ini.',
-              )}
-            </AlertDescription>
-          </Alert>
           <AuthError error={decisionAction.error || cancelAction.error} />
           <WorkingButton
             busy={decisionAction.busy}
@@ -951,17 +959,27 @@ function InvitationFlow({
             className="min-h-11 w-full whitespace-normal"
             onClick={() => decide('accept')}
           >
-            {t('Accept invitation', 'Terima undangan')}
+            {details.kind === 'join_code'
+              ? t('Join team', 'Bergabung dengan tim')
+              : t('Accept invitation', 'Terima undangan')}
           </WorkingButton>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <Button
-              variant="outline"
-              disabled={busy}
-              className="min-h-11 whitespace-normal text-destructive"
-              onClick={() => setDeclineOpen(true)}
-            >
-              {t('Decline invitation', 'Tolak undangan')}
-            </Button>
+          <div
+            className={
+              details.kind === 'join_code'
+                ? 'grid grid-cols-1 gap-2'
+                : 'grid grid-cols-1 gap-2 sm:grid-cols-2'
+            }
+          >
+            {details.kind === 'personal' && (
+              <Button
+                variant="outline"
+                disabled={busy}
+                className="min-h-11 whitespace-normal text-destructive"
+                onClick={() => setDeclineOpen(true)}
+              >
+                {t('Decline invitation', 'Tolak undangan')}
+              </Button>
+            )}
             {cancelButton}
           </div>
           {declineDialog}

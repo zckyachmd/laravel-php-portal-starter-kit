@@ -82,6 +82,7 @@ test('invitation availability requires both authoritative flags and validates re
   )
   const invitation = {
     id: 'fixture-review',
+    kind: 'personal',
     scope: 'app',
     team_name: null,
     role_name: 'Entry fixture',
@@ -89,7 +90,16 @@ test('invitation availability requires both authoritative flags and validates re
     expires_at: '2027-01-01T00:00:00Z',
   }
   assert.deepEqual(decodeInvitationReview({ invitation }), invitation)
+  const teamJoin = {
+    ...invitation,
+    kind: 'join_code',
+    scope: 'team',
+    team_name: 'Fixture team',
+  }
+  assert.deepEqual(decodeInvitationReview({ invitation: teamJoin }), teamJoin)
   for (const patch of [
+    { kind: 'join_code' },
+    { kind: 'other' },
     { version: 0 },
     { version: 1.5 },
     { scope: 'other' },

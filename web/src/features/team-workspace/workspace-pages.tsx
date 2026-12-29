@@ -429,7 +429,7 @@ function WorkspaceContent({
           },
         ]
       : []),
-    ...(caps.manage_invitations
+    ...(caps.manage_invitations || caps.manage_join_codes
       ? [
           {
             id: 'invitations',
@@ -444,6 +444,8 @@ function WorkspaceContent({
                 teamId={team.id}
                 teamName={team.name}
                 transport="workspace"
+                canPersonalInvitations={caps.manage_invitations}
+                canJoinCodes={caps.manage_join_codes}
               />
             ),
           },

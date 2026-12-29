@@ -136,7 +136,7 @@ function TeamDetailContent({
           },
         ]
       : []),
-    ...(caps.manage_invitations
+    ...(caps.manage_invitations || caps.manage_join_codes
       ? [
           {
             id: 'invitations',
@@ -144,7 +144,12 @@ function TeamDetailContent({
             body: renderInvitations ? (
               renderInvitations(team)
             ) : (
-              <InvitationsPanel teamId={team.id} teamName={team.name} />
+              <InvitationsPanel
+                teamId={team.id}
+                teamName={team.name}
+                canPersonalInvitations={caps.manage_invitations}
+                canJoinCodes={caps.manage_join_codes}
+              />
             ),
           },
         ]

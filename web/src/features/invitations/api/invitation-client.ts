@@ -8,6 +8,7 @@ import { validInvitationCode } from './invitation-link.ts'
 
 export type InvitationReview = {
   id: string
+  kind: 'personal' | 'join_code'
   scope: 'app' | 'team'
   team_name: string | null
   role_name: string
@@ -24,6 +25,8 @@ export function decodeInvitationReview(input: unknown): InvitationReview {
 
   const review = input.invitation
   if (
+    (review.kind !== 'personal' && review.kind !== 'join_code') ||
+    (review.kind === 'join_code' && review.scope !== 'team') ||
     typeof review.id !== 'string' ||
     !review.id ||
     (review.scope !== 'app' && review.scope !== 'team') ||
@@ -43,6 +46,7 @@ export function decodeInvitationReview(input: unknown): InvitationReview {
 
   return {
     id: review.id,
+    kind: review.kind,
     scope: review.scope,
     team_name: review.team_name as string | null,
     role_name: review.role_name,

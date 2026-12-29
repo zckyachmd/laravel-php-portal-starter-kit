@@ -158,8 +158,8 @@ final class OperationsLogs
                 ->leftJoin('team_roles as target_role', function ($join): void {
                     $join->on('target_role.team_id', '=', 'e.team_id')->on(DB::raw('CAST(target_role.id AS TEXT)'), '=', 'e.target_id');
                 });
-            $add($team, 'team', 'e.action', "'teams'", "CASE WHEN e.action LIKE 'member.%' THEN 'member' WHEN e.action LIKE 'role.%' THEN 'role' ELSE 'team' END",
-                "CASE WHEN e.action LIKE 'member.%' THEN COALESCE(member.name, 'Member') WHEN e.action LIKE 'role.%' THEN COALESCE(target_role.name, 'Team role') ELSE scope_team.name END", 'e.team_id', 'scope_team.name', 'e.version', targetUserId: "CASE WHEN e.action LIKE 'member.%' THEN member.id ELSE NULL END", targetTeamId: "CASE WHEN e.action LIKE 'team.%' AND e.target_id = CAST(scope_team.id AS TEXT) THEN scope_team.id ELSE NULL END");
+            $add($team, 'team', 'e.action', "'teams'", "CASE WHEN e.action LIKE 'member.%' OR e.action = 'join_code.redeemed' THEN 'member' WHEN e.action LIKE 'join_code.%' THEN 'join_code' WHEN e.action LIKE 'role.%' THEN 'role' ELSE 'team' END",
+                "CASE WHEN e.action LIKE 'member.%' OR e.action = 'join_code.redeemed' THEN COALESCE(member.name, 'Member') WHEN e.action LIKE 'join_code.%' THEN 'Join code' WHEN e.action LIKE 'role.%' THEN COALESCE(target_role.name, 'Team role') ELSE scope_team.name END", 'e.team_id', 'scope_team.name', 'e.version', targetUserId: "CASE WHEN e.action LIKE 'member.%' OR e.action = 'join_code.redeemed' THEN member.id ELSE NULL END", targetTeamId: "CASE WHEN e.action LIKE 'team.%' AND e.target_id = CAST(scope_team.id AS TEXT) THEN scope_team.id ELSE NULL END");
         }
         foreach (['invitation' => 'portal_invitations', 'request' => 'portal_access_requests'] as $source => $table) {
             $query = DB::table('portal_admission_events as e')->join($table.' as target', 'target.id', '=', 'e.resource_id')
