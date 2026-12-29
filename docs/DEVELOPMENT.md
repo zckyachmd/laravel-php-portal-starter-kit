@@ -288,3 +288,9 @@ and proxy configuration are deployment-specific and not certified here. Hostings
 that cannot run supervised long-lived processes should leave this feature off
 and use ordinary API refresh. No public Reverb service or third-party broker is
 configured by default.
+
+### Operations telemetry and export development
+
+Analytics is disabled by default; do not enable it against personal or production data without the deployment owner's explicit policy. When using an isolated synthetic fixture, set `PORTAL_ANALYTICS_ENABLED=true` in that fixture process environment and exercise ordinary allowlisted API routes. Aggregates are hourly, p95 uses upper duration-bucket bounds, and adoption is an exact scoped 14-day cohort with suppression below five. No raw request or account identifiers are exposed. Health snapshots require the existing Laravel scheduler (e.g. a dedicated development `php artisan schedule:work` process in the isolated fixture) and queue worker. The queue heartbeat uses one outstanding database-queue probe; local-only TCP reachability cannot certify SMTP delivery or WebSocket authentication. Unknown/stale/non-local status remains unavailable.
+
+Keep the Laravel scheduler operational for expiry of encrypted private exports (24h), aggregate retention (90d) and internal scoped cohort keys (14d). New operation history is visible within 90d Activity / 365d Audit projection windows; do not prune canonical historical event tables. Logs export uses the normal worker queue; restart long-lived workers in a coordinated deployment window after the migration and code change. Verify prior navigation/catalogue history, exact account grants and existing event data before enabling new permissions; migration defines but does not assign the five new global permissions.

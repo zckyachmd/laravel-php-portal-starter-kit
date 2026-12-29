@@ -1,0 +1,123 @@
+<?php
+
+namespace App\Services\Operations;
+
+use App\Auth\AccountPreferences;
+use App\Auth\PortalSession;
+use App\Installation\InstallationProfile;
+use App\Installation\TeamsMode;
+use App\Models\Team;
+use App\Models\User;
+use App\Teams\TeamAccess;
+use App\Teams\TeamWorkspaceAccess;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+
+final class OperationsAccess
+{
+    public function __construct(
+        private readonly PortalSession $portal,
+        private readonly InstallationProfile $installation,
+        private readonly TeamAccess $teams,
+        private readonly TeamWorkspaceAccess $workspace,
+        private readonly AccountPreferences $preferences,
+    ) {}
+
+    public function teamsInstalled(): bool
+    {
+        return $this->installation->verifyMarker() === TeamsMode::TeamWorkspace;
+    }
+
+    public function actor(Request $request): User
+    {
+        $user = $this->portal->user();
+        abort_unless($user !== null, 401);
+        $state = $this->portal->state($request);
+        abort_unless(in_array($state, ['authenticated', 'team_workspace'], true), 403);
+
+        return $user;
+    }
+
+    public function can(User $user, string $projection, ?string $team = null, bool $export = false): bool
+    {
+        if (! $user->isActive() || ! $user->hasVerifiedEmail() || ! in_array($projection, ['activity', 'audit', 'analytics'], true)) {
+            return false;
+        }
+        $permission = $projection.'.'.($export ? 'export' : 'view');
+        $view = $projection.'.view';
+        if ($team === null) {
+            $grants = $this->portal->grantedCapabilities($user);
+
+            return array_diff([PortalSession::ENTRY_PERMISSION, $view, $permission], $grants) === [];
+        }
+        if (! $this->teamsInstalled() || ! $this->workspace->eligible($user, $team)) {
+            return false;
+        }
+        $record = Team::query()->useWritePdo()->whereKey($team)->where('active', true)->first();
+        if ($record === null) {
+            return false;
+        }
+        $keys = $this->teams->scoped($user, $record)['permissions'];
+
+        return array_diff(['team.'.$view, 'team.'.$permission], $keys) === [];
+    }
+
+    public function canSeeApplicationTeams(User $actor): bool
+    {
+        return $this->teamsInstalled() && $this->teams->global($actor);
+    }
+
+    /** @return list<array{id:string,label:string}> */
+    public function scopes(User $actor, ?string $workspace): array
+    {
+        if ($workspace !== null) {
+            $team = Team::query()->useWritePdo()->whereKey($workspace)->firstOrFail();
+
+            return [['id' => (string) $team->getKey(), 'label' => $team->name]];
+        }
+        $items = [['id' => 'app', 'label' => 'Application']];
+        if ($this->canSeeApplicationTeams($actor)) {
+            $items = [...$items, ...DB::table('teams')->useWritePdo()->orderBy('name')->orderBy('id')->limit(200)->get(['id', 'name'])
+                ->map(fn ($row) => ['id' => (string) $row->id, 'label' => (string) $row->name])->all()];
+        }
+
+        return $items;
+    }
+
+    public function scope(User $actor, ?string $workspace, string $scope): string
+    {
+        if ($workspace !== null) {
+            if ($scope !== 'all' && $scope !== $workspace) {
+                abort(404);
+            }
+
+            return $workspace;
+        }
+        if ($scope === 'all') {
+            return $this->canSeeApplicationTeams($actor) ? 'all' : 'app';
+        }
+        if ($scope === 'app') {
+            return 'app';
+        }
+        abort_unless(Str::isUuid($scope) && $this->canSeeApplicationTeams($actor) && DB::table('teams')->useWritePdo()->where('id', $scope)->exists(), 404);
+
+        return $scope;
+    }
+
+    /** @return array{from:string,to:string,timezone:string,start:CarbonImmutable,end:CarbonImmutable} */
+    public function range(User $actor, array $filters, int $days): array
+    {
+        $timezone = $filters['_timezone'] ?? $this->preferences->effective($actor)['timezone'];
+        $today = CarbonImmutable::now($timezone)->startOfDay();
+        $from = isset($filters['from']) ? CarbonImmutable::createFromFormat('!Y-m-d', $filters['from'], $timezone) : $today->subDays(6);
+        $to = isset($filters['to']) ? CarbonImmutable::createFromFormat('!Y-m-d', $filters['to'], $timezone) : $today;
+        if (! $from instanceof CarbonImmutable || ! $to instanceof CarbonImmutable || $from->greaterThan($to) || $to->greaterThan($today) || $from->lessThan($today->subDays($days - 1))) {
+            throw ValidationException::withMessages(['from' => ['Choose a date range inside the available history window.']]);
+        }
+
+        return ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'timezone' => $timezone, 'start' => $from->utc(), 'end' => $to->addDay()->utc()];
+    }
+}

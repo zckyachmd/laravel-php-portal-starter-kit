@@ -1,0 +1,138 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Services\Operations\OperationEvents;
+use App\Services\Operations\OperationsAccess;
+use App\Services\Operations\OperationsAnalytics;
+use App\Services\Operations\OperationsExports;
+use App\Services\Operations\OperationsLogs;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+
+final class OperationsController
+{
+    public function __construct(private readonly OperationsAccess $access, private readonly OperationsLogs $logs, private readonly OperationsAnalytics $analytics, private readonly OperationsExports $exports) {}
+
+    public function scopes(Request $request): JsonResponse
+    {
+        $actor = $this->access->actor($request);
+        $team = $this->team($request);
+        $activity = $this->access->can($actor, 'activity', $team);
+        $audit = $this->access->can($actor, 'audit', $team);
+        $analytics = $this->access->can($actor, 'analytics', $team);
+
+        return response()->json([
+            'scopes' => $activity || $audit || $analytics ? $this->access->scopes($actor, $team) : [],
+            'can_activity' => $activity, 'can_audit' => $audit, 'can_analytics' => $analytics,
+            'can_activity_export' => $activity && $this->exports->available() && $this->access->can($actor, 'activity', $team, export: true),
+            'can_audit_export' => $audit && $this->exports->available() && $this->access->can($actor, 'audit', $team, export: true),
+        ]);
+    }
+
+    public function index(Request $request): JsonResponse
+    {
+        $actor = $this->access->actor($request);
+        $projection = $this->projection($request);
+        $team = $this->team($request);
+        abort_unless($this->access->can($actor, $projection, $team), 403);
+        $filters = $this->validated($request->query(), $this->rules($projection, paginated: true));
+
+        return response()->json($this->logs->listing($actor, $projection, $team, $filters));
+    }
+
+    public function show(Request $request): JsonResponse
+    {
+        return response()->json($this->logs->detail($this->access->actor($request), $this->projection($request), $this->team($request), (string) $request->route('id')));
+    }
+
+    public function analytics(Request $request): JsonResponse
+    {
+        $actor = $this->access->actor($request);
+        $team = $this->team($request);
+        abort_unless($this->access->can($actor, 'analytics', $team), 403);
+        $filters = $this->validated($request->query(), $this->rangeRules());
+
+        return response()->json($this->analytics->report($actor, $team, $filters));
+    }
+
+    public function export(Request $request): JsonResponse
+    {
+        $actor = $this->access->actor($request);
+        $projection = $this->projection($request);
+        $team = $this->team($request);
+        abort_unless($this->access->can($actor, $projection, $team, export: true), 403);
+        $input = $this->validated($request->all(), [
+            'filters' => ['present', 'array'],
+            'columns' => ['sometimes', 'required', 'array', 'list', 'min:1', 'max:7'],
+            'columns.*' => ['required', 'string', 'distinct:strict', Rule::in(OperationsExports::COLUMNS)],
+        ]);
+        $filters = $this->validated($input['filters'], $this->rules($projection));
+
+        return response()->json($this->exports->enqueue($actor, $projection, $team, $filters, $input['columns'] ?? null), 202);
+    }
+
+    public function status(Request $request): JsonResponse
+    {
+        return response()->json($this->exports->status($this->access->actor($request), $this->projection($request), $this->team($request), (string) $request->route('id')));
+    }
+
+    public function download(Request $request): Response
+    {
+        $projection = $this->projection($request);
+        $csv = $this->exports->download($this->access->actor($request), $projection, $this->team($request), (string) $request->route('id'));
+
+        return response($csv, 200, ['Content-Type' => 'text/csv; charset=UTF-8', 'Content-Disposition' => 'attachment; filename="'.$projection.'.csv"', 'Cache-Control' => 'no-store, private', 'X-Content-Type-Options' => 'nosniff']);
+    }
+
+    private function projection(Request $request): string
+    {
+        $projection = $request->route('projection');
+        abort_unless(in_array($projection, ['activity', 'audit'], true), 404);
+
+        return (string) $projection;
+    }
+
+    private function team(Request $request): ?string
+    {
+        $team = $request->route('team');
+
+        return is_string($team) ? $team : null;
+    }
+
+    private function rangeRules(): array
+    {
+        return [
+            'module' => ['sometimes', 'required', Rule::in(['all', ...array_keys(OperationEvents::MODULES)])],
+            'scope' => ['sometimes', 'required', 'string', 'max:36'],
+            'from' => ['sometimes', 'required', 'date_format:Y-m-d'],
+            'to' => ['sometimes', 'required', 'date_format:Y-m-d'],
+        ];
+    }
+
+    private function rules(string $projection, bool $paginated = false): array
+    {
+        return [
+            ...$this->rangeRules(),
+            'search' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'action' => ['sometimes', 'required', Rule::in(['all', ...array_column(OperationEvents::actions($projection), 'key')])],
+            'outcome' => ['sometimes', 'required', Rule::in($projection === 'activity' ? ['all', 'succeeded', 'failed', 'queued', 'cancelled'] : ['all'])],
+            'direction' => ['sometimes', 'required', 'in:asc,desc'],
+            ...($paginated ? ['page' => ['sometimes', 'integer', 'min:1', 'max:10000'], 'per_page' => ['sometimes', 'integer', 'in:20,50,100']] : []),
+        ];
+    }
+
+    private function validated(array $input, array $rules): array
+    {
+        $fields = array_filter(array_keys($rules), fn (string $key) => ! str_contains($key, '.'));
+        if (array_diff(array_keys($input), $fields) !== []) {
+            throw ValidationException::withMessages(['request' => ['Unexpected operation fields.']]);
+        }
+
+        return Validator::make($input, $rules)->validate();
+    }
+}

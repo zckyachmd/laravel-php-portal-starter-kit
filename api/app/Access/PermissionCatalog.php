@@ -36,6 +36,11 @@ final class PermissionCatalog
             'teams.requests.manage' => ['Review team access requests', 'Tinjau permintaan akses tim', 'teams', ['teams.view', 'teams.members.manage']],
             'teams.activity.view' => ['View team activity', 'Lihat aktivitas tim', 'teams', ['teams.view']],
             'teams.audit.view' => ['View team audit', 'Lihat audit tim', 'teams', ['teams.view']],
+            'activity.view' => ['View activity', 'Lihat aktivitas', 'operations', []],
+            'activity.export' => ['Export activity', 'Ekspor aktivitas', 'operations', ['activity.view']],
+            'audit.view' => ['View audit trail', 'Lihat jejak audit', 'operations', []],
+            'audit.export' => ['Export audit trail', 'Ekspor jejak audit', 'operations', ['audit.view']],
+            'analytics.view' => ['View analytics', 'Lihat analitik', 'operations', []],
             'settings.application.view' => ['View application settings', 'Lihat pengaturan aplikasi', 'settings', []],
             'settings.application.manage' => ['Manage application settings', 'Kelola pengaturan aplikasi', 'settings', ['settings.application.view']],
             'settings.authentication.view' => ['View authentication settings', 'Lihat pengaturan autentikasi', 'settings', []],
@@ -67,6 +72,9 @@ final class PermissionCatalog
             'team.members.reset_email' => ['label_en' => 'Request member password reset email', 'label_id' => 'Minta email pengaturan ulang kata sandi anggota', 'requires' => ['team.members.view'], 'delegate' => 'teams.members.reset_email'],
             'team.activity.view' => ['label_en' => 'View team activity', 'label_id' => 'Lihat aktivitas tim', 'requires' => [], 'delegate' => 'teams.activity.view'],
             'team.audit.view' => ['label_en' => 'View team audit', 'label_id' => 'Lihat audit tim', 'requires' => [], 'delegate' => 'teams.audit.view'],
+            'team.activity.export' => ['label_en' => 'Export team activity', 'label_id' => 'Ekspor aktivitas tim', 'requires' => ['team.activity.view'], 'delegate' => 'activity.export'],
+            'team.audit.export' => ['label_en' => 'Export team audit trail', 'label_id' => 'Ekspor jejak audit tim', 'requires' => ['team.audit.view'], 'delegate' => 'audit.export'],
+            'team.analytics.view' => ['label_en' => 'View team analytics', 'label_id' => 'Lihat analitik tim', 'requires' => [], 'delegate' => 'analytics.view'],
         ];
     }
 
@@ -125,6 +133,7 @@ final class PermissionCatalog
             'users' => ['Users', 'Pengguna'],
             'teams' => ['Teams', 'Tim'],
             'settings' => ['Settings', 'Pengaturan'],
+            'operations' => ['Operations', 'Operasi'],
         ];
         $capabilities = app(PortalSession::class)->grantedCapabilities($actor);
         $groups = [];
