@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 
 test('Lucide canonical aliases, API allowlist and bounded lazy imports match installed package metadata', () => {
   execFileSync(process.execPath, [
-    fileURLToPath(new URL('../icons-sync.mjs', import.meta.url)),
+    fileURLToPath(new URL('../scripts/icons-sync.mjs', import.meta.url)),
     '--check',
   ])
 })

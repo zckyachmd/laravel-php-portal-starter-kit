@@ -2,7 +2,7 @@
 
 namespace App\Modules;
 
-// Generated from the installed Lucide package by web/icons-sync.mjs.
+// Generated from the installed Lucide package by npm run icons:sync (web/).
 final class LucideIcons
 {
     public const PACKAGE_VERSION = '1.94.0';
