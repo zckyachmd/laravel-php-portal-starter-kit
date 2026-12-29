@@ -59,3 +59,10 @@ export function validPolicyUsername(
     )
   )
 }
+
+export function profileUsernameLabel(value: string | null | undefined) {
+  const username = value?.trim()
+  return username && !/^user-[a-z0-9]{24}$/.test(username)
+    ? `@${username}`
+    : null
+}

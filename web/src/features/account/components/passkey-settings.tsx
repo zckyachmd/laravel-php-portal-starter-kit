@@ -312,7 +312,7 @@ export function PasskeySettings({
   return (
     <>
       <Card className="min-w-0">
-        <CardHeader className="gap-x-3 gap-y-1.5 has-data-[slot=card-action]:grid-cols-[minmax(0,1fr)_auto]">
+        <CardHeader className="gap-x-4 gap-y-3 has-data-[slot=card-action]:grid-cols-[minmax(0,1fr)_auto]">
           <CardTitle className="col-start-1 row-start-1 min-w-0 self-center">
             {t('Passkeys', 'Passkey')}
           </CardTitle>

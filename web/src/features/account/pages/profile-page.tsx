@@ -7,7 +7,10 @@ import {
 } from '../components/account-factor-proof-state'
 import { useState, useRef, useEffect, type FormEvent } from 'react'
 import './account-presentation.css'
-import { validPolicyUsername } from '../api/username-policy'
+import {
+  profileUsernameLabel,
+  validPolicyUsername,
+} from '../api/username-policy'
 import { blocksAccountDraftNavigation } from '../components/account-draft-navigation'
 import {
   Link,
@@ -203,6 +206,7 @@ function ProfileSummary({
     }, 250)
     return () => window.clearInterval(timer)
   }, [cooldownUntil])
+  const usernameLabel = profileUsernameLabel(profile.username)
   const remaining = Math.max(0, Math.ceil((cooldownUntil - clock) / 1000))
   const date = (value: string) =>
     new Intl.DateTimeFormat(language === 'id' ? 'id-ID' : 'en-US', {
@@ -307,9 +311,11 @@ function ProfileSummary({
                   />
                 )}
               </div>
-              <p className="text-xs sm:text-sm font-mono text-muted-foreground break-all">
-                @{profile.username}
-              </p>
+              {usernameLabel && (
+                <p className="text-xs sm:text-sm font-mono text-muted-foreground break-all">
+                  {usernameLabel}
+                </p>
+              )}
             </div>
             <Button
               asChild

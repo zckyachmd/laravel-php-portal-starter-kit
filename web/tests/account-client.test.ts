@@ -417,3 +417,19 @@ test('effective preferences reject a locked value inconsistent with the applicat
     true,
   )
 })
+
+import { profileUsernameLabel } from '../src/features/account/api/username-policy.ts'
+
+test('profile hero omits undefined, blank or system-generated usernames', () => {
+  for (const value of [
+    undefined,
+    null,
+    '',
+    '   ',
+    'user-0123456789abcdefghijklmn',
+  ]) {
+    assert.equal(profileUsernameLabel(value), null)
+  }
+  assert.equal(profileUsernameLabel('admin'), '@admin')
+  assert.equal(profileUsernameLabel('user-chosen'), '@user-chosen')
+})
