@@ -22,6 +22,7 @@ import { revealAppearance } from '@/lib/appearance-transition'
 import { PortalCommand } from './portal-command'
 import { NavigationIcon } from './navigation-icon'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import {
   Collapsible,
   CollapsibleTrigger,
@@ -76,6 +77,8 @@ export interface PortalWorkspace {
   id: string
   name: string
   initials: string
+  subtitle?: string
+  kind?: 'console' | 'team'
 }
 export interface PortalNotice {
   id: string
@@ -131,6 +134,7 @@ interface PortalShellProps {
   topbarControls?: ReactNode
   onAppearanceChange?: (theme: ThemeMode, origin: HTMLElement) => void
   appearanceDisabled?: boolean
+  appearanceHidden?: boolean
   footer: ReactNode
   children: ReactNode
 }
@@ -278,6 +282,199 @@ function BrandLine({ value }: { value: string }) {
   )
 }
 
+function WorkspaceSelector({
+  workspace,
+  compact,
+  translate: t,
+}: {
+  workspace: NonNullable<PortalShellProps['workspace']>
+  compact: boolean
+  translate: NonNullable<PortalShellProps['translate']>
+}) {
+  const mobile = useIsMobile()
+  const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
+  const { selected, options, onChange } = workspace
+  const multi = options.length > 1
+  const label = t('Switch context', 'Ganti konteks')
+  const filtered = options.filter(
+    (team) =>
+      team.kind !== 'console' &&
+      (team.name + ' ' + (team.subtitle ?? ''))
+        .toLocaleLowerCase()
+        .includes(search.trim().toLocaleLowerCase()),
+  )
+  const content = (
+    <>
+      <span className="portal-team-mark">
+        {selected.kind === 'console' ? (
+          <ShieldCheck size={16} aria-hidden />
+        ) : (
+          selected.initials
+        )}
+      </span>
+      <span className="portal-workspace-copy">
+        <strong title={selected.name}>{selected.name}</strong>
+        {selected.kind !== 'console' && (
+          <small title={selected.subtitle}>
+            {selected.subtitle ?? t('Active team', 'Tim aktif')}
+          </small>
+        )}
+      </span>
+    </>
+  )
+  const changeOpen = (next: boolean) => {
+    setOpen(next)
+    if (!next) setSearch('')
+  }
+  function choose(id: string) {
+    if (!options.some((o) => o.id === id)) return
+    changeOpen(false)
+    if (id !== selected.id) onChange(id)
+  }
+  if (!multi)
+    return (
+      <div
+        className="portal-workspace !cursor-default"
+        aria-label={
+          selected.name +
+          ' · ' +
+          (selected.subtitle ?? t('Active team', 'Tim aktif'))
+        }
+      >
+        {content}
+      </div>
+    )
+  const trigger = (
+    <button
+      type="button"
+      className="portal-workspace w-full"
+      aria-label={label + ': ' + selected.name}
+      title={compact ? selected.name : undefined}
+    >
+      {content}
+      <ChevronsUpDown
+        size={15}
+        className="portal-workspace-chevron"
+        aria-hidden="true"
+      />
+    </button>
+  )
+  const optionButton = (team: PortalWorkspace) => (
+    <button
+      key={team.id}
+      type="button"
+      className={cn(
+        'flex min-h-11 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring',
+        team.id === selected.id && 'bg-accent/60',
+      )}
+      aria-label={team.name + (team.subtitle ? ' · ' + team.subtitle : '')}
+      aria-current={team.id === selected.id ? 'true' : undefined}
+      onClick={() => choose(team.id)}
+    >
+      <span className="portal-team-mark">
+        {team.kind === 'console' ? (
+          <ShieldCheck size={16} aria-hidden />
+        ) : (
+          team.initials
+        )}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-medium" title={team.name}>
+          {team.name}
+        </span>
+        {team.subtitle && (
+          <span
+            className="block truncate text-xs text-muted-foreground"
+            title={team.subtitle}
+          >
+            {team.subtitle}
+          </span>
+        )}
+      </span>
+      {team.id === selected.id && (
+        <Check className="size-4 shrink-0 text-primary" aria-hidden="true" />
+      )}
+    </button>
+  )
+  const consoleOption = options.find((team) => team.kind === 'console')
+  const choices = (
+    <div className="min-h-0">
+      <div className="relative mb-2">
+        <Search
+          className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <Input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="h-11 pl-9"
+          placeholder={t('Filter teams…', 'Filter tim…')}
+          aria-label={t('Filter teams', 'Filter tim')}
+        />
+      </div>
+      {consoleOption && (
+        <div className="mb-2 border-b pb-2">
+          <p className="px-2 py-1 text-xs font-medium text-muted-foreground">
+            {t('Console', 'Konsol')}
+          </p>
+          {optionButton(consoleOption)}
+        </div>
+      )}
+      <p className="px-2 py-1 text-xs font-medium text-muted-foreground">
+        {t('Teams', 'Tim')}
+      </p>
+      <div className="max-h-[min(45dvh,320px)] overflow-auto space-y-0.5">
+        {filtered.map(optionButton)}
+        {!filtered.length && (
+          <p role="status" className="p-3 text-sm text-muted-foreground">
+            {t('No matching teams', 'Tidak ada tim yang cocok')}
+          </p>
+        )}
+      </div>
+    </div>
+  )
+  if (mobile)
+    return (
+      <Drawer open={open} onOpenChange={changeOpen}>
+        <DrawerTrigger asChild>{trigger}</DrawerTrigger>
+        <DrawerContent
+          className="!inset-x-2.5 !bottom-2.5 !rounded-inspector !max-h-[78dvh] !overflow-hidden"
+          showHandle
+        >
+          <div className="flex items-center justify-between gap-2 border-b px-4 py-2">
+            <DrawerTitle>{label}</DrawerTitle>
+            <DrawerClose asChild>
+              <Button variant="ghost" className="min-h-11">
+                {t('Cancel', 'Batal')}
+              </Button>
+            </DrawerClose>
+          </div>
+          <DrawerDescription className="sr-only">
+            {t(
+              'Choose one of your eligible team workspaces.',
+              'Pilih salah satu ruang kerja tim yang memenuhi syarat.',
+            )}
+          </DrawerDescription>
+          <DrawerBody className="p-3 pb-4">{choices}</DrawerBody>
+        </DrawerContent>
+      </Drawer>
+    )
+  return (
+    <Popover open={open} onOpenChange={changeOpen}>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <PopoverContent
+        side={compact ? 'right' : 'top'}
+        align="start"
+        className="w-[260px] max-w-[calc(100vw-24px)] p-2.5"
+        aria-label={label}
+      >
+        {choices}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 function Sidebar({
   brand,
   groups,
@@ -365,47 +562,11 @@ function Sidebar({
       {(guide || workspace) && (
         <div className="portal-sidebar-footer">
           {workspace && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  className="portal-workspace"
-                  aria-label={'Switch team: ' + workspace.selected.name}
-                >
-                  <span className="portal-team-mark">
-                    {workspace.selected.initials}
-                  </span>
-                  <span className="portal-workspace-copy">
-                    <strong>{workspace.selected.name}</strong>
-                    <small>Team workspace</small>
-                  </span>
-                  <ChevronsUpDown
-                    size={15}
-                    className="portal-workspace-chevron"
-                    aria-hidden="true"
-                  />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                side={compact ? 'right' : 'top'}
-                align="start"
-                className="min-w-52"
-              >
-                <DropdownMenuLabel>Switch team</DropdownMenuLabel>
-                {workspace.options.map((team) => (
-                  <DropdownMenuItem
-                    key={team.id}
-                    onSelect={() => workspace.onChange(team.id)}
-                  >
-                    <span className="portal-team-mark">{team.initials}</span>
-                    {team.name}
-                    {team.id === workspace.selected.id && (
-                      <Check className="ml-auto" />
-                    )}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <WorkspaceSelector
+              workspace={workspace}
+              compact={compact}
+              translate={t}
+            />
           )}
           {guide && (
             <button
@@ -834,6 +995,17 @@ export function PortalShell(props: PortalShellProps) {
                   compact={false}
                   onSearch={() => setSearchOpen(true)}
                   onNavigate={navigate}
+                  workspace={
+                    props.workspace
+                      ? {
+                          ...props.workspace,
+                          onChange: (id) => {
+                            setMobileOpen(false)
+                            props.workspace?.onChange(id)
+                          },
+                        }
+                      : undefined
+                  }
                   guide={
                     props.guide
                       ? {
@@ -881,29 +1053,32 @@ export function PortalShell(props: PortalShellProps) {
           </div>
           <div className="portal-topbar-actions">
             {props.topbarControls}
-            <Button
-              variant="ghost"
-              size="icon"
-              className="portal-appearance-trigger"
-              aria-label={
-                resolvedTheme === 'dark'
-                  ? t('Switch to light appearance', 'Gunakan tampilan terang')
-                  : t('Switch to dark appearance', 'Gunakan tampilan gelap')
-              }
-              disabled={props.appearanceDisabled}
-              onClick={(event) => {
-                const next = resolvedTheme === 'dark' ? 'light' : 'dark'
-                if (props.onAppearanceChange)
-                  props.onAppearanceChange(next, event.currentTarget)
-                else revealAppearance(event.currentTarget, () => setTheme(next))
-              }}
-            >
-              {resolvedTheme === 'dark' ? (
-                <Sun aria-hidden="true" />
-              ) : (
-                <Moon aria-hidden="true" />
-              )}
-            </Button>
+            {!props.appearanceHidden && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="portal-appearance-trigger"
+                aria-label={
+                  resolvedTheme === 'dark'
+                    ? t('Switch to light appearance', 'Gunakan tampilan terang')
+                    : t('Switch to dark appearance', 'Gunakan tampilan gelap')
+                }
+                disabled={props.appearanceDisabled}
+                onClick={(event) => {
+                  const next = resolvedTheme === 'dark' ? 'light' : 'dark'
+                  if (props.onAppearanceChange)
+                    props.onAppearanceChange(next, event.currentTarget)
+                  else
+                    revealAppearance(event.currentTarget, () => setTheme(next))
+                }}
+              >
+                {resolvedTheme === 'dark' ? (
+                  <Sun aria-hidden="true" />
+                ) : (
+                  <Moon aria-hidden="true" />
+                )}
+              </Button>
+            )}
             {(props.notices || props.inbox) && (
               <NotificationMenu
                 notices={props.notices}

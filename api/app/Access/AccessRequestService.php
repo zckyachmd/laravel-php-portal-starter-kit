@@ -5,6 +5,7 @@ namespace App\Access;
 use App\Models\Team;
 use App\Models\TeamMembership;
 use App\Models\User;
+use App\Teams\TeamWorkspaceAccess;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Query\Builder;
@@ -34,10 +35,12 @@ final class AccessRequestService
         if (! $this->access->teamsEnabled()) {
             return ['scope' => 'app', 'teams' => []];
         }
-        abort_unless($this->access->canDiscoverTeams($actor), 403);
-        $teams = Team::query()->where('active', true)->whereNotIn('id', TeamMembership::query()
-            ->where('user_id', $actor->getKey())->where('active', true)->select('team_id'))
-            ->orderBy('name')->orderBy('id')->limit(100)->get(['id', 'name']);
+        $query = Team::query()->where('active', true)->whereNotIn('id', TeamMembership::query()
+            ->where('user_id', $actor->getKey())->where('active', true)->select('team_id'));
+        if (! $this->access->canDiscoverTeams($actor)) {
+            $query->where('access_requests_open', true);
+        }
+        $teams = $query->orderBy('name')->orderBy('id')->limit(100)->get(['id', 'name']);
 
         return ['scope' => 'team', 'teams' => $teams->map(fn (Team $team): array => ['id' => (string) $team->getKey(), 'name' => $team->name])->all()];
     }
@@ -49,9 +52,10 @@ final class AccessRequestService
             $actor = $this->access->actor($request, lock: true);
             $teams = $this->access->teamsEnabled();
             abort_unless($teams === ($teamId !== null), 404);
-            // Deny before resolving a private team's identifier.
-            if ($teams) {
-                abort_unless($this->access->canDiscoverTeams($actor), 403);
+            // A security-complete no-entry account may address only an explicit active opt-in target.
+            // Query the authorized set before resolving a private team identifier, under the shared lock.
+            if ($teams && ! $this->access->canDiscoverTeams($actor)) {
+                abort_unless(Team::query()->whereKey($teamId)->where('active', true)->where('access_requests_open', true)->exists(), 404);
             }
             $team = $this->access->team($teamId, lock: true);
             $this->assertRequestEligibility($actor, $team);
@@ -87,7 +91,7 @@ final class AccessRequestService
     {
         $actor = $this->access->actor($request, manager: true);
         $team = $this->access->team($teamId);
-        $this->access->authorizeManager($actor, $team, invitation: false);
+        $this->access->authorizeManager($actor, $team, invitation: false, workspace: TeamWorkspaceAccess::scopedRequest($request));
         $page = $this->query($teamId)->orderByDesc('created_at')->orderByDesc('id')->paginate(30);
 
         return ['data' => array_map(fn (stdClass $row): array => $this->present($row, manager: true), $page->items()), 'current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $page->total()];
@@ -97,7 +101,7 @@ final class AccessRequestService
     {
         $actor = $this->access->actor($request, manager: true);
         $team = $this->access->team($teamId);
-        $this->access->authorizeManager($actor, $team, invitation: false);
+        $this->access->authorizeManager($actor, $team, invitation: false, workspace: TeamWorkspaceAccess::scopedRequest($request));
         $row = $this->query($teamId)->where('id', $id)->where('state', 'pending')->firstOrFail();
         $target = User::query()->whereKey($row->user_id)->firstOrFail();
         abort_if($actor->is($target), 403);
@@ -113,8 +117,8 @@ final class AccessRequestService
         $items = [];
         foreach ($roles->orderBy('name')->orderBy($team === null ? 'roles.id' : 'id')->limit(200)->get() as $record) {
             try {
-                $role = $this->access->role($actor, $team, (string) $record->id);
-                $this->access->eligible($target, $team, $role['permissions'], (string) $record->id);
+                $role = $this->access->role($actor, $team, (string) $record->id, workspace: TeamWorkspaceAccess::scopedRequest($request));
+                $this->access->eligible($target, $team, $role['permissions'], (string) $record->id, allowTeamOnly: true);
                 $items[] = ['id' => (string) $record->id, 'name' => $role['name'], 'version' => $role['version']];
             } catch (HttpExceptionInterface $exception) {
                 if ($exception->getStatusCode() >= 500) {
@@ -137,7 +141,7 @@ final class AccessRequestService
             $actor = $this->access->actor($request, manager: true, lock: true);
             $this->access->freshProof($request);
             $team = $this->access->team($teamId, lock: true);
-            $this->access->authorizeManager($actor, $team, invitation: false);
+            $this->access->authorizeManager($actor, $team, invitation: false, workspace: TeamWorkspaceAccess::scopedRequest($request));
             $row = $this->query($teamId)->where('id', $id)->lockForUpdate()->firstOrFail();
             $this->assertPending($row, $version);
             $target = User::query()->whereKey($row->user_id)->lockForUpdate()->firstOrFail();
@@ -145,9 +149,9 @@ final class AccessRequestService
             if ($approve) {
                 abort_unless($roleId !== null && $roleVersion !== null, 422, 'Choose an eligible role.');
                 $this->assertRequestEligibility($target, $team);
-                $role = $this->access->role($actor, $team, $roleId);
+                $role = $this->access->role($actor, $team, $roleId, workspace: TeamWorkspaceAccess::scopedRequest($request));
                 abort_unless($role['version'] === $roleVersion, 409, 'The role changed. Reload its current definition.');
-                $this->access->eligible($target, $team, $role['permissions'], $roleId);
+                $this->access->eligible($target, $team, $role['permissions'], $roleId, allowTeamOnly: true);
                 $this->access->grantLocked($actor, $target, $team, $roleId, 'access_request_approved');
                 $this->resolve($row, $actor, 'approved', $roleId, $reason);
             } else {
@@ -163,7 +167,9 @@ final class AccessRequestService
     public function supersedeByDirectAssignmentLocked(User $actor, User $target, ?Team $team): void
     {
         throw_unless(DB::transactionLevel() > 0, \LogicException::class, 'Request reconciliation requires a transaction.');
-        if ($this->access->teamsEnabled() !== ($team !== null) || ! $this->access->hasEntry($target)) {
+        if ($this->access->teamsEnabled() !== ($team !== null)
+            || ($team === null && ! $this->access->hasEntry($target))
+            || ($team !== null && ! app(TeamWorkspaceAccess::class)->eligible($target, (string) $team->getKey()))) {
             return;
         }
         if ($team !== null && ! TeamMembership::query()->where('team_id', $team->getKey())->where('user_id', $target->getKey())->where('active', true)->exists()) {
@@ -184,8 +190,7 @@ final class AccessRequestService
 
             return;
         }
-        // Team-only portal admission is a separate product boundary.
-        abort_unless($team->active && $this->access->canDiscoverTeams($target), 409, 'The account is not eligible for this team.');
+        abort_unless($this->access->canRequestTeam($target, $team), 409, 'The account is not eligible for this team.');
         abort_if(TeamMembership::query()->where('team_id', $team->getKey())->where('user_id', $target->getKey())->where('active', true)->exists(), 409, 'The account already belongs to this team.');
     }
 

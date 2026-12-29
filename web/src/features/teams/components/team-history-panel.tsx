@@ -4,22 +4,29 @@ import { DataTable, type DataColumn } from '@/components/shared/data-table'
 import { AccessLoadState } from '@/features/access-management/components/access-presentation'
 import { useAccessDate } from '@/features/access-management/components/access-date'
 import { useAuthLanguage } from '@/features/auth'
-import { getTeamHistory, type TeamEvent } from '../api/teams-client'
+import {
+  getTeamHistory,
+  teamQueryPrefix,
+  type TeamApiScope,
+  type TeamEvent,
+} from '../api/teams-client'
 export function TeamHistoryPanel({
   accountId,
   teamId,
   kind,
+  scope = 'console',
 }: {
   accountId: string
   teamId: string
   kind: 'activity' | 'audit'
+  scope?: TeamApiScope
 }) {
   const { t, language } = useAuthLanguage(),
     format = useAccessDate(),
     [page, setPage] = useState(1)
   const query = useQuery({
-    queryKey: ['team-admin', accountId, teamId, kind, page],
-    queryFn: ({ signal }) => getTeamHistory(teamId, kind, page, signal),
+    queryKey: [teamQueryPrefix(scope), accountId, teamId, kind, page],
+    queryFn: ({ signal }) => getTeamHistory(teamId, kind, page, signal, scope),
     retry: false,
     staleTime: 0,
     refetchOnWindowFocus: 'always',

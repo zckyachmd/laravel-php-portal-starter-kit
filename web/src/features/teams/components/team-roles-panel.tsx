@@ -23,6 +23,8 @@ import { TeamStatus } from '../pages/teams-page'
 import {
   changeTeamRoleState,
   getTeamRoles,
+  teamQueryPrefix,
+  type TeamApiScope,
   saveTeamRole,
   type TeamDetail,
   type TeamRole,
@@ -32,10 +34,12 @@ export function TeamRolesPanel({
   accountId,
   team,
   onSaved,
+  scope = 'console',
 }: {
   accountId: string
   team: TeamDetail
   onSaved: () => void | Promise<void>
+  scope?: TeamApiScope
 }) {
   const { t, language } = useAuthLanguage(),
     [page, setPage] = useState(1),
@@ -44,8 +48,8 @@ export function TeamRolesPanel({
       role?: TeamRole
     } | null>(null)
   const query = useQuery({
-    queryKey: ['team-admin', accountId, team.id, 'roles', page],
-    queryFn: ({ signal }) => getTeamRoles(team.id, page, signal),
+    queryKey: [teamQueryPrefix(scope), accountId, team.id, 'roles', page],
+    queryFn: ({ signal }) => getTeamRoles(team.id, page, signal, scope),
     retry: false,
     staleTime: 0,
     refetchOnWindowFocus: 'always',
@@ -59,7 +63,8 @@ export function TeamRolesPanel({
       permissions: catalog,
     },
   ]
-  const manage = team.active && team.capabilities.manage_roles
+  const manage =
+    scope === 'console' && team.active && team.capabilities.manage_roles
   const canChange = (row: TeamRole) =>
     !!(
       manage &&

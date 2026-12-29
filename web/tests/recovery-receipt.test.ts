@@ -25,7 +25,7 @@ test('receipt delay is 1.5 times the former visual countdown', () => {
   assert.equal(recoveryReceiptDelayMs(0), 15000)
 })
 
-test('receipt intent permits navigation only for the same fully authorized identity', () => {
+test('receipt intent permits Account Security only for the same account-authorized identity', () => {
   for (const state of sessionStates) {
     const session = decodeSession({
       state,
@@ -38,19 +38,22 @@ test('receipt intent permits navigation only for the same fully authorized ident
     })
     assert.equal(
       canContinueToRecoverySecurity(receipt, session),
-      state === 'authenticated',
+      state === 'authenticated' || state === 'team_workspace',
     )
   }
-  assert.equal(
-    canContinueToRecoverySecurity(
-      receipt,
-      decodeSession({
-        state: 'authenticated',
-        user: { ...user, id: 'different-user' },
-        capabilities: ['admin.console.enter'],
-        mfa_required: true,
-      }),
-    ),
-    false,
-  )
+  for (const state of ['authenticated', 'team_workspace']) {
+    assert.equal(
+      canContinueToRecoverySecurity(
+        receipt,
+        decodeSession({
+          state,
+          user: { ...user, id: 'different-user' },
+          capabilities:
+            state === 'authenticated' ? ['admin.console.enter'] : [],
+          mfa_required: true,
+        }),
+      ),
+      false,
+    )
+  }
 })

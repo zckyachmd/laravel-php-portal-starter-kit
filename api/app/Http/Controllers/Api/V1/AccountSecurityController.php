@@ -12,6 +12,7 @@ use App\Auth\RecoveryCodeRotation;
 use App\Inbox\AccountInbox;
 use App\Inbox\AccountNoticeType;
 use App\Models\User;
+use Illuminate\Auth\Passwords\PasswordBroker;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -173,29 +174,32 @@ final class AccountSecurityController
 
     public function changePassword(Request $request): Response
     {
-        return $this->changeLocalPassword($request, 'authenticated');
+        return $this->changeLocalPassword($request, ['authenticated', 'team_workspace']);
     }
 
     public function changeRequiredPassword(Request $request): Response
     {
-        return $this->changeLocalPassword($request, 'password_change_required');
+        return $this->changeLocalPassword($request, ['password_change_required']);
     }
 
-    private function changeLocalPassword(Request $request, string $expectedState): Response
+    /** @param list<string> $expectedStates */
+    private function changeLocalPassword(Request $request, array $expectedStates): Response
     {
         $user = $this->requireUser();
-        abort_unless($this->portal->state($request) === $expectedState && filled($user->getAuthPassword()), 403);
+        abort_unless(in_array($this->portal->state($request), $expectedStates, true) && filled($user->getAuthPassword()), 403);
         $validated = $request->validate([
             'current_password' => ['required', 'string', 'current_password:web'],
             'password' => [...PasswordRules::newPassword(), 'different:current_password'],
         ]);
-        DB::transaction(function () use ($request, $user, $validated, $expectedState): void {
-            $locked = $this->lockAuthorizedUser($request, $user, $expectedState);
+        DB::transaction(function () use ($request, $user, $validated, $expectedStates): void {
+            $locked = $this->lockAuthorizedUser($request, $user, $expectedStates);
             if (! Hash::check($validated['current_password'], $locked->getAuthPassword())) {
                 throw ValidationException::withMessages(['current_password' => ['The current password is incorrect.']]);
             }
             $this->sessions->revoke($locked, $request->session()->getId());
-            Password::broker()->deleteToken($locked);
+            $broker = Password::broker();
+            abort_unless($broker instanceof PasswordBroker, 503, 'Password recovery service is unavailable.');
+            $broker->deleteToken($locked);
             app(RecoveryCodeRotation::class)->forgetUser($locked);
             $locked->forceFill(['password' => $validated['password'], 'remember_token' => Str::random(60), ...PendingEmailChange::clearFields(), ...PasswordLifecycle::changedFields()])->save();
             app(AccountInbox::class)->record($locked, AccountNoticeType::PasswordChanged);
@@ -217,11 +221,12 @@ final class AccountSecurityController
         return $user;
     }
 
-    private function lockAuthorizedUser(Request $request, User $user, string $expectedState = 'authenticated'): User
+    /** @param list<string> $expectedStates */
+    private function lockAuthorizedUser(Request $request, User $user, array $expectedStates = ['authenticated', 'team_workspace']): User
     {
         $locked = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
         $user->refresh();
-        abort_unless($this->portal->state($request) === $expectedState
+        abort_unless(in_array($this->portal->state($request), $expectedStates, true)
             && $this->portal->credentialFingerprint($locked) === $request->session()->get('portal.credential_proof'), 403);
 
         return $locked;

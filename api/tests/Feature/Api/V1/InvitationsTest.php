@@ -207,7 +207,7 @@ it('supersedes only equivalent direct app assignments in the shared canonical tr
     $this->assertDatabaseHas('portal_admission_events', ['resource_id' => $receipt['invitation']['id'], 'action' => 'superseded']);
 });
 
-it('allows exact team invitation only to existing console-eligible recipients and never grants global permissions', function (): void {
+it('allows exact team invitations to eligible registered recipients and admits a Team-only account without granting global permissions', function (): void {
     if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
         $this->getJson('/api/v1/teams/'.Str::uuid7().'/invitations')->assertUnauthorized();
 
@@ -216,6 +216,8 @@ it('allows exact team invitation only to existing console-eligible recipients an
     $admin = invitationActor();
     $target = invitationActor();
     $noEntry = User::factory()->create();
+    $noCredential = User::factory()->create();
+    DB::table('users')->where('id', $noCredential->id)->update(['password' => '']);
     $team = Team::create(['name' => 'Synthetic Operations', 'active' => true]);
     $other = Team::create(['name' => 'Synthetic Private', 'active' => true]);
     TeamMembership::create(['team_id' => $team->id, 'user_id' => $admin->id, 'active' => true, 'team_admin' => true]);
@@ -227,8 +229,10 @@ it('allows exact team invitation only to existing console-eligible recipients an
     $this->getJson('/api/v1/teams/'.$other->id.'/invitations')->assertNotFound();
     $this->getJson($base.'/recipients?search='.rawurlencode($target->email))->assertOk()->assertJsonPath('items.0.id', (string) $target->id);
     $this->getJson($base.'/recipients?search='.rawurlencode($target->username))->assertOk()->assertExactJson(['items' => []]);
-    $this->postJson($base, issueBody($noEntry, $role))->assertConflict();
-    $this->postJson($base, issueBody($target, $otherRole))->assertUnprocessable();
+    $this->postJson($base, issueBody($noCredential, $role))->assertConflict();
+    $restricted = $this->postJson($base, issueBody($noEntry, $role))->assertCreated()->json();
+    expect($noEntry->fresh()->roles()->count())->toBe(0);
+    $this->withSession(invitationSession($admin))->postJson($base, issueBody($target, $otherRole))->assertUnprocessable();
     $receipt = $this->postJson($base, issueBody($target, $role))->assertCreated()->json();
     $this->actingAs($target, 'web')->withSession(invitationSession($target));
     $this->postJson('/api/v1/invitations/prepare', ['code' => $receipt['manual_code']])->assertNoContent();
@@ -236,6 +240,16 @@ it('allows exact team invitation only to existing console-eligible recipients an
     $this->postJson('/api/v1/invitations/accept', ['version' => 1])->assertNoContent();
     $this->assertDatabaseHas('team_memberships', ['team_id' => $team->id, 'user_id' => $target->id, 'active' => true, 'team_admin' => false]);
     expect($target->fresh()->getAllPermissions()->pluck('name')->all())->toBe([PortalSession::ENTRY_PERMISSION]);
+    $this->actingAs($noEntry, 'web')->withSession(invitationSession($noEntry));
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'access_required');
+    $this->postJson('/api/v1/invitations/prepare', ['code' => $restricted['manual_code']])->assertNoContent();
+    $this->getJson('/api/v1/invitations/review')->assertOk()->assertJsonPath('invitation.scope', 'team');
+    $this->postJson('/api/v1/invitations/accept', ['version' => 1])->assertNoContent();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'team_workspace')->assertJsonPath('capabilities', []);
+    $this->getJson('/api/v1/workspace')->assertOk()->assertJsonCount(1, 'teams')->assertJsonPath('teams.0.id', $team->id);
+    $this->getJson('/api/v1/workspace/'.$other->id)->assertNotFound();
+    $this->getJson('/api/v1/access')->assertForbidden();
+    expect($noEntry->fresh()->getAllPermissions()->isEmpty())->toBeTrue();
 });
 
 it('rejects stale delegated offers and re-evaluates a new targeted MFA requirement after valid acceptance', function (): void {
@@ -380,4 +394,102 @@ it('does not retry an ambiguous SMTP timeout or report delivery success and gate
     $this->assertDatabaseHas('portal_invitations', ['id' => $row['id'], 'delivery_state' => 'failed', 'delivery_attempts' => 1, 'sent_at' => null]);
     $this->assertDatabaseMissing('portal_admission_events', ['resource_id' => $row['id'], 'action' => 'delivery_sent']);
     expect(json_encode(DB::table('portal_admission_events')->get()))->not->toContain('synthetic ambiguous timeout');
+});
+
+it('scopes Team-only invitation issuance to the server workspace, uses fresh proof and preserves original issuer authority across rotation and recipient MFA', function (): void {
+    if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
+        $actor = invitationActor();
+        $this->actingAs($actor, 'web')->withSession(invitationSession($actor));
+        $this->getJson('/api/v1/workspace/'.Str::uuid7().'/invitations')->assertNotFound();
+
+        return;
+    }
+    $issuer = User::factory()->create();
+    $dual = invitationActor(['teams.view', 'teams.invitations.manage']);
+    $target = User::factory()->create();
+    $stale = User::factory()->create();
+    $expired = User::factory()->create();
+    $team = Team::create(['name' => 'Scoped invitation team', 'active' => true]);
+    $other = Team::create(['name' => 'Unrelated invitation team', 'active' => true]);
+    TeamMembership::create(['team_id' => $team->id, 'user_id' => $issuer->id, 'active' => true, 'team_admin' => true]);
+    $dualMember = TeamMembership::create(['team_id' => $team->id, 'user_id' => $dual->id, 'active' => true, 'team_admin' => true]);
+    $role = TeamRole::create(['team_id' => $team->id, 'name' => 'Reader', 'active' => true])->refresh();
+    DB::table('team_role_permissions')->insert(['team_id' => $team->id, 'team_role_id' => $role->id, 'permission_key' => 'team.members.view']);
+    $outside = TeamRole::create(['team_id' => $other->id, 'name' => 'Private role', 'active' => true])->refresh();
+    $base = '/api/v1/workspace/'.$team->id.'/invitations';
+    $console = '/api/v1/teams/'.$team->id.'/invitations';
+    $this->actingAs($issuer, 'web')->withSession(invitationSession($issuer, false));
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'team_workspace')->assertJsonPath('capabilities', []);
+    $this->getJson('/api/v1/workspace/'.$team->id)->assertOk()->assertJsonPath('capabilities.manage_invitations', true);
+    $this->getJson($console)->assertForbidden();
+    $this->getJson('/api/v1/workspace/'.$other->id.'/invitations')->assertNotFound();
+    $this->getJson($base.'/recipients?search='.rawurlencode($target->username))->assertOk()->assertExactJson(['items' => []]);
+    $this->getJson($base.'/recipients?search='.rawurlencode($target->email))->assertOk()->assertJsonPath('items.0.id', (string) $target->id);
+    $this->postJson($base, issueBody($target, $role))->assertStatus(423);
+    $this->withSession(invitationSession($issuer))->postJson($base, issueBody($target, $outside))->assertUnprocessable();
+    $offer = $this->postJson($base, issueBody($target, $role))->assertCreated()->assertHeader('Cache-Control', 'no-store, private')->json();
+    $this->assertDatabaseHas('portal_invitations', ['id' => $offer['invitation']['id'], 'issuer_workspace' => true]);
+    $this->assertDatabaseHas('portal_admission_events', ['resource_id' => $offer['invitation']['id'], 'action' => 'issued_workspace', 'actor_user_id' => $issuer->id]);
+    DB::table('portal_mfa_rules')->insert(['id' => (string) Str::uuid7(), 'kind' => 'team_role', 'target_key' => 'team_role:'.$team->id.':'.$role->id, 'team_id' => $team->id, 'team_role_id' => $role->id, 'created_at' => now(), 'updated_at' => now()]);
+    $this->actingAs($target, 'web')->withSession(invitationSession($target));
+    $this->postJson('/api/v1/invitations/prepare', ['code' => $offer['manual_code']])->assertNoContent();
+    $this->postJson('/api/v1/invitations/accept', ['version' => 1])->assertNoContent();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'mfa_enrollment_required')->assertJsonPath('capabilities', []);
+    $this->getJson('/api/v1/workspace/'.$team->id)->assertForbidden();
+    expect($target->fresh()->getAllPermissions()->isEmpty())->toBeTrue();
+    $this->actingAs($dual, 'web')->withSession(invitationSession($dual));
+    $original = $this->postJson($base, issueBody($stale, $role))->assertCreated()->json();
+    $dualMember->update(['team_admin' => false, 'active' => false]); // Synthetic authority loss; global capability remains.
+    $this->actingAs($stale, 'web')->withSession(invitationSession($stale));
+    $this->postJson('/api/v1/invitations/prepare', ['code' => $original['manual_code']])->assertNoContent();
+    $this->getJson('/api/v1/invitations/review')->assertNotFound();
+    $this->actingAs($dual, 'web')->withSession(invitationSession($dual));
+    $rotated = $this->postJson($console.'/'.$original['invitation']['id'].'/rotate', ['version' => 1, 'expires_in_hours' => 24])->assertOk()->json();
+    $this->assertDatabaseHas('portal_invitations', ['id' => $original['invitation']['id'], 'issuer_workspace' => false, 'generation' => 2]);
+    $this->actingAs($stale, 'web')->withSession(invitationSession($stale));
+    $this->postJson('/api/v1/invitations/prepare', ['code' => $original['manual_code']])->assertNoContent();
+    $this->getJson('/api/v1/invitations/review')->assertNotFound();
+    $this->postJson('/api/v1/invitations/prepare', ['code' => $rotated['manual_code']])->assertNoContent();
+    $this->getJson('/api/v1/invitations/review')->assertOk();
+    $this->postJson('/api/v1/invitations/decline', ['version' => 2])->assertNoContent();
+    expect($stale->fresh()->getAllPermissions()->isEmpty())->toBeTrue();
+    $this->actingAs($issuer, 'web')->withSession(invitationSession($issuer));
+    $expiredOffer = $this->postJson($base, issueBody($expired, $role))->assertCreated()->json();
+    DB::table('portal_invitations')->where('id', $expiredOffer['invitation']['id'])->update(['expires_at' => now()->subSecond()]);
+    $this->actingAs($expired, 'web')->withSession(invitationSession($expired));
+    $this->postJson('/api/v1/invitations/prepare', ['code' => $expiredOffer['manual_code']])->assertNoContent();
+    $this->getJson('/api/v1/invitations/review')->assertNotFound();
+    expect($expired->fresh()->getAllPermissions()->isEmpty())->toBeTrue();
+});
+
+it('keeps queued workspace email delivery bound to the original scoped authority rather than substituting the issuer global grants', function (): void {
+    if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
+        $this->markTestSkipped('Team Workspace required.');
+    }
+    Queue::fake();
+    Notification::fake();
+    config(['mail.default' => 'smtp']);
+    $issuer = invitationActor(['teams.view', 'teams.invitations.manage']);
+    $target = User::factory()->create();
+    $other = User::factory()->create();
+    $team = Team::create(['name' => 'Scoped email fixture', 'active' => true]);
+    $member = TeamMembership::create(['team_id' => $team->id, 'user_id' => $issuer->id, 'active' => true, 'team_admin' => true]);
+    $role = TeamRole::create(['team_id' => $team->id, 'name' => 'Reader', 'active' => true])->refresh();
+    DB::table('team_role_permissions')->insert(['team_id' => $team->id, 'team_role_id' => $role->id, 'permission_key' => 'team.members.view']);
+    $base = '/api/v1/workspace/'.$team->id.'/invitations';
+    $this->actingAs($issuer, 'web')->withSession(invitationSession($issuer));
+    $sent = $this->postJson($base, issueBody($target, $role, 'email_link'))->assertCreated()->assertJsonPath('manual_code', null)->json('invitation');
+    Queue::pushed(SendPortalInvitation::class)->last()->handle(app(InvitationService::class));
+    Notification::assertSentTo($target, PortalInvitation::class);
+    $this->assertDatabaseHas('portal_invitations', ['id' => $sent['id'], 'delivery_state' => 'sent', 'issuer_workspace' => true]);
+    $pending = $this->withSession(invitationSession($issuer))->postJson($base, issueBody($other, $role, 'email_link'))->assertCreated()->assertJsonPath('manual_code', null)->json('invitation');
+    $job = Queue::pushed(SendPortalInvitation::class)->last();
+    $member->update(['active' => false, 'team_admin' => false]); // Synthetic loss of this exact scoped authority.
+    $job->handle(app(InvitationService::class));
+    Notification::assertNotSentTo($other, PortalInvitation::class);
+    $this->assertDatabaseHas('portal_invitations', ['id' => $pending['id'], 'delivery_state' => 'failed', 'issuer_workspace' => true]);
+    $member->update(['active' => true, 'team_admin' => true]);
+    $job->handle(app(InvitationService::class));
+    Notification::assertNotSentTo($other, PortalInvitation::class);
+    expect($target->fresh()->roles()->count())->toBe(0)->and($other->fresh()->roles()->count())->toBe(0);
 });

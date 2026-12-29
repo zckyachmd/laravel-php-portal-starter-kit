@@ -1,3 +1,8 @@
+import {
+  useWorkspaceList,
+  workspaceInitials,
+  workspaceSubtitle,
+} from '@/features/team-workspace/workspace-queries'
 import { isTeamDetailPath } from '@/features/access-management/route-state'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useRouterState, useNavigate } from '@tanstack/react-router'
@@ -103,6 +108,16 @@ export function AuthenticatedPortalShell({
   ]
   const requestEntry = useTeamRequestEntry()
   const invitationOptions = useAuthOptions()
+  const workspaceList = useWorkspaceList()
+  const workspaceOptions = !workspaceList.isError
+    ? (workspaceList.data ?? [])
+    : []
+  const consoleContext = {
+    id: 'console',
+    name: t('Admin Console', 'Konsol Admin'),
+    initials: '',
+    kind: 'console' as const,
+  }
   const navigation = useAuthorizedNavigation(id)
   const groups =
     navigation.data && !navigation.isError
@@ -202,6 +217,29 @@ export function AuthenticatedPortalShell({
       }
       onNavigate={go}
       translate={t}
+      workspace={
+        workspaceOptions.length
+          ? {
+              selected: consoleContext,
+              options: [
+                consoleContext,
+                ...workspaceOptions.map((team) => ({
+                  id: team.id,
+                  name: team.name,
+                  initials: workspaceInitials(team.name),
+                  subtitle: workspaceSubtitle(team, t),
+                })),
+              ],
+              onChange: (id) => {
+                if (workspaceOptions.some((team) => team.id === id))
+                  void navigate({
+                    to: '/workspace/$teamId',
+                    params: { teamId: id },
+                  })
+              },
+            }
+          : undefined
+      }
       guide={{
         label: t('Guide', 'Panduan'),
         onOpen: () => go('/guide'),

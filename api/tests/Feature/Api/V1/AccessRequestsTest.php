@@ -66,9 +66,9 @@ it('enforces one pending team request and exact role revision, grants only the r
     $manager = admissionUser([PortalSession::ENTRY_PERMISSION, 'teams.view', 'teams.members.manage', 'teams.requests.manage']);
     $ordinary = admissionUser([PortalSession::ENTRY_PERMISSION]);
     $this->withSession(admissionSession($ordinary))->actingAs($ordinary, 'web');
-    $this->getJson('/api/v1/access/request/targets')->assertForbidden();
-    $this->postJson('/api/v1/access/request', ['team_id' => $team->id])->assertForbidden();
-    $this->postJson('/api/v1/access/request', ['team_id' => (string) Str::uuid7()])->assertForbidden();
+    $this->getJson('/api/v1/access/request/targets')->assertOk()->assertExactJson(['scope' => 'team', 'teams' => []]);
+    $this->postJson('/api/v1/access/request', ['team_id' => $team->id])->assertNotFound();
+    $this->postJson('/api/v1/access/request', ['team_id' => (string) Str::uuid7()])->assertNotFound();
     $this->withSession(admissionSession($target))->actingAs($target, 'web');
     $this->getJson('/api/v1/access/request/targets')->assertOk()->assertJsonPath('scope', 'team');
     $id = $this->postJson('/api/v1/access/request', ['team_id' => $team->id, 'reason' => 'Work scope'])->assertCreated()->assertJsonPath('request.state', 'pending')->json('request.id');

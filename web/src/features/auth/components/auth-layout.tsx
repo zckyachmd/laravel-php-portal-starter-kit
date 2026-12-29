@@ -36,11 +36,13 @@ export function AuthHeader({
   onLanguageChange,
   onAppearanceChange,
   preferencesDisabled,
+  hidePreferences = false,
 }: {
   exit?: ReactNode
   onLanguageChange?: (language: Language) => void
   onAppearanceChange?: (theme: ThemeMode, origin: HTMLElement) => void
   preferencesDisabled?: boolean
+  hidePreferences?: boolean
 }) {
   const { t } = useAuthLanguage()
   const descriptor = useApplicationDescriptor()
@@ -70,55 +72,64 @@ export function AuthHeader({
         </span>
       </Link>
       <div className="flex shrink-0 items-center gap-1">
-        <LanguageSelect
-          onChange={onLanguageChange}
-          disabled={preferencesDisabled}
-        />
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              ref={appearanceTrigger}
-              type="button"
-              variant="outline"
-              size="icon"
-              className="auth-review-control"
+        {!hidePreferences && (
+          <>
+            <LanguageSelect
+              onChange={onLanguageChange}
               disabled={preferencesDisabled}
-              aria-label={appearanceLabel + ': ' + appearanceOptions[theme]}
-            >
-              {theme === 'system' ? (
-                <Monitor aria-hidden="true" />
-              ) : theme === 'dark' ? (
-                <Moon aria-hidden="true" />
-              ) : (
-                <Sun aria-hidden="true" />
-              )}
-              <ChevronDown
-                className="size-3 text-muted-foreground"
-                aria-hidden="true"
-              />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuRadioGroup
-              value={theme}
-              onValueChange={(value) => {
-                if (value !== 'system' && value !== 'light' && value !== 'dark')
-                  return
-                const origin = appearanceTrigger.current
-                if (origin && onAppearanceChange)
-                  onAppearanceChange(value, origin)
-                else if (origin) revealAppearance(origin, () => setTheme(value))
-                else setTheme(value)
-              }}
-            >
-              {(['light', 'dark', 'system'] as const).map((value) => (
-                <DropdownMenuRadioItem key={value} value={value}>
-                  {appearanceOptions[value]}
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+            />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  ref={appearanceTrigger}
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="auth-review-control"
+                  disabled={preferencesDisabled}
+                  aria-label={appearanceLabel + ': ' + appearanceOptions[theme]}
+                >
+                  {theme === 'system' ? (
+                    <Monitor aria-hidden="true" />
+                  ) : theme === 'dark' ? (
+                    <Moon aria-hidden="true" />
+                  ) : (
+                    <Sun aria-hidden="true" />
+                  )}
+                  <ChevronDown
+                    className="size-3 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuRadioGroup
+                  value={theme}
+                  onValueChange={(value) => {
+                    if (
+                      value !== 'system' &&
+                      value !== 'light' &&
+                      value !== 'dark'
+                    )
+                      return
+                    const origin = appearanceTrigger.current
+                    if (origin && onAppearanceChange)
+                      onAppearanceChange(value, origin)
+                    else if (origin)
+                      revealAppearance(origin, () => setTheme(value))
+                    else setTheme(value)
+                  }}
+                >
+                  {(['light', 'dark', 'system'] as const).map((value) => (
+                    <DropdownMenuRadioItem key={value} value={value}>
+                      {appearanceOptions[value]}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        )}
         {exit}
       </div>
     </header>
@@ -160,6 +171,7 @@ export function AuthLayout({
   exit,
   hideHelp = false,
   gate = false,
+  hidePreferences = false,
 }: {
   children: ReactNode
   split?: boolean
@@ -168,6 +180,7 @@ export function AuthLayout({
   intent?: 'login' | 'register'
   hideHelp?: boolean
   gate?: boolean
+  hidePreferences?: boolean
 }) {
   const descriptor = useApplicationDescriptor()
   const { t } = useAuthLanguage()
@@ -185,7 +198,7 @@ export function AuthLayout({
             : '')
       }
     >
-      <AuthHeader exit={exit} />
+      <AuthHeader exit={exit} hidePreferences={hidePreferences} />
       {split ? (
         <main className="auth-review-main min-w-0 flex-1">
           <div className="auth-review-split-card">

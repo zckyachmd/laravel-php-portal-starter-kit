@@ -44,6 +44,83 @@ paths:
           headers:
             X-Portal-Url-Prefix:
               $ref: "#/components/headers/PortalUrlPrefix"
+  /api/v1/realtime/channel:
+    get:
+      operationId: getRealtimeChannel
+      summary: Discover current optional private realtime invalidation channel
+      description: Realtime is opt-in; disabled installations return no channel. The opaque channel is session-bound and must never be persisted or logged. Always read authoritative data from the API.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Realtime discovery.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [enabled, channel]
+                properties:
+                  enabled:
+                    type: boolean
+                  channel:
+                    type: [string, "null"]
+                    pattern: "^private-portal\\.[a-f0-9]{64}$"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: authorizeRealtimeChannel
+      summary: Authorize a Reverb private subscription
+      description: Requires current verified portal session, exact same application Origin, CSRF and exact session-bound channel; no presence or public subscription.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [socket_id, channel_name]
+              properties:
+                socket_id:
+                  type: string
+                  pattern: "^[0-9]{1,20}\\.[0-9]{1,20}$"
+                channel_name:
+                  type: string
+                  pattern: "^private-portal\\.[a-f0-9]{64}$"
+      responses:
+        "200":
+          description: Private subscription authorization signature; do not persist or log.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [auth]
+                properties:
+                  auth:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Realtime is disabled.
+        "419":
+          description: CSRF verification failed.
+        "422":
+          description: Invalid subscription fields.
   /api/v1/auth/session:
     get:
       operationId: getAuthSession
@@ -3342,6 +3419,438 @@ paths:
         "419": {"$ref":"#/components/responses/CsrfExpired"}
         "422": {"$ref":"#/components/responses/Invalid"}
         "429": {"$ref":"#/components/responses/RateLimited"}
+  /api/v1/workspace:
+    get:
+      operationId: listEligibleTeamWorkspaces
+      summary: List only the current account's eligible active team memberships after normal credential, verification, password and MFA gates.
+      description: TeamWorkspace installation only. No application entry permission or global team-directory capability is granted by this endpoint.
+      security: [{"sessionCookie": []}]
+      responses:
+        "200":
+          description: Exact current own eligible teams; may be empty for an App Console actor.
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/WorkspaceTeamList"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+  /api/v1/workspace/{team}:
+    get:
+      operationId: "workspaceGetTeam"
+      summary: "Read exact authorized team"
+      description: Exact current eligible membership and scoped Team role or independent Team Admin flag only. Existing global App Console grants never authorize this workspace action.
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamDetail"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+  /api/v1/workspace/{team}/candidates:
+    get:
+      operationId: "workspaceGetTeamMemberCandidates"
+      summary: "List eligible membership candidates"
+      description: Exact current eligible membership and scoped Team role or independent Team Admin flag only. Existing global App Console grants never authorize this workspace action.
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "search", "in": "query", "schema": {"type": "string", "maxLength": 100}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamCandidatesPage"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+  /api/v1/workspace/{team}/members:
+    get:
+      operationId: "workspaceListTeamMembers"
+      summary: "Read exact authorized team members"
+      description: Exact current eligible membership and scoped Team role or independent Team Admin flag only. Existing global App Console grants never authorize this workspace action.
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "search", "in": "query", "schema": {"type": "string", "maxLength": 100}}, {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["active", "inactive", "all"]}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamMembersPage"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+    post:
+      operationId: "workspaceAssignTeamMember"
+      summary: "Assign eligible team membership and roles"
+      description: Exact current eligible membership and scoped Team role or independent Team Admin flag only. Existing global App Console grants never authorize this workspace action.
+      security: [{"sessionCookie": []}]
+      parameters: [{"$ref": "#/components/parameters/CsrfHeader"}, {"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/WorkspaceTeamAssignMemberInput"}
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamMutationResult"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "419": {"$ref": "#/components/responses/CsrfExpired"}
+        "429": {"$ref": "#/components/responses/RateLimited"}
+        "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        "423":
+          description: "Fresh identity confirmation required."
+  /api/v1/workspace/{team}/members/{membership}:
+    patch:
+      operationId: "workspaceUpdateTeamMember"
+      summary: "Update exact team membership grants"
+      description: Exact current eligible membership and scoped Team role or independent Team Admin flag only. Existing global App Console grants never authorize this workspace action.
+      security: [{"sessionCookie": []}]
+      parameters: [{"$ref": "#/components/parameters/CsrfHeader"}, {"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "membership", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/TeamUpdateMemberInput"}
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamMutationResult"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "419": {"$ref": "#/components/responses/CsrfExpired"}
+        "429": {"$ref": "#/components/responses/RateLimited"}
+        "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        "423":
+          description: "Fresh identity confirmation required."
+  /api/v1/workspace/{team}/members/{membership}/remove:
+    post:
+      operationId: "workspaceRemoveTeamMember"
+      summary: "Remove exact authorized membership"
+      description: Exact current eligible membership and scoped Team role or independent Team Admin flag only. Existing global App Console grants never authorize this workspace action.
+      security: [{"sessionCookie": []}]
+      parameters: [{"$ref": "#/components/parameters/CsrfHeader"}, {"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "membership", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/TeamReasonInput"}
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamMutationResult"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "419": {"$ref": "#/components/responses/CsrfExpired"}
+        "429": {"$ref": "#/components/responses/RateLimited"}
+        "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        "423":
+          description: "Fresh identity confirmation required."
+  /api/v1/workspace/{team}/roles:
+    get:
+      operationId: "workspaceListTeamRoles"
+      summary: "Read authorized team role definitions and permission catalogue"
+      description: Exact current eligible membership and scoped Team role or independent Team Admin flag only. Existing global App Console grants never authorize this workspace action.
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamRolesPage"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+  /api/v1/workspace/{team}/activity:
+    get:
+      operationId: "workspaceGetTeamActivity"
+      summary: "Read scoped safe activity"
+      description: Exact current eligible membership and scoped Team role or independent Team Admin flag only. Existing global App Console grants never authorize this workspace action.
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamActivityPage"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+  /api/v1/workspace/{team}/audit:
+    get:
+      operationId: "workspaceGetTeamAudit"
+      summary: "Read independently authorized team audit metadata"
+      description: Exact current eligible membership and scoped Team role or independent Team Admin flag only. Existing global App Console grants never authorize this workspace action.
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamAuditPage"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+  /api/v1/workspace/{team}/access-requests:
+    get:
+      operationId: "workspaceListTeamAccessRequests"
+      summary: "List requests in the exact authorized scope"
+      description: Exact current eligible membership and scoped Team role or independent Team Admin flag only. Existing global App Console grants never authorize this workspace action.
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100000}}]
+      responses:
+        "200":
+          description: "Authorized access-request result."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/AccessRequestPage"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+  /api/v1/workspace/{team}/access-requests/{id}/roles:
+    get:
+      operationId: "workspaceGetTeamAccessRequestRoles"
+      summary: "List eligible delegable choices for the exact pending request"
+      description: Exact current eligible membership and scoped Team role or independent Team Admin flag only. Existing global App Console grants never authorize this workspace action.
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "search", "in": "query", "schema": {"type": "string", "maxLength": 100}}]
+      responses:
+        "200":
+          description: "Authorized access-request result."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/AccessRequestRoleChoices"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+  /api/v1/workspace/{team}/access-requests/{id}/review:
+    post:
+      operationId: "workspaceReviewTeamAccessRequest"
+      summary: "Approve with one exact role or reject without granting access"
+      description: Exact current eligible membership and scoped Team role or independent Team Admin flag only. Existing global App Console grants never authorize this workspace action.
+      security: [{"sessionCookie": []}]
+      parameters: [{"$ref": "#/components/parameters/CsrfHeader"}, {"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/AccessRequestReviewInput"}
+      responses:
+        "200":
+          description: "Authorized access-request result."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/AccessRequestResult"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "419": {"$ref": "#/components/responses/CsrfExpired"}
+        "429": {"$ref": "#/components/responses/RateLimited"}
+        "423":
+          description: "Fresh identity confirmation required where applicable."
+  /api/v1/workspace/{team}/invitations:
+    get:
+      operationId: listWorkspaceInvitations
+      summary: "List invitations in exact authorized scope."
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"search","in":"query","schema":{"type":"string","maxLength":100}},{"name":"state","in":"query","schema":{"type":"string","enum":["all","pending","accepted","declined","revoked","expired","invalidated","superseded"]}},{"name":"sort","in":"query","schema":{"type":"string","enum":["recipient","expires"]}},{"name":"direction","in":"query","schema":{"type":"string","enum":["asc","desc"]}},{"name":"page","in":"query","schema":{"type":"integer","minimum":1,"maximum":100000}}]
+      responses:
+        "200":
+          description: "Invitation operation completed. No invitation secret is disclosed except once in the authorized manual issue or rotate response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/InvitationPage"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+    post:
+      operationId: issueWorkspaceInvitation
+      summary: "Issue registered-recipient invitation with fresh identity proof; manual code returned once."
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"$ref":"#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/InvitationIssueInput"}
+      responses:
+        "201":
+          description: "Invitation operation completed. No invitation secret is disclosed except once in the authorized manual issue or rotate response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/InvitationReceipt"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "423": {"description":"Fresh identity confirmation required."}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/workspace/{team}/invitations/recipients:
+    get:
+      operationId: getWorkspaceInvitationRecipients
+      summary: "Find a known eligible registered recipient by exact identifier."
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"search","in":"query","required":true,"schema":{"type":"string","maxLength":255}}]
+      responses:
+        "200":
+          description: "Invitation operation completed. No invitation secret is disclosed except once in the authorized manual issue or rotate response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/InvitationRecipients"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+  /api/v1/workspace/{team}/invitations/roles:
+    get:
+      operationId: getWorkspaceInvitationRoles
+      summary: "List currently delegable role options for the exact eligible recipient."
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"recipient_id","in":"query","required":true,"schema":{"type":"string","pattern":"^[1-9][0-9]{0,18}$"}},{"name":"search","in":"query","schema":{"type":"string","maxLength":100}}]
+      responses:
+        "200":
+          description: "Invitation operation completed. No invitation secret is disclosed except once in the authorized manual issue or rotate response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/InvitationRoles"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+  /api/v1/workspace/{team}/invitations/{id}/revoke:
+    post:
+      operationId: revokeWorkspaceInvitation
+      summary: "Revoke an exact current pending invitation; no role granted."
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"$ref":"#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/InvitationRevokeInput"}
+      responses:
+        "200":
+          description: "Invitation operation completed. No invitation secret is disclosed except once in the authorized manual issue or rotate response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/InvitationRecordEnvelope"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "423": {"description":"Fresh identity confirmation required."}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+  /api/v1/workspace/{team}/invitations/{id}/rotate:
+    post:
+      operationId: rotateWorkspaceInvitation
+      summary: "Replace a current pending invitation code after fresh proof; old code invalid."
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"$ref":"#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/InvitationRotateInput"}
+      responses:
+        "200":
+          description: "Invitation operation completed. No invitation secret is disclosed except once in the authorized manual issue or rotate response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/InvitationReceipt"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "423": {"description":"Fresh identity confirmation required."}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
 components:
   securitySchemes:
     sessionCookie:
@@ -3661,15 +4170,38 @@ components:
       properties:
         version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
         reason: {"type": "string", "maxLength": 500}
+    WorkspaceOwnRole:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        name: {"type": "string"}
+    WorkspaceTeam:
+      type: object
+      additionalProperties: false
+      required: [id, name, team_admin, roles]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        name: {"type": "string"}
+        team_admin: {"type": "boolean"}
+        roles: {"type": "array", "items": {"$ref": "#/components/schemas/WorkspaceOwnRole"}}
+    WorkspaceTeamList:
+      type: object
+      additionalProperties: false
+      required: [teams]
+      properties:
+        teams: {"type": "array", "items": {"$ref": "#/components/schemas/WorkspaceTeam"}}
     TeamSummary:
       type: "object"
       additionalProperties: false
-      required: ["id", "name", "description", "active", "version", "members", "effective_admins", "created_at", "updated_at"]
+      required: ["id", "name", "description", "active", "access_requests_open", "version", "members", "effective_admins", "created_at", "updated_at"]
       properties:
         id: {"type": "string", "format": "uuid"}
         name: {"type": "string"}
         description: {"type": ["string", "null"]}
         active: {"type": "boolean"}
+        access_requests_open: {"type": "boolean"}
         version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
         members: {"type": ["integer", "null"], "minimum": 0}
         effective_admins: {"type": ["integer", "null"], "minimum": 0}
@@ -3695,12 +4227,13 @@ components:
     TeamDetail:
       type: "object"
       additionalProperties: false
-      required: ["id", "name", "description", "active", "version", "members", "effective_admins", "created_at", "updated_at", "capabilities"]
+      required: ["id", "name", "description", "active", "access_requests_open", "version", "members", "effective_admins", "created_at", "updated_at", "capabilities"]
       properties:
         id: {"type": "string", "format": "uuid"}
         name: {"type": "string"}
         description: {"type": ["string", "null"]}
         active: {"type": "boolean"}
+        access_requests_open: {"type": "boolean"}
         version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
         members: {"type": ["integer", "null"], "minimum": 0}
         effective_admins: {"type": ["integer", "null"], "minimum": 0}
@@ -3737,7 +4270,7 @@ components:
     TeamMember:
       type: "object"
       additionalProperties: false
-      required: ["id", "user_id", "name", "username", "active", "team_admin", "effective", "roles", "created_at", "updated_at", "console_access", "can_reset_email"]
+      required: ["id", "user_id", "name", "username", "active", "team_admin", "effective", "roles", "created_at", "updated_at", "console_access", "workspace_eligible", "can_reset_email"]
       properties:
         id: {"type": "string", "format": "uuid"}
         user_id: {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}
@@ -3750,6 +4283,7 @@ components:
         created_at: {"type": ["string", "null"], "format": "date-time"}
         updated_at: {"type": ["string", "null"], "format": "date-time"}
         console_access: {"type": "boolean"}
+        workspace_eligible: {"type": "boolean"}
         can_reset_email: {"type": "boolean"}
     TeamMembersPage:
       type: "object"
@@ -3790,12 +4324,13 @@ components:
     TeamCandidate:
       type: "object"
       additionalProperties: false
-      required: ["id", "name", "username", "console_access"]
+      required: ["id", "name", "username", "console_access", "workspace_eligible"]
       properties:
         id: {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}
         name: {"type": "string"}
         username: {"type": "string"}
         console_access: {"type": "boolean"}
+        workspace_eligible: {"type": "boolean"}
     TeamCandidatesPage:
       type: "object"
       additionalProperties: false
@@ -3852,6 +4387,7 @@ components:
         name: {"type": "string", "maxLength": 120}
         description: {"type": ["string", "null"], "maxLength": 500}
         initial_admin_user_id: {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}
+        access_requests_open: {"type": "boolean", "default": false}
     TeamUpdateInput:
       type: "object"
       additionalProperties: false
@@ -3860,6 +4396,7 @@ components:
         version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
         name: {"type": "string", "maxLength": 120}
         description: {"type": ["string", "null"], "maxLength": 500}
+        access_requests_open: {"type": "boolean"}
     TeamReasonInput:
       type: "object"
       additionalProperties: false
@@ -3876,6 +4413,16 @@ components:
         user_id: {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}
         role_ids: {"type": "array", "items": {"type": "string", "format": "uuid"}, "maxItems": 20}
         team_admin: {"type": "boolean"}
+    WorkspaceTeamAssignMemberInput:
+      type: object
+      additionalProperties: false
+      required: [version, user_id, recipient_username, role_ids]
+      properties:
+        version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
+        user_id: {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}
+        recipient_username: {"type": "string", "maxLength": 32}
+        role_ids: {"type": "array", "items": {"type": "string", "format": "uuid"}, "minItems": 1, "maxItems": 20}
+        team_admin: {"type": "boolean", "enum": [false]}
     TeamUpdateMemberInput:
       type: "object"
       additionalProperties: false
@@ -4221,6 +4768,7 @@ components:
         - passkey_challenge_required
         - mfa_recovery_required
         - access_required
+        - team_workspace
         - authenticated
     AuthIdentity:
       type: object

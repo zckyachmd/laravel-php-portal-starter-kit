@@ -11,6 +11,7 @@ use App\Models\TeamMembership;
 use App\Models\User;
 use App\Notifications\PortalInvitation;
 use App\Teams\TeamAccess;
+use App\Teams\TeamWorkspaceAccess;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Query\Builder;
@@ -43,15 +44,16 @@ final class InvitationService
     private function manager(Request $request, ?string $teamId, bool $lock = false): array
     {
         abort_unless($this->available(), 404);
+        $workspace = TeamWorkspaceAccess::scopedRequest($request);
         $actor = $this->access->actor($request, manager: true, lock: $lock);
         $team = $this->access->team($teamId, lock: $lock);
         if ($team !== null && ! $team->active && ! $lock) {
             abort_unless(app(TeamAccess::class)->global($actor, TeamAccess::INVITATIONS), 403);
         } else {
-            $this->access->authorizeManager($actor, $team, invitation: true);
+            $this->access->authorizeManager($actor, $team, invitation: true, workspace: $workspace);
         }
 
-        return [$actor, $team];
+        return [$actor, $team, $workspace];
     }
 
     public function emailAvailable(): bool
@@ -74,7 +76,7 @@ final class InvitationService
 
     public function listing(Request $request, ?string $teamId, array $filters): array
     {
-        [$actor, $team] = $this->manager($request, $teamId);
+        [$actor, $team, $workspace] = $this->manager($request, $teamId);
         $policy = $this->settings->current();
         $query = $this->scope($teamId)->join('users as recipient', 'recipient.id', '=', 'portal_invitations.recipient_user_id')->select('portal_invitations.*');
         $expression = "CASE WHEN portal_invitations.state = 'pending' AND portal_invitations.expires_at <= ? THEN 'expired' WHEN portal_invitations.state = 'pending' AND (portal_invitations.invitation_epoch <> ? OR ? = 0) THEN 'invalidated' ELSE portal_invitations.state END";
@@ -97,20 +99,20 @@ final class InvitationService
         $total = $query->getCountForPagination();
         $page = $query->paginate(30, page: min((int) ($filters['page'] ?? 1), max(1, (int) ceil($total / 30))), total: $total);
 
-        return ['data' => array_map(fn (stdClass $row) => $this->present($row, $policy, $actor, $team), $page->items()), 'current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $total,
+        return ['data' => array_map(fn (stdClass $row) => $this->present($row, $policy, $actor, $team, $workspace), $page->items()), 'current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $total,
             'can_issue' => $policy['invitation_enabled'] && ($team === null || $team->active), 'email_available' => $this->emailAvailable()];
     }
 
     public function recipients(Request $request, ?string $teamId, string $search): array
     {
-        [$actor, $team] = $this->manager($request, $teamId);
+        [$actor, $team, $workspace] = $this->manager($request, $teamId);
         $search = Str::lower(trim($search));
         if ($search === '') {
             return ['items' => []];
         }
         $query = User::query()->useWritePdo()->whereNull('deactivated_at')->whereNotNull('email_verified_at')->where('id', '<>', $actor->getKey());
         // Team-scoped actors may locate a known recipient email without enumerating the global directory.
-        if ($team === null || $actor->hasPermissionTo('users.view')) {
+        if (! $workspace && ($team === null || $actor->hasPermissionTo('users.view'))) {
             $query->where(fn ($q) => $q->whereRaw('LOWER(email) = ?', [$search])->orWhereRaw('LOWER(username) = ?', [$search]));
         } else {
             $query->whereRaw('LOWER(email) = ?', [$search]);
@@ -126,7 +128,7 @@ final class InvitationService
 
     private function recipientEligibleForLookup(User $recipient, ?Team $team): bool
     {
-        return $team === null || ($team->active && AppAdminInvariant::eligibleConsoleAccounts()->where('users.id', $recipient->getKey())->exists()
+        return $team === null || ($team->active && AppAdminInvariant::eligibleVerifiedAccounts()->where('users.id', $recipient->getKey())->exists()
             && ! TeamMembership::query()->where('team_id', $team->getKey())->where('user_id', $recipient->getKey())->where('active', true)->exists());
     }
 
@@ -143,7 +145,7 @@ final class InvitationService
 
     public function eligibleRoles(Request $request, ?string $teamId, string $recipientId, string $search): array
     {
-        [$actor, $team] = $this->manager($request, $teamId);
+        [$actor, $team, $workspace] = $this->manager($request, $teamId);
         $recipient = $this->recipient($recipientId);
         abort_if($actor->is($recipient) || ! $recipient->isActive() || ! $recipient->hasVerifiedEmail() || ! $this->recipientEligibleForLookup($recipient, $team) || ($team === null && ! $this->appAccountAuthority($actor, $recipient)), 409, 'The account is not eligible.');
         $roles = $team === null ? DB::table('roles')->join('app_role_definitions as definition', 'definition.role_id', '=', 'roles.id')->where('roles.guard_name', 'web')->whereNull('definition.system_kind')->whereNull('definition.archived_at')->select('roles.id', 'roles.name')
@@ -154,8 +156,8 @@ final class InvitationService
         $items = [];
         foreach ($roles->orderBy('name')->orderBy($team === null ? 'roles.id' : 'id')->limit(100)->get() as $record) {
             try {
-                $role = $this->access->role($actor, $team, (string) $record->id, invitation: true);
-                $this->access->eligible($recipient, $team, $role['permissions'], (string) $record->id);
+                $role = $this->access->role($actor, $team, (string) $record->id, invitation: true, workspace: $workspace);
+                $this->access->eligible($recipient, $team, $role['permissions'], (string) $record->id, allowTeamOnly: $team !== null);
                 $items[] = ['id' => (string) $record->id, 'name' => $role['name'], 'definition_version' => $role['version']];
             } catch (HttpExceptionInterface $error) {
                 if ($error->getStatusCode() >= 500) {
@@ -181,7 +183,7 @@ final class InvitationService
     {
         $result = DB::transaction(function () use ($request, $teamId, $input): array {
             AccessMutationLock::acquire();
-            [$issuer, $team] = $this->manager($request, $teamId, lock: true);
+            [$issuer, $team, $workspace] = $this->manager($request, $teamId, lock: true);
             $this->access->freshProof($request);
             $policy = $this->settings->current(lock: true);
             abort_unless($policy['invitation_enabled'], 409, 'Invitations are unavailable.');
@@ -190,23 +192,24 @@ final class InvitationService
             }
             $recipient = $this->recipient($input['recipient_id'], lock: true);
             abort_if($issuer->is($recipient) || ($team === null && ! $this->appAccountAuthority($issuer, $recipient)), 403);
-            $role = $this->access->role($issuer, $team, $input['role_id'], invitation: true);
+            $role = $this->access->role($issuer, $team, $input['role_id'], invitation: true, workspace: $workspace);
             abort_unless($role['version'] === $input['role_definition_version'], 409, 'The role changed. Reload its current definition.');
             abort_unless($this->recipientEligibleForLookup($recipient, $team), 409, 'The account is not eligible.');
-            $this->access->eligible($recipient, $team, $role['permissions'], $input['role_id']);
+            $this->access->eligible($recipient, $team, $role['permissions'], $input['role_id'], allowTeamOnly: $team !== null);
             abort_if($this->scope($teamId)->where('recipient_user_id', $recipient->getKey())->where('state', 'pending')->where('invitation_epoch', $policy['invitation_epoch'])->where('expires_at', '>', now())->exists(), 409, 'An invitation is already pending for this account and scope.');
             $id = (string) Str::uuid7();
             $code = $this->newCode();
             $method = $input['delivery_method'];
             DB::table('portal_invitations')->insert([
                 'id' => $id, 'scope' => $teamId === null ? 'app' : 'team', 'team_id' => $teamId,
+                ...($team !== null ? ['issuer_workspace' => $workspace] : []),
                 'app_role_id' => $teamId === null ? $input['role_id'] : null, 'team_role_id' => $teamId === null ? null : $input['role_id'],
                 'issuer_user_id' => $issuer->getKey(), 'recipient_user_id' => $recipient->getKey(), 'recipient_email' => $recipient->email,
                 'token_digest' => $this->digest($code), 'state' => 'pending', 'delivery_method' => $method, 'delivery_state' => $method === 'manual_code' ? 'not_sent' : 'queued',
                 'invitation_epoch' => $policy['invitation_epoch'], 'version' => 1, 'generation' => 1, 'role_version' => $role['version'],
                 'expires_at' => now()->addHours($input['expires_in_hours']), 'created_at' => now(), 'updated_at' => now(),
             ]);
-            $this->access->record('invitation', $id, $issuer, 'issued', 1);
+            $this->access->record('invitation', $id, $issuer, $workspace ? 'issued_workspace' : 'issued', 1);
 
             return ['id' => $id, 'code' => $code, 'method' => $method, 'generation' => 1];
         });
@@ -219,21 +222,21 @@ final class InvitationService
     {
         $result = DB::transaction(function () use ($request, $teamId, $id, $version, $hours): array {
             AccessMutationLock::acquire();
-            [$actor, $team] = $this->manager($request, $teamId, lock: true);
+            [$actor, $team, $workspace] = $this->manager($request, $teamId, lock: true);
             $this->access->freshProof($request);
             $policy = $this->settings->current(lock: true);
             $row = $this->scope($teamId)->where('id', $id)->lockForUpdate()->firstOrFail();
             $this->assertPending($row, $version, $policy);
             abort_if($row->delivery_method === 'email_link' && ! $this->emailAvailable(), 503, 'Email invitation delivery is unavailable.');
             $recipient = User::query()->whereKey($row->recipient_user_id)->lockForUpdate()->firstOrFail();
-            $this->assertOffer($actor, $recipient, $team, $row);
+            $this->assertOffer($actor, $recipient, $team, $row, $workspace);
             $code = $this->newCode();
             $generation = (int) $row->generation + 1;
             abort_if($generation >= 9007199254740990, 409, 'Invitation revision unavailable.');
             $next = (int) $row->version + 1;
-            $this->change($row, ['issuer_user_id' => $actor->getKey(), 'token_digest' => $this->digest($code), 'generation' => $generation, 'version' => $next,
+            $this->change($row, ['issuer_user_id' => $actor->getKey(), ...($team !== null ? ['issuer_workspace' => $workspace] : []), 'token_digest' => $this->digest($code), 'generation' => $generation, 'version' => $next,
                 'delivery_state' => $row->delivery_method === 'manual_code' ? 'not_sent' : 'queued', 'delivery_attempts' => 0, 'sent_at' => null, 'expires_at' => now()->addHours($hours)]);
-            $this->access->record('invitation', $id, $actor, 'rotated', $next);
+            $this->access->record('invitation', $id, $actor, $workspace ? 'rotated_workspace' : 'rotated', $next);
 
             return ['id' => $id, 'code' => $code, 'method' => $row->delivery_method, 'generation' => $generation];
         });
@@ -462,7 +465,7 @@ final class InvitationService
         $actor = User::query()->useWritePdo()->whereKey($row->issuer_user_id)->firstOrFail();
         $team = $this->access->team($row->team_id === null ? null : (string) $row->team_id);
 
-        return ['invitation' => $this->present($row, $this->settings->current(), $actor, $team), 'manual_code' => $result['method'] === 'manual_code' ? $result['code'] : null];
+        return ['invitation' => $this->present($row, $this->settings->current(), $actor, $team, (bool) ($row->issuer_workspace ?? false)), 'manual_code' => $result['method'] === 'manual_code' ? $result['code'] : null];
     }
 
     private function claim(Request $request, User $recipient, bool $lock = false): stdClass
@@ -483,8 +486,9 @@ final class InvitationService
             $query = User::query()->whereKey($row->issuer_user_id);
             $issuer = ($lock ? $query->lockForUpdate() : $query->useWritePdo())->firstOrFail();
             $team = $this->access->team($row->team_id === null ? null : (string) $row->team_id, lock: $lock);
-            $this->access->authorizeManager($issuer, $team, invitation: true);
-            $this->assertOffer($issuer, $recipient, $team, $row);
+            $workspace = (bool) ($row->issuer_workspace ?? false);
+            $this->access->authorizeManager($issuer, $team, invitation: true, workspace: $workspace);
+            $this->assertOffer($issuer, $recipient, $team, $row, $workspace);
 
             return [$issuer, $team];
         } catch (HttpExceptionInterface $error) {
@@ -497,13 +501,13 @@ final class InvitationService
         }
     }
 
-    private function assertOffer(User $issuer, User $recipient, ?Team $team, stdClass $row): void
+    private function assertOffer(User $issuer, User $recipient, ?Team $team, stdClass $row, bool $workspace): void
     {
         abort_if($issuer->is($recipient) || ($team === null && ! $this->appAccountAuthority($issuer, $recipient)), 403);
         abort_unless(hash_equals($row->recipient_email, $recipient->email) && $this->recipientEligibleForLookup($recipient, $team), 409);
-        $role = $this->access->role($issuer, $team, $this->roleId($row), invitation: true);
+        $role = $this->access->role($issuer, $team, $this->roleId($row), invitation: true, workspace: $workspace);
         abort_unless($role['version'] === (int) $row->role_version, 409, 'The role changed. Issue a new invitation.');
-        $this->access->eligible($recipient, $team, $role['permissions'], $this->roleId($row));
+        $this->access->eligible($recipient, $team, $role['permissions'], $this->roleId($row), allowTeamOnly: $team !== null);
     }
 
     private function resolve(stdClass $row, User $actor, string $state, ?string $reason = null): void
@@ -542,15 +546,15 @@ final class InvitationService
         return DB::table('portal_invitations')->useWritePdo()->where('id', $id)->firstOrFail();
     }
 
-    private function present(stdClass $row, array $policy, ?User $actor = null, ?Team $team = null): array
+    private function present(stdClass $row, array $policy, ?User $actor = null, ?Team $team = null, bool $workspace = false): array
     {
         $recipient = User::query()->useWritePdo()->whereKey($row->recipient_user_id)->firstOrFail(['id', 'name', 'email', 'email_verified_at', 'deactivated_at']);
         $state = $this->state($row, $policy);
         $canRotate = false;
         if ($state === 'pending' && $actor !== null && ($row->delivery_method === 'manual_code' || $this->emailAvailable())) {
             try {
-                $this->access->authorizeManager($actor, $team, invitation: true);
-                $this->assertOffer($actor, $recipient, $team, $row);
+                $this->access->authorizeManager($actor, $team, invitation: true, workspace: $workspace);
+                $this->assertOffer($actor, $recipient, $team, $row, $workspace);
                 $canRotate = true;
             } catch (HttpExceptionInterface $error) {
                 if ($error->getStatusCode() >= 500) {

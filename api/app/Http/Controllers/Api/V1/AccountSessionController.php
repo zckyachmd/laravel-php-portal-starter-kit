@@ -41,7 +41,7 @@ final class AccountSessionController
         DB::transaction(function () use ($request, $user, $id): void {
             $locked = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
             $user->refresh();
-            abort_unless($this->portal->state($request) === 'authenticated'
+            abort_unless(in_array($this->portal->state($request), ['authenticated', 'team_workspace'], true)
                 && $this->portal->credentialFingerprint($locked) === $request->session()->get('portal.credential_proof'), 403);
             foreach ($this->sessions->activeFor($locked)->cursor() as $row) {
                 if (hash_equals($this->sessions->opaqueId($locked, $row->id), $id)) {
@@ -64,7 +64,7 @@ final class AccountSessionController
         DB::transaction(function () use ($request, $user): void {
             $locked = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
             $user->refresh();
-            abort_unless($this->portal->state($request) === 'authenticated'
+            abort_unless(in_array($this->portal->state($request), ['authenticated', 'team_workspace'], true)
                 && $this->portal->credentialFingerprint($locked) === $request->session()->get('portal.credential_proof'), 403);
             $confirmed = $request->session()->get('auth.password_confirmed_at');
             $now = now()->timestamp;

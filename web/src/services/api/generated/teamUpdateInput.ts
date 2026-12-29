@@ -18,4 +18,5 @@ export interface TeamUpdateInput {
      * @nullable
      */
   description: string | null;
+  access_requests_open?: boolean;
 }

@@ -48,9 +48,9 @@ final class TeamReadModel
     }
 
     /** @return array<string,mixed> */
-    public function detail(User $actor, Team $team): array
+    public function detail(User $actor, Team $team, bool $workspace = false): array
     {
-        $caps = $this->access->capabilities($actor, $team);
+        $caps = $this->access->capabilities($actor, $team, $workspace);
         abort_unless($caps['view'], 404);
         $count = $this->eligibleMembers()->where('membership.team_id', $team->getKey())->count();
 
@@ -79,6 +79,8 @@ final class TeamReadModel
         $result = $this->clampedPage($query->orderByRaw('LOWER(account.name)')->orderBy('membership.id'), $page);
         $ids = array_column($result->items(), 'id');
         $console = AppAdminInvariant::eligibleConsoleAccounts()->whereIn('users.id', array_column($result->items(), 'user_id'))->pluck('users.id')->map(fn ($id) => (string) $id)->all();
+        $eligible = AppAdminInvariant::eligibleVerifiedAccounts()->whereIn('users.id', array_column($result->items(), 'user_id'))->pluck('users.id')->map(fn ($id) => (string) $id)->all();
+        $effective = TeamWorkspaceAccess::activeMemberships()->where('membership.team_id', $team->getKey())->whereIn('membership.id', $ids)->pluck('membership.id')->all();
         $roles = DB::table('team_role_assignments as assignment')->useWritePdo()
             ->join('team_roles as role', function ($join): void {
                 $join->on('role.id', '=', 'assignment.team_role_id')->on('role.team_id', '=', 'assignment.team_id');
@@ -87,7 +89,8 @@ final class TeamReadModel
         $items = array_map(fn ($row) => [
             'id' => (string) $row->id, 'user_id' => (string) $row->user_id, 'name' => $row->name, 'username' => $row->username,
             'active' => (bool) $row->active, 'team_admin' => (bool) $row->team_admin,
-            'effective' => $team->active && (bool) $row->active && in_array((string) $row->user_id, $console, true),
+            'effective' => $team->active && in_array($row->id, $effective, true),
+            'workspace_eligible' => in_array((string) $row->user_id, $eligible, true),
             'console_access' => in_array((string) $row->user_id, $console, true),
             'can_reset_email' => $resetAssistanceAllowed && $team->active && (bool) $row->active && (int) $row->user_id !== $actorId
                 && $row->deactivated_at === null && $row->email_verified_at !== null && (int) $row->has_local_password === 1,
@@ -138,10 +141,8 @@ final class TeamReadModel
     /** @return array<string,mixed> */
     public function candidates(?Team $team, string $search, int $page, bool $exact = false): array
     {
-        $query = DB::table('users')->useWritePdo()->whereNull('deactivated_at')->whereNotNull('email_verified_at');
-        if ($team === null) {
-            $query->whereIn('id', AppAdminInvariant::eligibleConsoleAccounts()->select('users.id'));
-        } else {
+        $query = AppAdminInvariant::eligibleVerifiedAccounts();
+        if ($team !== null) {
             $query->whereNotExists(fn ($q) => $q->selectRaw('1')->from('team_memberships')->where('team_id', $team->getKey())
                 ->whereColumn('user_id', 'users.id')->where('active', true));
         }
@@ -154,7 +155,7 @@ final class TeamReadModel
         $result = $query->orderByRaw('LOWER(name)')->orderBy('id')->paginate(20, ['id', 'name', 'username'], page: $page);
         $eligibleAdmins = AppAdminInvariant::eligibleConsoleAccounts()->whereIn('users.id', array_column($result->items(), 'id'))->pluck('users.id')->map(fn ($id) => (string) $id)->all();
 
-        return ['items' => array_map(fn ($row) => ['id' => (string) $row->id, 'name' => $row->name, 'username' => $row->username, 'console_access' => in_array((string) $row->id, $eligibleAdmins, true)], $result->items()),
+        return ['items' => array_map(fn ($row) => ['id' => (string) $row->id, 'name' => $row->name, 'username' => $row->username, 'console_access' => in_array((string) $row->id, $eligibleAdmins, true), 'workspace_eligible' => true], $result->items()),
             'total' => $result->total(), 'page' => $result->currentPage(), 'per_page' => $result->perPage()];
     }
 
@@ -162,7 +163,7 @@ final class TeamReadModel
     private function summary(object $team, int $members, int $admins): array
     {
         return [
-            'id' => (string) $team->id, 'name' => $team->name, 'description' => $team->description, 'active' => (bool) $team->active,
+            'id' => (string) $team->id, 'name' => $team->name, 'description' => $team->description, 'active' => (bool) $team->active, 'access_requests_open' => (bool) $team->access_requests_open,
             'version' => (int) $team->version, 'members' => $team->active ? $members : null, 'effective_admins' => $team->active ? $admins : null,
             'created_at' => $this->timestamp($team->created_at), 'updated_at' => $this->timestamp($team->updated_at),
         ];

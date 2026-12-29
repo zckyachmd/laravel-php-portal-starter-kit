@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { useAuthLanguage } from '@/features/auth'
@@ -29,6 +30,9 @@ export function TeamEditFlow({
     [version] = useState(team?.version ?? 0),
     [name, setName] = useState(team?.name ?? ''),
     [description, setDescription] = useState(team?.description ?? ''),
+    [requestsOpen, setRequestsOpen] = useState(
+      team?.access_requests_open ?? false,
+    ),
     [search, setSearch] = useState(''),
     [user, setUser] = useState(''),
     [proof, setProof] = useState(false),
@@ -48,7 +52,9 @@ export function TeamEditFlow({
     (!!team ||
       (!candidate.isError &&
         search === debounced &&
-        candidate.data?.items.some((item) => item.id === user)))
+        candidate.data?.items.some(
+          (item) => item.id === user && item.workspace_eligible,
+        )))
   if (proof)
     return (
       <AccessProofDialog
@@ -64,10 +70,12 @@ export function TeamEditFlow({
                 version,
                 name: name.trim(),
                 description: description.trim(),
+                access_requests_open: requestsOpen,
               })
             : await createTeam({
                 name: name.trim(),
                 description: description.trim(),
+                access_requests_open: requestsOpen,
                 initial_admin_user_id: user,
               })
           await onSaved(saved)
@@ -122,6 +130,24 @@ export function TeamEditFlow({
           rows={3}
         />
       </div>
+      <div className="flex items-start justify-between gap-4 rounded-lg border p-3">
+        <div className="min-w-0 space-y-1">
+          <Label htmlFor="open-team-requests">
+            {t('Allow access requests', 'Izinkan permintaan akses')}
+          </Label>
+          <p className="text-sm text-muted-foreground">
+            {t(
+              'This team can be discovered by verified accounts requesting membership. No access is granted automatically.',
+              'Tim ini dapat ditemukan oleh akun terverifikasi yang meminta keanggotaan. Akses tidak diberikan otomatis.',
+            )}
+          </p>
+        </div>
+        <Switch
+          id="open-team-requests"
+          checked={requestsOpen}
+          onCheckedChange={setRequestsOpen}
+        />
+      </div>
       {!team && (
         <div className="space-y-2">
           <Label htmlFor="initial-admin-search">
@@ -145,10 +171,12 @@ export function TeamEditFlow({
             label={t('Initial team admin', 'Admin tim pertama')}
             value={user}
             onChange={setUser}
-            choices={(candidate.data?.items ?? []).map((item) => ({
-              id: item.id,
-              label: item.name + ' · @' + item.username,
-            }))}
+            choices={(candidate.data?.items ?? [])
+              .filter((item) => item.workspace_eligible)
+              .map((item) => ({
+                id: item.id,
+                label: item.name + ' · @' + item.username,
+              }))}
             disabled={
               candidate.isPending || candidate.isError || search !== debounced
             }

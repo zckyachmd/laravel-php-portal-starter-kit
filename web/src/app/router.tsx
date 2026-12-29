@@ -179,6 +179,22 @@ const accessRequestRoute = createRoute({
     'AccessRequestPage',
   ),
 })
+const workspaceIndexRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/workspace',
+  component: lazyRouteComponent(
+    () => import('@/features/team-workspace/workspace-pages'),
+    'WorkspaceIndexPage',
+  ),
+})
+const workspaceDetailRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/workspace/$teamId',
+  component: lazyRouteComponent(
+    () => import('@/features/team-workspace/workspace-pages'),
+    'WorkspaceDetailPage',
+  ),
+})
 const modulesRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/modules',
@@ -354,6 +370,8 @@ const authTree = authFlowRoute.addChildren([
   recoveryRoute,
   accessRequiredRoute,
   accessRequestRoute,
+  workspaceIndexRoute,
+  workspaceDetailRoute,
   dashboardRoute,
   modulesRoute,
   rolesRoute,

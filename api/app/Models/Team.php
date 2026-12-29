@@ -11,15 +11,16 @@ use Illuminate\Database\Eloquent\Model;
  * @property string $name
  * @property string $description
  * @property bool $active
+ * @property bool $access_requests_open
  * @property int $version
  */
-#[Fillable(['name', 'description', 'active'])]
+#[Fillable(['name', 'description', 'active', 'access_requests_open'])]
 final class Team extends Model
 {
     use HasUuids;
 
     protected function casts(): array
     {
-        return ['active' => 'boolean', 'version' => 'integer'];
+        return ['active' => 'boolean', 'access_requests_open' => 'boolean', 'version' => 'integer'];
     }
 }

@@ -53,7 +53,9 @@ import {
 } from '../api/invitation-link'
 
 const readyForReview = (session: Session) =>
-  session.state === 'authenticated' || session.state === 'access_required'
+  session.state === 'authenticated' ||
+  session.state === 'access_required' ||
+  session.state === 'team_workspace'
 
 type ReviewState =
   | { state: 'loading' }
@@ -219,7 +221,7 @@ function InvitationFlow({
     continuationAction.busy
 
   async function continueAfterPrepare(next: Session) {
-    if (next.state === 'authenticated' || next.state === 'access_required') {
+    if (readyForReview(next)) {
       setReview({ state: 'loading' })
       setReviewAttempt((value) => value + 1)
       setMode('review')

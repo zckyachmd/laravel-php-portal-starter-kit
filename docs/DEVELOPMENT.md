@@ -131,3 +131,46 @@ For an existing installation, review a private consistent backup, exact current
 grants, installed mode and migration state before any designation. Team roles and
 Team Admin flags remain separate, and team-only workspace admission is not implied
 by an application role or an active membership.
+
+### Optional Reverb realtime foundation
+
+The API remains authoritative and usable without a WebSocket daemon. The optional
+Reverb v1.15 backend transports only `portal.invalidate` with `topic` and
+`version` for the actor's eligible sessions (up to 32 latest active sessions);
+it never sends policy values, IDs, presence, emails, credential or access
+tokens. API reads on focus, reconnect or a bounded polling interval remain
+required; clients may receive duplicate, delayed or missing notices.
+No frontend transport or realtime UI is enabled by this foundation.
+
+For local opt-in, use the existing first-party database session driver, set
+`PORTAL_REALTIME_ENABLED=true`, `BROADCAST_CONNECTION=reverb`, and provision a
+unique app ID, public app key and random server-only app secret in the local
+environment. Keep `APP_URL` equal to the exact browser origin (scheme, host,
+port). Do not expose the app secret to the SPA or commit any credentials.
+With the loopback host/port defaults, run separate long-lived processes:
+
+```sh
+cd api
+php artisan reverb:start --host=127.0.0.1 --port=8080
+php artisan queue:work database --queue=realtime --sleep=1 --tries=2 --timeout=5
+```
+
+The existing normal queue worker remains separate. The dedicated database queue
+dispatches after commit; rollback never enqueues. Disable realtime or stop its
+daemon without preventing normal API operation. Delivery failure is bounded
+and cannot roll back committed policy writes. Do not enable Reverb debug output
+with real traffic. Channel authorization uses the existing session/CSRF stack,
+same exact Origin, and one opaque HMAC session-bound private channel. Current
+active, verified session and view permission are rechecked before delivery.
+A session logout or permission loss prevents future eligible deliveries; an
+already-in-flight generic notice cannot authorize data access. Always recheck
+the ordinary API on receipt. Channel signatures are never data-access tokens.
+
+For production, deploy behind a TLS WebSocket reverse proxy with matching
+origin and loopback Reverb publish endpoint, dedicated supervised queue worker,
+resource limits, restart/reload and health monitoring. Horizontally scaled
+Reverb requires shared Redis and consistent session/queue storage; scale testing
+and proxy configuration are deployment-specific and not certified here. Hostings
+that cannot run supervised long-lived processes should leave this feature off
+and use ordinary API refresh. No public Reverb service or third-party broker is
+configured by default.

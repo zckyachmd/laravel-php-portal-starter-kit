@@ -77,10 +77,13 @@ export function AccessRequestPanel({
   const item = own.data?.request
   const pending = item?.state === 'pending'
   const granted = item?.state === 'approved' || item?.state === 'superseded'
-  const allowedScope = restricted ? 'app' : 'team'
+  const allowedScope = restricted
+    ? (targets.data?.scope ?? item?.scope)
+    : 'team'
+  const teamRequest = allowedScope === 'team'
   const available = !targets.isError && targets.data?.scope === allowedScope
   const mayRequest =
-    available && (restricted || (targets.data?.teams.length ?? 0) > 0)
+    available && (!teamRequest || (targets.data?.teams.length ?? 0) > 0)
   const visibleRequest = item?.scope === allowedScope ? item : null
   const showForm = !pending && mayRequest && (!visibleRequest || reapply)
   const unavailable =
@@ -89,18 +92,21 @@ export function AccessRequestPanel({
   // Approval is not assumed to confer a usable session. Ask the real auth gate
   // once, then let its routing state decide whether any additional step is needed.
   useEffect(() => {
-    if (!restricted || !granted || item?.scope !== 'app') return
+    if (!restricted || !granted || item?.scope !== allowedScope) return
     const key = item.id + ':' + item.version
     if (refreshAttempt.current === key) return
     refreshAttempt.current = key
     void refresh().catch(setRefreshError)
-  }, [restricted, granted, item, refresh])
+  }, [restricted, granted, item, allowedScope, refresh])
 
   async function reload() {
     await own.refetch({ throwOnError: true })
     if (unavailable) {
       if (restricted) await refresh()
-    } else await targets.refetch({ throwOnError: true })
+    } else {
+      await targets.refetch({ throwOnError: true })
+      if (restricted) await refresh()
+    }
   }
 
   async function checkAccess() {
@@ -120,13 +126,13 @@ export function AccessRequestPanel({
     event.preventDefault()
     if (
       !showForm ||
-      (!restricted && !targets.data?.teams.some((option) => option.id === team))
+      (teamRequest && !targets.data?.teams.some((option) => option.id === team))
     )
       return
     void action.run(
       async () => {
         const result = await createAccessRequest(id, {
-          team_id: restricted ? null : team,
+          team_id: teamRequest ? team : null,
           reason: reason.trim() || null,
         })
         client.setQueryData(accessRequestKey(id), result)
@@ -159,56 +165,71 @@ export function AccessRequestPanel({
     )
   }
 
-  const title = pending
-    ? t('Access requested', 'Akses diajukan')
-    : item?.state === 'rejected' && !reapply
-      ? t('Request not approved', 'Permintaan tidak disetujui')
-      : granted && !reapply
-        ? t('Access updated', 'Akses diperbarui')
-        : unavailable
-          ? restricted
-            ? t('Workspace access required', 'Akses ruang kerja diperlukan')
-            : t(
-                'Team requests unavailable',
-                'Permintaan akses tim tidak tersedia',
-              )
-          : restricted
-            ? t('Request access', 'Ajukan akses')
-            : t('Request team access', 'Ajukan akses tim')
-  const description = pending
+  const neutralUnavailable =
+    restricted &&
+    !pending &&
+    !mayRequest &&
+    !own.isPending &&
+    !targets.isPending &&
+    !visibleRequest &&
+    (unavailable || (teamRequest && available))
+  const title = neutralUnavailable
+    ? t('Workspace unavailable', 'Ruang kerja tidak tersedia')
+    : pending
+      ? t('Access requested', 'Akses diajukan')
+      : item?.state === 'rejected' && !reapply
+        ? t('Request not approved', 'Permintaan tidak disetujui')
+        : granted && !reapply
+          ? t('Access updated', 'Akses diperbarui')
+          : unavailable
+            ? restricted
+              ? t('Workspace access required', 'Akses ruang kerja diperlukan')
+              : t(
+                  'Team requests unavailable',
+                  'Permintaan akses tim tidak tersedia',
+                )
+            : restricted && !teamRequest
+              ? t('Request access', 'Ajukan akses')
+              : t('Request team access', 'Ajukan akses tim')
+  const description = neutralUnavailable
     ? t(
-        'Your request is awaiting review.',
-        'Permintaan Anda menunggu peninjauan.',
+        'Your current account cannot open a workspace. Check your access again or contact your administrator.',
+        'Akun Anda belum dapat membuka ruang kerja. Periksa akses kembali atau hubungi administrator.',
       )
-    : item?.state === 'rejected' && !reapply
+    : pending
       ? t(
-          'You may submit another request when eligible.',
-          'Anda dapat mengajukan permintaan baru jika memenuhi syarat.',
+          'Your request is awaiting review.',
+          'Permintaan Anda menunggu peninjauan.',
         )
-      : granted && !reapply
+      : item?.state === 'rejected' && !reapply
         ? t(
-            'Review your current access before continuing.',
-            'Periksa akses Anda saat ini sebelum melanjutkan.',
+            'You may submit another request when eligible.',
+            'Anda dapat mengajukan permintaan baru jika memenuhi syarat.',
           )
-        : unavailable
-          ? restricted
-            ? t(
-                'Your identity is verified, but application access has not been granted. Contact your administrator.',
-                'Identitas Anda terverifikasi, tetapi akses aplikasi belum diberikan. Hubungi administrator.',
-              )
-            : t(
-                'Your account cannot access the team directory. Contact your administrator if you need access.',
-                'Akun Anda tidak dapat mengakses direktori tim. Hubungi administrator jika Anda memerlukan akses.',
-              )
-          : restricted
-            ? t(
-                'Ask an administrator for access to this workspace.',
-                'Ajukan akses ruang kerja kepada administrator.',
-              )
-            : t(
-                'Choose an available team. A team administrator will review your request.',
-                'Pilih tim yang tersedia. Administrator tim akan meninjau permintaan Anda.',
-              )
+        : granted && !reapply
+          ? t(
+              'Review your current access before continuing.',
+              'Periksa akses Anda saat ini sebelum melanjutkan.',
+            )
+          : unavailable
+            ? restricted
+              ? t(
+                  'Your identity is verified, but application access has not been granted. Contact your administrator.',
+                  'Identitas Anda terverifikasi, tetapi akses aplikasi belum diberikan. Hubungi administrator.',
+                )
+              : t(
+                  'Your account cannot access the team directory. Contact your administrator if you need access.',
+                  'Akun Anda tidak dapat mengakses direktori tim. Hubungi administrator jika Anda memerlukan akses.',
+                )
+            : restricted && !teamRequest
+              ? t(
+                  'Ask an administrator for access to this workspace.',
+                  'Ajukan akses ruang kerja kepada administrator.',
+                )
+              : t(
+                  'Choose an available team. A team administrator will review your request.',
+                  'Pilih tim yang tersedia. Administrator tim akan meninjau permintaan Anda.',
+                )
   const statusLabels = {
     pending: t('Pending', 'Menunggu'),
     approved: t('Approved', 'Disetujui'),
@@ -229,34 +250,36 @@ export function AccessRequestPanel({
 
   const content = (
     <div className="min-w-0 space-y-4">
-      {restricted && user && !pending && !visibleRequest && !unavailable && (
-        <div className="flex items-center gap-3 rounded-lg border bg-muted/25 p-3">
-          <Avatar className="size-10 shrink-0">
-            <AvatarFallback>
-              {user.name
-                .trim()
-                .split(/\s+/)
-                .slice(0, 2)
-                .map((word) => word[0]?.toUpperCase())
-                .join('') || '?'}
-            </AvatarFallback>
-          </Avatar>
-          <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-              <p className="min-w-0 break-words text-sm font-medium">
-                {user.name}
+      {restricted &&
+        user &&
+        (teamRequest || (!pending && !visibleRequest && !unavailable)) && (
+          <div className="flex items-center gap-3 rounded-lg border bg-muted/25 p-3">
+            <Avatar className="size-10 shrink-0">
+              <AvatarFallback>
+                {user.name
+                  .trim()
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((word) => word[0]?.toUpperCase())
+                  .join('') || '?'}
+              </AvatarFallback>
+            </Avatar>
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                <p className="min-w-0 break-words text-sm font-medium">
+                  {user.name}
+                </p>
+                <Badge variant="outline">
+                  <CheckCircle2 aria-hidden="true" />
+                  {t('Verified', 'Terverifikasi')}
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                {user.email}
               </p>
-              <Badge variant="outline">
-                <CheckCircle2 aria-hidden="true" />
-                {t('Verified', 'Terverifikasi')}
-              </Badge>
             </div>
-            <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-              {user.email}
-            </p>
           </div>
-        </div>
-      )}
+        )}
       {(own.isPending || (targets.isPending && !item)) && (
         <div
           role="status"
@@ -354,7 +377,7 @@ export function AccessRequestPanel({
       )}
       {showForm && !own.isError && !own.isPending && (
         <form className="space-y-4" onSubmit={submit}>
-          {!restricted && (
+          {teamRequest && (
             <SearchableOptionSelect
               label={t('Team', 'Tim')}
               value={team}
@@ -395,12 +418,20 @@ export function AccessRequestPanel({
             type="submit"
             className="w-full"
             disabled={
-              !restricted &&
+              teamRequest &&
               !targets.data?.teams.some((option) => option.id === team)
             }
           >
             {t('Request access', 'Ajukan akses')}
           </WorkingButton>
+          {restricted && teamRequest && (
+            <p className="text-xs text-muted-foreground">
+              {t(
+                'Access remains restricted until an eligible team administrator grants your membership.',
+                'Akses tetap dibatasi hingga admin tim yang berwenang memberikan keanggotaan.',
+              )}
+            </p>
+          )}
           {reapply && visibleRequest && (
             <Button
               type="button"
@@ -447,7 +478,8 @@ export function AccessRequestPanel({
           {t('Submit a new request', 'Ajukan permintaan baru')}
         </Button>
       )}
-      {!pending &&
+      {!neutralUnavailable &&
+        !pending &&
         !mayRequest &&
         !targets.isPending &&
         !own.isPending &&

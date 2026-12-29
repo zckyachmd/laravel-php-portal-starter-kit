@@ -1,0 +1,341 @@
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useNavigate, useRouterState } from '@tanstack/react-router'
+import { useQueryClient } from '@tanstack/react-query'
+import {
+  LayoutGrid,
+  UserRound,
+  SlidersHorizontal,
+  ShieldCheck,
+  LogOut,
+  MailPlus,
+} from 'lucide-react'
+import {
+  PortalShell,
+  type PortalNavItem,
+  type PortalWorkspace,
+} from '@/components/shared/portal-shell'
+import {
+  useAuthLanguage,
+  useSessionIdentity,
+  useSessionRefresh,
+  useAuthAction,
+  useAuthOptions,
+  logout,
+} from '@/features/auth'
+import { invitationAvailable } from '@/features/invitations/api/invitation-client'
+import { useAccountPreferences } from '@/features/account/api/account-queries'
+import { updatePreferences } from '@/features/account/api/account-client'
+import { useAccountInbox } from '@/features/account/components/use-account-inbox'
+import { useApplicationDescriptor } from '@/features/settings/api/application-settings-client'
+import { BrandMark } from '@/features/settings/components/branding-media'
+import { draftBrandUrl } from '@/features/settings/components/brand-assets'
+import { useTheme } from '@/lib/theme-context'
+import { revealAppearance } from '@/lib/appearance-transition'
+import { notifyPortal } from '@/components/shared/notify-portal'
+import { PortalReleaseHealth } from '@/features/health'
+import type { AccountPreferences } from '@/services/api/generated/accountPreferences'
+import { eligibleWorkspace, type WorkspaceMembership } from './workspace-state'
+import {
+  useWorkspaceList,
+  workspaceInitials,
+  workspaceSubtitle,
+} from './workspace-queries'
+
+export function TeamContextShell({
+  children,
+  membership,
+  teams,
+  sectionItems,
+  onSection,
+}: {
+  children: ReactNode
+  membership?: WorkspaceMembership
+  teams: WorkspaceMembership[]
+  sectionItems?: PortalNavItem[]
+  onSection?: (id: string) => void
+}) {
+  const { t, setAccountLanguage } = useAuthLanguage()
+  const { setAccountTheme } = useTheme()
+  const session = useSessionIdentity()
+  const accountId = session.user?.id ?? ''
+  const client = useQueryClient()
+  const navigate = useNavigate()
+  const path = useRouterState({
+    select: (state) =>
+      state.matches.at(-1)?.pathname ?? state.location.pathname,
+  })
+  const refresh = useSessionRefresh()
+  const descriptor = useApplicationDescriptor()
+  const invitationOptions = useAuthOptions()
+  const preferences = useAccountPreferences(accountId)
+  const action = useAuthAction(),
+    signout = useAuthAction()
+  const [year] = useState(() => new Date().getFullYear())
+  const activeIdentity = useRef(accountId)
+  useLayoutEffect(() => {
+    activeIdentity.current = accountId
+    return () => {
+      activeIdentity.current = ''
+    }
+  }, [accountId])
+  const inbox = useAccountInbox(
+    accountId,
+    activeIdentity,
+    preferences.data?.timezone,
+    () => void navigate({ to: '/account/security' }),
+  )
+  const accountItems = [
+    {
+      id: '/account/profile',
+      label: t('My account', 'Akun saya'),
+      icon: UserRound,
+    },
+    {
+      id: '/account/preferences',
+      label: t('Preferences', 'Preferensi'),
+      icon: SlidersHorizontal,
+    },
+    {
+      id: '/account/security',
+      label: t('Security', 'Keamanan'),
+      icon: ShieldCheck,
+    },
+  ]
+  const activeAccount = accountItems.find(
+    (item) => item.id === path || path.startsWith(item.id + '/'),
+  )
+  function go(id: string) {
+    if (id === 'workspace') {
+      if (onSection) {
+        onSection('overview')
+        return
+      }
+      if (membership)
+        void navigate({
+          to: '/workspace/$teamId',
+          params: { teamId: membership.id },
+        })
+      else void navigate({ to: '/workspace' })
+      return
+    }
+    switch (id) {
+      case '/account/profile':
+      case '/account/preferences':
+      case '/account/security':
+        void navigate({ to: id })
+        return
+      default:
+        if (sectionItems?.some((item) => item.id === id)) onSection?.(id)
+    }
+  }
+  function saveAppearance(
+    appearance: AccountPreferences['appearance'],
+    origin: HTMLElement,
+  ) {
+    if (session.state !== 'team_workspace' && session.state !== 'authenticated')
+      return
+    const current = client.getQueryData<AccountPreferences>([
+      'account',
+      accountId,
+      'preferences',
+    ])
+    if (!current || preferences.isError) return
+    void action.run(
+      async () => {
+        await client.cancelQueries({
+          queryKey: ['account', accountId, 'preferences'],
+        })
+        const next = await updatePreferences({ ...current, appearance })
+        const apply = () => {
+          if (activeIdentity.current !== accountId) return
+          setAccountTheme(next.appearance)
+          setAccountLanguage(next.locale)
+          client.setQueryData(['account', accountId, 'preferences'], next)
+        }
+        if (origin.isConnected) revealAppearance(origin, apply)
+        else apply()
+      },
+      () =>
+        notifyPortal({
+          title: t('Could not save appearance', 'Tampilan gagal disimpan'),
+          variant: 'error',
+          operationId: 'workspace.appearance',
+        }),
+    )
+  }
+  const nav = {
+    id: 'workspace',
+    label: t('Workspace', 'Ruang kerja'),
+    icon: LayoutGrid,
+  }
+  const toOption = (team: WorkspaceMembership): PortalWorkspace => ({
+    id: team.id,
+    name: team.name,
+    initials: workspaceInitials(team.name),
+    subtitle: workspaceSubtitle(team, t),
+  })
+  const options: PortalWorkspace[] = [
+    ...(session.state === 'authenticated'
+      ? [
+          {
+            id: 'console',
+            name: t('Admin Console', 'Konsol Admin'),
+            initials: '',
+            kind: 'console' as const,
+          },
+        ]
+      : []),
+    ...teams.map(toOption),
+  ]
+  // The account route itself needs no team authority. With several eligible
+  // memberships and no exact context, the selector has no misleading current team.
+  const selected = membership
+    ? toOption(membership)
+    : teams.length === 1
+      ? toOption(teams[0])
+      : {
+          id: 'account',
+          name: t('Choose workspace', 'Pilih ruang kerja'),
+          initials: workspaceInitials(session.user?.name ?? ''),
+          subtitle: t('My account', 'Akun saya'),
+        }
+  return (
+    <PortalShell
+      brand={{
+        title: descriptor.data?.name ?? 'Portal',
+        tagline: t('Team workspace', 'Ruang kerja tim'),
+        mark: (
+          <BrandMark
+            src={draftBrandUrl('logo', undefined, descriptor.data?.brand?.logo)}
+          />
+        ),
+      }}
+      groups={[{ label: t('Workspace', 'Ruang kerja'), items: [nav] }]}
+      commandGroups={[
+        {
+          label: t('Workspace', 'Ruang kerja'),
+          items: [nav, ...(sectionItems ?? [])],
+        },
+        { label: t('My account', 'Akun saya'), items: accountItems },
+      ]}
+      active={activeAccount?.id ?? 'workspace'}
+      breadcrumbRoot={
+        activeAccount
+          ? t('My account', 'Akun saya')
+          : t('Team workspace', 'Ruang kerja tim')
+      }
+      breadcrumbLabel={
+        path === '/guide'
+          ? t('Guide', 'Panduan')
+          : (activeAccount?.label ??
+            membership?.name ??
+            t('Workspace', 'Ruang kerja'))
+      }
+      translate={t}
+      onNavigate={go}
+      appearanceDisabled={
+        !preferences.data || preferences.isError || action.busy
+      }
+      onAppearanceChange={saveAppearance}
+      workspace={
+        options.length
+          ? {
+              selected,
+              options,
+              onChange: (id) => {
+                if (id === 'console' && session.state === 'authenticated') {
+                  void navigate({ to: '/dashboard' })
+                  return
+                }
+                if (eligibleWorkspace(teams, id))
+                  void navigate({
+                    to: '/workspace/$teamId',
+                    params: { teamId: id },
+                  })
+              },
+            }
+          : undefined
+      }
+      guide={{
+        label: t('Guide', 'Panduan'),
+        active: path === '/guide',
+        onOpen: () =>
+          void navigate({ to: '/guide', search: { topic: undefined } }),
+      }}
+      inbox={inbox}
+      account={{
+        name: session.user?.name ?? t('Account', 'Akun'),
+        initials: workspaceInitials(session.user?.name ?? ''),
+        actions: [
+          ...accountItems.map((item) => ({
+            label: item.label,
+            icon: item.icon,
+            onSelect: () => go(item.id),
+          })),
+          ...(!invitationOptions.isError &&
+          invitationAvailable(invitationOptions.data)
+            ? [
+                {
+                  label: t('Enter invitation code', 'Masukkan kode undangan'),
+                  icon: MailPlus,
+                  onSelect: () => void navigate({ to: '/invitation' }),
+                },
+              ]
+            : []),
+          {
+            label: t('Sign out', 'Keluar'),
+            icon: LogOut,
+            danger: true,
+            onSelect: () =>
+              void signout.run(
+                async () => {
+                  await logout()
+                  await refresh()
+                },
+                () =>
+                  notifyPortal({
+                    title: t('Could not sign out', 'Gagal keluar'),
+                    variant: 'error',
+                    operationId: 'workspace.signout',
+                  }),
+              ),
+          },
+        ],
+      }}
+      footer={
+        <>
+          <span>
+            {'© ' +
+              year +
+              ' ' +
+              (descriptor.data?.name ?? 'Portal') +
+              '. ' +
+              t('All rights reserved.', 'Hak cipta dilindungi.')}
+          </span>
+          <PortalReleaseHealth translate={t} />
+        </>
+      }
+    >
+      {children}
+    </PortalShell>
+  )
+}
+
+export function TeamAccountShell({
+  children,
+  contextId,
+}: {
+  children: ReactNode
+  contextId?: string
+}) {
+  const list = useWorkspaceList()
+  const teams = !list.isError ? (list.data ?? []) : []
+  return (
+    <TeamContextShell
+      teams={teams}
+      membership={eligibleWorkspace(teams, contextId)}
+    >
+      {children}
+    </TeamContextShell>
+  )
+}

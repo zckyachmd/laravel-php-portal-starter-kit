@@ -12,21 +12,29 @@ import {
   string,
 } from '../../access-management/api/access-client.ts'
 import { sessionMutation } from '../../../services/api/session-mutation.ts'
-import { assertPortalPrefix } from '../../../services/api/client.ts'
+import {
+  ApiResponseError,
+  assertPortalPrefix,
+} from '../../../services/api/client.ts'
 import type { TeamSummary } from '@/services/api/generated/teamSummary'
-import type { TeamDetail } from '@/services/api/generated/teamDetail'
+import type { TeamDetail as GeneratedTeamDetail } from '@/services/api/generated/teamDetail'
 import type { TeamMember as GeneratedTeamMember } from '@/services/api/generated/teamMember'
 import type { TeamRole } from '@/services/api/generated/teamRole'
 import type { TeamMutationResult } from '@/services/api/generated/teamMutationResult'
 import type { TeamsPage } from '@/services/api/generated/teamsPage'
 import type { TeamRolesPage } from '@/services/api/generated/teamRolesPage'
 import type { TeamCandidate as GeneratedTeamCandidate } from '@/services/api/generated/teamCandidate'
-export type { TeamSummary, TeamDetail, TeamRole }
+export type { TeamSummary, TeamRole }
+export type TeamDetail = GeneratedTeamDetail
 export type TeamMember = GeneratedTeamMember & {
   console_access: boolean
+  workspace_eligible: boolean
   can_reset_email: boolean
 }
-export type TeamCandidate = GeneratedTeamCandidate & { console_access: boolean }
+export type TeamCandidate = GeneratedTeamCandidate & {
+  console_access: boolean
+  workspace_eligible: boolean
+}
 export type TeamQuery = {
   search: string
   status: 'active' | 'archived' | 'all'
@@ -41,6 +49,7 @@ export function decodeTeam(value: unknown): TeamSummary {
     name: string(r.name),
     description: nullableString(r.description),
     active: bool(r.active),
+    access_requests_open: bool(r.access_requests_open),
     version: int(r.version),
     members: r.members === null ? null : int(r.members),
     effective_admins:
@@ -66,7 +75,10 @@ export function decodeTeamDetail(value: unknown): TeamDetail {
     view_audit: bool(caps.view_audit),
     request_reset_email: bool(caps.request_reset_email),
   }
-  return { ...decodeTeam(r), capabilities }
+  return {
+    ...decodeTeam(r),
+    capabilities,
+  }
 }
 export function decodeTeamMutation(value: unknown): TeamMutationResult {
   const r = record(value)
@@ -85,6 +97,7 @@ export function decodeMember(value: unknown): TeamMember {
     team_admin: bool(r.team_admin),
     effective: bool(r.effective),
     console_access: bool(r.console_access),
+    workspace_eligible: bool(r.workspace_eligible),
     can_reset_email: bool(r.can_reset_email),
     roles: list(r.roles, (x) => {
       const role = record(x)
@@ -98,8 +111,14 @@ export function decodeMember(value: unknown): TeamMember {
     updated_at: nullableString(r.updated_at),
   }
 }
-const teamPath = (id: string): `/api/v1/teams/${string}` =>
-  `/api/v1/teams/${accessSegment(id)}`
+export type TeamApiScope = 'console' | 'workspace'
+export const teamQueryPrefix = (scope: TeamApiScope) =>
+  scope === 'workspace' ? 'team-workspace' : 'team-admin'
+const teamPath = (
+  id: string,
+  scope: TeamApiScope = 'console',
+): `/api/v1/${string}` =>
+  `/api/v1/${scope === 'workspace' ? 'workspace' : 'teams'}/${accessSegment(id)}`
 export function getTeams(query: TeamQuery, signal?: AbortSignal) {
   return accessGet(
     accessPath('/api/v1/teams', query),
@@ -119,16 +138,39 @@ export function getTeams(query: TeamQuery, signal?: AbortSignal) {
   )
 }
 
-export function getTeam(id: string, signal?: AbortSignal) {
-  return accessGet(teamPath(id), decodeTeamDetail, signal)
+export function getTeam(
+  id: string,
+  signal?: AbortSignal,
+  scope: TeamApiScope = 'console',
+) {
+  return accessGet(
+    teamPath(id, scope),
+    (value) => {
+      const team = decodeTeamDetail(value)
+      if (
+        scope === 'workspace' &&
+        (team.id !== id ||
+          !team.active ||
+          !team.capabilities.view ||
+          team.capabilities.manage ||
+          team.capabilities.manage_admins ||
+          team.capabilities.manage_roles ||
+          team.capabilities.request_reset_email)
+      )
+        throw new ApiResponseError('Invalid scoped team response')
+      return team
+    },
+    signal,
+  )
 }
 export function getTeamMembers(
   id: string,
   query: { search: string; status: string; page: number },
   signal?: AbortSignal,
+  scope: TeamApiScope = 'console',
 ) {
   return accessGet(
-    accessPath(`${teamPath(id)}/members`, query),
+    accessPath(`${teamPath(id, scope)}/members`, query),
     (v) => page(v, decodeMember),
     signal,
   )
@@ -137,12 +179,18 @@ export function createTeam(input: {
   name: string
   description: string
   initial_admin_user_id: string
+  access_requests_open?: boolean
 }) {
   return accessMutate('/api/v1/teams', 'POST', input, decodeTeamDetail, [201])
 }
 export function updateTeam(
   id: string,
-  input: { version: number; name: string; description: string },
+  input: {
+    version: number
+    name: string
+    description: string
+    access_requests_open?: boolean
+  },
 ) {
   return accessMutate(teamPath(id), 'PATCH', input, decodeTeamDetail, [200])
 }
@@ -164,12 +212,19 @@ export function assignTeamMember(
   input: {
     version: number
     user_id: string
+    recipient_username?: string
     role_ids: string[]
     team_admin?: boolean
   },
+  scope: TeamApiScope = 'console',
 ) {
+  if (
+    scope === 'workspace' &&
+    (!input.recipient_username || input.team_admin === true)
+  )
+    throw new ApiResponseError('Invalid scoped assignment')
   return accessMutate(
-    `${teamPath(id)}/members`,
+    `${teamPath(id, scope)}/members`,
     'POST',
     input,
     decodeTeamMutation,
@@ -180,9 +235,10 @@ export function updateTeamMember(
   id: string,
   membership: string,
   input: { version: number; role_ids: string[]; team_admin?: boolean },
+  scope: TeamApiScope = 'console',
 ) {
   return accessMutate(
-    `${teamPath(id)}/members/${accessSegment(membership)}`,
+    `${teamPath(id, scope)}/members/${accessSegment(membership)}`,
     'PATCH',
     input,
     decodeTeamMutation,
@@ -193,9 +249,10 @@ export function removeTeamMember(
   id: string,
   membership: string,
   input: { version: number; reason: string },
+  scope: TeamApiScope = 'console',
 ) {
   return accessMutate(
-    `${teamPath(id)}/members/${accessSegment(membership)}/remove`,
+    `${teamPath(id, scope)}/members/${accessSegment(membership)}/remove`,
     'POST',
     input,
     decodeTeamMutation,
@@ -217,6 +274,7 @@ export function decodeCandidate(value: unknown): TeamCandidate {
     name: string(r.name),
     username: string(r.username),
     console_access: bool(r.console_access),
+    workspace_eligible: bool(r.workspace_eligible),
   }
 }
 export function decodeTeamRole(value: unknown): TeamRole {
@@ -252,10 +310,13 @@ export function getTeamCandidates(
   team: string | null,
   query: { search: string; page: number },
   signal?: AbortSignal,
+  scope: TeamApiScope = 'console',
 ) {
+  if (scope === 'workspace' && !team)
+    throw new ApiResponseError('Workspace context required')
   return accessGet(
     accessPath(
-      team ? `${teamPath(team)}/candidates` : '/api/v1/teams/candidates',
+      team ? `${teamPath(team, scope)}/candidates` : '/api/v1/teams/candidates',
       query,
     ),
     (v) => page(v, decodeCandidate),
@@ -266,9 +327,10 @@ export function getTeamRoles(
   team: string,
   pageNumber: number,
   signal?: AbortSignal,
+  scope: TeamApiScope = 'console',
 ) {
   return accessGet(
-    accessPath(`${teamPath(team)}/roles`, { page: pageNumber }),
+    accessPath(`${teamPath(team, scope)}/roles`, { page: pageNumber }),
     (v): TeamRolesPage => {
       const r = record(v)
       return {
@@ -293,9 +355,10 @@ export function getTeamHistory(
   kind: 'activity' | 'audit',
   pageNumber: number,
   signal?: AbortSignal,
+  scope: TeamApiScope = 'console',
 ) {
   return accessGet(
-    accessPath(`${teamPath(team)}/${kind}`, { page: pageNumber }),
+    accessPath(`${teamPath(team, scope)}/${kind}`, { page: pageNumber }),
     (v) => page(v, decodeTeamEvent),
     signal,
   )

@@ -3,6 +3,7 @@
 namespace App\Auth;
 
 use App\Models\User;
+use App\Teams\TeamWorkspaceAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Laravel\Passkeys\Passkey;
@@ -114,18 +115,25 @@ final class PortalSession
             return;
         }
 
-        $credential = $request->session()->get('portal.credential_proof');
-        $proof = $request->session()->get('portal.factor_proof');
-        if (! $user->isActive() || ! is_string($credential) || ! hash_equals($this->credentialFingerprint($user), $credential)
-            || ($request->session()->has('portal.passkey_proof') && ! $this->validPasskeyProof($request, $user))
-            || ($this->hasConfirmedFactor($user) && ! $this->validPasskeyProof($request, $user)
-                && (! is_string($proof) || ! hash_equals($this->factorFingerprint($user), $proof)))) {
+        if (! $this->validCredentialSession($request, $user)) {
             // A changed credential or factor in another session must never
             // turn this older browser into an authenticated session.
             Auth::guard('web')->logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();
         }
+    }
+
+    public function validCredentialSession(Request $request, User $user): bool
+    {
+        $credential = $request->session()->get('portal.credential_proof');
+        $proof = $request->session()->get('portal.factor_proof');
+
+        return $user->isActive() && is_string($credential)
+            && hash_equals($this->credentialFingerprint($user), $credential)
+            && (! $request->session()->has('portal.passkey_proof') || $this->validPasskeyProof($request, $user))
+            && (! $this->hasConfirmedFactor($user) || $this->validPasskeyProof($request, $user)
+                || (is_string($proof) && hash_equals($this->factorFingerprint($user), $proof)));
     }
 
     public function beginChallenge(Request $request): void
@@ -185,6 +193,15 @@ final class PortalSession
         if (! $user) {
             return $this->challengedUser($request) ? 'two_factor_challenge' : 'guest';
         }
+
+        return $this->stateForUser($request, $user);
+    }
+
+    public function stateForUser(Request $request, User $user): string
+    {
+        if (! $this->validCredentialSession($request, $user)) {
+            return 'guest';
+        }
         if (! $user->hasVerifiedEmail()) {
             return 'verification_required';
         }
@@ -209,7 +226,7 @@ final class PortalSession
             return 'mfa_recovery_required';
         }
         if (! in_array(self::ENTRY_PERMISSION, $this->grantedCapabilities($user), true)) {
-            return 'access_required';
+            return app(TeamWorkspaceAccess::class)->hasEligibleWorkspace($user) ? 'team_workspace' : 'access_required';
         }
 
         return 'authenticated';

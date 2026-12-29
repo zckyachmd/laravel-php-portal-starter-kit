@@ -28,7 +28,7 @@ final class TotpEnrollmentController
             abort_if($this->portal->hasConfirmedFactor($user), 403, 'An authenticator is already active.');
             $state = $this->portal->state($request);
             abort_if($this->portal->hasVerifiedTotpEnrollment($request, $user), 409, 'Finish or cancel the current enrollment.');
-            abort_unless(in_array($state, ['authenticated', 'mfa_enrollment_required', 'access_required'], true), 403, 'Complete the required authentication step first.');
+            abort_unless(in_array($state, ['authenticated', 'team_workspace', 'mfa_enrollment_required', 'access_required'], true), 403, 'Complete the required authentication step first.');
 
             if (! $this->portal->ownsTotpEnrollment($request, $user)) {
                 // Fresh proof on a new session starts a new draft, never rotates
@@ -44,7 +44,7 @@ final class TotpEnrollmentController
             }
             $user->recordRecoveryCodeSet();
             $request->session()->put('portal.enrollment_user', $user->getKey());
-            if ($state === 'authenticated') {
+            if (in_array($state, ['authenticated', 'team_workspace'], true)) {
                 $request->session()->put('portal.account_enrollment', $user->getKey());
             }
 

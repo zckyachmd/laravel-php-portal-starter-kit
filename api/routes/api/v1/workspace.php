@@ -1,0 +1,38 @@
+<?php
+
+use App\Http\Controllers\Api\V1\AccessRequestController;
+use App\Http\Controllers\Api\V1\InvitationController;
+use App\Http\Controllers\Api\V1\TeamsController;
+use App\Http\Controllers\Api\V1\TeamWorkspaceController;
+use App\Http\Middleware\PortalAuthBoundary;
+use App\Http\Middleware\RequireTeamWorkspace;
+use Illuminate\Support\Facades\Route;
+
+// No global App Console permissions are effective in this route context.
+Route::middleware([PortalAuthBoundary::class, 'auth:sanctum', RequireTeamWorkspace::class])->prefix('workspace')->name('api.v1.workspace.')->group(function (): void {
+    Route::get('/', [TeamWorkspaceController::class, 'index'])->name('index');
+    Route::prefix('{team}')->whereUuid('team')->group(function (): void {
+        Route::get('/', [TeamsController::class, 'show'])->name('show');
+        Route::get('/candidates', [TeamsController::class, 'candidates'])->name('members.candidates');
+        Route::get('/members', [TeamsController::class, 'members'])->name('members.index');
+        Route::get('/roles', [TeamsController::class, 'roles'])->name('roles.index');
+        Route::get('/activity', [TeamsController::class, 'activity'])->name('activity');
+        Route::get('/audit', [TeamsController::class, 'audit'])->name('audit');
+        Route::prefix('invitations')->name('invitations.')->group(function (): void {
+            Route::get('/', [InvitationController::class, 'index'])->name('index');
+            Route::get('/recipients', [InvitationController::class, 'recipients'])->middleware('throttle:20,1,invitation-recipient')->name('recipients');
+            Route::get('/roles', [InvitationController::class, 'roles'])->middleware('throttle:20,1,invitation-roles')->name('roles');
+            Route::post('/', [InvitationController::class, 'issue'])->middleware('throttle:6,1,invitation-issue')->block(10, 10)->name('issue');
+            Route::post('/{id}/revoke', [InvitationController::class, 'teamRevoke'])->whereUuid('id')->middleware('throttle:6,1,invitation-revoke')->block(10, 10)->name('revoke');
+            Route::post('/{id}/rotate', [InvitationController::class, 'teamRotate'])->whereUuid('id')->middleware('throttle:6,1,invitation-rotate')->block(10, 10)->name('rotate');
+        });
+        Route::get('/access-requests', [AccessRequestController::class, 'teamIndex'])->name('requests.index');
+        Route::get('/access-requests/{id}/roles', [AccessRequestController::class, 'teamRoles'])->whereUuid('id')->name('requests.roles');
+        Route::middleware('throttle:12,1,teams-write')->group(function (): void {
+            Route::post('/members', [TeamsController::class, 'assign'])->block(10, 10)->name('members.store');
+            Route::patch('/members/{membership}', [TeamsController::class, 'updateMember'])->whereUuid('membership')->block(10, 10)->name('members.update');
+            Route::post('/members/{membership}/remove', [TeamsController::class, 'removeMember'])->whereUuid('membership')->block(10, 10)->name('members.remove');
+        });
+        Route::post('/access-requests/{id}/review', [AccessRequestController::class, 'teamReview'])->whereUuid('id')->middleware('throttle:12,1,review-access')->block(10, 10)->name('requests.review');
+    });
+});

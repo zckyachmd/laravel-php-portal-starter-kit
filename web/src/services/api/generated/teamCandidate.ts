@@ -11,4 +11,5 @@ export interface TeamCandidate {
   name: string;
   username: string;
   console_access: boolean;
+  workspace_eligible: boolean;
 }

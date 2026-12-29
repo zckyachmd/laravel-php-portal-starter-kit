@@ -21,5 +21,6 @@ export interface TeamMember {
   /** @nullable */
   updated_at: string | null;
   console_access: boolean;
+  workspace_eligible: boolean;
   can_reset_email: boolean;
 }

@@ -20,6 +20,7 @@ import { useAccessDate } from './access-date'
 import { useDebouncedSearch } from '../api/use-access-list'
 import {
   getInvitations,
+  invitationCacheNamespace,
   invitationStates,
   type InvitationState,
   type InvitationRecord,
@@ -67,7 +68,13 @@ export function InvitationsPanel(
   const accountId = session.user?.id ?? ''
   return (
     <ScopedInvitationsPanel
-      key={accountId + ':' + (scope.teamId ?? 'app')}
+      key={
+        accountId +
+        ':' +
+        (scope.transport ?? 'console') +
+        ':' +
+        (scope.teamId ?? 'app')
+      }
       {...scope}
       accountId={accountId}
       language={language}
@@ -78,6 +85,7 @@ export function InvitationsPanel(
 function ScopedInvitationsPanel({
   teamId,
   teamName,
+  transport = 'console',
   accountId,
   language,
   allowTeamScope,
@@ -121,7 +129,12 @@ function ScopedInvitationsPanel({
     }
   }, [])
   const debounced = useDebouncedSearch(search)
-  const cacheKey = ['access-invitations', accountId, teamId, 'list'] as const
+  const cacheKey = [
+    invitationCacheNamespace(transport),
+    accountId,
+    teamId,
+    'list',
+  ] as const
   const query = useQuery({
     queryKey: [
       ...cacheKey,
@@ -132,6 +145,7 @@ function ScopedInvitationsPanel({
         teamId,
         { search: debounced, state, sort, direction, page },
         signal,
+        transport,
       ),
     retry: false,
     staleTime: 0,
@@ -319,6 +333,7 @@ function ScopedInvitationsPanel({
     accountId,
     teamId,
     teamName,
+    transport,
     onClose: close,
     onReceipt: receipt,
     onAmbiguous: ambiguous,

@@ -11,6 +11,7 @@ use App\Models\TeamRole;
 use App\Models\User;
 use App\Teams\TeamAccess;
 use App\Teams\TeamMembershipService;
+use App\Teams\TeamWorkspaceAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -36,15 +37,24 @@ final class AdmissionAccess
         $state = $this->portal->state($request);
         $actor = $this->portal->user();
         abort_unless($actor !== null, 401);
-        abort_unless($actor->isActive() && $actor->hasVerifiedEmail()
-            && ($manager ? $state === 'authenticated' : in_array($state, ['authenticated', 'access_required'], true)), 403);
+        $workspace = TeamWorkspaceAccess::scopedRequest($request);
+        $allowed = $manager && ! $workspace ? ['authenticated'] : ['authenticated', 'access_required', 'team_workspace'];
+        abort_unless($actor->isActive() && $actor->hasVerifiedEmail() && in_array($state, $allowed, true), 403);
+        if ($workspace) {
+            abort_unless(in_array($state, ['authenticated', 'team_workspace'], true)
+                && app(TeamWorkspaceAccess::class)->eligible($actor, (string) $request->route('team')), 404);
+        }
         if ($lock) {
             $actor = User::query()->whereKey($actor->getKey())->lockForUpdate()->firstOrFail();
             abort_unless($actor->isActive() && $actor->hasVerifiedEmail()
                 && hash_equals($this->portal->credentialFingerprint($actor), (string) $request->session()->get('portal.credential_proof')), 403);
             Auth::guard('web')->setUser($actor);
             $state = $this->portal->state($request);
-            abort_unless($manager ? $state === 'authenticated' : in_array($state, ['authenticated', 'access_required'], true), 403);
+            abort_unless(in_array($state, $allowed, true), 403);
+            if ($workspace) {
+                abort_unless(in_array($state, ['authenticated', 'team_workspace'], true)
+                    && app(TeamWorkspaceAccess::class)->eligible($actor, (string) $request->route('team')), 404);
+            }
         }
 
         return $actor;
@@ -67,11 +77,16 @@ final class AdmissionAccess
         return $lock ? $this->membership->lockTeam($id) : Team::query()->useWritePdo()->whereKey($id)->firstOrFail();
     }
 
-    public function authorizeManager(User $actor, ?Team $team, bool $invitation): void
+    public function authorizeManager(User $actor, ?Team $team, bool $invitation, bool $workspace = false): void
     {
-        abort_unless($actor->isActive() && $actor->hasVerifiedEmail() && $this->hasEntry($actor), 403);
+        abort_unless($actor->isActive() && $actor->hasVerifiedEmail(), 403);
+        if ($workspace) {
+            abort_unless($team !== null && app(TeamWorkspaceAccess::class)->eligible($actor, (string) $team->getKey()), 404);
+        } else {
+            abort_unless($this->hasEntry($actor), 403);
+        }
         if ($team !== null) {
-            $this->teamAccess->authorize($actor, $team, $invitation ? 'manage_invitations' : 'manage_requests');
+            $this->teamAccess->authorize($actor, $team, $invitation ? 'manage_invitations' : 'manage_requests', $workspace);
 
             return;
         }
@@ -94,8 +109,13 @@ final class AdmissionAccess
         return $this->teamAccess->global($user, TeamAccess::VIEW);
     }
 
+    public function canRequestTeam(User $user, Team $team): bool
+    {
+        return $team->active && ($this->canDiscoverTeams($user) || $team->access_requests_open);
+    }
+
     /** @return array{name:string,version:int,permissions:list<string>} */
-    public function role(User $issuer, ?Team $team, string $roleId, bool $invitation = false): array
+    public function role(User $issuer, ?Team $team, string $roleId, bool $invitation = false, bool $workspace = false): array
     {
         if ($team === null) {
             $this->roles->assignable($issuer, $roleId);
@@ -107,7 +127,7 @@ final class AdmissionAccess
             return ['name' => $role['name'], 'version' => $version, 'permissions' => $role['permissions']];
         }
         $permissions = $this->membership->rolePermissions($team, [$roleId]);
-        $this->teamAccess->assertRoleGrant($issuer, $team, $permissions, $invitation ? TeamAccess::INVITATIONS : TeamAccess::REQUESTS);
+        $this->teamAccess->assertRoleGrant($issuer, $team, $permissions, $invitation ? TeamAccess::INVITATIONS : TeamAccess::REQUESTS, $workspace);
         $role = TeamRole::query()->where('team_id', $team->getKey())->whereKey($roleId)->where('active', true)->firstOrFail();
         $version = (int) $role->getAttribute($invitation ? 'definition_version' : 'version');
         abort_unless($version >= 1, 503, 'Role revision is unavailable.');
@@ -116,7 +136,7 @@ final class AdmissionAccess
     }
 
     /** @param list<string> $rolePermissions */
-    public function eligible(User $recipient, ?Team $team, array $rolePermissions, ?string $roleId = null): void
+    public function eligible(User $recipient, ?Team $team, array $rolePermissions, ?string $roleId = null, bool $allowTeamOnly = false): void
     {
         abort_unless($recipient->isActive() && $recipient->hasVerifiedEmail(), 409, 'The account is not eligible.');
         if ($team === null) {
@@ -127,7 +147,7 @@ final class AdmissionAccess
 
             return;
         }
-        abort_unless($team->active && $this->hasEntry($recipient), 409, 'The account is not eligible for this team.');
+        abort_unless($team->active && ($allowTeamOnly ? $this->membership->isEligibleWorkspaceAccount((int) $recipient->getKey()) : $this->hasEntry($recipient)), 409, 'The account is not eligible for this team.');
         abort_if(TeamMembership::query()->where('team_id', $team->getKey())->where('user_id', $recipient->getKey())->where('active', true)->exists(), 409, 'The account already belongs to this team.');
     }
 

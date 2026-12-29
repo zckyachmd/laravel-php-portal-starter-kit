@@ -38,12 +38,12 @@ final class PasskeyCeremony
         abort_unless($user !== null, 401);
         abort_unless($user->hasVerifiedEmail(), 403);
         if ($purpose === 'confirm') {
-            abort_unless(in_array($state, ['authenticated', 'passkey_challenge_required'], true)
+            abort_unless(in_array($state, ['authenticated', 'team_workspace', 'passkey_challenge_required'], true)
                 && $user->hasPasskeysEnabled(), 403);
         } elseif ($purpose === 'registration') {
             $initial = ! $user->hasPasskeysEnabled() && ! $this->portal->hasConfirmedFactor($user)
                 && in_array($state, ['mfa_enrollment_required', 'access_required'], true);
-            abort_unless($initial || $state === 'authenticated', 403);
+            abort_unless($initial || in_array($state, ['authenticated', 'team_workspace'], true), 403);
         } else {
             abort(403);
         }

@@ -11,6 +11,7 @@ Route::prefix('v1')->group(function (): void {
     // First-party SPA session and CSRF protected endpoints.
     Route::middleware([RequireInstallationProfile::class, 'api.session'])->group([
         __DIR__.'/api/v1/auth.php',
+        __DIR__.'/api/v1/realtime.php',
         __DIR__.'/api/v1/account.php',
         __DIR__.'/api/v1/settings.php',
         __DIR__.'/api/v1/modules.php',
@@ -18,5 +19,6 @@ Route::prefix('v1')->group(function (): void {
         __DIR__.'/api/v1/teams.php',
         __DIR__.'/api/v1/users.php',
         __DIR__.'/api/v1/admission.php',
+        __DIR__.'/api/v1/workspace.php',
     ]);
 });

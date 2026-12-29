@@ -1,0 +1,620 @@
+import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Navigate, useNavigate, useParams } from '@tanstack/react-router'
+import {
+  ChevronRight,
+  Check,
+  LockKeyhole,
+  ShieldCheck,
+  UsersRound,
+  ScrollText,
+  History,
+  ListChecks,
+  MailPlus,
+} from 'lucide-react'
+import {
+  AuthLayout,
+  AuthHeading,
+  AuthError,
+  SignOutButton,
+  WorkingButton,
+  useAuthAction,
+  useAuthLanguage,
+  useSessionIdentity,
+  useSessionRefresh,
+} from '@/features/auth'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+} from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
+import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert'
+import { getTeam, type TeamDetail } from '@/features/teams/api/teams-client'
+import { TeamMembersPanel } from '@/features/teams/components/team-members-panel'
+import { TeamRolesPanel } from '@/features/teams/components/team-roles-panel'
+import { TeamHistoryPanel } from '@/features/teams/components/team-history-panel'
+import { AccessRequestsPanel } from '@/features/access-management/components/access-requests-panel'
+import { InvitationsPanel } from '@/features/access-management/components/invitations-panel'
+import { getRequestRoles } from '@/features/access-management/api/admission-client'
+import { ApiHttpError } from '@/services/api/client'
+import { eligibleWorkspace, type WorkspaceMembership } from './workspace-state'
+import { useWorkspaceList } from './workspace-queries'
+import { TeamContextShell } from './team-context-shell'
+
+function initials(name: string) {
+  return (
+    name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase())
+      .join('') || '?'
+  )
+}
+
+function WorkspaceLoading() {
+  const { t } = useAuthLanguage()
+  return (
+    <AuthLayout gate hideHelp hidePreferences>
+      <div
+        className="space-y-4"
+        role="status"
+        aria-label={t(
+          'Checking workspace access',
+          'Memeriksa akses ruang kerja',
+        )}
+      >
+        <Skeleton className="h-7 w-2/3" />
+        <Skeleton className="h-16 w-full" />
+        <Skeleton className="h-16 w-full" />
+      </div>
+    </AuthLayout>
+  )
+}
+
+function VerifiedIdentity() {
+  const { t } = useAuthLanguage()
+  const user = useSessionIdentity().user
+  return (
+    <div className="flex min-w-0 items-center gap-3 rounded-lg border bg-muted/25 p-3">
+      <span className="portal-team-mark !size-10 !rounded-full">
+        {initials(user?.name ?? '')}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="break-words font-medium">{user?.name}</p>
+        <p className="text-xs text-muted-foreground">
+          {t('Account identity', 'Identitas akun')}
+        </p>
+      </div>
+      <Badge
+        variant="outline"
+        className="shrink-0 border-emerald-600/35 text-emerald-700 dark:text-emerald-300"
+      >
+        <Check aria-hidden />
+        {t('Verified', 'Terverifikasi')}
+      </Badge>
+    </div>
+  )
+}
+
+function WorkspaceUnavailable({
+  error,
+  alternatives = false,
+}: {
+  error?: unknown
+  alternatives?: boolean
+}) {
+  const { t } = useAuthLanguage()
+  const session = useSessionIdentity()
+  const refresh = useSessionRefresh()
+  const navigate = useNavigate()
+  const action = useAuthAction()
+  const denied =
+    !error ||
+    (error instanceof ApiHttpError && [403, 404].includes(error.status))
+  return (
+    <AuthLayout gate hideHelp hidePreferences>
+      <AuthHeading
+        title={t('Workspace unavailable', 'Ruang kerja tidak tersedia')}
+        description={t(
+          'Your current account cannot open this workspace. Check your access again or contact your administrator.',
+          'Akun Anda tidak dapat membuka ruang kerja ini. Periksa kembali akses atau hubungi administrator.',
+        )}
+      />
+      <VerifiedIdentity />
+      <Alert>
+        <LockKeyhole aria-hidden />
+        <AlertTitle>
+          {t('Access has not been confirmed', 'Akses belum terkonfirmasi')}
+        </AlertTitle>
+        <AlertDescription>
+          {t(
+            'Only current, eligible workspace memberships can be opened.',
+            'Hanya keanggotaan ruang kerja aktif yang memenuhi syarat dapat dibuka.',
+          )}
+        </AlertDescription>
+      </Alert>
+      {!denied && <AuthError error={error} />}
+      <AuthError error={action.error} />
+      <WorkingButton
+        className="w-full min-h-11"
+        busy={action.busy}
+        onClick={() =>
+          void action.run(async () => {
+            const next = await refresh()
+            if (
+              next.state === 'team_workspace' ||
+              next.state === 'authenticated'
+            )
+              await navigate({ to: '/workspace', replace: true })
+          })
+        }
+      >
+        {t('Check access again', 'Periksa akses kembali')}
+      </WorkingButton>
+      {alternatives && (
+        <Button
+          className="w-full min-h-11"
+          variant="outline"
+          onClick={() => void navigate({ to: '/workspace', replace: true })}
+        >
+          {t('Choose workspace', 'Pilih ruang kerja')}
+        </Button>
+      )}
+      {session.state === 'authenticated' && (
+        <Button
+          className="w-full min-h-11"
+          variant="outline"
+          onClick={() => void navigate({ to: '/dashboard' })}
+        >
+          {t('Return to App Console', 'Kembali ke Konsol Aplikasi')}
+        </Button>
+      )}
+      <div className="flex justify-center">
+        <SignOutButton variant="outline" />
+      </div>
+    </AuthLayout>
+  )
+}
+
+function membershipLabel(
+  team: WorkspaceMembership,
+  t: (en: string, id: string) => string,
+) {
+  return team.team_admin
+    ? t('Team admin', 'Admin tim')
+    : t('Team member', 'Anggota tim')
+}
+
+export function WorkspaceIndexPage() {
+  const query = useWorkspaceList()
+  const { t } = useAuthLanguage()
+  const navigate = useNavigate()
+  if (query.isPending) return <WorkspaceLoading />
+  if (query.isError || !query.data?.length)
+    return <WorkspaceUnavailable error={query.error} />
+  if (query.data.length === 1)
+    return (
+      <Navigate
+        to="/workspace/$teamId"
+        params={{ teamId: query.data[0].id }}
+        replace
+      />
+    )
+  return (
+    <AuthLayout
+      gate
+      hideHelp
+      hidePreferences
+      exit={<SignOutButton variant="outline" />}
+    >
+      <AuthHeading
+        title={t('Choose your workspace', 'Pilih ruang kerja Anda')}
+        description={t(
+          'You have more than one eligible membership. Choose a team to continue.',
+          'Anda memiliki lebih dari satu keanggotaan yang memenuhi syarat. Pilih tim untuk melanjutkan.',
+        )}
+      />
+      <VerifiedIdentity />
+      <div className="space-y-2">
+        {query.data.map((team) => (
+          <Button
+            variant="outline"
+            key={team.id}
+            aria-label={team.name + ' · ' + membershipLabel(team, t)}
+            className="min-h-14 h-auto w-full min-w-0 justify-start whitespace-normal text-left px-3 py-2"
+            onClick={() =>
+              void navigate({
+                to: '/workspace/$teamId',
+                params: { teamId: team.id },
+                replace: true,
+              })
+            }
+          >
+            <span className="portal-team-mark" aria-hidden="true">
+              {initials(team.name)}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block break-words font-medium">{team.name}</span>
+              <span className="block text-xs font-normal text-muted-foreground">
+                {membershipLabel(team, t)}
+              </span>
+            </span>
+            <ChevronRight aria-hidden className="shrink-0" />
+          </Button>
+        ))}
+      </div>
+      <p className="text-sm text-muted-foreground">
+        {t(
+          'Only teams with current eligible memberships are shown. You can switch workspaces later.',
+          'Hanya tim dengan keanggotaan aktif yang memenuhi syarat ditampilkan. Anda dapat berpindah ruang kerja nanti.',
+        )}
+      </p>
+    </AuthLayout>
+  )
+}
+
+export function WorkspaceDetailPage() {
+  const { teamId } = useParams({ strict: false })
+  const session = useSessionIdentity()
+  const client = useQueryClient()
+  const id = session.user?.id ?? ''
+  const list = useWorkspaceList()
+  const own = !list.isError && list.data && eligibleWorkspace(list.data, teamId)
+  const detail = useQuery({
+    queryKey: ['team-workspace', id, teamId, 'detail'],
+    queryFn: ({ signal }) => getTeam(own ? own.id : '', signal, 'workspace'),
+    enabled: !!own,
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
+  })
+  if (list.isPending || (own && detail.isPending)) return <WorkspaceLoading />
+  if (!own || detail.isError || !detail.data || !list.data)
+    return (
+      <WorkspaceUnavailable
+        error={list.error ?? detail.error}
+        alternatives={
+          !!list.data?.some((t) => t.id !== teamId) && !list.isError
+        }
+      />
+    )
+  return (
+    <WorkspaceContent
+      key={id + ':' + own.id}
+      team={detail.data}
+      membership={own}
+      teams={list.data}
+      onSaved={async () => {
+        await client.invalidateQueries({ queryKey: ['team-workspace', id] })
+      }}
+    />
+  )
+}
+
+function WorkspaceContent({
+  team,
+  membership,
+  teams,
+  onSaved,
+}: {
+  team: TeamDetail
+  membership: WorkspaceMembership
+  teams: WorkspaceMembership[]
+  onSaved: () => Promise<void>
+}) {
+  const { t } = useAuthLanguage()
+  const session = useSessionIdentity()
+  const [tab, setTab] = useState('overview')
+  const accountId = session.user?.id ?? ''
+  const caps = team.capabilities
+  const sections = [
+    ...(caps.view_members
+      ? [
+          {
+            id: 'members',
+            label: t('Members', 'Anggota'),
+            icon: UsersRound,
+            description: t(
+              'View the team member directory.',
+              'Lihat direktori anggota tim.',
+            ),
+            body: (
+              <TeamMembersPanel
+                accountId={accountId}
+                team={team}
+                onSaved={onSaved}
+                scope="workspace"
+              />
+            ),
+          },
+        ]
+      : []),
+    ...(caps.view_roles
+      ? [
+          {
+            id: 'roles',
+            label: t('Team roles', 'Peran tim'),
+            short: t('Roles', 'Peran'),
+            icon: ShieldCheck,
+            description: t(
+              'View the roles defined for this team.',
+              'Lihat peran yang ditetapkan untuk tim ini.',
+            ),
+            body: (
+              <TeamRolesPanel
+                accountId={accountId}
+                team={team}
+                onSaved={onSaved}
+                scope="workspace"
+              />
+            ),
+          },
+        ]
+      : []),
+    ...(caps.manage_invitations
+      ? [
+          {
+            id: 'invitations',
+            label: t('Invitations', 'Undangan'),
+            icon: MailPlus,
+            description: t(
+              'Manage invitations to this team.',
+              'Kelola undangan ke tim ini.',
+            ),
+            body: (
+              <InvitationsPanel
+                teamId={team.id}
+                teamName={team.name}
+                transport="workspace"
+              />
+            ),
+          },
+        ]
+      : []),
+    ...(caps.manage_requests
+      ? [
+          {
+            id: 'requests',
+            label: t('Access requests', 'Permintaan akses'),
+            short: t('Requests', 'Permintaan'),
+            icon: ListChecks,
+            description: t(
+              'Review requests for this team.',
+              'Tinjau permintaan untuk tim ini.',
+            ),
+            body: (
+              <AccessRequestsPanel
+                teamId={team.id}
+                loadRoles={(id, request, signal) =>
+                  getRequestRoles(id, request, signal, true)
+                }
+                scoped
+              />
+            ),
+          },
+        ]
+      : []),
+    ...(caps.view_activity
+      ? [
+          {
+            id: 'activity',
+            label: t('Activity', 'Aktivitas'),
+            icon: History,
+            description: t(
+              'View activity in this team.',
+              'Lihat aktivitas di tim ini.',
+            ),
+            body: (
+              <TeamHistoryPanel
+                accountId={accountId}
+                teamId={team.id}
+                kind="activity"
+                scope="workspace"
+              />
+            ),
+          },
+        ]
+      : []),
+    ...(caps.view_audit
+      ? [
+          {
+            id: 'audit',
+            label: t('Audit', 'Audit'),
+            icon: ScrollText,
+            description: t(
+              'View the team audit trail.',
+              'Lihat jejak audit tim.',
+            ),
+            body: (
+              <TeamHistoryPanel
+                accountId={accountId}
+                teamId={team.id}
+                kind="audit"
+                scope="workspace"
+              />
+            ),
+          },
+        ]
+      : []),
+  ]
+  const selected = sections.some((s) => s.id === tab) ? tab : 'overview'
+  return (
+    <TeamContextShell
+      membership={membership}
+      teams={teams}
+      sectionItems={sections.map(({ id, label, icon }) => ({
+        id,
+        label,
+        icon,
+      }))}
+      onSection={setTab}
+    >
+      <div className="min-w-0 space-y-5">
+        <header className="space-y-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="break-words text-2xl font-semibold tracking-tight sm:text-3xl">
+                {team.name}
+              </h1>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {team.description ??
+                  t(
+                    'Your current team workspace.',
+                    'Ruang kerja tim Anda saat ini.',
+                  )}
+              </p>
+            </div>
+            <Badge variant="secondary">{membershipLabel(membership, t)}</Badge>
+          </div>
+        </header>
+        <Tabs value={selected} onValueChange={setTab}>
+          <div className="min-w-0 overflow-x-auto border-b">
+            <TabsList
+              variant="line"
+              className="min-h-11 w-max min-w-full justify-start lg:min-w-0"
+            >
+              <TabsTrigger
+                value="overview"
+                className="min-h-11 px-2.5 group-data-horizontal/tabs:after:bottom-0"
+              >
+                {t('Overview', 'Ringkasan')}
+              </TabsTrigger>
+              {sections.map((s) => (
+                <TabsTrigger
+                  key={s.id}
+                  value={s.id}
+                  className="min-h-11 px-2.5 group-data-horizontal/tabs:after:bottom-0"
+                  aria-label={s.label}
+                >
+                  {s.short ? (
+                    <>
+                      <span className="sm:hidden">{s.short}</span>
+                      <span className="hidden sm:inline">{s.label}</span>
+                    </>
+                  ) : (
+                    s.label
+                  )}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </div>
+          <TabsContent value="overview" className="mt-3 min-w-0 space-y-4">
+            <div className="grid gap-4 lg:grid-cols-2">
+              <Card>
+                <CardHeader className="border-b">
+                  <div className="flex items-start justify-between gap-2">
+                    <CardTitle>{t('Your access', 'Akses Anda')}</CardTitle>
+                    <Badge
+                      variant="outline"
+                      className="border-emerald-600/35 text-emerald-700 dark:text-emerald-300"
+                    >
+                      {t('Active', 'Aktif')}
+                    </Badge>
+                  </div>
+                  <CardDescription>
+                    {t('Membership in ', 'Keanggotaan di ') + team.name}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <dl className="space-y-4">
+                    <div>
+                      <dt className="text-xs text-muted-foreground">
+                        {t('Membership', 'Keanggotaan')}
+                      </dt>
+                      <dd className="font-medium">
+                        {membershipLabel(membership, t)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-muted-foreground">
+                        {t('Assigned team roles', 'Peran tim yang diberikan')}
+                      </dt>
+                      <dd className="break-words font-medium">
+                        {membership.roles.map((r) => r.name).join(', ') || '—'}
+                      </dd>
+                    </div>
+                    <div className="border-t pt-3">
+                      <dt className="text-xs text-muted-foreground">
+                        {t('Workspace scope', 'Cakupan ruang kerja')}
+                      </dt>
+                      <dd className="break-words font-medium">{team.name}</dd>
+                    </div>
+                  </dl>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader className="border-b">
+                  <CardTitle>
+                    {t('Available sections', 'Bagian yang tersedia')}
+                  </CardTitle>
+                  <CardDescription>
+                    {t(
+                      'Based on current scoped permissions.',
+                      'Berdasarkan izin dalam cakupan saat ini.',
+                    )}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-2">
+                  {sections.length ? (
+                    sections.map((s) => (
+                      <Button
+                        key={s.id}
+                        className="h-auto min-h-14 w-full justify-start gap-3 whitespace-normal px-3 py-2 text-left"
+                        variant="outline"
+                        onClick={() => setTab(s.id)}
+                      >
+                        <s.icon aria-hidden className="shrink-0" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-medium">{s.label}</span>
+                          <span className="block text-xs font-normal text-muted-foreground">
+                            {s.description}
+                          </span>
+                        </span>
+                        <ChevronRight aria-hidden className="shrink-0" />
+                      </Button>
+                    ))
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      {t(
+                        'No additional sections are available with your current access.',
+                        'Tidak ada bagian tambahan dengan akses Anda saat ini.',
+                      )}
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+            <Alert className="bg-accent/35 border-accent">
+              <ShieldCheck aria-hidden />
+              <AlertTitle>
+                {t(
+                  'Access is scoped to this team',
+                  'Akses hanya dalam cakupan tim ini',
+                )}
+              </AlertTitle>
+              <AlertDescription>
+                {t(
+                  'Membership and team roles do not grant App Console access.',
+                  'Keanggotaan dan peran tim tidak memberikan akses Konsol Aplikasi.',
+                )}
+              </AlertDescription>
+            </Alert>
+          </TabsContent>
+          {sections.map((s) => (
+            <TabsContent key={s.id} value={s.id} className="mt-3 min-w-0">
+              {s.body}
+            </TabsContent>
+          ))}
+        </Tabs>
+      </div>
+    </TeamContextShell>
+  )
+}

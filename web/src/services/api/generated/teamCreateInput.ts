@@ -15,4 +15,5 @@ export interface TeamCreateInput {
   description: string | null;
   /** @pattern ^[1-9][0-9]{0,18}$ */
   initial_admin_user_id: string;
+  access_requests_open?: boolean;
 }

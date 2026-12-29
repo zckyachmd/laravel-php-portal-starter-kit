@@ -3,6 +3,8 @@
 namespace App\Auth;
 
 use App\Models\User;
+use App\Realtime\Invalidation;
+use App\Realtime\InvalidationTopic;
 use Illuminate\Support\Facades\DB;
 
 final class AccessSettings
@@ -88,6 +90,8 @@ final class AccessSettings
             ...$values,
             'created_at' => $timestamp,
         ]);
+
+        app(Invalidation::class)->afterCommit($actor, InvalidationTopic::AccessPolicy, $version);
 
         return $values;
     }

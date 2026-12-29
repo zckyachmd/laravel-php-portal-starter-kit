@@ -10,6 +10,8 @@ import { getTeam, getTeams } from '@/features/teams/api/teams-client'
 import { useDebouncedSearch } from '../api/use-access-list'
 import {
   getInvitationRecipients,
+  invitationCacheNamespace,
+  type InvitationTransport,
   getInvitationRoles,
   issueInvitation,
   rotateInvitation,
@@ -25,7 +27,11 @@ import { AccessSelect } from './access-presentation'
 import { AccessActionDialog } from './access-action-dialog'
 import { AccessProofDialog } from './access-proof-dialog'
 
-export type InvitationScope = { teamId: string | null; teamName?: string }
+export type InvitationScope = {
+  teamId: string | null
+  teamName?: string
+  transport?: InvitationTransport
+}
 type CommonProps = InvitationScope & {
   accountId: string
   onClose: () => void
@@ -74,6 +80,7 @@ export function InviteFlow({
   accountId,
   teamId,
   teamName,
+  transport = 'console',
   onClose,
   onReceipt,
   onAmbiguous,
@@ -81,7 +88,8 @@ export function InviteFlow({
   allowTeamScope = false,
 }: CommonProps & { emailAvailable: boolean; allowTeamScope?: boolean }) {
   const { t } = useAuthLanguage()
-  const chooserAvailable = teamId === null && allowTeamScope
+  const chooserAvailable =
+    transport === 'console' && teamId === null && allowTeamScope
   const [scopeChoice, setScopeChoice] = useState<'app' | 'team'>('app')
   const [teamSearch, setTeamSearch] = useState('')
   const [selectedTeamId, setSelectedTeamId] = useState('')
@@ -104,7 +112,8 @@ export function InviteFlow({
   } | null>(null)
   const [error, setError] = useState<unknown>(null)
   const teamDebounced = useDebouncedSearch(teamSearch)
-  const wantsTeam = teamId === null && scopeChoice === 'team'
+  const wantsTeam =
+    transport === 'console' && teamId === null && scopeChoice === 'team'
   const teams = useQuery({
     queryKey: ['access-invitations', accountId, 'scope-teams', teamDebounced],
     queryFn: ({ signal }) =>
@@ -152,14 +161,14 @@ export function InviteFlow({
   const debouncedRole = useDebouncedSearch(roleSearch)
   const recipients = useQuery({
     queryKey: [
-      'access-invitations',
+      invitationCacheNamespace(transport),
       accountId,
       effectiveTeamId,
       'recipients',
       lookup,
     ],
     queryFn: ({ signal }) =>
-      getInvitationRecipients(effectiveTeamId, lookup, signal),
+      getInvitationRecipients(effectiveTeamId, lookup, signal, transport),
     enabled: scopeReady && !!lookup && search.trim() === lookup,
     gcTime: 0,
     staleTime: 0,
@@ -168,7 +177,7 @@ export function InviteFlow({
   const recipient = recipients.data?.find((item) => item.id === recipientId)
   const roles = useQuery({
     queryKey: [
-      'access-invitations',
+      invitationCacheNamespace(transport),
       accountId,
       effectiveTeamId,
       'roles',
@@ -176,7 +185,13 @@ export function InviteFlow({
       debouncedRole,
     ],
     queryFn: ({ signal }) =>
-      getInvitationRoles(effectiveTeamId, recipientId, debouncedRole, signal),
+      getInvitationRoles(
+        effectiveTeamId,
+        recipientId,
+        debouncedRole,
+        signal,
+        transport,
+      ),
     enabled: scopeReady && !!recipient && search.trim() === lookup,
     gcTime: 0,
     staleTime: 0,
@@ -250,13 +265,17 @@ export function InviteFlow({
           try {
             await Promise.resolve(
               onReceipt(
-                await issueInvitation(proof.teamId, {
-                  recipient_id: proof.recipient.id,
-                  role_id: proof.role.id,
-                  role_definition_version: proof.role.definition_version,
-                  delivery_method: proof.method,
-                  expires_in_hours: proof.lifetime,
-                }),
+                await issueInvitation(
+                  proof.teamId,
+                  {
+                    recipient_id: proof.recipient.id,
+                    role_id: proof.role.id,
+                    role_definition_version: proof.role.definition_version,
+                    delivery_method: proof.method,
+                    expires_in_hours: proof.lifetime,
+                  },
+                  transport,
+                ),
               ),
             )
           } catch (e) {
@@ -526,6 +545,7 @@ export function InvitationChangeFlow({
   accountId,
   teamId,
   teamName,
+  transport = 'console',
   invitation,
   kind,
   onClose,
@@ -581,10 +601,17 @@ export function InvitationChangeFlow({
         onCommit={async () => {
           try {
             if (revoke) {
-              await revokeInvitation(teamId, invitation, reason.trim())
+              await revokeInvitation(
+                teamId,
+                invitation,
+                reason.trim(),
+                transport,
+              )
               onRevoked()
             } else
-              onReceipt(await rotateInvitation(teamId, invitation, lifetime))
+              onReceipt(
+                await rotateInvitation(teamId, invitation, lifetime, transport),
+              )
           } catch (e) {
             if (!(e instanceof ApiHttpError)) {
               onAmbiguous()

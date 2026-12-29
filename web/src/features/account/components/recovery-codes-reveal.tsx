@@ -40,7 +40,7 @@ export function RecoveryCodesReveal({
   const accountId = session.user?.id ?? ''
   const eligible =
     available &&
-    session.state === 'authenticated' &&
+    (session.state === 'authenticated' || session.state === 'team_workspace') &&
     !!accountId &&
     remaining !== null &&
     remaining > 0

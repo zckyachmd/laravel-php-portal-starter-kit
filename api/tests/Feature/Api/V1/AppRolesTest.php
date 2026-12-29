@@ -175,7 +175,7 @@ it('keeps permission catalogue and delegation consistent with the installed Team
     $this->postJson('/api/v1/roles', ['name' => 'Unavailable feature', 'description' => null, 'permissions' => [$unavailable]])->assertUnprocessable();
 });
 
-it('does not remove the last effective Team administrator by changing an App Role', function (): void {
+it('preserves Team Workspace admission for the last eligible Team administrator when their separate App Role loses entry', function (): void {
     if (app(InstallationProfile::class)->verifyMarker() !== TeamsMode::TeamWorkspace) {
         $this->markTestSkipped('Teams-enabled installation only.');
     }
@@ -186,16 +186,13 @@ it('does not remove the last effective Team administrator by changing an App Rol
     $team = Team::create(['name' => 'Synthetic Team', 'description' => '', 'active' => true]);
     TeamMembership::create(['team_id' => $team->getKey(), 'user_id' => $target->getKey(), 'active' => true, 'team_admin' => true]);
     $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor), 'auth.password_confirmed_at' => now()->timestamp])->actingAs($actor, 'web');
-    $this->patchJson('/api/v1/roles/'.$role->id, ['version' => 1, 'name' => 'Team console entrant', 'description' => null, 'permissions' => ['modules.view']])->assertConflict();
-    $this->postJson('/api/v1/roles/'.$role->id.'/archive', ['version' => 1])->assertConflict();
-    expect(fn () => DB::transaction(function () use ($actor, $target, $role): void {
-        AccessMutationLock::acquire();
-        app(AppRoleDirectory::class)->removeLocked($actor, $target, (string) $role->id);
-    }))->toThrow(HttpException::class);
-    $this->assertDatabaseHas('app_role_definitions', ['role_id' => $role->id, 'version' => 1, 'archived_at' => null]);
+    $this->patchJson('/api/v1/roles/'.$role->id, ['version' => 1, 'name' => 'Team console entrant', 'description' => null, 'permissions' => ['modules.view']])->assertOk()->assertJsonPath('version', 2);
+    $this->assertDatabaseHas('app_role_definitions', ['role_id' => $role->id, 'version' => 2, 'archived_at' => null]);
     $this->assertDatabaseHas('team_memberships', ['team_id' => $team->getKey(), 'user_id' => $target->getKey(), 'active' => true, 'team_admin' => true]);
-    expect($target->fresh()->roles()->whereKey($role->id)->exists())->toBeTrue();
-    $this->assertDatabaseCount('app_role_events', 0);
+    $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($target->fresh())])->actingAs($target->fresh(), 'web');
+    $this->getJson('/api/v1/auth/session')->assertOk()->assertJsonPath('state', 'team_workspace')->assertJsonPath('capabilities', []);
+    $this->getJson('/api/v1/workspace/'.$team->getKey())->assertOk()->assertJsonPath('effective_admins', 1);
+    $this->getJson('/api/v1/modules')->assertForbidden();
 });
 
 it('rejects indirect self-lockout even when another administrator remains', function (): void {

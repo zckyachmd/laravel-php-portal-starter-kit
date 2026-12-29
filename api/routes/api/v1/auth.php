@@ -6,8 +6,8 @@ use App\Http\Controllers\Api\V1\PasskeyController;
 use App\Http\Controllers\Api\V1\PasswordRecoveryController;
 use App\Http\Controllers\Api\V1\TotpEnrollmentController;
 use App\Http\Middleware\PortalAuthBoundary;
+use App\Http\Middleware\RequireAccountAccess;
 use App\Http\Middleware\RequirePasskeyCeremony;
-use App\Http\Middleware\RequirePortalAccess;
 use Illuminate\Support\Facades\Route;
 use Laravel\Fortify\Http\Controllers\AuthenticatedSessionController;
 use Laravel\Fortify\Http\Controllers\ConfirmablePasswordController;
@@ -47,11 +47,11 @@ Route::prefix('auth')->group(function (): void {
         Route::post('/email/verification-notification', [EmailVerificationNotificationController::class, 'store'])->middleware('throttle:6,1')->name('verification.send');
         Route::post('/user/confirm-password', [ConfirmablePasswordController::class, 'store'])->middleware([PortalAuthBoundary::class.':password', 'throttle:6,1']);
         Route::delete('/user/two-factor-enrollment', [TotpEnrollmentController::class, 'cancel'])->middleware('throttle:portal-enrollment-cancel')->block(10, 10);
-        Route::post('/user/two-factor-recovery-codes/finish', [AccountSecurityController::class, 'finishRecoveryCodeRotation'])->middleware([RequirePortalAccess::class, 'throttle:6,1,recovery-rotation'])->block(10, 10);
-        Route::delete('/user/two-factor-recovery-codes/pending', [AccountSecurityController::class, 'cancelRecoveryCodeRotation'])->middleware([RequirePortalAccess::class, 'throttle:6,1,recovery-rotation'])->block(10, 10);
+        Route::post('/user/two-factor-recovery-codes/finish', [AccountSecurityController::class, 'finishRecoveryCodeRotation'])->middleware([RequireAccountAccess::class, 'throttle:6,1,recovery-rotation'])->block(10, 10);
+        Route::delete('/user/two-factor-recovery-codes/pending', [AccountSecurityController::class, 'cancelRecoveryCodeRotation'])->middleware([RequireAccountAccess::class, 'throttle:6,1,recovery-rotation'])->block(10, 10);
         Route::middleware('password.confirm')->group(function (): void {
-            Route::delete('/user/two-factor-authentication', [AccountSecurityController::class, 'disableTotp'])->middleware([RequirePortalAccess::class, 'throttle:6,1'])->block(10, 10);
-            Route::post('/user/two-factor-recovery-codes', [AccountSecurityController::class, 'regenerateRecoveryCodes'])->middleware([RequirePortalAccess::class, 'throttle:6,1,recovery-rotation'])->block(10, 10);
+            Route::delete('/user/two-factor-authentication', [AccountSecurityController::class, 'disableTotp'])->middleware([RequireAccountAccess::class, 'throttle:6,1'])->block(10, 10);
+            Route::post('/user/two-factor-recovery-codes', [AccountSecurityController::class, 'regenerateRecoveryCodes'])->middleware([RequireAccountAccess::class, 'throttle:6,1,recovery-rotation'])->block(10, 10);
             Route::post('/user/two-factor-authentication', [TotpEnrollmentController::class, 'enable'])->block(10, 10);
             Route::get('/user/two-factor-qr-code', [TotpEnrollmentController::class, 'qr'])->block(10, 10);
             Route::get('/user/two-factor-secret-key', [TotpEnrollmentController::class, 'secret'])->block(10, 10);

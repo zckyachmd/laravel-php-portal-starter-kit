@@ -77,15 +77,16 @@ it('creates a team with initial verified admin and records versioned events only
         $this->markTestSkipped('TeamWorkspace required.');
     }
     $actor = teamApiActor([TeamAccess::VIEW, TeamAccess::MANAGE, TeamAccess::MEMBERS, TeamAccess::ADMINS, TeamAccess::AUDIT]);
-    $recipient = teamApiActor();
-    $withoutEntry = User::factory()->create();
+    $recipient = User::factory()->create();
+    $withoutCredential = User::factory()->create();
+    DB::table('users')->where('id', $withoutCredential->getKey())->update(['password' => '']);
     $unverified = User::factory()->unverified()->create();
     $this->actingAs($actor, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor)]);
     $body = ['name' => 'Quality', 'description' => 'Quality workspace', 'initial_admin_user_id' => (string) $recipient->getKey()];
     $this->postJson('/api/v1/teams', $body)->assertStatus(423);
     $this->withSession(['auth.password_confirmed_at' => now()->timestamp])
         ->postJson('/api/v1/teams', [...$body, 'initial_admin_user_id' => (string) $unverified->getKey()])->assertUnprocessable();
-    $this->postJson('/api/v1/teams', [...$body, 'initial_admin_user_id' => (string) $withoutEntry->getKey()])->assertUnprocessable();
+    $this->postJson('/api/v1/teams', [...$body, 'initial_admin_user_id' => (string) $withoutCredential->getKey()])->assertUnprocessable();
     $this->assertDatabaseCount('teams', 0);
     $created = $this->postJson('/api/v1/teams', $body)->assertCreated()->assertJsonPath('effective_admins', 1)->assertJsonPath('members', 1)->json();
     expect($created['version'])->toBe(2);
@@ -282,23 +283,30 @@ it('never grants inactive accounts, exposes only delegated roles, and advances r
     $this->assertDatabaseHas('team_memberships', ['id' => $member->getKey(), 'active' => false]);
 });
 
-it('rolls back the loss of the last genuinely usable team administrator App Console entry', function (): void {
+it('preserves a verified effective Team administrator independently of App Console entry and rejects loss of the final usable Team administrator', function (): void {
     if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
         $this->markTestSkipped('TeamWorkspace required.');
     }
     $sole = teamApiActor();
     $team = teamFixture($sole);
-    $latent = User::factory()->create();
-    TeamMembership::create(['team_id' => $team->getKey(), 'user_id' => $latent->getKey(), 'team_admin' => true]);
+    $ineligible = User::factory()->unverified()->create();
+    TeamMembership::create(['team_id' => $team->getKey(), 'user_id' => $ineligible->getKey(), 'team_admin' => true]);
     $service = app(TeamMembershipService::class);
     expect($service->effectiveAdminCount($team))->toBe(1);
-    expect(fn () => DB::transaction(function () use ($sole, $service): void {
+    DB::transaction(function () use ($sole, $service): void {
         AccessMutationLock::acquire();
         $sole->revokePermissionTo(PortalSession::ENTRY_PERMISSION);
         $service->assertTeamAdminsAfterEntryLossLocked([(int) $sole->getKey()]);
-    }))->toThrow(HttpException::class);
+    });
     expect($service->effectiveAdminCount($team))->toBe(1);
-    expect($sole->fresh()->hasPermissionTo(PortalSession::ENTRY_PERMISSION))->toBeTrue();
+    expect($sole->fresh()->hasPermissionTo(PortalSession::ENTRY_PERMISSION))->toBeFalse();
+    $this->actingAs($sole->fresh(), 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($sole->fresh())]);
+    $this->getJson('/api/v1/auth/session')->assertOk()->assertJsonPath('state', 'team_workspace')->assertJsonPath('capabilities', []);
+    $this->getJson('/api/v1/workspace/'.$team->getKey())->assertOk()->assertJsonPath('effective_admins', 1);
+    expect(fn () => DB::transaction(function () use ($sole, $service): void {
+        AccessMutationLock::acquire();
+        $service->assertCanDeactivateUserLocked($sole->fresh());
+    }))->toThrow(HttpException::class);
 });
 
 it('supersedes only the exact pending team request on direct assignment without marking it approved', function (): void {

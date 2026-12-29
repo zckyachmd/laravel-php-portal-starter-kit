@@ -18,6 +18,8 @@ import { useDebouncedSearch } from '@/features/access-management/api/use-access-
 import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
 import {
   getTeamMembers,
+  teamQueryPrefix,
+  type TeamApiScope,
   removeTeamMember,
   requestTeamMemberResetEmail,
   type TeamDetail,
@@ -32,11 +34,13 @@ export function TeamMembersPanel({
   team,
   onSaved,
   onOpenUser,
+  scope = 'console',
 }: {
   accountId: string
   team: TeamDetail
   onSaved: () => void | Promise<void>
   onOpenUser?: (id: string) => void
+  scope?: TeamApiScope
 }) {
   const { t, language } = useAuthLanguage(),
     session = useSessionIdentity()
@@ -50,14 +54,19 @@ export function TeamMembersPanel({
   const debounced = useDebouncedSearch(search)
   const query = useQuery({
     queryKey: [
-      'team-admin',
+      teamQueryPrefix(scope),
       accountId,
       team.id,
       'members',
       { search: debounced, status, page },
     ],
     queryFn: ({ signal }) =>
-      getTeamMembers(team.id, { search: debounced, status, page }, signal),
+      getTeamMembers(
+        team.id,
+        { search: debounced, status, page },
+        signal,
+        scope,
+      ),
     retry: false,
     staleTime: 0,
     refetchOnWindowFocus: 'always',
@@ -73,6 +82,7 @@ export function TeamMembersPanel({
     change(row) &&
     !(row.team_admin && row.effective && (team.effective_admins ?? 0) <= 1)
   const canReset = (row: TeamMember) =>
+    scope === 'console' &&
     team.active &&
     team.capabilities.request_reset_email &&
     row.can_reset_email === true &&
@@ -243,9 +253,11 @@ export function TeamMembersPanel({
           member={action.member}
           onClose={close}
           onSaved={saved}
-          globalDirectory={session.capabilities.includes(
-            'teams.members.manage',
-          )}
+          scope={scope}
+          globalDirectory={
+            scope === 'console' &&
+            session.capabilities.includes('teams.members.manage')
+          }
         />
       )}
       {action?.kind === 'reset-email' &&
@@ -305,10 +317,15 @@ export function TeamMembersPanel({
           destructive
           onClose={close}
           onCommit={(reason) =>
-            removeTeamMember(team.id, action.member!.id, {
-              version: team.version,
-              reason,
-            })
+            removeTeamMember(
+              team.id,
+              action.member!.id,
+              {
+                version: team.version,
+                reason,
+              },
+              scope,
+            )
           }
           onSaved={saved}
         />

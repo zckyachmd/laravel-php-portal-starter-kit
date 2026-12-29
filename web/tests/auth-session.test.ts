@@ -134,7 +134,7 @@ test('reset query accepts only bounded scalar strings and excludes unrelated or 
   )
 })
 
-test('account routes require an authenticated state and cannot widen restricted access', () => {
+test('account routes require app or team admission and cannot widen restricted access', () => {
   for (const path of [
     '/account/profile',
     '/account/preferences',
@@ -147,7 +147,9 @@ test('account routes require an authenticated state and cannot widen restricted 
     for (const state of Object.keys(
       sessionRoutes,
     ) as (keyof typeof sessionRoutes)[])
-      if (state !== 'authenticated')
+      if (state === 'team_workspace')
+        assert.equal(permitsSessionPath(state, path), true)
+      else if (state !== 'authenticated')
         assert.equal(permitsSessionPath(state, path), false)
   }
 })
@@ -198,11 +200,17 @@ test('help and guide respect actual authentication phase and only allow known to
   for (const state of Object.keys(
     sessionRoutes,
   ) as (keyof typeof sessionRoutes)[]) {
-    assert.equal(permitsSessionPath(state, '/help'), state !== 'authenticated')
-    assert.equal(permitsSessionPath(state, '/guide'), state === 'authenticated')
+    assert.equal(
+      permitsSessionPath(state, '/help'),
+      state !== 'authenticated' && state !== 'team_workspace',
+    )
+    assert.equal(
+      permitsSessionPath(state, '/guide'),
+      state === 'authenticated' || state === 'team_workspace',
+    )
     assert.equal(
       permitsSessionPath(state, '/account/profile'),
-      state === 'authenticated',
+      state === 'authenticated' || state === 'team_workspace',
     )
   }
   assert.equal(ownsAuthFlowPath('/help'), true)

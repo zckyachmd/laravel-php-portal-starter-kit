@@ -295,7 +295,9 @@ function HelpContent({ guide }: { guide: boolean }) {
       : session.state === 'verification_required'
         ? t('Back to email verification', 'Kembali ke verifikasi email')
         : guide
-          ? t('Back to dashboard', 'Kembali ke dasbor')
+          ? session.state === 'team_workspace'
+            ? t('Back to workspace', 'Kembali ke ruang kerja')
+            : t('Back to dashboard', 'Kembali ke dasbor')
           : t('Return to current step', 'Kembali ke langkah saat ini')
   const available = topics(t).filter((item) =>
     guide

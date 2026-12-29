@@ -35,7 +35,7 @@ final class TeamMembershipService
 
     public function assertEligible(User $recipient): void
     {
-        if (! $recipient->hasVerifiedEmail() || $recipient->getAttribute('deactivated_at') !== null) {
+        if (! $this->isEligibleWorkspaceAccount((int) $recipient->getKey())) {
             throw ValidationException::withMessages(['user_id' => ['Choose an active, verified account.']]);
         }
     }
@@ -96,7 +96,7 @@ final class TeamMembershipService
         if ($teamAdmin && ! $membership->team_admin) {
             $this->assertEligibleAdmin($membership->user_id);
         }
-        if ($membership->team_admin && ! $teamAdmin && $this->hasConsoleEntry($membership->user_id)) {
+        if ($membership->team_admin && ! $teamAdmin && $this->isEligibleWorkspaceAccount($membership->user_id)) {
             $this->assertAnotherAdmin($team, (int) $membership->user_id);
         }
         $membership->update(['team_admin' => $teamAdmin]);
@@ -108,7 +108,7 @@ final class TeamMembershipService
     {
         $this->requireTransaction();
         abort_unless($team->active && $membership->active && $membership->team_id === $team->getKey(), 409);
-        if ($membership->team_admin && $this->hasConsoleEntry($membership->user_id)) {
+        if ($membership->team_admin && $this->isEligibleWorkspaceAccount($membership->user_id)) {
             $this->assertAnotherAdmin($team, (int) $membership->user_id);
         }
         $membership->update(['active' => false, 'team_admin' => false]);
@@ -185,15 +185,15 @@ final class TeamMembershipService
         });
     }
 
-    public function hasConsoleEntry(int $userId): bool
+    public function isEligibleWorkspaceAccount(int $userId): bool
     {
-        return AppAdminInvariant::eligibleConsoleAccounts()->where('users.id', $userId)->exists();
+        return AppAdminInvariant::eligibleVerifiedAccounts()->where('users.id', $userId)->exists();
     }
 
     private function assertEligibleAdmin(int $userId): void
     {
-        if (! $this->hasConsoleEntry($userId)) {
-            throw ValidationException::withMessages(['user_id' => ['Choose a verified account with existing eligible Admin Console access.']]);
+        if (! $this->isEligibleWorkspaceAccount($userId)) {
+            throw ValidationException::withMessages(['user_id' => ['Choose an active, verified account with an eligible credential.']]);
         }
     }
 
@@ -252,7 +252,7 @@ final class TeamMembershipService
         return DB::table('team_memberships as membership')->useWritePdo()
             ->join('users as account', 'account.id', '=', 'membership.user_id')
             ->where('membership.active', true)->where('membership.team_admin', true)
-            ->whereIn('membership.user_id', AppAdminInvariant::eligibleConsoleAccounts()->select('users.id'));
+            ->whereIn('membership.user_id', AppAdminInvariant::eligibleVerifiedAccounts()->select('users.id'));
     }
 
     /** @param list<string> $roleIds */

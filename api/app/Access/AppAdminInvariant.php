@@ -28,9 +28,9 @@ final class AppAdminInvariant
         return ['console' => $console->count(), 'administrators' => $admins->count(), 'protected' => $protected->count()];
     }
 
-    public static function eligibleConsoleAccounts(): Builder
+    public static function eligibleVerifiedAccounts(): Builder
     {
-        $eligible = DB::table('users')->useWritePdo()
+        return DB::table('users')->useWritePdo()
             ->whereNull('deactivated_at')->whereNotNull('email_verified_at')
             ->where(function (Builder $query): void {
                 $query->where(fn (Builder $q) => $q->whereNotNull('users.password')->where('users.password', '<>', ''));
@@ -38,7 +38,11 @@ final class AppAdminInvariant
                     $query->orWhereExists(fn (Builder $q) => $q->selectRaw('1')->from('passkeys')->whereColumn('passkeys.user_id', 'users.id'));
                 }
             });
-        $console = clone $eligible;
+    }
+
+    public static function eligibleConsoleAccounts(): Builder
+    {
+        $console = self::eligibleVerifiedAccounts();
         self::requires($console, PortalSession::ENTRY_PERMISSION);
 
         return $console;

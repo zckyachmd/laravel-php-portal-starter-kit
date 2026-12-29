@@ -5,6 +5,7 @@ namespace App\Auth;
 use App\Models\User;
 use App\Notifications\AccountEmailChanged;
 use App\Notifications\VerifyPendingEmailChange;
+use Illuminate\Auth\Passwords\PasswordBroker;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -74,7 +75,9 @@ final class PendingEmailChange
                 $this->ensureAvailable($locked, $locked->pending_email);
                 $this->ensureQueue();
                 $previous = $locked->email;
-                Password::broker()->deleteToken($locked);
+                $broker = Password::broker();
+                abort_unless($broker instanceof PasswordBroker, 503, 'Password recovery service is unavailable.');
+                $broker->deleteToken($locked);
                 $this->sessions->revoke($locked, $request->session()->getId());
                 $locked->forceFill([
                     'email' => $locked->pending_email,
@@ -82,7 +85,7 @@ final class PendingEmailChange
                     'profile_updated_at' => now(),
                     ...self::clearFields(),
                 ])->save();
-                Password::broker()->deleteToken($locked);
+                $broker->deleteToken($locked);
                 Notification::route('mail', $previous)->notify(new AccountEmailChanged((string) $locked->getKey()));
                 $user->refresh();
             });
@@ -99,7 +102,7 @@ final class PendingEmailChange
         $locked = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
         $user->refresh();
         abort_unless($this->portal->credentialFingerprint($locked) === $request->session()->get('portal.credential_proof'), 401);
-        abort_unless($this->portal->state($request) === 'authenticated', 403);
+        abort_unless(in_array($this->portal->state($request), ['authenticated', 'team_workspace'], true), 403);
 
         return $locked;
     }

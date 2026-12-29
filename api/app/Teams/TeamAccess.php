@@ -72,57 +72,57 @@ final class TeamAccess
     }
 
     /** @return array<string,bool> */
-    public function capabilities(User $actor, Team $team): array
+    public function capabilities(User $actor, Team $team, bool $workspace = false): array
     {
         $own = $this->scoped($actor, $team);
         $active = $team->active;
-        $global = $this->global($actor);
+        $global = ! $workspace && $this->global($actor);
         $view = $global || $own['member'];
 
         return [
             'view' => $view,
             'manage' => $global && $this->global($actor, self::MANAGE),
             'view_members' => $global || $own['admin'] || in_array('team.members.view', $own['permissions'], true),
-            'manage_members' => $active && ($this->global($actor, self::MEMBERS) || $own['admin']),
-            'manage_admins' => $active && $this->global($actor, self::MEMBERS) && $this->global($actor, self::ADMINS),
+            'manage_members' => $active && (($global && $this->global($actor, self::MEMBERS)) || $own['admin']),
+            'manage_admins' => $active && $global && $this->global($actor, self::MEMBERS) && $this->global($actor, self::ADMINS),
             'view_roles' => $global || $own['admin'],
-            'manage_roles' => $active && $this->global($actor, self::ROLES),
-            'manage_invitations' => $active && isset(PermissionCatalog::availableGlobal()[self::INVITATIONS]) && ($this->global($actor, self::INVITATIONS) || $own['admin']),
-            'manage_requests' => $active && (($this->global($actor, self::REQUESTS) && $this->global($actor, self::MEMBERS)) || $own['admin']),
-            'view_activity' => $this->global($actor, self::ACTIVITY) || in_array('team.activity.view', $own['permissions'], true),
-            'view_audit' => $this->global($actor, self::AUDIT) || in_array('team.audit.view', $own['permissions'], true),
-            'request_reset_email' => $active && $own['admin'] && in_array('team.members.reset_email', $own['permissions'], true),
+            'manage_roles' => $active && $global && $this->global($actor, self::ROLES),
+            'manage_invitations' => $active && isset(PermissionCatalog::availableGlobal()[self::INVITATIONS]) && (($global && $this->global($actor, self::INVITATIONS)) || $own['admin']),
+            'manage_requests' => $active && (($global && $this->global($actor, self::REQUESTS) && $this->global($actor, self::MEMBERS)) || $own['admin']),
+            'view_activity' => ($global && $this->global($actor, self::ACTIVITY)) || in_array('team.activity.view', $own['permissions'], true),
+            'view_audit' => ($global && $this->global($actor, self::AUDIT)) || in_array('team.audit.view', $own['permissions'], true),
+            'request_reset_email' => ! $workspace && $active && $own['admin'] && in_array('team.members.reset_email', $own['permissions'], true),
         ];
     }
 
-    public function authorize(User $actor, Team $team, string $capability): void
+    public function authorize(User $actor, Team $team, string $capability, bool $workspace = false): void
     {
-        $caps = $this->capabilities($actor, $team);
+        $caps = $this->capabilities($actor, $team, $workspace);
         abort_unless($caps['view'], 404);
         abort_unless($caps[$capability] ?? false, 403);
     }
 
     /** @param list<string> $keys */
-    public function assertRoleGrant(User $actor, Team $team, array $keys, string $action = self::MEMBERS): void
+    public function assertRoleGrant(User $actor, Team $team, array $keys, string $action = self::MEMBERS, bool $workspace = false): void
     {
-        abort_unless($this->canGrantRoles($actor, $team, $keys, $action), 403, 'The selected role exceeds your delegation scope.');
+        abort_unless($this->canGrantRoles($actor, $team, $keys, $action, $workspace), 403, 'The selected role exceeds your delegation scope.');
     }
 
     /** @param list<string> $keys */
-    public function canGrantRoles(User $actor, Team $team, array $keys, string $action = self::MEMBERS): bool
+    public function canGrantRoles(User $actor, Team $team, array $keys, string $action = self::MEMBERS, bool $workspace = false): bool
     {
-        $grantable = $this->grantableRoleKeys($actor, $team, $action);
+        $grantable = $this->grantableRoleKeys($actor, $team, $action, $workspace);
 
         return $grantable !== null && array_diff($keys, $grantable) === [];
     }
 
     /** @return list<string>|null */
-    public function grantableRoleKeys(User $actor, Team $team, string $action): ?array
+    public function grantableRoleKeys(User $actor, Team $team, string $action, bool $workspace = false): ?array
     {
         if (! in_array($action, [self::MEMBERS, self::INVITATIONS, self::REQUESTS], true) || ! $team->active || ! isset(PermissionCatalog::availableGlobal()[$action])) {
             return null;
         }
-        if ($this->global($actor, $action)) {
+        if (! $workspace && $this->global($actor, $action)) {
             return array_keys(array_filter(PermissionCatalog::availableTeam(), fn (array $definition) => $this->global($actor, $definition['delegate'])));
         }
         $scope = $this->scoped($actor, $team);

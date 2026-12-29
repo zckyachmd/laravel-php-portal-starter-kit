@@ -1,3 +1,4 @@
+import { isWorkspacePath } from '../../team-workspace/workspace-state.ts'
 import { isTeamDetailPath } from '../../access-management/route-state.ts'
 import { ApiResponseError } from '../../../services/api/client.ts'
 
@@ -17,6 +18,7 @@ export const sessionRoutes = {
   passkey_challenge_required: '/passkey-challenge',
   mfa_recovery_required: '/mfa-recovery',
   access_required: '/access-required',
+  team_workspace: '/workspace',
   authenticated: '/dashboard',
 } as const satisfies Record<SessionState, string>
 
@@ -54,6 +56,8 @@ export function decodeSession(value: unknown): Session {
         !(value.user as NonNullable<Session['user']>).email_verified)) ||
     (state !== 'password_change_required' && reason !== undefined) ||
     (state !== 'authenticated' && capabilities.length !== 0) ||
+    (state === 'team_workspace' &&
+      !(value.user as NonNullable<Session['user']>).email_verified) ||
     (state === 'authenticated' &&
       (!capabilities.includes('admin.console.enter') ||
         !(value.user as NonNullable<Session['user']>).email_verified))
@@ -96,6 +100,17 @@ const guestPaths = [
   '/forgot-password',
   '/reset-password',
 ]
+const selfAccountPaths = [
+  '/account/profile',
+  '/account/profile/edit',
+  '/account/preferences',
+  '/account/security',
+  '/account/security/totp',
+  '/account/security/passkeys/add',
+]
+export function isSelfAccountPath(path: string) {
+  return selfAccountPaths.includes(normalizePath(path))
+}
 const authenticatedPaths = [
   '/dashboard',
   '/modules',
@@ -129,6 +144,7 @@ export function ownsAuthFlowPath(path: string) {
     guestPaths.includes(normalized) ||
     authenticatedPaths.includes(normalized) ||
     isTeamDetailPath(normalized) ||
+    isWorkspacePath(normalized) ||
     Object.values(sessionRoutes).some((route) => route === normalized)
   )
 }
@@ -138,11 +154,20 @@ export function permitsSessionPath(state: SessionState, path: string) {
   // Invitation entry is a public prepare-only surface; its review/decision
   // require the authoritative normal identity gates on the server.
   if (normalized === '/invitation') return true
-  if (normalized === '/help') return state !== 'authenticated'
+  if (normalized === '/help')
+    return state !== 'authenticated' && state !== 'team_workspace'
   if (state === 'guest') return guestPaths.includes(normalized)
   if (state === 'authenticated')
     return (
-      authenticatedPaths.includes(normalized) || isTeamDetailPath(normalized)
+      authenticatedPaths.includes(normalized) ||
+      isTeamDetailPath(normalized) ||
+      isWorkspacePath(normalized)
+    )
+  if (state === 'team_workspace')
+    return (
+      isWorkspacePath(normalized) ||
+      isSelfAccountPath(normalized) ||
+      normalized === '/guide'
     )
   return sessionRoutes[state] === normalized
 }

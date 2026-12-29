@@ -12,6 +12,7 @@ export interface TeamDetail {
   /** @nullable */
   description: string | null;
   active: boolean;
+  access_requests_open: boolean;
   /**
      * @minimum 1
      * @maximum 9007199254740990

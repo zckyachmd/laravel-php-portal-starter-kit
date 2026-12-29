@@ -4,6 +4,8 @@ import {
   decodeInvitation,
   decodeInvitationReceipt,
   decodeInvitationRole,
+  invitationBase,
+  invitationCacheNamespace,
 } from '../src/features/access-management/api/invitations-client.ts'
 
 const record = {
@@ -109,4 +111,18 @@ test('invitation roles require a positive definition generation rather than gran
     decodeInvitationRole({ id: '1', name: 'Synthetic role', version: 3 }),
   )
   assert.throws(() => decodeInvitationRole({ ...role, definition_version: 0 }))
+})
+
+test('workspace invitations route and cache remain exact-team scoped without application fallback', () => {
+  assert.equal(
+    invitationBase('team-123', 'workspace'),
+    '/api/v1/workspace/team-123/invitations',
+  )
+  assert.equal(invitationBase('team-123'), '/api/v1/teams/team-123/invitations')
+  assert.equal(invitationBase(null), '/api/v1/users/invitations')
+  assert.throws(() => invitationBase(null, 'workspace'))
+  assert.notEqual(
+    invitationCacheNamespace('workspace'),
+    invitationCacheNamespace('console'),
+  )
 })

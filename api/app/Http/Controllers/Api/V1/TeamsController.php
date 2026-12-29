@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Teams\TeamAccess;
 use App\Teams\TeamMembershipService;
 use App\Teams\TeamReadModel;
+use App\Teams\TeamWorkspaceAccess;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -51,7 +52,7 @@ final class TeamsController
     {
         $actor = $this->actor($request);
 
-        return $this->json($this->read->detail($actor, $this->team($team)));
+        return $this->json($this->read->detail($actor, $this->team($team), TeamWorkspaceAccess::scopedRequest($request)));
     }
 
     public function createCandidates(Request $request): JsonResponse
@@ -68,21 +69,21 @@ final class TeamsController
     {
         $actor = $this->actor($request);
         $record = $this->team($team);
-        $this->access->authorize($actor, $record, 'manage_members');
+        $this->access->authorize($actor, $record, 'manage_members', TeamWorkspaceAccess::scopedRequest($request));
         [$search, $page] = $this->searchPage($request);
 
-        return $this->json($this->read->candidates($record, $search, $page, ! $this->access->global($actor, TeamAccess::MEMBERS)));
+        return $this->json($this->read->candidates($record, $search, $page, TeamWorkspaceAccess::scopedRequest($request) || ! $this->access->global($actor, TeamAccess::MEMBERS)));
     }
 
     public function members(Request $request, string $team): JsonResponse
     {
         $actor = $this->actor($request);
         $record = $this->team($team);
-        $this->access->authorize($actor, $record, 'view_members');
+        $this->access->authorize($actor, $record, 'view_members', TeamWorkspaceAccess::scopedRequest($request));
         [$search, $page] = $this->searchPage($request);
         $input = $request->validate(['status' => ['sometimes', 'in:active,inactive,all']]);
 
-        $allowReset = $this->access->capabilities($actor, $record)['request_reset_email'] && ! (app()->environment('production') && config('queue.default') === 'sync');
+        $allowReset = $this->access->capabilities($actor, $record, TeamWorkspaceAccess::scopedRequest($request))['request_reset_email'] && ! (app()->environment('production') && config('queue.default') === 'sync');
         if ($allowReset) {
             $policy = $this->settings->current();
             $allowReset = $policy['forgot_password_enabled'] && $policy['reset_email_enabled'];
@@ -95,13 +96,13 @@ final class TeamsController
     {
         $actor = $this->actor($request);
         $record = $this->team($team);
-        $this->access->authorize($actor, $record, 'view_roles');
+        $this->access->authorize($actor, $record, 'view_roles', TeamWorkspaceAccess::scopedRequest($request));
         $result = $this->read->roles($record, $this->page($request));
-        $caps = $this->access->capabilities($actor, $record);
+        $caps = $this->access->capabilities($actor, $record, TeamWorkspaceAccess::scopedRequest($request));
         $grantKeys = [
-            'can_assign' => $caps['manage_members'] ? $this->access->grantableRoleKeys($actor, $record, TeamAccess::MEMBERS) : null,
-            'can_invite' => $caps['manage_invitations'] ? $this->access->grantableRoleKeys($actor, $record, TeamAccess::INVITATIONS) : null,
-            'can_approve' => $caps['manage_requests'] ? $this->access->grantableRoleKeys($actor, $record, TeamAccess::REQUESTS) : null,
+            'can_assign' => $caps['manage_members'] ? $this->access->grantableRoleKeys($actor, $record, TeamAccess::MEMBERS, TeamWorkspaceAccess::scopedRequest($request)) : null,
+            'can_invite' => $caps['manage_invitations'] ? $this->access->grantableRoleKeys($actor, $record, TeamAccess::INVITATIONS, TeamWorkspaceAccess::scopedRequest($request)) : null,
+            'can_approve' => $caps['manage_requests'] ? $this->access->grantableRoleKeys($actor, $record, TeamAccess::REQUESTS, TeamWorkspaceAccess::scopedRequest($request)) : null,
         ];
         $result['items'] = array_map(function ($role) use ($grantKeys): array {
             foreach ($grantKeys as $key => $keys) {
@@ -110,7 +111,7 @@ final class TeamsController
 
             return $role;
         }, $result['items']);
-        if ($this->access->capabilities($actor, $record)['manage_roles']) {
+        if ($this->access->capabilities($actor, $record, TeamWorkspaceAccess::scopedRequest($request))['manage_roles']) {
             $result['permission_catalog'] = array_map(fn ($key, $entry) => [
                 'key' => $key, 'label_en' => $entry['label_en'], 'label_id' => $entry['label_id'],
                 'requires' => $entry['requires'], 'grantable' => $this->access->global($actor, $entry['delegate']),
@@ -136,7 +137,7 @@ final class TeamsController
     {
         $actor = $this->actor($request);
         $record = $this->team($team);
-        $this->access->authorize($actor, $record, $audit ? 'view_audit' : 'view_activity');
+        $this->access->authorize($actor, $record, $audit ? 'view_audit' : 'view_activity', TeamWorkspaceAccess::scopedRequest($request));
 
         return $this->json($this->read->history($record, $audit, $this->page($request)));
     }
@@ -148,15 +149,16 @@ final class TeamsController
         $input = $this->validated($request, [
             ...$this->identityRules(),
             'initial_admin_user_id' => ['required', 'string', 'regex:/\A[1-9][0-9]{0,18}\z/'],
+            'access_requests_open' => ['sometimes', 'boolean:strict'],
         ]);
         $record = $this->mutation($request, function (User $actor) use ($input): Team {
             abort_unless($this->access->global($actor, TeamAccess::MANAGE) && $this->access->global($actor, TeamAccess::MEMBERS)
                 && $this->access->global($actor, TeamAccess::ADMINS), 403);
             $recipient = $this->targetUser($input['initial_admin_user_id']);
             $this->memberships->assertEligible($recipient);
-            $record = Team::create(['name' => trim($input['name']), 'description' => trim($input['description'] ?? ''), 'active' => true])->refresh();
+            $record = Team::create(['name' => trim($input['name']), 'description' => trim($input['description'] ?? ''), 'active' => true, 'access_requests_open' => $input['access_requests_open'] ?? false])->refresh();
             $membership = $this->memberships->grantLocked($record, $recipient, [], true);
-            $this->memberships->recordChangeLocked($record, $actor, 'team.created', (string) $record->getKey(), ['initial_admin_membership_id' => $membership->getKey()]);
+            $this->memberships->recordChangeLocked($record, $actor, 'team.created', (string) $record->getKey(), ['initial_admin_membership_id' => $membership->getKey(), 'access_requests_open' => $record->access_requests_open]);
 
             return $record;
         });
@@ -166,12 +168,12 @@ final class TeamsController
 
     public function update(Request $request, string $team): JsonResponse
     {
-        $input = $this->validated($request, [...$this->versionRule(), ...$this->identityRules()]);
+        $input = $this->validated($request, [...$this->versionRule(), ...$this->identityRules(), 'access_requests_open' => ['sometimes', 'boolean:strict']]);
 
         return $this->change($request, $team, $input['version'], 'manage', function (Team $record, User $actor) use ($input): void {
             abort_unless($record->active, 409, 'The team is archived.');
-            $next = ['name' => trim($input['name']), 'description' => trim($input['description'] ?? '')];
-            $before = ['name' => $record->name, 'description' => $record->description];
+            $next = ['name' => trim($input['name']), 'description' => trim($input['description'] ?? ''), 'access_requests_open' => $input['access_requests_open'] ?? $record->access_requests_open];
+            $before = ['name' => $record->name, 'description' => $record->description, 'access_requests_open' => $record->access_requests_open];
             if ($before === $next) {
                 return;
             }
@@ -210,17 +212,20 @@ final class TeamsController
 
     public function assign(Request $request, string $team): JsonResponse
     {
-        $input = $this->validated($request, [...$this->versionRule(), ...$this->roleIdsRules(), 'user_id' => ['required', 'string', 'regex:/\A[1-9][0-9]{0,18}\z/'], 'team_admin' => ['sometimes', 'boolean:strict']]);
+        $input = $this->validated($request, [...$this->versionRule(), ...$this->roleIdsRules(), 'user_id' => ['required', 'string', 'regex:/\A[1-9][0-9]{0,18}\z/'], 'team_admin' => ['sometimes', 'boolean:strict'], 'recipient_username' => [TeamWorkspaceAccess::scopedRequest($request) ? 'required' : 'sometimes', 'string', 'max:32', 'regex:'.User::USERNAME_PATTERN]]);
 
-        return $this->change($request, $team, $input['version'], 'manage_members', function (Team $record, User $actor) use ($input): void {
+        return $this->change($request, $team, $input['version'], 'manage_members', function (Team $record, User $actor) use ($input, $request): void {
             $admin = $input['team_admin'] ?? false;
             if ($admin) {
-                $this->access->authorize($actor, $record, 'manage_admins');
+                $this->access->authorize($actor, $record, 'manage_admins', TeamWorkspaceAccess::scopedRequest($request));
             }
             $roleIds = $input['role_ids'];
             $keys = $this->memberships->rolePermissions($record, $roleIds);
-            $this->access->assertRoleGrant($actor, $record, $keys);
+            $this->access->assertRoleGrant($actor, $record, $keys, workspace: TeamWorkspaceAccess::scopedRequest($request));
             $recipient = $this->targetUser($input['user_id']);
+            if (TeamWorkspaceAccess::scopedRequest($request)) {
+                abort_unless($recipient->username === $input['recipient_username'], 404);
+            }
             $membership = $this->memberships->grantLocked($record, $recipient, $roleIds, $admin);
             $this->memberships->recordChangeLocked($record, $actor, 'member.assigned', (string) $membership->getKey(), ['role_ids' => $roleIds, 'team_admin' => $admin]);
             $this->requests->supersedeByDirectAssignmentLocked($actor, $recipient, $record);
@@ -232,17 +237,17 @@ final class TeamsController
     {
         $input = $this->validated($request, [...$this->versionRule(), ...$this->roleIdsRules(), 'team_admin' => ['sometimes', 'boolean:strict']]);
 
-        return $this->change($request, $team, $input['version'], 'manage_members', function (Team $record, User $actor) use ($input, $membership): void {
+        return $this->change($request, $team, $input['version'], 'manage_members', function (Team $record, User $actor) use ($input, $membership, $request): void {
             $member = $this->membership($record, $membership);
             $admin = $input['team_admin'] ?? $member->team_admin;
             if ($admin !== $member->team_admin) {
-                $this->access->authorize($actor, $record, 'manage_admins');
+                $this->access->authorize($actor, $record, 'manage_admins', TeamWorkspaceAccess::scopedRequest($request));
             }
             $roleIds = $input['role_ids'];
             $before = $this->assignedRoles($record, $member);
             // Both removal and addition of grants must be inside the actor's delegation scope.
-            $this->access->assertRoleGrant($actor, $record, $this->memberships->rolePermissions($record, $before));
-            $this->access->assertRoleGrant($actor, $record, $this->memberships->rolePermissions($record, $roleIds));
+            $this->access->assertRoleGrant($actor, $record, $this->memberships->rolePermissions($record, $before), workspace: TeamWorkspaceAccess::scopedRequest($request));
+            $this->access->assertRoleGrant($actor, $record, $this->memberships->rolePermissions($record, $roleIds), workspace: TeamWorkspaceAccess::scopedRequest($request));
             $this->memberships->updateLocked($record, $member, $roleIds, $admin);
             $this->memberships->recordChangeLocked($record, $actor, 'member.updated', (string) $member->getKey(), ['previous_role_ids' => $before, 'role_ids' => $roleIds, 'team_admin' => $admin]);
         });
@@ -252,13 +257,13 @@ final class TeamsController
     {
         $input = $this->validated($request, [...$this->versionRule(), ...$this->reasonRule()]);
 
-        return $this->change($request, $team, $input['version'], 'manage_members', function (Team $record, User $actor) use ($input, $membership): void {
+        return $this->change($request, $team, $input['version'], 'manage_members', function (Team $record, User $actor) use ($input, $membership, $request): void {
             $member = $this->membership($record, $membership);
             if ($member->team_admin) {
-                $this->access->authorize($actor, $record, 'manage_admins');
+                $this->access->authorize($actor, $record, 'manage_admins', TeamWorkspaceAccess::scopedRequest($request));
             }
             $before = $this->assignedRoles($record, $member);
-            $this->access->assertRoleGrant($actor, $record, $this->memberships->rolePermissions($record, $before));
+            $this->access->assertRoleGrant($actor, $record, $this->memberships->rolePermissions($record, $before), workspace: TeamWorkspaceAccess::scopedRequest($request));
             $this->memberships->removeLocked($record, $member);
             $this->memberships->recordChangeLocked($record, $actor, 'member.removed', (string) $member->getKey(), ['role_ids' => $before, 'reason' => trim($input['reason'])]);
         });
@@ -330,6 +335,9 @@ final class TeamsController
 
     private function actor(Request $request): User
     {
+        if (TeamWorkspaceAccess::scopedRequest($request)) {
+            return app(TeamWorkspaceAccess::class)->actor($request);
+        }
         $this->access->requireMode();
         abort_unless($this->portal->state($request) === 'authenticated', 403);
         $actor = $this->portal->user();
@@ -364,10 +372,10 @@ final class TeamsController
     private function change(Request $request, string $team, int $version, string $capability, Closure $operation): JsonResponse
     {
         $actor = $this->actor($request);
-        $this->access->authorize($actor, $this->team($team), $capability);
-        $record = $this->mutation($request, function (User $locked) use ($team, $version, $capability, $operation): Team {
+        $this->access->authorize($actor, $this->team($team), $capability, TeamWorkspaceAccess::scopedRequest($request));
+        $record = $this->mutation($request, function (User $locked) use ($team, $version, $capability, $operation, $request): Team {
             $record = $this->memberships->lockTeam($team);
-            $this->access->authorize($locked, $record, $capability);
+            $this->access->authorize($locked, $record, $capability, TeamWorkspaceAccess::scopedRequest($request));
             $this->memberships->assertVersion($record, $version);
             $operation($record, $locked);
 
@@ -378,11 +386,12 @@ final class TeamsController
         // a newly unavailable team detail after the committed change.
         $actor = $this->portal->user();
         abort_unless($actor !== null, 401);
-        if (! $this->access->capabilities($actor, $record)['view']) {
+        if ((TeamWorkspaceAccess::scopedRequest($request) && ! app(TeamWorkspaceAccess::class)->eligible($actor, (string) $record->getKey()))
+            || ! $this->access->capabilities($actor, $record, TeamWorkspaceAccess::scopedRequest($request))['view']) {
             return $this->json(['id' => (string) $record->getKey(), 'version' => $record->version]);
         }
 
-        return $this->json($this->read->detail($actor, $record));
+        return $this->json($this->read->detail($actor, $record, TeamWorkspaceAccess::scopedRequest($request)));
     }
 
     private function team(string $id): Team

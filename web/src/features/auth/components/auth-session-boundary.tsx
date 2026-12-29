@@ -1,3 +1,6 @@
+import { TeamAccountShell } from '@/features/team-workspace/team-context-shell'
+import { validTeamId } from '@/features/access-management/route-state'
+import { isWorkspacePath } from '@/features/team-workspace/workspace-state'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { PreferencesSync, AuthenticatedPortalShell } from '@/features/account'
 import {
@@ -29,6 +32,7 @@ import { RecoverySuccess } from './recovery-success'
 import { useAuthBoundary, useAuthSession } from '../api/use-auth-session'
 import {
   ownsAuthFlowPath,
+  isSelfAccountPath,
   permitsSessionPath,
   sessionRoutes,
 } from '../api/session-state'
@@ -101,10 +105,29 @@ function AuthFlowPage() {
   const confirmedIdentity = useRef<string | null>(null)
   const observedIdentity =
     !query.isError && session
-      ? session.state === 'authenticated'
+      ? session.state === 'authenticated' || session.state === 'team_workspace'
         ? (session.user?.id ?? '')
         : ''
       : null
+  const [rememberedContext, setRememberedContext] = useState<{
+    owner: string | null
+    teamId?: string
+  }>({ owner: null })
+  const pathTeam = pathname.match(/^\/workspace\/([^/]+)$/)?.[1]
+  const personalPath =
+    isSelfAccountPath(pathname) || pathname === '/guide' || pathname === '/help'
+  const contextOwner = observedIdentity || null
+  const lastContext =
+    contextOwner && validTeamId(pathTeam)
+      ? pathTeam
+      : contextOwner && rememberedContext.owner === contextOwner && personalPath
+        ? rememberedContext.teamId
+        : undefined
+  if (
+    rememberedContext.owner !== contextOwner ||
+    rememberedContext.teamId !== lastContext
+  )
+    setRememberedContext({ owner: contextOwner, teamId: lastContext })
   useLayoutEffect(() => {
     if (observedIdentity === null) return
     if (
@@ -118,7 +141,10 @@ function AuthFlowPage() {
     confirmedIdentity.current = observedIdentity
   }, [observedIdentity, setAccountTheme, setAccountLanguage])
   const [receipt, setReceipt] = useState<RecoveryReceipt | null>(null)
-  const checking = session?.state === 'authenticated' && query.isFetching
+  const checking =
+    (session?.state === 'authenticated' ||
+      session?.state === 'team_workspace') &&
+    query.isFetching
   useLayoutEffect(() => {
     if (checking)
       document.documentElement.dataset.portalCheckingSession = 'true'
@@ -204,14 +230,18 @@ function AuthFlowPage() {
   )
   if (!session || !boundaryReady || descriptor.isPending) return loading
   const route = sessionRoutes[session.state]
-  if (session.state === 'authenticated' && pathname === '/help')
+  if (
+    (session.state === 'authenticated' || session.state === 'team_workspace') &&
+    pathname === '/help'
+  )
     return <Navigate to="/guide" search={{ topic: undefined }} replace />
   if (invitationContinuation) {
     // Preserve only a fixed non-secret intent. All ordinary identity gates
     // remain authoritative; the invitation review decides actual eligibility.
     if (
       session.state === 'authenticated' ||
-      session.state === 'access_required'
+      session.state === 'access_required' ||
+      session.state === 'team_workspace'
     )
       return <Navigate to="/invitation" replace />
     if (!permitsSessionPath(session.state, pathname)) {
@@ -231,7 +261,37 @@ function AuthFlowPage() {
   return (
     <recoveryReceiptContext.Provider value={setReceipt}>
       <sessionContext.Provider value={session}>
-        {session.state === 'authenticated' && pathname !== '/invitation' ? (
+        {(session.state === 'team_workspace' ||
+          (session.state === 'authenticated' && !!lastContext)) &&
+        (isSelfAccountPath(pathname) || pathname === '/guide') ? (
+          <>
+            {checking && workspaceLoading}
+            <div hidden={checking} inert={checking}>
+              <PreferencesSync
+                key={session.user?.id}
+                fallback={workspaceLoading}
+              >
+                <TeamAccountShell contextId={lastContext}>
+                  <Outlet />
+                </TeamAccountShell>
+              </PreferencesSync>
+            </div>
+          </>
+        ) : (session.state === 'team_workspace' ||
+            (session.state === 'authenticated' && isWorkspacePath(pathname))) &&
+          isWorkspacePath(pathname) ? (
+          <>
+            {checking && workspaceLoading}
+            <div hidden={checking} inert={checking}>
+              <PreferencesSync
+                key={session.user?.id}
+                fallback={workspaceLoading}
+              >
+                <Outlet />
+              </PreferencesSync>
+            </div>
+          </>
+        ) : session.state === 'authenticated' && pathname !== '/invitation' ? (
           <>
             {checking && workspaceLoading}
             <div hidden={checking} inert={checking}>

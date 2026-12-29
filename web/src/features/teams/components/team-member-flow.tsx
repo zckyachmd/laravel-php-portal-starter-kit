@@ -12,6 +12,8 @@ import {
   assignTeamMember,
   getTeamCandidates,
   getTeamRoles,
+  teamQueryPrefix,
+  type TeamApiScope,
   updateTeamMember,
   type TeamDetail,
   type TeamMember,
@@ -24,6 +26,7 @@ export function TeamMemberFlow({
   onClose,
   onSaved,
   globalDirectory,
+  scope = 'console',
 }: {
   accountId: string
   team: TeamDetail
@@ -32,6 +35,7 @@ export function TeamMemberFlow({
   onClose: () => void
   onSaved: () => void | Promise<void>
   globalDirectory: boolean
+  scope?: TeamApiScope
 }) {
   const { t } = useAuthLanguage(),
     [version] = useState(team.version),
@@ -45,17 +49,23 @@ export function TeamMemberFlow({
     [error, setError] = useState<unknown>(null)
   const debounced = useDebouncedSearch(search)
   const candidates = useQuery({
-    queryKey: ['team-admin', accountId, team.id, 'member-candidate', debounced],
+    queryKey: [
+      teamQueryPrefix(scope),
+      accountId,
+      team.id,
+      'member-candidate',
+      debounced,
+    ],
     queryFn: ({ signal }) =>
-      getTeamCandidates(team.id, { search: debounced, page: 1 }, signal),
+      getTeamCandidates(team.id, { search: debounced, page: 1 }, signal, scope),
     enabled: !member && (globalDirectory || !!debounced.trim()),
     retry: false,
     staleTime: 0,
   })
   const roleQuery = useQuery({
-    queryKey: ['team-admin', accountId, team.id, 'assignable-roles'],
+    queryKey: [teamQueryPrefix(scope), accountId, team.id, 'assignable-roles'],
     queryFn: async ({ signal }) => {
-      const first = await getTeamRoles(team.id, 1, signal)
+      const first = await getTeamRoles(team.id, 1, signal, scope)
       const all = [...first.items]
       for (
         let page = 2;
@@ -63,7 +73,7 @@ export function TeamMemberFlow({
         page++
       ) {
         if (page > 50) throw new Error('Too many roles to safely load')
-        all.push(...(await getTeamRoles(team.id, page, signal)).items)
+        all.push(...(await getTeamRoles(team.id, page, signal, scope)).items)
       }
       return all
     },
@@ -86,15 +96,15 @@ export function TeamMemberFlow({
     member.effective &&
     (team.effective_admins ?? 0) <= 1
   )
-  const consoleEligible =
-    member?.console_access ??
-    candidates.data?.items.find((item) => item.id === user)?.console_access ===
-      true
+  const workspaceEligible =
+    member?.workspace_eligible ??
+    candidates.data?.items.find((item) => item.id === user)
+      ?.workspace_eligible === true
   const valid = !!(
     validUser &&
     validRoles &&
     (!lastAdmin || admin) &&
-    (!admin || consoleEligible)
+    (!admin || workspaceEligible)
   )
   const title = member
     ? t('Edit member access', 'Edit akses anggota')
@@ -140,8 +150,21 @@ export function TeamMemberFlow({
             role_ids: roles,
             ...(team.capabilities.manage_admins ? { team_admin: admin } : {}),
           }
-          if (member) await updateTeamMember(team.id, member.id, input)
-          else await assignTeamMember(team.id, { ...input, user_id: user })
+          if (member) await updateTeamMember(team.id, member.id, input, scope)
+          else {
+            const selected = candidates.data?.items.find((c) => c.id === user)
+            await assignTeamMember(
+              team.id,
+              {
+                ...input,
+                user_id: user,
+                ...(scope === 'workspace'
+                  ? { recipient_username: selected?.username }
+                  : {}),
+              },
+              scope,
+            )
+          }
           await onSaved()
         }}
         onError={setError}
@@ -273,7 +296,7 @@ export function TeamMemberFlow({
           <Checkbox
             checked={admin}
             onCheckedChange={(v) => setAdmin(v === true)}
-            disabled={lastAdmin || (!admin && !consoleEligible)}
+            disabled={lastAdmin || (!admin && !workspaceEligible)}
           />
           <span>
             {t('Team Admin', 'Admin Tim')}

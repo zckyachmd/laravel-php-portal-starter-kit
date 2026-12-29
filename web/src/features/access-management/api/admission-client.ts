@@ -30,9 +30,10 @@ export type AdmissionRole = { id: string; name: string; version: number }
 const base = (
   team: string | null,
   kind: 'invitations' | 'access-requests',
+  scoped = false,
 ): `/api/v1/${string}` =>
   team
-    ? `/api/v1/teams/${accessSegment(team)}/${kind}`
+    ? `/api/v1/${scoped ? 'workspace' : 'teams'}/${accessSegment(team)}/${kind}`
     : `/api/v1/users/${kind}`
 export function decodeAccessRequest(value: unknown): AccessRequest {
   const r = record(value),
@@ -61,6 +62,15 @@ export function decodeAccessRequest(value: unknown): AccessRequest {
     review_reason: nullableString(r.review_reason),
   }
 }
+function scopeRequest(
+  item: AccessRequest,
+  team: string | null,
+  scoped: boolean,
+) {
+  if (scoped && (item.scope !== 'team' || item.team_id !== team))
+    throw new ApiResponseError('Invalid scoped access request')
+  return item
+}
 function admissionPage<T>(value: unknown, decode: (value: unknown) => T) {
   const r = record(value),
     items = list(r.data, decode),
@@ -80,10 +90,15 @@ export function getAccessRequests(
   team: string | null,
   pageNumber: number,
   signal?: AbortSignal,
+  scoped = false,
 ) {
+  if (scoped && !team) throw new ApiResponseError('Workspace context required')
   return accessGet(
-    accessPath(base(team, 'access-requests'), { page: pageNumber }),
-    (v) => admissionPage(v, decodeAccessRequest),
+    accessPath(base(team, 'access-requests', scoped), { page: pageNumber }),
+    (v) =>
+      admissionPage(v, (item) =>
+        scopeRequest(decodeAccessRequest(item), team, scoped),
+      ),
     signal,
   )
 }
@@ -100,12 +115,23 @@ export function reviewAccessRequest(
   team: string | null,
   id: string,
   input: RequestDecision,
+  scoped = false,
 ) {
+  if (scoped && !team) throw new ApiResponseError('Workspace context required')
   return accessMutate(
-    `${base(team, 'access-requests')}/${accessSegment(id)}/review`,
+    `${base(team, 'access-requests', scoped)}/${accessSegment(id)}/review`,
     'POST',
     input,
-    (v) => decodeAccessRequest(record(v).request),
+    (v) => {
+      const item = scopeRequest(
+        decodeAccessRequest(record(v).request),
+        team,
+        scoped,
+      )
+      if (item.id !== id)
+        throw new ApiResponseError('Unexpected access request')
+      return item
+    },
     [200],
   )
 }
@@ -118,9 +144,12 @@ export function getRequestRoles(
   team: string | null,
   request: AccessRequest,
   signal?: AbortSignal,
+  scoped = false,
 ) {
+  if (scoped && !team) throw new ApiResponseError('Workspace context required')
+  scopeRequest(request, team, scoped)
   return accessGet(
-    `${base(team, 'access-requests')}/${accessSegment(request.id)}/roles`,
+    `${base(team, 'access-requests', scoped)}/${accessSegment(request.id)}/roles`,
     (v) => list(record(v).items, decodeAdmissionRole),
     signal,
   )

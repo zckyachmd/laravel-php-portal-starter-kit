@@ -17,5 +17,6 @@ export const AuthState = {
   passkey_challenge_required: 'passkey_challenge_required',
   mfa_recovery_required: 'mfa_recovery_required',
   access_required: 'access_required',
+  team_workspace: 'team_workspace',
   authenticated: 'authenticated',
 } as const;

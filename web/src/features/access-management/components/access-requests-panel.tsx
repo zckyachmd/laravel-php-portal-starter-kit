@@ -32,9 +32,11 @@ export type RequestRoleLoader = (
 export function AccessRequestsPanel({
   teamId = null,
   loadRoles,
+  scoped = false,
 }: {
   teamId?: string | null
   loadRoles?: RequestRoleLoader
+  scoped?: boolean
 }) {
   const { t, language } = useAuthLanguage(),
     session = useSessionIdentity(),
@@ -47,8 +49,14 @@ export function AccessRequestsPanel({
       request: AccessRequest
     } | null>(null)
   const query = useQuery({
-    queryKey: ['access-admission', accountId, teamId, 'requests', page],
-    queryFn: ({ signal }) => getAccessRequests(teamId, page, signal),
+    queryKey: [
+      scoped ? 'workspace-admission' : 'access-admission',
+      accountId,
+      teamId,
+      'requests',
+      page,
+    ],
+    queryFn: ({ signal }) => getAccessRequests(teamId, page, signal, scoped),
     retry: false,
     staleTime: 0,
     refetchOnWindowFocus: 'always',
@@ -101,10 +109,16 @@ export function AccessRequestsPanel({
   const saved = async () => {
     close()
     await client.invalidateQueries({
-      queryKey: ['access-admission', accountId],
+      queryKey: [
+        scoped ? 'workspace-admission' : 'access-admission',
+        accountId,
+      ],
     })
-    await client.invalidateQueries({ queryKey: ['team-admin', accountId] })
-    await client.invalidateQueries({ queryKey: ['user-admin', accountId] })
+    await client.invalidateQueries({
+      queryKey: [scoped ? 'team-workspace' : 'team-admin', accountId],
+    })
+    if (!scoped)
+      await client.invalidateQueries({ queryKey: ['user-admin', accountId] })
   }
   return (
     <section className="space-y-3 min-w-0">
@@ -166,6 +180,7 @@ export function AccessRequestsPanel({
           request={action.request}
           teamId={teamId}
           loadRoles={loadRoles}
+          scoped={scoped}
           onClose={close}
           onSaved={saved}
         />
@@ -178,6 +193,7 @@ function RequestReview({
   request,
   teamId,
   loadRoles,
+  scoped,
   onClose,
   onSaved,
 }: {
@@ -185,6 +201,7 @@ function RequestReview({
   request: AccessRequest
   teamId: string | null
   loadRoles?: RequestRoleLoader
+  scoped: boolean
   onClose: () => void
   onSaved: () => void | Promise<void>
 }) {
@@ -198,7 +215,7 @@ function RequestReview({
     [error, setError] = useState<unknown>(null)
   const roles = useQuery({
     queryKey: [
-      'access-admission',
+      scoped ? 'workspace-admission' : 'access-admission',
       accountId,
       teamId,
       'request-roles',
@@ -253,6 +270,7 @@ function RequestReview({
             teamId,
             request.id,
             makeRequestDecision(request.version, decision, role, reason),
+            scoped,
           )
           await onSaved()
         }}

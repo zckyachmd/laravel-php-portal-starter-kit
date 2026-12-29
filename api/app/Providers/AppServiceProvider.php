@@ -13,6 +13,8 @@ use App\Http\Responses\PortalPasswordResetResponse;
 use App\Http\Responses\VerifiedEmailResponse;
 use App\Models\User;
 use App\Notifications\PortalMail;
+use App\Realtime\OriginRestrictedServer;
+use App\Realtime\PrivateChannelEventHandler;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -29,11 +31,15 @@ use Laravel\Fortify\Contracts\VerifyEmailResponse;
 use Laravel\Fortify\Fortify;
 use Laravel\Fortify\LoginRateLimiter;
 use Laravel\Passkeys\Passkeys;
+use Laravel\Reverb\Protocols\Pusher\EventHandler;
+use Laravel\Reverb\Protocols\Pusher\Server;
 
 class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        $this->app->bind(Server::class, OriginRestrictedServer::class);
+        $this->app->bind(EventHandler::class, PrivateChannelEventHandler::class);
         // Only approved versioned routes are registered for this slice.
         Fortify::ignoreRoutes();
         Passkeys::ignoreRoutes();

@@ -28,6 +28,7 @@ export function canContinueToRecoverySecurity(
   session: Session,
 ): boolean {
   return (
-    session.state === 'authenticated' && session.user?.id === receipt.userId
+    (session.state === 'authenticated' || session.state === 'team_workspace') &&
+    session.user?.id === receipt.userId
   )
 }

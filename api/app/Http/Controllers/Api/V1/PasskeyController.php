@@ -120,7 +120,7 @@ final class PasskeyController
         DB::transaction(function () use ($user, $request, $id, $delete): void {
             $locked = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
             $user->refresh();
-            abort_unless($this->portal->state($request) === 'authenticated', 403);
+            abort_unless(in_array($this->portal->state($request), ['authenticated', 'team_workspace'], true), 403);
             $passkey = $locked->passkeys()->whereKey($id)->lockForUpdate()->firstOrFail();
             abort_if(! $this->portal->hasConfirmedFactor($locked) && $locked->passkeys()->count() < 2, 409, 'Keep at least one enrolled authentication factor.');
             $delete($locked, $passkey);

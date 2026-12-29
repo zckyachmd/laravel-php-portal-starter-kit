@@ -77,10 +77,23 @@ export type InvitationReceipt = {
 function fail(): never {
   throw new ApiResponseError('Invalid invitation response')
 }
-const base = (teamId: string | null): `/api/v1/${string}` =>
-  teamId === null
+export type InvitationTransport = 'console' | 'workspace'
+export function invitationBase(
+  teamId: string | null,
+  transport: InvitationTransport = 'console',
+): `/api/v1/${string}` {
+  if (transport === 'workspace') {
+    if (teamId === null) return fail()
+    return `/api/v1/workspace/${accessSegment(teamId)}/invitations`
+  }
+  return teamId === null
     ? '/api/v1/users/invitations'
     : `/api/v1/teams/${accessSegment(teamId)}/invitations`
+}
+export const invitationCacheNamespace = (
+  transport: InvitationTransport = 'console',
+) =>
+  transport === 'workspace' ? 'workspace-invitations' : 'access-invitations'
 export function decodeInvitation(
   value: unknown,
   teamId: string | null,
@@ -153,9 +166,10 @@ export function getInvitations(
   teamId: string | null,
   query: InvitationQuery,
   signal?: AbortSignal,
+  transport: InvitationTransport = 'console',
 ) {
   return accessGet(
-    accessPath(base(teamId), query),
+    accessPath(invitationBase(teamId, transport), query),
     (value) => {
       const response = record(value)
       const items = list(response.data, (item) =>
@@ -189,9 +203,10 @@ export function getInvitationRecipients(
   teamId: string | null,
   search: string,
   signal?: AbortSignal,
+  transport: InvitationTransport = 'console',
 ) {
   return accessGet(
-    accessPath(`${base(teamId)}/recipients`, { search }),
+    accessPath(`${invitationBase(teamId, transport)}/recipients`, { search }),
     (value) =>
       list(record(value).items, (entry): InvitationRecipient => {
         const item = record(entry)
@@ -215,9 +230,13 @@ export function getInvitationRoles(
   recipientId: string,
   search: string,
   signal?: AbortSignal,
+  transport: InvitationTransport = 'console',
 ) {
   return accessGet(
-    accessPath(`${base(teamId)}/roles`, { recipient_id: recipientId, search }),
+    accessPath(`${invitationBase(teamId, transport)}/roles`, {
+      recipient_id: recipientId,
+      search,
+    }),
     (value) => list(record(value).items, decodeInvitationRole),
     signal,
   )
@@ -251,16 +270,27 @@ async function mutateReceipt(
     throw new ApiResponseError('Invitation result could not be confirmed')
   }
 }
-export function issueInvitation(teamId: string | null, input: IssueInvitation) {
-  return mutateReceipt(base(teamId), teamId, input.delivery_method, input, 201)
+export function issueInvitation(
+  teamId: string | null,
+  input: IssueInvitation,
+  transport: InvitationTransport = 'console',
+) {
+  return mutateReceipt(
+    invitationBase(teamId, transport),
+    teamId,
+    input.delivery_method,
+    input,
+    201,
+  )
 }
 export function rotateInvitation(
   teamId: string | null,
   invitation: InvitationRecord,
   expires_in_hours: InvitationLifetime,
+  transport: InvitationTransport = 'console',
 ) {
   return mutateReceipt(
-    `${base(teamId)}/${accessSegment(invitation.id)}/rotate`,
+    `${invitationBase(teamId, transport)}/${accessSegment(invitation.id)}/rotate`,
     teamId,
     invitation.delivery_method,
     { version: invitation.version, expires_in_hours },
@@ -271,9 +301,10 @@ export function revokeInvitation(
   teamId: string | null,
   invitation: InvitationRecord,
   reason: string,
+  transport: InvitationTransport = 'console',
 ) {
   return accessMutate(
-    `${base(teamId)}/${accessSegment(invitation.id)}/revoke`,
+    `${invitationBase(teamId, transport)}/${accessSegment(invitation.id)}/revoke`,
     'POST',
     { version: invitation.version, reason },
     (value) => decodeInvitation(record(value).invitation, teamId),

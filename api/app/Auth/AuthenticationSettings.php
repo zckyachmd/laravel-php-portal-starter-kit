@@ -3,6 +3,8 @@
 namespace App\Auth;
 
 use App\Models\User;
+use App\Realtime\Invalidation;
+use App\Realtime\InvalidationTopic;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -76,6 +78,8 @@ final class AuthenticationSettings
         if ($previousRules !== $nextRules) {
             $ruleService->replace($actor, $previousRules, $nextRules, $version);
         }
+
+        app(Invalidation::class)->afterCommit($actor, InvalidationTopic::MfaPolicy, $version);
 
         return $this->presentation();
     }
