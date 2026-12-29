@@ -88,6 +88,68 @@ Navigation icons come from the locked `lucide-react` package. New selections use
 
 After an intentional Lucide upgrade, run `node web/generate-lucide-icons.mjs --write` from the repository root, then `node web/generate-lucide-icons.mjs --check`. Both the generated PHP allowlist and web JSON manifest are derived from the package's dynamic import map. Normal web tests check the generated files against the actual installed version. The generator rejects removal of a previously accepted canonical key: reconcile existing stored selections and deploy an explicit compatibility transition before removing it. Do not silently rename stored keys or hand-edit the generated files. Then run `node web/generate-lucide-icon-batches.mjs --write` and `node web/generate-lucide-icon-batches.mjs --check` to regenerate and verify the shared frontend lazy loader (44 icons maximum per batch).
 
+## One-command local development (optional)
+
+After installing the locked PHP and frontend dependencies, configuring a **local**
+`api/.env`, explicitly creating the intended local database, and applying the
+reviewed migrations, use the repository launcher from the repository root:
+
+```sh
+./scripts/dev --check --realtime --mailpit  # preflight only; starts nothing
+./scripts/dev --realtime --mailpit          # API + SPA + both queue workers + Reverb + local Mailpit
+```
+
+`./scripts/dev` starts only the Laravel API and Vite. Use `--queue` for the
+normal database worker; `--realtime` adds the dedicated realtime queue and Reverb;
+`--mailpit` starts catch-only Mailpit plus the normal queue. Without Mailpit,
+the launcher selects the array mailer, so local emails are not delivered or logged.
+The launcher uses a local Mailpit executable with a clean environment or the
+already present Docker image `ghcr.io/axllent/mailpit:v1.33.1` (no automatic pull);
+a user may supply a trusted existing local image via `PORTAL_DEV_MAILPIT_IMAGE`.
+Only its own disposable container is removed on shutdown. No SMTP relay or
+forwarding is configured.
+
+Open `http://localhost:5173/` (or the configured SPA prefix) and Mailpit at
+`http://127.0.0.1:8025/`. API listens on `127.0.0.1:8000`, Reverb on
+`127.0.0.1:8080`, Mailpit SMTP on `127.0.0.1:1025`. All listeners and Docker
+published ports bind loopback only. Use `PORTAL_DEV_BROWSER_HOST=127.0.0.1`
+if you intend to use that exact browser origin instead of localhost; avoid
+mixing origins. Optional port environment overrides:
+`PORTAL_DEV_API_PORT`, `PORTAL_DEV_WEB_PORT`, `PORTAL_DEV_REVERB_PORT`,
+`PORTAL_DEV_SMTP_PORT`, `PORTAL_DEV_MAILPIT_PORT`. A port conflict is
+reported rather than choosing a new port or stopping another process.
+
+The launcher reads Laravel configuration and the local migration ledger; it
+never installs dependencies, changes `.env`, rotates APP_KEY, initializes a
+database, executes migrations, refreshes schema, or modifies users/roles. It
+requires local APP_ENV, uncached configuration, a configured existing SQLite
+file or loopback database, valid session/queue tables and database session driver.
+Review any pending migration manually. Environment overrides apply to this
+launch only: APP_URL, Vite API proxy and exact deployment prefix agree, SMTP
+is local or array-only, and optional Reverb uses random app ID/key/secret shared
+by its launched child processes. Those ephemeral Reverb credentials are not
+printed, written to `.env` or committed; a restart generates new dev credentials.
+Frontend realtime transport is not enabled by this backend setup.
+
+The launcher starts no WFI or other project services, and will never stop
+someone else's listener. Ctrl-C stops the processes and disposable Mailpit
+container launched by that command. In the optional mode, real Mailpit data
+belongs only to the local test run; do not use it for production delivery.
+
+If separate terminals are preferred, run the same ordinary local API and web
+commands described above, after verifying local env and matching origin:
+
+```sh
+(cd api && php artisan serve --host=127.0.0.1 --port=8000 --no-reload)
+(cd web && npm run dev -- --host 127.0.0.1 --port 5173 --strictPort)
+(cd api && php artisan queue:work database --queue=default --sleep=1 --timeout=30)
+```
+
+For optional Reverb and Mailpit, prefer the coordinated launcher so the exact
+loopback origin, safe local mailer, ephemeral credentials and dedicated queue
+configuration are consistent. The production deployment guidance below is
+separate; this launcher is not a production supervisor.
+
 ## QA and troubleshooting
 
 - Use the dev server URLs printed in the individual terminals. Check the failing layer first: Laravel routing/config for PHP responses; Vite build or browser network/console for SPA issues. A successful build does not prove browser navigation or accessibility.

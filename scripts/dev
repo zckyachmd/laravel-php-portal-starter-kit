@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+queue=0
+realtime=0
+mailpit=0
+check_only=0
+
+usage() {
+  cat <<'HELP'
+Usage: ./scripts/dev [--check] [--queue] [--realtime] [--mailpit]
+
+Starts only loopback local development processes. Default: API + Vite.
+--check     Preflight only; starts nothing.
+--queue     Start database queue worker.
+--realtime  Start Reverb and its dedicated queue worker, plus normal queue.
+--mailpit   Start catch-only local Mailpit and normal queue.
+No installation, migration, key rotation, .env modification or real email.
+
+Optional port overrides:
+  PORTAL_DEV_API_PORT=8000
+  PORTAL_DEV_WEB_PORT=5173
+  PORTAL_DEV_REVERB_PORT=8080
+  PORTAL_DEV_SMTP_PORT=1025
+  PORTAL_DEV_MAILPIT_PORT=8025
+  PORTAL_DEV_BROWSER_HOST=localhost (or 127.0.0.1)
+  PORTAL_DEV_MAILPIT_IMAGE=ghcr.io/axllent/mailpit:v1.33.1
+HELP
+}
+die() { printf 'Dev preflight: %s\n' "$*" >&2; exit 1; }
+while (($#)); do
+  case "$1" in
+    --check) check_only=1 ;;
+    --queue) queue=1 ;;
+    --realtime) realtime=1; queue=1 ;;
+    --mailpit) mailpit=1; queue=1 ;;
+    --help|-h) usage; exit 0 ;;
+    *) usage >&2; die "Unknown option: $1" ;;
+  esac
+  shift
+done
+
+for executable in php node lsof curl; do
+  command -v "$executable" >/dev/null 2>&1 || die "Missing prerequisite: $executable"
+done
+[[ -f "$root/api/.env" ]] || die 'Missing api/.env. Run the documented setup manually first.'
+[[ -f "$root/api/vendor/autoload.php" ]] || die 'Missing locked PHP dependencies. Run (cd api && composer install) manually.'
+[[ -x "$root/web/node_modules/.bin/vite" ]] || die 'Missing locked frontend dependencies. Run (cd web && npm ci) manually.'
+[[ ! -f "$root/api/bootstrap/cache/config.php" ]] || die 'Laravel config is cached. Review local config and clear it manually first.'
+
+api_port=${PORTAL_DEV_API_PORT:-8000}
+web_port=${PORTAL_DEV_WEB_PORT:-5173}
+reverb_port=${PORTAL_DEV_REVERB_PORT:-8080}
+smtp_port=${PORTAL_DEV_SMTP_PORT:-1025}
+mailpit_port=${PORTAL_DEV_MAILPIT_PORT:-8025}
+browser_host=${PORTAL_DEV_BROWSER_HOST:-localhost}
+[[ "$browser_host" == localhost || "$browser_host" == 127.0.0.1 ]] || die 'Browser host must be localhost or 127.0.0.1.'
+
+ports=()
+check_port() {
+  local port=$1 name=$2 previous
+  [[ "$port" =~ ^[1-9][0-9]{3,4}$ ]] && ((port >= 1024 && port <= 65535)) || die "Invalid $name port."
+  for previous in "${ports[@]:-}"; do
+    [[ "$previous" != "$port" ]] || die "Two enabled services would use port $port."
+  done
+  if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
+    die "$name port $port is occupied. Stop it yourself or choose another port; no process was stopped."
+  fi
+  ports+=("$port")
+}
+check_port "$api_port" API
+check_port "$web_port" Vite
+if ((realtime)); then check_port "$reverb_port" Reverb; fi
+mailpit_binary=
+mailpit_image=${PORTAL_DEV_MAILPIT_IMAGE:-ghcr.io/axllent/mailpit:v1.33.1}
+if ((mailpit)); then
+  check_port "$smtp_port" 'Mailpit SMTP'
+  check_port "$mailpit_port" 'Mailpit web'
+  if command -v mailpit >/dev/null 2>&1; then
+    mailpit_binary=$(command -v mailpit)
+  else
+    [[ "$mailpit_image" =~ ^[A-Za-z0-9][A-Za-z0-9._:/@-]+$ ]] || die 'Invalid local Mailpit image reference.'
+    command -v docker >/dev/null 2>&1 || die 'Install Mailpit locally or use a local Docker Mailpit image.'
+    docker image inspect "$mailpit_image" >/dev/null 2>&1 || die 'Mailpit image is not available locally. No image is downloaded automatically.'
+  fi
+fi
+
+# These overrides apply to child processes only. Never source or rewrite .env.
+export APP_URL="http://$browser_host:$web_port"
+export API_PROXY_TARGET="http://127.0.0.1:$api_port"
+export QUEUE_CONNECTION=database PHP_CLI_SERVER_WORKERS=1
+export MAIL_MAILER=array MAIL_HOST=127.0.0.1 MAIL_PORT="$smtp_port"
+export MAIL_URL='' MAIL_SCHEME=smtp MAIL_USERNAME=null MAIL_PASSWORD=null
+export MAIL_FROM_ADDRESS=portal-dev@example.invalid MAIL_FROM_NAME='Portal Dev'
+if ((mailpit)); then export MAIL_MAILER=smtp; fi
+
+export PORTAL_REALTIME_ENABLED=false BROADCAST_CONNECTION=null
+export REVERB_SCALING_ENABLED=false REVERB_SERVER_PATH=''
+if ((realtime)); then
+  export PORTAL_REALTIME_ENABLED=true BROADCAST_CONNECTION=reverb
+  export REVERB_HOST=127.0.0.1 REVERB_SERVER_HOST=127.0.0.1
+  export REVERB_PORT="$reverb_port" REVERB_SERVER_PORT="$reverb_port" REVERB_SCHEME=http
+  # Ephemeral credentials are shared by this launch only, and never logged/saved.
+  REVERB_APP_ID=$(php -r 'echo bin2hex(random_bytes(12));')
+  REVERB_APP_KEY=$(php -r 'echo bin2hex(random_bytes(16));')
+  REVERB_APP_SECRET=$(php -r 'echo bin2hex(random_bytes(32));')
+  export REVERB_APP_ID REVERB_APP_KEY REVERB_APP_SECRET
+fi
+
+# Reads only local config, connection and migration metadata. No schema writes.
+prefix=$(php "$root/scripts/dev-preflight.php" "$realtime") || exit 1
+export PORTAL_URL_PREFIX="$prefix"
+printf 'Dev preflight passed. API: http://127.0.0.1:%s · Browser: %s%s/\n' "$api_port" "$APP_URL" "$prefix"
+if ((check_only)); then exit 0; fi
+
+# Each asynchronous process is created in its own job/process group. Cleanup
+# addresses only these groups and the exact Docker container ID we started.
+set -m
+pids=()
+labels=()
+run_dir=$(mktemp -d "${TMPDIR:-/tmp}/portal-dev.XXXXXX")
+chmod 700 "$run_dir"
+cleanup() {
+  local status=$? pid
+  trap - EXIT INT TERM
+  set +e
+  for pid in "${pids[@]:-}"; do
+    [[ -n "$pid" ]] && kill -TERM -- "-$pid" 2>/dev/null
+  done
+  if [[ -f "$run_dir/mailpit.cid" ]]; then
+    local cid
+    cid=$(cat "$run_dir/mailpit.cid")
+    if [[ "$cid" =~ ^[a-f0-9]{64}$ ]]; then
+      docker rm -f "$cid" >/dev/null 2>&1 || true
+    fi
+  fi
+  local i running
+  for ((i=0;i<30;i++)); do
+    running=0
+    for pid in "${pids[@]:-}"; do
+      if [[ -n "$pid" ]] && kill -0 -- "-$pid" 2>/dev/null; then running=1; fi
+    done
+    ((running)) || break
+    sleep 0.1
+  done
+  for pid in "${pids[@]:-}"; do
+    if [[ -n "$pid" ]]; then
+      kill -KILL -- "-$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+    fi
+  done
+  rm -rf -- "$run_dir"
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+launch() {
+  local label=$1 folder=$2
+  shift 2
+  (cd "$folder" && exec "$@") &
+  pids+=("$!")
+  labels+=("$label")
+}
+check_children() {
+  local i
+  for ((i=0;i<${#pids[@]};i++)); do
+    if ! kill -0 "${pids[i]}" 2>/dev/null; then
+      die "${labels[i]} exited. Stopping only services started by this launcher."
+    fi
+  done
+}
+wait_http() {
+  local url=$1 label=$2 i
+  for ((i=0;i<45;i++)); do
+    check_children
+    if curl --noproxy '*' --silent --fail --max-time 1 "$url" >/dev/null 2>&1; then return; fi
+    sleep 1
+  done
+  die "$label did not become ready. See its terminal output."
+}
+if ((mailpit)); then
+  if [[ -n "$mailpit_binary" ]]; then
+    # Fresh environment excludes inherited MP_SMTP_RELAY_* / forwarding config.
+    launch Mailpit "$run_dir" env -i PATH="$PATH" HOME="$run_dir" TMPDIR="$run_dir" "$mailpit_binary" --smtp "127.0.0.1:$smtp_port" --listen "127.0.0.1:$mailpit_port"
+  else
+    launch Mailpit "$run_dir" docker run --rm --pull=never --cidfile "$run_dir/mailpit.cid" -p "127.0.0.1:$smtp_port:1025" -p "127.0.0.1:$mailpit_port:8025" "$mailpit_image"
+  fi
+  wait_http "http://127.0.0.1:$mailpit_port/" Mailpit
+  printf 'Mailpit catch-only UI: http://127.0.0.1:%s/\n' "$mailpit_port"
+fi
+if ((realtime)); then
+  launch Reverb "$root/api" php artisan reverb:start --host=127.0.0.1 --port="$reverb_port" --no-interaction
+  # The Reverb publish endpoint is loopback; handshake QA belongs to test fixtures.
+  for ((i=0;i<20;i++)); do
+    check_children
+    if php -r '$s=@stream_socket_client("tcp://127.0.0.1:".$argv[1],$e,$m,0.5); if(!$s) exit(1); fclose($s);' "$reverb_port" 2>/dev/null; then break; fi
+    sleep 1
+  done
+  ((i < 20)) || die 'Reverb did not become ready.'
+  launch 'Realtime queue' "$root/api" php artisan queue:work database --queue=realtime --sleep=1 --tries=2 --timeout=5 --no-interaction
+fi
+if ((queue)); then
+  launch 'Default queue' "$root/api" php artisan queue:work database --queue=default --sleep=1 --tries=1 --timeout=30 --no-interaction
+fi
+launch API "$root/api" php artisan serve --host=127.0.0.1 --port="$api_port" --no-reload --no-interaction
+wait_http "http://127.0.0.1:$api_port/api/v1/health" API
+launch Vite "$root/web" "$root/web/node_modules/.bin/vite" --host 127.0.0.1 --port "$web_port" --strictPort
+wait_http "http://127.0.0.1:$web_port$prefix/" Vite
+printf 'Ready: %s%s/ — Ctrl-C stops only this launch.\n' "$APP_URL" "$prefix"
+while :; do check_children; sleep 1; done
