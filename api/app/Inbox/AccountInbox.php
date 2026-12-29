@@ -1,0 +1,76 @@
+<?php
+
+namespace App\Inbox;
+
+use App\Models\User;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use LogicException;
+
+final class AccountInbox
+{
+    public const PAGE_SIZE = 20;
+
+    // Called only from successful account mutations in their existing transaction.
+    public function record(User $user, AccountNoticeType $type): void
+    {
+        throw_unless(DB::transactionLevel() > 0, LogicException::class, 'Account notice requires a transaction.');
+        DB::table('account_notices')->insert([
+            'id' => (string) Str::uuid7(),
+            'user_id' => $user->getKey(),
+            'type' => $type->value,
+            'created_at' => now(),
+            'read_at' => null,
+        ]);
+    }
+
+    /** @return array{items: list<array{id: string,type:string,created_at:string,read_at:?string}>, unread_count:int,next_cursor:?string} */
+    public function page(User $user, string $filter, ?string $cursor): array
+    {
+        $query = $this->owned($user);
+        if ($filter === 'unread') {
+            $query->whereNull('read_at');
+        }
+        if ($cursor !== null) {
+            $query->where('id', '<', $cursor);
+        }
+
+        $rows = $query->orderByDesc('id')->limit(self::PAGE_SIZE + 1)->get(['id', 'type', 'created_at', 'read_at']);
+        $hasNext = $rows->count() > self::PAGE_SIZE;
+        $items = [];
+        foreach ($rows->take(self::PAGE_SIZE) as $row) {
+            $items[] = [
+                'id' => (string) $row->id,
+                'type' => (string) $row->type,
+                'created_at' => Carbon::parse($row->created_at)->utc()->toISOString(),
+                'read_at' => $row->read_at === null ? null : Carbon::parse($row->read_at)->utc()->toISOString(),
+            ];
+        }
+
+        return [
+            'items' => $items,
+            'unread_count' => $this->owned($user)->whereNull('read_at')->count(),
+            'next_cursor' => $hasNext ? $items[count($items) - 1]['id'] : null,
+        ];
+    }
+
+    public function markRead(User $user, string $id): void
+    {
+        $query = $this->owned($user)->where('id', $id);
+        abort_unless((clone $query)->exists(), 404);
+        $query->whereNull('read_at')->update(['read_at' => now()]);
+    }
+
+    public function markAllRead(User $user): void
+    {
+        $this->owned($user)->whereNull('read_at')->update(['read_at' => now()]);
+    }
+
+    private function owned(User $user): Builder
+    {
+        return DB::table('account_notices')->useWritePdo()->where('user_id', $user->getKey())
+            ->whereIn('type', array_column(AccountNoticeType::cases(), 'value'));
+    }
+}

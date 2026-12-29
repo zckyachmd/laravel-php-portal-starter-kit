@@ -1,0 +1,3 @@
+.account-loading-bar {
+  background-color: color-mix(in srgb, var(--border) 75%, var(--card));
+}

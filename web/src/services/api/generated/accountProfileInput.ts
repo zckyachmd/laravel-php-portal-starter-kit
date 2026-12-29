@@ -4,6 +4,7 @@
  * Portal API
  * OpenAPI spec version: 1.0.0
  */
+import type { AccountProfileCoverInput } from './accountProfileCoverInput';
 
 export interface AccountProfileInput {
   /**
@@ -19,4 +20,5 @@ export interface AccountProfileInput {
      */
   username: string;
   email: string;
+  cover?: AccountProfileCoverInput;
 }

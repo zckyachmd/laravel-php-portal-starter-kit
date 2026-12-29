@@ -1,14 +1,27 @@
-import { useLayoutEffect, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { PreferencesSync, AuthenticatedPortalShell } from '@/features/account'
-import { Link, Navigate, Outlet, useLocation } from '@tanstack/react-router'
+import {
+  requestRecoveryView,
+  clearRecoveryViewIntent,
+} from '@/features/account/components/recovery-view-intent'
+import {
+  Link,
+  Navigate,
+  Outlet,
+  useLocation,
+  useNavigate,
+} from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useTheme } from '@/lib/theme-context'
+import { useApplicationDescriptor } from '@/features/settings/api/application-settings-client'
 import { AuthLayout, AuthHeading } from './auth-layout'
 import { AuthLanguageProvider } from './auth-language'
 import { useAuthLanguage } from './auth-language-context'
 import { sessionContext } from './auth-session-context'
 import {
   recoveryReceiptContext,
+  canContinueToRecoverySecurity,
   type RecoveryReceipt,
 } from './recovery-receipt'
 import { RecoverySuccess } from './recovery-success'
@@ -26,12 +39,82 @@ export function AuthSessionBoundary() {
   )
 }
 
+function PortalSessionPending({ label }: { label: string }) {
+  return (
+    <div
+      className="portal-shell portal-session-pending"
+      role="status"
+      aria-busy="true"
+      aria-label={label}
+    >
+      <aside className="portal-sidebar" aria-hidden="true">
+        <div className="portal-sidebar-inner">
+          <div className="portal-brand">
+            <Skeleton className="size-9 shrink-0" />
+            <Skeleton className="h-5 w-28" />
+          </div>
+          <Skeleton className="h-9 w-full" />
+          <div className="space-y-3 pt-4">
+            <Skeleton className="h-8 w-full" />
+            <Skeleton className="h-8 w-3/4" />
+            <Skeleton className="h-8 w-5/6" />
+          </div>
+        </div>
+      </aside>
+      <div className="portal-workspace-panel" aria-hidden="true">
+        <header className="portal-topbar">
+          <div className="flex items-center gap-3">
+            <Skeleton className="size-8 shrink-0" />
+            <Skeleton className="h-4 w-20 sm:w-32" />
+          </div>
+          <div className="flex gap-2">
+            <Skeleton className="size-8" />
+            <Skeleton className="size-8" />
+          </div>
+        </header>
+        <main className="portal-main space-y-5">
+          <div className="space-y-3 rounded-xl border bg-card p-5">
+            <Skeleton className="h-7 w-40 max-w-full" />
+            <Skeleton className="h-4 w-56 max-w-full" />
+          </div>
+        </main>
+        <footer className="portal-content-footer">
+          <Skeleton className="h-3 w-32" />
+          <Skeleton className="h-3 w-12" />
+        </footer>
+      </div>
+    </div>
+  )
+}
+
 function AuthFlowPage() {
-  const { t } = useAuthLanguage()
+  const { t, setAccountLanguage } = useAuthLanguage()
+  const { setAccountTheme } = useTheme()
+  const descriptor = useApplicationDescriptor()
   const query = useAuthSession()
   const boundaryReady = useAuthBoundary(query.isError ? undefined : query.data)
   const { pathname } = useLocation()
+  const navigate = useNavigate()
   const session = query.data
+  const confirmedIdentity = useRef<string | null>(null)
+  const observedIdentity =
+    !query.isError && session
+      ? session.state === 'authenticated'
+        ? (session.user?.id ?? '')
+        : ''
+      : null
+  useLayoutEffect(() => {
+    if (observedIdentity === null) return
+    if (
+      !observedIdentity ||
+      (confirmedIdentity.current !== null &&
+        confirmedIdentity.current !== observedIdentity)
+    ) {
+      setAccountTheme(null)
+      setAccountLanguage(null)
+    }
+    confirmedIdentity.current = observedIdentity
+  }, [observedIdentity, setAccountTheme, setAccountLanguage])
   const [receipt, setReceipt] = useState<RecoveryReceipt | null>(null)
   const checking = session?.state === 'authenticated' && query.isFetching
   useLayoutEffect(() => {
@@ -71,7 +154,25 @@ function AuthFlowPage() {
       session.user?.id === receipt.userId)
   )
     return (
-      <RecoverySuccess receipt={receipt} onFinish={() => setReceipt(null)} />
+      <RecoverySuccess
+        receipt={receipt}
+        onFinish={async (viewRecovery, refreshedSession) => {
+          if (
+            viewRecovery &&
+            canContinueToRecoverySecurity(receipt, refreshedSession)
+          ) {
+            if (receipt.remaining > 0) requestRecoveryView(receipt.userId)
+            try {
+              await navigate({ to: '/account/security', replace: true })
+            } catch (error) {
+              clearRecoveryViewIntent()
+              throw error
+            }
+          }
+          // Required sign-in steps still resolve through the normal boundary.
+          setReceipt(null)
+        }}
+      />
     )
   if (
     receipt &&
@@ -80,7 +181,12 @@ function AuthFlowPage() {
       (session?.user && session.user.id !== receipt.userId))
   )
     setReceipt(null)
-  const loading = (
+  const workspaceLoading = (
+    <PortalSessionPending label={t('Checking session', 'Memeriksa sesi')} />
+  )
+  const loading = permitsSessionPath('authenticated', pathname) ? (
+    workspaceLoading
+  ) : (
     <AuthLayout>
       <div
         role="status"
@@ -94,7 +200,7 @@ function AuthFlowPage() {
       </div>
     </AuthLayout>
   )
-  if (!session || !boundaryReady) return loading
+  if (!session || !boundaryReady || descriptor.isPending) return loading
   const route = sessionRoutes[session.state]
   if (session.state === 'authenticated' && pathname === '/help')
     return <Navigate to="/guide" search={{ topic: undefined }} replace />
@@ -105,9 +211,12 @@ function AuthFlowPage() {
       <sessionContext.Provider value={session}>
         {session.state === 'authenticated' ? (
           <>
-            {checking && loading}
+            {checking && workspaceLoading}
             <div hidden={checking} inert={checking}>
-              <PreferencesSync>
+              <PreferencesSync
+                key={session.user?.id}
+                fallback={workspaceLoading}
+              >
                 <AuthenticatedPortalShell>
                   <Outlet />
                 </AuthenticatedPortalShell>

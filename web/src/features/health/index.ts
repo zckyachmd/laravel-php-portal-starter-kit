@@ -1,1 +1,1 @@
-export { HealthStatus } from './components/health-status'
+export { HealthStatus, PortalReleaseHealth } from './components/health-status'

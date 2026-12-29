@@ -1,0 +1,48 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Auth\PortalSession;
+use App\Inbox\AccountInbox;
+use App\Models\User;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Validation\Rule;
+
+final class AccountNotificationController
+{
+    public function __construct(private readonly PortalSession $portal, private readonly AccountInbox $inbox) {}
+
+    public function index(Request $request): JsonResponse
+    {
+        $filters = $request->validate([
+            'filter' => ['sometimes', Rule::in(['all', 'unread'])],
+            'cursor' => ['sometimes', 'nullable', 'uuid'],
+        ]);
+
+        return response()->json($this->inbox->page($this->user(), $filters['filter'] ?? 'all', $filters['cursor'] ?? null));
+    }
+
+    public function markRead(string $id): Response
+    {
+        $this->inbox->markRead($this->user(), $id);
+
+        return response()->noContent();
+    }
+
+    public function markAllRead(): Response
+    {
+        $this->inbox->markAllRead($this->user());
+
+        return response()->noContent();
+    }
+
+    private function user(): User
+    {
+        $user = $this->portal->user();
+        abort_unless($user !== null, 401);
+
+        return $user;
+    }
+}

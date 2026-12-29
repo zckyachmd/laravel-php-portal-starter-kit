@@ -1,0 +1,35 @@
+<?php
+
+return [
+    'verify' => [
+        'subject' => 'Verifikasi alamat email Anda',
+        'title' => 'Verifikasi alamat email Anda',
+        'body' => 'Konfirmasi bahwa alamat email ini milik Anda. Setelah terverifikasi, Anda dapat melanjutkan pengaturan akun.',
+        'action' => 'Verifikasi alamat email',
+        'guidance' => 'Jika Anda tidak membuat akun, abaikan email ini.',
+    ],
+    'reset' => [
+        'subject' => 'Atur ulang kata sandi Anda',
+        'title' => 'Atur ulang kata sandi Anda',
+        'body' => 'Kami menerima permintaan atur ulang kata sandi akun Anda. Gunakan tautan aman berikut untuk memilih kata sandi baru.',
+        'action' => 'Atur ulang kata sandi',
+        'guidance' => 'Jika Anda tidak meminta atur ulang kata sandi, abaikan email ini. Kata sandi Anda tidak berubah.',
+    ],
+    'pending' => [
+        'subject' => 'Konfirmasi alamat email baru Anda',
+        'title' => 'Konfirmasi email baru Anda',
+        'body' => 'Verifikasi alamat email baru ini untuk menyelesaikan permintaan. Alamat email untuk masuk saat ini tidak berubah sampai verifikasi selesai.',
+        'action' => 'Verifikasi email baru',
+        'guidance' => 'Jika Anda tidak meminta perubahan ini, abaikan email ini.',
+    ],
+    'changed' => [
+        'subject' => 'Email akun Anda telah diubah',
+        'title' => 'Email untuk masuk telah diubah',
+        'body' => 'Alamat email yang digunakan untuk masuk ke akun Anda telah diubah dan diverifikasi. Pemberitahuan ini dikirim ke alamat email sebelumnya.',
+        'guidance' => 'Jika Anda tidak melakukan perubahan ini, segera hubungi administrator.',
+    ],
+    'expiry' => 'Tautan ini kedaluwarsa :minutes menit setelah dibuat.',
+    'expiry_unknown' => 'Jika tautan kedaluwarsa, minta tautan baru.',
+    'fallback' => 'Jika tombol tidak berfungsi, salin dan tempel tautan berikut ke browser:',
+    'copyright' => '© :year :name. Hak cipta dilindungi.',
+];

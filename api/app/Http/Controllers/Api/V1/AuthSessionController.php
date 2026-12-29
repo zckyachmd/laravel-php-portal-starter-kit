@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Auth\AccessSettings;
+use App\Auth\PasswordLifecycle;
 use App\Auth\PortalSession;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -11,8 +13,12 @@ final class AuthSessionController
 {
     public function options(): JsonResponse
     {
+        $policy = app(AccessSettings::class)->current();
+
         return response()->json([
-            'registration_enabled' => config('portal.registration_enabled') === true,
+            'registration_enabled' => $policy['registration_enabled'],
+            'forgot_password_enabled' => $policy['forgot_password_enabled'],
+            'reset_email_enabled' => $policy['reset_email_enabled'],
             'passkeys_enabled' => config('portal.passkeys_enabled') === true,
         ]);
     }
@@ -21,8 +27,11 @@ final class AuthSessionController
     {
         $state = $portal->state($request);
         $user = $portal->user();
+        $reason = $state === 'password_change_required' && $user ? app(PasswordLifecycle::class)->reason($user) : null;
+        abort_if($state === 'password_change_required' && $reason === null, 409);
 
         return response()->json([
+            ...($reason === null ? [] : ['password_change_reason' => $reason]),
             'state' => $state,
             'user' => $user ? [
                 'id' => (string) $user->getKey(),

@@ -1,5 +1,6 @@
 <?php
 
+use App\Installation\ProductProfile;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -7,6 +8,10 @@ use PragmaRX\Google2FA\Google2FA;
 use Spatie\Permission\Models\Permission;
 
 uses(RefreshDatabase::class);
+
+beforeEach(function (): void {
+    setForceMfaFixture(true);
+});
 
 function passkeyB64(string $bytes): string
 {
@@ -203,4 +208,31 @@ it('keeps a passkey-authenticated account shell during TOTP enrollment and safel
     expect($user->fresh()->auth_security_version)->toBe(2);
     expect($user->fresh()->two_factor_secret)->toBeNull();
     expect($user->passkeys()->count())->toBe(1);
+});
+
+it('allows a freshly verified enrolled passkey to confirm a global policy update without changing enrolled factors', function (): void {
+    enablePasskeyTestOrigin();
+    $user = User::factory()->create(['password' => Hash::make('policy-passkey-password')]);
+    $user->givePermissionTo([
+        Permission::findOrCreate('admin.console.enter', 'web'),
+        Permission::findByName('settings.authentication.view', 'web'),
+        Permission::findByName('settings.authentication.manage', 'web'),
+    ]);
+    $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
+    expect($key)->toBeInstanceOf(OpenSSLAsymmetricKey::class);
+    $id = random_bytes(24);
+    $login = ['identifier' => $user->email, 'password' => 'policy-passkey-password'];
+
+    $this->postJson('/api/v1/auth/login', $login)->assertOk();
+    $this->postJson('/api/v1/auth/user/confirm-password', ['password' => $login['password']])->assertCreated();
+    $registration = $this->getJson('/api/v1/auth/user/passkeys/options')->assertOk()->json('options');
+    $this->postJson('/api/v1/auth/user/passkeys', ['name' => 'Synthetic policy authenticator', 'credential' => syntheticRegistration($registration, $key, $id)])->assertOk();
+    $this->patchJson('/api/v1/settings/authentication', ['force_mfa' => false, 'version' => 1])->assertStatus(423);
+    $options = $this->getJson('/api/v1/auth/passkeys/confirm/options')->assertOk()->json('options');
+    $this->postJson('/api/v1/auth/passkeys/confirm', ['credential' => syntheticAssertion($options, $key, $id, passkeyB64($user->getPasskeyUserHandle()), 1)])->assertOk();
+    $this->patchJson('/api/v1/settings/authentication', ['force_mfa' => false, 'version' => 1])->assertOk()->assertJsonPath('force_mfa', false)->assertJsonPath('version', 2)->assertJsonPath('rules', [])->assertJsonPath('teams_mode', ProductProfile::TEAMS_MODE->value);
+    expect($user->passkeys()->count())->toBe(1);
+    $this->postJson('/api/v1/auth/logout')->assertNoContent();
+    $this->postJson('/api/v1/auth/login', $login)->assertOk();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'passkey_challenge_required')->assertJsonPath('mfa_required', false);
 });

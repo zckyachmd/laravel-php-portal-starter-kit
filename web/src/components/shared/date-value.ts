@@ -60,6 +60,21 @@ export function formatDateOnly(date: Date) {
     String(date.getDate()).padStart(2, '0'),
   ].join('-')
 }
+// DayPicker's dropdown defaults stop at the current year. A rolling window
+// keeps both past and future calendar navigation available without a huge list.
+export function calendarNavigationBounds(month: Date, min?: Date, max?: Date) {
+  const year = month.getFullYear()
+  const start = parseDateOnly(
+    String(Math.max(1, year - 100)).padStart(4, '0') + '-01-01',
+  )!
+  const end = parseDateOnly(
+    String(Math.min(9999, year + 100)).padStart(4, '0') + '-12-01',
+  )!
+  return {
+    startMonth: min && min > start ? min : start,
+    endMonth: max && max < end ? max : end,
+  }
+}
 export function isWallTime(value: string, precision: TimePrecision = 'minute') {
   return !!value && canonicalTime(value, precision) === value
 }

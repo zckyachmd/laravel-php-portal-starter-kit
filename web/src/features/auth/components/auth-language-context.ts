@@ -4,11 +4,33 @@ export type Language = 'en' | 'id'
 export const languageContext = createContext<{
   language: Language
   setLanguage: (value: Language) => void
-}>({ language: 'en', setLanguage: () => undefined })
+  setAccountLanguage: (value: Language | null) => void
+  languageLocked: boolean
+  languageReady: boolean
+}>({
+  language: 'en',
+  setLanguage: () => undefined,
+  setAccountLanguage: () => undefined,
+  languageLocked: false,
+  languageReady: false,
+})
 export function useAuthLanguage() {
-  const { language, setLanguage } = useContext(languageContext)
+  const {
+    language,
+    setLanguage,
+    setAccountLanguage,
+    languageLocked,
+    languageReady,
+  } = useContext(languageContext)
   const t = (en: string, id: string) => (language === 'id' ? id : en)
-  return { language, setLanguage, t }
+  return {
+    language,
+    setLanguage,
+    setAccountLanguage,
+    languageLocked,
+    languageReady,
+    t,
+  }
 }
 export function useAppearanceLabels() {
   const { resolvedTheme, setTheme } = useTheme()

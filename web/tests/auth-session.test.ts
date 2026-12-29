@@ -34,6 +34,7 @@ test('session gate accepts only authoritative, consistent state responses', () =
   for (const state of [
     'two_factor_challenge',
     'verification_required',
+    'password_change_required',
     'mfa_enrollment_required',
     'passkey_challenge_required',
     'mfa_recovery_required',
@@ -45,6 +46,9 @@ test('session gate accepts only authoritative, consistent state responses', () =
       user: state === 'two_factor_challenge' ? null : user,
       capabilities: state === 'authenticated' ? ['admin.console.enter'] : [],
       mfa_required: true,
+      ...(state === 'password_change_required'
+        ? { password_change_reason: 'first_login' }
+        : {}),
     }
     assert.equal(decodeSession(payload).state, state)
     assert.ok(sessionRoutes[state].startsWith('/'))
@@ -87,13 +91,16 @@ test('QR remains an encoded image URL, not injected document markup', () => {
   assert.throws(() => safeQrSource('<html>not a QR</html>'))
 })
 
-test('identity transitions preserve only exact public health and authoritative session keys', () => {
+test('identity transitions preserve only exact public health, application presentation and authoritative session keys', () => {
   assert.equal(isPrivateQueryKey(['health']), false)
   assert.equal(isPrivateQueryKey(['auth', 'session']), false)
+  assert.equal(isPrivateQueryKey(['application', 'presentation']), false)
   for (const key of [
     ['devices', 'session'],
     ['auth', 'session', 'private'],
     ['health', 'private'],
+    ['application', 'presentation', 'private'],
+    ['settings', 'application'],
     ['users'],
     ['auth', 'access'],
   ])
@@ -210,4 +217,36 @@ test('help and guide respect actual authentication phase and only allow known to
   assert.deepEqual(validateHelpSearch({ topic: ['email', 'access'] }), {
     topic: undefined,
   })
+})
+
+test('required password state only accepts an authoritative verified reason and restricted route', () => {
+  const payload = {
+    ...guest,
+    state: 'password_change_required',
+    user,
+    password_change_reason: 'expired',
+  }
+  assert.equal(decodeSession(payload).password_change_reason, 'expired')
+  assert.throws(() =>
+    decodeSession({ ...payload, password_change_reason: undefined }),
+  )
+  assert.throws(() =>
+    decodeSession({ ...payload, user: { ...user, email_verified: false } }),
+  )
+  assert.throws(() =>
+    decodeSession({ ...guest, password_change_reason: 'expired' }),
+  )
+  assert.equal(
+    permitsSessionPath('password_change_required', '/required-password'),
+    true,
+  )
+  assert.equal(permitsSessionPath('password_change_required', '/help'), true)
+  assert.equal(
+    permitsSessionPath('password_change_required', '/dashboard'),
+    false,
+  )
+  assert.equal(
+    permitsSessionPath('password_change_required', '/mfa-enrollment'),
+    false,
+  )
 })

@@ -116,6 +116,14 @@ const passkeyChallengeRoute = createRoute({
     'PasskeyChallengePage',
   ),
 })
+const requiredPasswordRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/required-password',
+  component: lazyRouteComponent(
+    () => import('@/features/auth/pages/required-password-page'),
+    'RequiredPasswordPage',
+  ),
+})
 const enrollmentRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/mfa-enrollment',
@@ -140,6 +148,33 @@ const accessRequiredRoute = createRoute({
     'AccessRequiredPage',
   ),
 })
+const applicationSettingsRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/settings/application',
+  component: lazyRouteComponent(
+    () => import('@/features/settings/pages/application-settings-page'),
+    'ApplicationSettingsPage',
+  ),
+})
+
+const accessRegistrationSettingsRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/settings/access-registration',
+  component: lazyRouteComponent(
+    () => import('@/features/settings/pages/access-registration-settings-page'),
+    'AccessRegistrationSettingsPage',
+  ),
+})
+
+const authenticationSettingsRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/settings/authentication',
+  component: lazyRouteComponent(
+    () => import('@/features/settings/pages/authentication-settings-page'),
+    'AuthenticationSettingsPage',
+  ),
+})
+
 const dashboardRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/dashboard',
@@ -233,11 +268,15 @@ const authTree = authFlowRoute.addChildren([
   resetPasswordRoute,
   challengeRoute,
   verificationRoute,
+  requiredPasswordRoute,
   enrollmentRoute,
   passkeyChallengeRoute,
   recoveryRoute,
   accessRequiredRoute,
   dashboardRoute,
+  applicationSettingsRoute,
+  authenticationSettingsRoute,
+  accessRegistrationSettingsRoute,
   accountProfileRoute,
   accountProfileEditRoute,
   accountPreferencesRoute,

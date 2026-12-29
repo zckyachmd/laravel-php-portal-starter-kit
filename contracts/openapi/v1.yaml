@@ -65,7 +65,7 @@ paths:
   /api/v1/auth/options:
     get:
       operationId: getAuthOptions
-      summary: Discover available public registration
+      summary: Discover available public registration and account recovery
       security: []
       responses:
         "200":
@@ -83,7 +83,7 @@ paths:
     post:
       operationId: registerAccount
       summary: Register an account when public registration is explicitly enabled
-      description: No roles, permissions or memberships are assigned by registration. Refetch the restricted session to proceed with email verification. Public registration defaults disabled.
+      description: No roles, permissions or memberships are assigned by registration. Refetch the restricted session to proceed with email verification. Public registration defaults enabled in a clean installation; persisted settings and explicit bootstrap overrides are authoritative.
       security: []
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
@@ -110,7 +110,7 @@ paths:
     post:
       operationId: requestPasswordReset
       summary: Request password recovery
-      description: Same generic success for any syntactically valid email, including an unknown account or broker resend cooldown. Acknowledgement does not prove delivery. Route abuse limits apply uniformly.
+      description: While self-service recovery and reset email are enabled, the same generic success covers any syntactically valid email, provider-only or unknown account, and broker resend cooldown. Acknowledgement does not prove delivery. Route abuse limits apply uniformly.
       security: []
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
@@ -123,6 +123,8 @@ paths:
       responses:
         "202":
           description: Request acknowledged without disclosing whether an account exists.
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
         "419":
@@ -137,7 +139,7 @@ paths:
     post:
       operationId: resetPassword
       summary: Consume a password recovery token
-      description: Token is limited recovery authorization, not authentication. Rotate password and invalidate old sessions and pending challenges; keep confirmed MFA, require fresh sign-in. Do not persist or log token/password.
+      description: Token is limited recovery authorization, not authentication. Redemption is disabled when reset email is off; a policy transition invalidates existing broker tokens. Provider-only accounts cannot gain a local password by this route. Rotate password and invalidate old sessions and pending challenges; keep confirmed MFA, require fresh sign-in. Do not persist or log token/password.
       security: []
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
@@ -150,6 +152,8 @@ paths:
       responses:
         "204":
           description: Password reset; token consumed. No authenticated session is issued.
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
         "419":
@@ -321,6 +325,36 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "429":
           $ref: "#/components/responses/RateLimited"
+  /api/v1/auth/user/required-password:
+    patch:
+      operationId: changeRequiredPassword
+      summary: Complete required local password change
+      description: Requires verified identity, password_change_required state, and correct current local password. Rotate password and remember token, revoke other sessions/reset tokens and pending proof, preserve current verified MFA session.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccountPasswordInput"
+      responses:
+        "204":
+          description: Password updated, current verified session retained.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /api/v1/auth/user/confirm-password:
     post:
       operationId: confirmPassword
@@ -515,15 +549,15 @@ paths:
           $ref: "#/components/responses/PasswordProofRequired"
     post:
       operationId: regenerateTwoFactorRecoveryCodes
-      summary: Rotate recovery codes for the current confirmed authenticator
-      description: Requires full access, confirmed TOTP and fresh proof; old codes become invalid atomically. Pending enrollment must be acknowledged first. Show new codes once in ephemeral UI and clear proof.
+      summary: Stage a replacement recovery-code set for the current confirmed authenticator
+      description: Requires full access, confirmed TOTP and fresh proof. Returns an encrypted server-side candidate bound to this session for five minutes, replacing any older pending candidate. Active recovery codes remain unchanged until Finish. Keep candidate codes in ephemeral UI only; never log or cache them. The fresh proof is consumed into this scoped continuation.
       security:
         - sessionCookie: []
       parameters:
         - $ref: "#/components/parameters/CsrfHeader"
       responses:
         "200":
-          description: New recovery codes.
+          description: Pending replacement; not yet active.
           headers:
             Cache-Control:
               $ref: "#/components/headers/NoStore"
@@ -532,7 +566,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/TwoFactorRecoveryCodes"
+                $ref: "#/components/schemas/RecoveryCodeRotationCandidate"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -543,6 +577,70 @@ paths:
           $ref: "#/components/responses/CsrfExpired"
         "423":
           $ref: "#/components/responses/PasswordProofRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/auth/user/two-factor-recovery-codes/finish:
+    post:
+      operationId: finishRecoveryCodeRotation
+      summary: Activate the exact pending recovery-code replacement
+      description: Requires the authenticated originating active session and its unexpired scoped proof, unchanged security state and exact current candidate. Atomically activates the replacement only once; old codes become invalid and current session rotates. Browser export gating is a UX control, not server proof of safe storage.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecoveryCodeRotationInput"
+      responses:
+        "204":
+          description: Operation completed.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/auth/user/two-factor-recovery-codes/pending:
+    delete:
+      operationId: cancelRecoveryCodeRotation
+      summary: Cancel the exact pending recovery-code replacement
+      description: Requires the authenticated originating active session and exact candidate. Does not alter the active codes or cancel a newer candidate in another session.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecoveryCodeRotationInput"
+      responses:
+        "204":
+          description: Operation completed.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
         "429":
           $ref: "#/components/responses/RateLimited"
         "503":
@@ -614,6 +712,87 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /api/v1/account/notifications:
+    get:
+      operationId: getAccountNotifications
+      summary: Read the current account's private notification inbox
+      description: Stable descending cursor pagination, up to 20 items. Unread count includes all unread notices.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: filter
+          in: query
+          schema:
+            type: string
+            enum: [all, unread]
+            default: all
+        - name: cursor
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Current account's inbox page.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountNotificationPage"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Invalid"
+  /api/v1/account/notifications/{id}/read:
+    post:
+      operationId: markAccountNotificationRead
+      summary: Mark an owned notice read, idempotently
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Notice marked read.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Notice unavailable.
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/account/notifications/read-all:
+    post:
+      operationId: markAllAccountNotificationsRead
+      summary: Mark current account's unread notices read
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "204":
+          description: Current account's notices marked read.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/account/profile:
     get:
       operationId: getAccountProfile
@@ -622,7 +801,7 @@ paths:
         - sessionCookie: []
       responses:
         "200":
-          description: Current user profile and pending-email status only.
+          description: Current user profile, pending-email status and cover metadata; image bytes are never included.
           content:
             application/json:
               schema:
@@ -634,7 +813,7 @@ paths:
     patch:
       operationId: updateAccountProfile
       summary: Update the current user's profile
-      description: A new email remains pending until an exact signed, expiring verification link is successfully verified by the same authenticated user. Requires fresh proof; current verified address/sign-in remains active. Name-only change does not require fresh proof.
+      description: A new email remains pending until an exact signed, expiring verification link is successfully verified by the same authenticated user. Requires fresh proof; current verified address/sign-in remains active. Name or cover changes alone do not require fresh proof. Optional cover revision must match the current profile; normalized crop and identity are saved in one transaction.
       security:
         - sessionCookie: []
       parameters:
@@ -656,6 +835,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "419":
           $ref: "#/components/responses/CsrfExpired"
         "422":
@@ -666,6 +847,37 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/account/profile/cover:
+    get:
+      operationId: getAccountProfileCover
+      summary: Read the current user’s exact saved custom cover
+      description: Only the current authorized account and current cover revision are eligible. No original file or public URL is exposed; the result is a normalized JPEG.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: revision
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Normalized private 1440 by 240 JPEG.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/account/email/resend:
     post:
       operationId: resendPendingAccountEmail
@@ -794,12 +1006,12 @@ paths:
   /api/v1/account/preferences:
     get:
       operationId: getAccountPreferences
-      summary: Read persistent preferences for the current user
+      summary: Read effective preferences and application lock/default metadata
       security:
         - sessionCookie: []
       responses:
         "200":
-          description: Current user locale, timezone and appearance.
+          description: Current effective values, policy flags and application defaults.
           content:
             application/json:
               schema:
@@ -820,10 +1032,10 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/AccountPreferences"
+              $ref: "#/components/schemas/AccountPreferenceInput"
       responses:
         "200":
-          description: Saved effective preferences.
+          description: Saved effective preferences; locked personal values are retained independently.
           content:
             application/json:
               schema:
@@ -836,6 +1048,266 @@ paths:
           $ref: "#/components/responses/CsrfExpired"
         "422":
           $ref: "#/components/responses/Invalid"
+  /api/v1/application:
+    get:
+      operationId: getApplicationDescriptor
+      summary: Read safe public application presentation and preference defaults
+      security: []
+      responses:
+        "200":
+          description: Public presentation, defaults and lock state; no account or audit data.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            X-Portal-Url-Prefix:
+              $ref: "#/components/headers/PortalUrlPrefix"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplicationSettings"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/application/brand/{kind}:
+    get:
+      operationId: getApplicationBrandAsset
+      summary: Read a committed exact application brand raster
+      security: []
+      parameters:
+        - name: kind
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [logo, favicon, artwork]
+        - name: revision
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Exact committed normalized raster; old or removed revisions are unavailable.
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: No current matching asset.
+  /api/v1/settings/application:
+    get:
+      operationId: getApplicationSettings
+      summary: Read application presentation and preference policy
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Current persisted application settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplicationSettings"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    patch:
+      operationId: updateApplicationSettings
+      summary: Change application presentation and preference policy
+      description: Requires dedicated view and manage capabilities, fresh identity verification and exact version. Locks change effective preferences without altering saved personal values.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApplicationSettingsInput"
+      responses:
+        "200":
+          description: Current persisted settings after the authorized change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplicationSettings"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "423":
+          $ref: "#/components/responses/PasswordProofRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/settings/access-registration:
+    get:
+      operationId: getAccessRegistrationSettings
+      summary: Read effective public account entry and password recovery flags
+      description: Requires authenticated console access and the dedicated access settings view capability. Invitations remain a separately reserved capability until its lifecycle is implemented.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Persisted access flags and shared policy version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessRegistrationSettings"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    patch:
+      operationId: updateAccessRegistrationSettings
+      summary: Update approved account entry and password recovery settings
+      description: Requires view and manage capabilities, fresh supported native identity confirmation within five minutes, and exact current version. Reset-email transition invalidates existing tokens and stale queued requests; no role, membership or invitation is granted by any setting.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccessRegistrationSettings"
+      responses:
+        "200":
+          description: Current persisted access settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessRegistrationSettings"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "423":
+          $ref: "#/components/responses/PasswordProofRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/settings/authentication:
+    get:
+      operationId: getAuthenticationSettings
+      summary: Read the effective application-wide authentication policy
+      description: Requires authenticated console access and the dedicated authentication settings view capability.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Current global and targeted MFA rules, real eligible target catalog, installation mode and shared version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthenticationSettings"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    patch:
+      operationId: updateAuthenticationSettings
+      summary: Change global or targeted MFA enrollment rules
+      description: Requires view and manage capabilities, fresh supported native identity confirmation within five minutes, and the exact current policy version. A successful change consumes confirmation and appends audit history. The global and any matching rule are OR; each Team Role rule requires the exact active team membership and assigned role together. Turning off the global rule leaves other applicable rules and enrolled sign-in factors intact.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthenticationSettingsInput"
+      responses:
+        "200":
+          description: Current persisted settings after the authorized update.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthenticationSettings"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "423":
+          $ref: "#/components/responses/PasswordProofRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/account/recovery-codes/view:
+    post:
+      operationId: viewAccountRecoveryCodes
+      summary: View the current account's remaining active recovery codes
+      description: Fully authenticated current account only, with active TOTP and an independent correct local password supplied in this request. No generic confirmation grant. Pending enrollment or replacement is ineligible. All responses are private and non-cacheable.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecoveryCodeViewInput"
+      responses:
+        "200":
+          description: Remaining unused codes. Keep only in transient view state.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecoveryCodeViewResult"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: The active recovery-code set is unavailable or a setup/replacement is pending.
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /api/v1/account/security:
     get:
       operationId: getAccountSecurity
@@ -1276,6 +1748,7 @@ components:
         - guest
         - two_factor_challenge
         - verification_required
+        - password_change_required
         - mfa_enrollment_required
         - passkey_challenge_required
         - mfa_recovery_required
@@ -1319,13 +1792,21 @@ components:
             type: string
         mfa_required:
           type: boolean
+        password_change_reason:
+          type: string
+          enum: [first_login, expired]
+          description: Present only when password_change_required.
       description: Guest/pending challenge identity is null. Restricted states have no capabilities. Authenticated state requires effective server grants.
     AuthOptions:
       type: object
       additionalProperties: false
-      required: [registration_enabled, passkeys_enabled]
+      required: [registration_enabled, forgot_password_enabled, reset_email_enabled, passkeys_enabled]
       properties:
         registration_enabled:
+          type: boolean
+        forgot_password_enabled:
+          type: boolean
+        reset_email_enabled:
           type: boolean
         passkeys_enabled:
           type: boolean
@@ -1464,6 +1945,33 @@ components:
       type: array
       items:
         type: string
+    RecoveryCodeRotationCandidate:
+      type: object
+      additionalProperties: false
+      required: [candidate_id, codes, expires_at]
+      properties:
+        candidate_id:
+          type: string
+          format: uuid
+        codes:
+          type: array
+          minItems: 8
+          maxItems: 8
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+        expires_at:
+          type: string
+          format: date-time
+    RecoveryCodeRotationInput:
+      type: object
+      additionalProperties: false
+      required: [candidate_id]
+      properties:
+        candidate_id:
+          type: string
+          format: uuid
     PortalAccess:
       type: object
       additionalProperties: false
@@ -1487,6 +1995,7 @@ components:
           pending_email,
           pending_email_expires_at,
           profile_updated_at,
+          cover,
         ]
       properties:
         id:
@@ -1513,7 +2022,9 @@ components:
         profile_updated_at:
           type: [string, "null"]
           format: date-time
-          description: Last actual profile-specific name, username or verified email change; null when not recorded.
+          description: Last actual profile-specific name, username, verified email or cover change; null when not recorded.
+        cover:
+          $ref: "#/components/schemas/AccountProfileCover"
     AccountProfileInput:
       type: object
       additionalProperties: false
@@ -1532,6 +2043,42 @@ components:
         email:
           type: string
           format: email
+        cover:
+          $ref: "#/components/schemas/AccountProfileCoverInput"
+    AccountProfileCoverTemplate:
+      type: string
+      enum: [slate-contour, warm-grid, horizon-arc, monolith]
+    AccountProfileCover:
+      type: object
+      additionalProperties: false
+      required: [template, custom, revision, upload_available]
+      properties:
+        template:
+          $ref: "#/components/schemas/AccountProfileCoverTemplate"
+        custom:
+          type: boolean
+        revision:
+          type: [string, "null"]
+          format: uuid
+          description: Opaque current cover revision; null for untouched default.
+        upload_available:
+          type: boolean
+          description: Current server policy and raster-processing capability.
+    AccountProfileCoverInput:
+      type: object
+      additionalProperties: false
+      required: [template, image, expected_revision]
+      properties:
+        template:
+          $ref: "#/components/schemas/AccountProfileCoverTemplate"
+        image:
+          type: [string, "null"]
+          maxLength: 699052
+          description: Canonical base64 of a 1440 by 240 JPEG, PNG or WebP crop up to 512 KiB, never the original upload. Null selects the template and removes any previous custom crop on successful save.
+        expected_revision:
+          type: [string, "null"]
+          format: uuid
+          description: Current saved cover revision from profile metadata. Null only for an untouched default.
     AccountPasswordInput:
       type: object
       additionalProperties: false
@@ -1548,7 +2095,105 @@ components:
         password_confirmation:
           type: string
           format: password
-    AccountPreferences:
+    AccessRegistrationSettings:
+      type: object
+      additionalProperties: false
+      required: [registration_enabled, forgot_password_enabled, reset_email_enabled, version]
+      properties:
+        registration_enabled:
+          type: boolean
+        forgot_password_enabled:
+          type: boolean
+          description: Self-service recovery initiation, independently from reset-email and existing valid links.
+        reset_email_enabled:
+          type: boolean
+          description: Reset email issuance and redemption availability. Changing this flag invalidates previously issued reset tokens and stale queued jobs.
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+    MfaRule:
+      type: object
+      additionalProperties: false
+      required: [kind, app_role_id, team_id, team_role_id]
+      properties:
+        kind:
+          type: string
+          enum: [app_role, team, team_role]
+        app_role_id:
+          type: [string, "null"]
+          description: Exact existing global App Role identifier, only for app_role.
+        team_id:
+          type: [string, "null"]
+          format: uuid
+        team_role_id:
+          type: [string, "null"]
+          format: uuid
+    MfaRuleTarget:
+      type: object
+      additionalProperties: false
+      required: [kind, app_role_id, team_id, team_role_id, label, team_label]
+      properties:
+        kind:
+          type: string
+          enum: [app_role, team, team_role]
+        app_role_id:
+          type: [string, "null"]
+        team_id:
+          type: [string, "null"]
+          format: uuid
+        team_role_id:
+          type: [string, "null"]
+          format: uuid
+        label:
+          type: string
+        team_label:
+          type: [string, "null"]
+    AuthenticationSettingsInput:
+      type: object
+      additionalProperties: false
+      required: [force_mfa, version]
+      properties:
+        force_mfa:
+          type: boolean
+          description: Require MFA enrollment for everyone. Turning this off does not remove targeted rules.
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+        rules:
+          type: array
+          maxItems: 100
+          description: Complete targeted rule replacement; omission preserves current rules.
+          items:
+            $ref: "#/components/schemas/MfaRule"
+    AuthenticationSettings:
+      type: object
+      additionalProperties: false
+      required: [force_mfa, version, rules, targets, teams_mode]
+      properties:
+        force_mfa:
+          type: boolean
+          description: Require MFA enrollment for everyone. Clean installations default off; explicit bootstrap overrides are preserved.
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+          description: Optimistic concurrency version. Submit exactly the version read.
+        rules:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/MfaRule"
+        targets:
+          type: array
+          description: Existing eligible app roles and, only for Teams-enabled products, active team/role targets.
+          items:
+            $ref: "#/components/schemas/MfaRuleTarget"
+        teams_mode:
+          type: string
+          enum: [single_workspace, team_workspace]
+    AccountPreferenceInput:
       type: object
       additionalProperties: false
       required: [locale, timezone, appearance]
@@ -1558,10 +2203,186 @@ components:
           enum: [en, id]
         timezone:
           type: string
-          description: Valid IANA timezone identifier; default Asia/Jakarta.
+          description: Valid IANA timezone identifier.
         appearance:
           type: string
           enum: [system, light, dark]
+    AccountPreferences:
+      type: object
+      additionalProperties: false
+      required: [locale, timezone, appearance, locale_locked, timezone_locked, default_locale, default_timezone, default_appearance]
+      properties:
+        locale:
+          type: string
+          enum: [en, id]
+        timezone:
+          type: string
+          description: Effective IANA timezone.
+        appearance:
+          type: string
+          enum: [system, light, dark]
+        locale_locked:
+          type: boolean
+        timezone_locked:
+          type: boolean
+        default_locale:
+          type: string
+          enum: [en, id]
+        default_timezone:
+          type: string
+        default_appearance:
+          type: string
+          enum: [system, light, dark]
+    ApplicationSettings:
+      type: object
+      additionalProperties: false
+      required: [name, tagline, support_email, default_locale, default_timezone, default_appearance, locale_locked, timezone_locked, version, brand]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        tagline:
+          type: string
+          maxLength: 160
+        support_email:
+          type: [string, "null"]
+          format: email
+          maxLength: 255
+        default_locale:
+          type: string
+          enum: [en, id]
+        default_timezone:
+          type: string
+          maxLength: 64
+        default_appearance:
+          type: string
+          enum: [system, light, dark]
+        locale_locked:
+          type: boolean
+        timezone_locked:
+          type: boolean
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+        brand:
+          $ref: "#/components/schemas/ApplicationBrand"
+    ApplicationBrand:
+      type: object
+      additionalProperties: false
+      required: [logo, artwork, upload_available]
+      properties:
+        logo:
+          type: [string, "null"]
+          format: uuid
+          description: Current logo and derived favicon revision.
+        artwork:
+          type: [string, "null"]
+          format: uuid
+        upload_available:
+          type: boolean
+    ApplicationSettingsInput:
+      type: object
+      additionalProperties: false
+      required: [name, tagline, support_email, default_locale, default_timezone, default_appearance, locale_locked, timezone_locked, version]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        tagline:
+          type: string
+          maxLength: 160
+        support_email:
+          type: [string, "null"]
+          format: email
+          maxLength: 255
+        default_locale:
+          type: string
+          enum: [en, id]
+        default_timezone:
+          type: string
+          maxLength: 64
+        default_appearance:
+          type: string
+          enum: [system, light, dark]
+        locale_locked:
+          type: boolean
+        timezone_locked:
+          type: boolean
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+        brand_images:
+          type: object
+          additionalProperties: false
+          description: Only supplied assets change; null removes an asset, absent retains it. Favicon is derived from logo.
+          properties:
+            logo:
+              type: [string, "null"]
+              maxLength: 699052
+              description: Cropped 256 × 256 raster, canonical base64.
+            artwork:
+              type: [string, "null"]
+              maxLength: 699052
+              description: Cropped 960 × 1200 raster, canonical base64.
+    AccountNotification:
+      type: object
+      additionalProperties: false
+      required: [id, type, created_at, read_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [account.authenticator_activated, account.recovery_codes_replaced, account.password_changed]
+        created_at:
+          type: string
+          format: date-time
+        read_at:
+          type: [string, "null"]
+          format: date-time
+    AccountNotificationPage:
+      type: object
+      additionalProperties: false
+      required: [items, unread_count, next_cursor]
+      properties:
+        items:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/AccountNotification"
+        unread_count:
+          type: integer
+          minimum: 0
+        next_cursor:
+          type: [string, "null"]
+          format: uuid
+    RecoveryCodeViewInput:
+      type: object
+      additionalProperties: false
+      required: [current_password]
+      properties:
+        current_password:
+          type: string
+          format: password
+          maxLength: 72
+    RecoveryCodeViewResult:
+      type: object
+      additionalProperties: false
+      required: [codes]
+      properties:
+        codes:
+          type: array
+          maxItems: 20
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+            maxLength: 128
     AccountSecurity:
       type: object
       additionalProperties: false

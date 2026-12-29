@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
-import { useEffect, useRef, useState } from 'react'
+import type { ReactNode, Ref } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bell,
   BookOpen,
@@ -10,8 +10,10 @@ import {
   Moon,
   PanelLeft,
   Search,
+  ShieldCheck,
   Sun,
   Check,
+  X,
   type LucideIcon,
 } from 'lucide-react'
 import type { ThemeMode } from '@/lib/theme-context'
@@ -29,6 +31,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import {
@@ -44,6 +47,17 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
+import { useIsMobile } from '@/hooks/use-mobile'
+import {
+  Drawer,
+  DrawerBody,
+  DrawerClose,
+  DrawerContent,
+  DrawerDescription,
+  DrawerHandle,
+  DrawerTitle,
+  DrawerTrigger,
+} from '@/components/ui/drawer'
 
 export interface PortalNavItem {
   id: string
@@ -66,7 +80,21 @@ export interface PortalNotice {
   description: string
   time: string
   unread: boolean
+  onOpen: () => void | Promise<boolean>
+}
+export interface PortalInbox {
+  items: readonly PortalNotice[]
+  unreadCount?: number
+  unreadOnly: boolean
+  onFilterChange: (unread: boolean) => void
   onOpen: () => void
+  pending: boolean
+  failed: boolean
+  busy: boolean
+  onRetry: () => void
+  onMarkAll: () => void
+  hasMore: boolean
+  onLoadMore: () => void
 }
 interface PortalShellProps {
   brand: { title: string; tagline: string; mark?: ReactNode }
@@ -87,9 +115,15 @@ interface PortalShellProps {
   account: {
     name: string
     initials: string
-    actions: ReadonlyArray<{ label: string; onSelect: () => void }>
+    actions: ReadonlyArray<{
+      label: string
+      icon?: LucideIcon
+      danger?: boolean
+      onSelect: () => void
+    }>
   }
   notices?: readonly PortalNotice[]
+  inbox?: PortalInbox
   translate?: (en: string, id: string) => string
   topbarControls?: ReactNode
   onAppearanceChange?: (theme: ThemeMode, origin: HTMLElement) => void
@@ -243,6 +277,8 @@ function Sidebar({
   guide,
   translate,
   compact,
+  onSearch,
+  searchRef,
 }: Pick<
   PortalShellProps,
   | 'brand'
@@ -252,7 +288,11 @@ function Sidebar({
   | 'workspace'
   | 'guide'
   | 'translate'
-> & { compact: boolean }) {
+> & {
+  compact: boolean
+  onSearch: () => void
+  searchRef?: Ref<HTMLButtonElement>
+}) {
   const t = translate ?? ((en: string) => en)
   return (
     <div
@@ -274,6 +314,19 @@ function Sidebar({
           </span>
         </div>
       </div>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="portal-sidebar-command"
+        ref={searchRef}
+        onClick={onSearch}
+        aria-label={t('Search commands', 'Cari perintah')}
+        title={compact ? t('Search commands', 'Cari perintah') : undefined}
+      >
+        <Search aria-hidden="true" />
+        <span>{t('Search commands', 'Cari perintah')}</span>
+        <kbd>⌘ K</kbd>
+      </Button>
       <nav
         className="portal-nav"
         aria-label={t('Workspace navigation', 'Navigasi ruang kerja')}
@@ -299,21 +352,6 @@ function Sidebar({
       </nav>
       {(guide || workspace) && (
         <div className="portal-sidebar-footer">
-          {guide && (
-            <button
-              type="button"
-              className="portal-nav-item"
-              title={compact ? guide.label : undefined}
-              aria-label={guide.label}
-              aria-current={guide.active ? 'page' : undefined}
-              onClick={guide.onOpen}
-            >
-              <BookOpen size={17} aria-hidden="true" />
-              <span className="portal-nav-label" aria-hidden="true">
-                {guide.label}
-              </span>
-            </button>
-          )}
           {workspace && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -357,107 +395,336 @@ function Sidebar({
               </DropdownMenuContent>
             </DropdownMenu>
           )}
+          {guide && (
+            <button
+              type="button"
+              className="portal-nav-item"
+              title={compact ? guide.label : undefined}
+              aria-label={guide.label}
+              aria-current={guide.active ? 'page' : undefined}
+              onClick={guide.onOpen}
+            >
+              <BookOpen size={17} aria-hidden="true" />
+              <span className="portal-nav-label" aria-hidden="true">
+                {guide.label}
+              </span>
+            </button>
+          )}
         </div>
       )}
     </div>
   )
 }
 
-function NotificationMenu({ notices }: { notices: readonly PortalNotice[] }) {
-  const [unreadOnly, setUnreadOnly] = useState(false)
+function NotificationMenu({
+  notices = [],
+  inbox,
+  translate,
+}: {
+  notices?: readonly PortalNotice[]
+  inbox?: PortalInbox
+  translate?: PortalShellProps['translate']
+}) {
+  const t = translate ?? ((en: string) => en)
+  const [previewUnreadOnly, setPreviewUnreadOnly] = useState(false)
   const [open, setOpen] = useState(false)
-  const count = notices.filter((notice) => notice.unread).length
-  const visible = unreadOnly
-    ? notices.filter((notice) => notice.unread)
-    : notices
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="relative"
-          aria-label={
-            count ? 'Notifications, ' + count + ' unread' : 'Notifications'
-          }
+  const unreadOnly = inbox?.unreadOnly ?? previewUnreadOnly
+  const count = inbox
+    ? inbox.unreadCount
+    : notices.filter((notice) => notice.unread).length
+  const visible =
+    inbox?.items ??
+    (unreadOnly ? notices.filter((notice) => notice.unread) : notices)
+  const mobile = useIsMobile()
+  const [expanded, setExpanded] = useState(false)
+  const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight)
+  const handleDragged = useRef(false)
+  useEffect(() => {
+    const resize = () => setViewportHeight(window.innerHeight)
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [])
+  const compactSnap = Math.min(
+    0.58,
+    Math.min(
+      460,
+      Math.max(
+        360,
+        150 +
+          visible.length * 84 +
+          (inbox?.hasMore ? 52 : 0) +
+          (inbox?.failed ? 80 : 0),
+      ),
+    ) / Math.max(1, viewportHeight),
+  )
+  const snapPoints = useMemo(() => [compactSnap, 0.92], [compactSnap])
+  function changeOpen(next: boolean) {
+    setOpen(next)
+    if (next) {
+      setExpanded(false)
+      inbox?.onOpen()
+    }
+  }
+  const trigger = (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="portal-inbox-trigger relative"
+      aria-label={
+        t('Notifications', 'Notifikasi') +
+        (count ? ', ' + count + ' ' + t('unread', 'belum dibaca') : '')
+      }
+    >
+      <Bell aria-hidden="true" />
+      {!!count && (
+        <span className="portal-notification-count" aria-hidden="true">
+          {count > 99 ? '99+' : count}
+        </span>
+      )}
+    </Button>
+  )
+  const header = (
+    <>
+      <div className="portal-inbox-heading">
+        {mobile ? (
+          <DrawerTitle className="portal-inbox-drawer-title">
+            {t('Notifications', 'Notifikasi')}
+          </DrawerTitle>
+        ) : (
+          <h2 className="text-sm font-semibold">
+            {t('Notifications', 'Notifikasi')}
+          </h2>
+        )}
+        {inbox && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="portal-inbox-mark"
+            disabled={!count || inbox.busy || inbox.pending || inbox.failed}
+            onClick={inbox.onMarkAll}
+          >
+            {t('Mark all as read', 'Tandai semua dibaca')}
+          </Button>
+        )}
+        {mobile && (
+          <DrawerClose asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="portal-inbox-close"
+              aria-label={t('Close notifications', 'Tutup notifikasi')}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          </DrawerClose>
+        )}
+      </div>
+      <div
+        className="portal-inbox-tabs"
+        role="group"
+        aria-label={t('Notification filter', 'Filter notifikasi')}
+      >
+        {[false, true].map((value) => (
+          <button
+            type="button"
+            key={String(value)}
+            aria-pressed={unreadOnly === value}
+            onClick={() =>
+              inbox ? inbox.onFilterChange(value) : setPreviewUnreadOnly(value)
+            }
+          >
+            {value ? t('Unread', 'Belum dibaca') : t('All', 'Semua')}
+            {value && !!count ? ' (' + count + ')' : ''}
+          </button>
+        ))}
+      </div>
+    </>
+  )
+  const items = (
+    <>
+      {inbox?.failed && (
+        <div role="alert" className="space-y-2 border-b px-4 py-3 text-sm">
+          <p>
+            {t(
+              'Notifications could not be loaded.',
+              'Notifikasi gagal dimuat.',
+            )}
+          </p>
+          <Button variant="outline" size="sm" onClick={inbox.onRetry}>
+            {t('Try again', 'Coba lagi')}
+          </Button>
+        </div>
+      )}
+      {inbox?.pending && !visible.length ? (
+        <div
+          role="status"
+          className="space-y-3 p-4"
+          aria-label={t('Loading notifications', 'Memuat notifikasi')}
         >
-          <Bell aria-hidden="true" />
-          {count > 0 && (
-            <span className="portal-notification-count" aria-hidden="true">
-              {count > 99 ? '99+' : count}
+          <span className="block h-4 w-2/3 animate-pulse rounded bg-muted" />
+          <span className="block h-3 w-full animate-pulse rounded bg-muted" />
+          <span className="block h-3 w-1/3 animate-pulse rounded bg-muted" />
+        </div>
+      ) : visible.length ? (
+        visible.map((notice) => (
+          <button
+            type="button"
+            className={cn(
+              'portal-inbox-row',
+              notice.unread && 'portal-inbox-unread',
+            )}
+            key={notice.id}
+            disabled={inbox?.busy}
+            onClick={() => {
+              void Promise.resolve(notice.onOpen())
+                .then((result) => {
+                  if (result !== false) setOpen(false)
+                })
+                .catch(() => {})
+            }}
+          >
+            <span className="portal-inbox-event-icon">
+              <ShieldCheck aria-hidden="true" />
             </span>
-          )}
-        </Button>
-      </PopoverTrigger>
+            <span className="min-w-0 flex-1">
+              <strong className="block text-sm font-medium">
+                {notice.title}
+              </strong>
+              <span className="block text-xs text-muted-foreground">
+                {notice.description}
+              </span>
+              <span className="mt-1 block text-[11px] text-muted-foreground">
+                {notice.time}
+              </span>
+            </span>
+            <span
+              className={cn('portal-notice-dot', !notice.unread && 'invisible')}
+              aria-label={
+                notice.unread ? t('Unread', 'Belum dibaca') : undefined
+              }
+            />
+          </button>
+        ))
+      ) : (
+        !inbox?.failed && (
+          <div className="portal-inbox-empty">
+            <Bell
+              className="mx-auto mb-2 size-5 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <p className="text-sm font-medium">
+              {unreadOnly
+                ? t('You’re all caught up', 'Semua sudah dibaca')
+                : t('No notifications yet', 'Belum ada notifikasi')}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {unreadOnly
+                ? t(
+                    'No unread account updates.',
+                    'Tidak ada pembaruan akun yang belum dibaca.',
+                  )
+                : t(
+                    'Account updates will appear here.',
+                    'Pembaruan akun akan muncul di sini.',
+                  )}
+            </p>
+          </div>
+        )
+      )}
+      {inbox?.hasMore && !inbox.failed && (
+        <div className="border-t p-2 text-center">
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={inbox.busy}
+            onClick={inbox.onLoadMore}
+          >
+            {t('Load more', 'Muat lainnya')}
+          </Button>
+        </div>
+      )}
+    </>
+  )
+  if (mobile) {
+    return (
+      <Drawer
+        open={open}
+        onOpenChange={changeOpen}
+        autoFocus
+        handleOnly
+        snapPoints={snapPoints}
+        activeSnapPoint={expanded ? 0.92 : compactSnap}
+        setActiveSnapPoint={(point) => setExpanded(point === 0.92)}
+        fadeFromIndex={0}
+        snapToSequentialPoint
+        onDrag={() => {
+          handleDragged.current = true
+        }}
+      >
+        <DrawerTrigger asChild>{trigger}</DrawerTrigger>
+        <DrawerContent className="portal-inbox-drawer" showHandle={false}>
+          <div className="portal-inbox-snap-surface" data-expanded={expanded}>
+            <DrawerDescription className="sr-only">
+              {t(
+                'Account updates and unread notifications.',
+                'Pembaruan akun dan notifikasi belum dibaca.',
+              )}
+            </DrawerDescription>
+            <DrawerHandle
+              preventCycle
+              role="button"
+              tabIndex={0}
+              aria-hidden={false}
+              aria-label={
+                expanded
+                  ? t('Collapse notifications', 'Ciutkan notifikasi')
+                  : t('Expand notifications', 'Perluas notifikasi')
+              }
+              aria-expanded={expanded}
+              className="portal-inbox-snap-handle"
+              onPointerDownCapture={() => {
+                handleDragged.current = false
+              }}
+              onClick={() => {
+                if (!handleDragged.current) setExpanded((value) => !value)
+                handleDragged.current = false
+              }}
+              onKeyDown={(event) => {
+                if (!['Enter', ' ', 'ArrowUp', 'ArrowDown'].includes(event.key))
+                  return
+                event.preventDefault()
+                if (event.key === 'ArrowUp') setExpanded(true)
+                else if (event.key === 'ArrowDown') setExpanded(false)
+                else setExpanded((value) => !value)
+              }}
+            />
+            {header}
+            <DrawerBody
+              className="portal-inbox-drawer-body"
+              aria-busy={inbox?.pending || inbox?.busy}
+            >
+              {items}
+            </DrawerBody>
+          </div>
+        </DrawerContent>
+      </Drawer>
+    )
+  }
+  return (
+    <Popover open={open} onOpenChange={changeOpen}>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent
         align="end"
-        className="portal-inbox w-[min(23rem,calc(100vw-1.5rem))] p-0"
+        sideOffset={7}
+        collisionPadding={10}
+        className="portal-inbox w-[min(348px,calc(100vw-20px))] p-0"
       >
-        <h2 className="px-4 pt-4 text-base font-semibold">Notifications</h2>
+        {header}
         <div
-          className="portal-inbox-tabs"
-          role="group"
-          aria-label="Notification filter"
+          className="max-h-[min(360px,65dvh)] overflow-y-auto"
+          aria-busy={inbox?.pending || inbox?.busy}
         >
-          {[false, true].map((value) => (
-            <button
-              type="button"
-              key={String(value)}
-
-              aria-pressed={unreadOnly === value}
-              onClick={() => setUnreadOnly(value)}
-            >
-              {value ? 'Unread' : 'All'}
-              {value && count > 0 ? ' (' + count + ')' : ''}
-            </button>
-          ))}
-        </div>
-        <div className="max-h-80 overflow-y-auto">
-          {visible.length ? (
-            visible.map((notice) => (
-              <button
-                type="button"
-                className="portal-inbox-row"
-                key={notice.id}
-                onClick={() => {
-                  setOpen(false)
-                  notice.onOpen()
-                }}
-              >
-                <span
-                  className={cn(
-                    'portal-notice-dot',
-                    !notice.unread && 'invisible',
-                  )}
-                  aria-label={notice.unread ? 'Unread' : undefined}
-                />
-                <span className="min-w-0 flex-1">
-                  <strong className="block text-sm font-medium">
-                    {notice.title}
-                  </strong>
-                  <span className="block text-xs text-muted-foreground">
-                    {notice.description}
-                  </span>
-                  <span className="mt-1 block text-xs text-muted-foreground">
-                    {notice.time}
-                  </span>
-                </span>
-              </button>
-            ))
-          ) : (
-            <div className="px-5 py-9 text-center">
-              <Bell
-                className="mx-auto mb-3 size-5 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <p className="text-sm font-medium">
-                {unreadOnly ? 'You’re all caught up' : 'No notifications yet'}
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                New updates will appear here.
-              </p>
-            </div>
-          )}
+          {items}
         </div>
       </PopoverContent>
     </Popover>
@@ -505,7 +772,12 @@ export function PortalShell(props: PortalShellProps) {
   return (
     <div className={cn('portal-shell', compact && 'portal-shell-compact')}>
       <aside className="portal-sidebar">
-        <Sidebar {...props} compact={compact} />
+        <Sidebar
+          {...props}
+          compact={compact}
+          onSearch={() => setSearchOpen(true)}
+          searchRef={searchTrigger}
+        />
       </aside>
       <div className="portal-workspace-panel">
         <header className="portal-topbar">
@@ -537,7 +809,7 @@ export function PortalShell(props: PortalShellProps) {
               </SheetTrigger>
               <SheetContent
                 side="left"
-                className="portal-mobile-nav !w-full max-w-[min(22rem,100vw)] !gap-0 !p-0"
+                className="portal-mobile-nav !w-full max-w-[min(20rem,100vw)] !gap-0 !p-0"
               >
                 <SheetTitle className="sr-only">
                   {t('Navigation', 'Navigasi')}
@@ -548,6 +820,7 @@ export function PortalShell(props: PortalShellProps) {
                 <Sidebar
                   {...props}
                   compact={false}
+                  onSearch={() => setSearchOpen(true)}
                   onNavigate={navigate}
                   guide={
                     props.guide
@@ -595,18 +868,6 @@ export function PortalShell(props: PortalShellProps) {
             </nav>
           </div>
           <div className="portal-topbar-actions">
-            <Button
-              variant="outline"
-              size="sm"
-              className="portal-command-trigger"
-              ref={searchTrigger}
-              onClick={() => setSearchOpen(true)}
-              aria-label={t('Search commands', 'Cari perintah')}
-            >
-              <Search aria-hidden="true" />
-              <span>{t('Search commands', 'Cari perintah')}</span>
-              <kbd>⌘ K</kbd>
-            </Button>
             {props.topbarControls}
             <Button
               variant="ghost"
@@ -631,12 +892,19 @@ export function PortalShell(props: PortalShellProps) {
                 <Moon aria-hidden="true" />
               )}
             </Button>
-            {props.notices && <NotificationMenu notices={props.notices} />}
+            {(props.notices || props.inbox) && (
+              <NotificationMenu
+                notices={props.notices}
+                inbox={props.inbox}
+                translate={t}
+              />
+            )}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
-                  size="icon-sm"
+                  size="sm"
+                  className="portal-account-trigger"
                   aria-label={
                     t('Account menu: ', 'Menu akun: ') + props.account.name
                   }
@@ -644,18 +912,42 @@ export function PortalShell(props: PortalShellProps) {
                   <span className="portal-account-avatar">
                     {props.account.initials}
                   </span>
+                  <span className="portal-account-name">
+                    {props.account.name}
+                  </span>
+                  <ChevronDown
+                    className="portal-account-chevron"
+                    aria-hidden="true"
+                  />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-52">
-                <DropdownMenuLabel>{props.account.name}</DropdownMenuLabel>
-                {props.account.actions.map((action) => (
-                  <DropdownMenuItem
-                    key={action.label}
-                    onSelect={action.onSelect}
-                  >
-                    {action.label}
-                  </DropdownMenuItem>
-                ))}
+              <DropdownMenuContent
+                align="end"
+                sideOffset={6}
+                className="portal-account-menu w-[204px] max-w-[calc(100vw-20px)] p-1"
+              >
+                <DropdownMenuLabel className="portal-account-mobile-identity">
+                  <span className="portal-account-avatar">
+                    {props.account.initials}
+                  </span>
+                  <span className="min-w-0 truncate">{props.account.name}</span>
+                </DropdownMenuLabel>
+                {props.account.actions.map((action) => {
+                  const Icon = action.icon
+                  return (
+                    <Fragment key={action.label}>
+                      {action.danger && <DropdownMenuSeparator />}
+                      <DropdownMenuItem
+                        variant={action.danger ? 'destructive' : 'default'}
+                        className="portal-account-menu-item"
+                        onSelect={action.onSelect}
+                      >
+                        {Icon && <Icon aria-hidden="true" />}
+                        {action.label}
+                      </DropdownMenuItem>
+                    </Fragment>
+                  )
+                })}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>

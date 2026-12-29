@@ -5,6 +5,8 @@ export const ThemeContext = createContext<{
   theme: ThemeMode
   resolvedTheme: ResolvedTheme
   setTheme: (theme: ThemeMode) => void
+  setAccountTheme: (theme: ThemeMode | null) => void
+  applyDefaultTheme: (theme: ThemeMode) => void
 } | null>(null)
 export function useTheme() {
   const value = useContext(ThemeContext)

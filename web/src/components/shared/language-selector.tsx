@@ -1,4 +1,4 @@
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Globe } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -44,11 +44,13 @@ export function LanguageSelector({
   onChange,
   disabled = false,
   label = 'Language',
+  presentation = 'flag',
 }: {
   value: PortalLocale
   onChange: (locale: PortalLocale) => void
   disabled?: boolean
   label?: string
+  presentation?: 'flag' | 'code'
 }) {
   const options = [
     { locale: 'en' as const, name: 'English' },
@@ -62,12 +64,23 @@ export function LanguageSelector({
           type="button"
           variant="ghost"
           size="icon"
-          className="portal-locale-trigger gap-0.5"
+          className={
+            presentation === 'code'
+              ? 'portal-locale-trigger portal-locale-code gap-1'
+              : 'portal-locale-trigger gap-0.5'
+          }
           disabled={disabled}
           aria-label={label + ': ' + current.name}
           title={label + ': ' + current.name}
         >
-          <LanguageFlag locale={value} />
+          {presentation === 'code' ? (
+            <>
+              <Globe aria-hidden="true" />
+              <span className="text-xs font-medium">{value.toUpperCase()}</span>
+            </>
+          ) : (
+            <LanguageFlag locale={value} />
+          )}
           <ChevronDown
             className="size-2.5 text-muted-foreground"
             aria-hidden="true"

@@ -1,11 +1,11 @@
-import { Link, useNavigate } from '@tanstack/react-router'
-import { ArrowLeft } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { useState } from 'react'
+import { useNavigate } from '@tanstack/react-router'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import {
   useAuthLanguage,
   useAuthOptions,
   useSessionIdentity,
+  useSessionRefresh,
   browserPasskeysAvailable,
 } from '@/features/auth'
 import { AccountLayout, AccountPending } from '../components/account-layout'
@@ -38,72 +38,87 @@ function useSecurityContext() {
       browserPasskeysAvailable(),
   }
 }
-function BackToSecurity() {
-  const { t } = useAuthLanguage()
-  return (
-    <Button asChild variant="ghost" size="sm" className="-ml-2">
-      <Link to="/account/security">
-        <ArrowLeft aria-hidden="true" />
-        {t('Back to security', 'Kembali ke keamanan')}
-      </Link>
-    </Button>
-  )
-}
 export function AuthenticatorSetupPage() {
   const { t } = useAuthLanguage()
   const navigate = useNavigate()
   const ctx = useSecurityContext()
+  const refresh = useSessionRefresh()
+  const [activated, setActivated] = useState(false)
+  async function completeActivation() {
+    setActivated(true)
+    // The acknowledgment already succeeded. A refresh error must not replay the activation.
+    await Promise.allSettled([refresh()])
+    await navigate({ to: '/account/security', replace: true })
+  }
   return (
     <AccountLayout
       hideSectionHeading
+      back={{
+        to: '/account/security',
+        label: t('Back to security', 'Kembali ke keamanan'),
+      }}
       title={t('Authenticator setup', 'Pengaturan autentikator')}
       description={t(
         'Manage time-based verification codes for your signed-in account.',
         'Kelola kode verifikasi berbasis waktu untuk akun Anda.',
       )}
     >
-      <div className="space-y-2">
-        <BackToSecurity />
-        <div>
-          <h2 className="text-xl sm:text-2xl font-semibold tracking-tight">
-            {t('Set up authenticator', 'Siapkan autentikator')}
-          </h2>
-          <p className="text-sm text-muted-foreground mt-1">
-            {t(
-              'Add time-based verification to your account.',
-              'Tambahkan verifikasi berbasis waktu untuk akun Anda.',
-            )}
-          </p>
+      <div className="mx-auto w-full max-w-[51.25rem] space-y-5">
+        <div className="space-y-2">
+          <div>
+            <h2 className="text-xl sm:text-2xl font-semibold tracking-tight">
+              {t('Set up authenticator', 'Siapkan autentikator')}
+            </h2>
+            <p className="text-sm text-muted-foreground mt-1">
+              {t(
+                'Add time-based verification to your account.',
+                'Tambahkan verifikasi berbasis waktu untuk akun Anda.',
+              )}
+            </p>
+          </div>
         </div>
-      </div>
-      {!ctx.security.data || ctx.security.isError ? (
-        <AccountPending
-          error={ctx.security.error}
-          retry={() => void ctx.security.refetch()}
-        />
-      ) : ctx.security.data.totp_enabled &&
-        !ctx.security.data.totp_recovery_pending ? (
-        <Alert>
-          <AlertDescription>
+        {activated ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="py-8 text-sm text-muted-foreground"
+          >
             {t(
-              'Your authenticator is already enabled. Manage it from Security.',
-              'Autentikator Anda sudah aktif. Kelola dari Keamanan.',
+              'Authenticator activated. Loading security settings…',
+              'Autentikator aktif. Memuat pengaturan keamanan…',
             )}
-          </AlertDescription>
-        </Alert>
-      ) : (
-        <TotpSettings
-          enabled={ctx.security.data.totp_enabled}
-          pending={ctx.security.data.totp_recovery_pending}
-          passwordEnabled={ctx.security.data.password_enabled}
-          passkeyEnabled={ctx.passkeyEligible}
-          initialOperation={
-            ctx.security.data.totp_recovery_pending ? 'resume' : 'enroll'
-          }
-          onChanged={() => ctx.security.refetch()}
-          onClose={() => void navigate({ to: '/account/security' })}
-        />
-      )}
+          </div>
+        ) : !ctx.security.data || ctx.security.isError ? (
+          <AccountPending
+            variant="authenticator"
+            error={ctx.security.error}
+            retry={() => void ctx.security.refetch()}
+          />
+        ) : ctx.security.data.totp_enabled &&
+          !ctx.security.data.totp_recovery_pending ? (
+          <Alert>
+            <AlertDescription>
+              {t(
+                'Your authenticator is already enabled. Manage it from Security.',
+                'Autentikator Anda sudah aktif. Kelola dari Keamanan.',
+              )}
+            </AlertDescription>
+          </Alert>
+        ) : (
+          <TotpSettings
+            enabled={ctx.security.data.totp_enabled}
+            pending={ctx.security.data.totp_recovery_pending}
+            passwordEnabled={ctx.security.data.password_enabled}
+            passkeyEnabled={ctx.passkeyEligible}
+            initialOperation={
+              ctx.security.data.totp_recovery_pending ? 'resume' : 'enroll'
+            }
+            onChanged={() => ctx.security.refetch()}
+            onClose={() => void navigate({ to: '/account/security' })}
+            onActivated={completeActivation}
+          />
+        )}
+      </div>
     </AccountLayout>
   )
 }
@@ -113,15 +128,19 @@ export function AddPasskeyPage() {
   const ctx = useSecurityContext()
   return (
     <AccountLayout
+      back={{
+        to: '/account/security',
+        label: t('Back to security', 'Kembali ke keamanan'),
+      }}
       title={t('Add a passkey', 'Tambah passkey')}
       description={t(
         'Manage passkeys for your signed-in account.',
         'Kelola passkey untuk akun Anda.',
       )}
     >
-      <BackToSecurity />
       {!ctx.security.data || ctx.security.isError || ctx.options.isPending ? (
         <AccountPending
+          variant="passkey"
           error={ctx.security.error}
           retry={() => void ctx.security.refetch()}
         />

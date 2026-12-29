@@ -35,6 +35,7 @@ import { cn } from '@/lib/utils'
 import '@/styles/date-picker.css'
 import {
   canonicalTime,
+  calendarNavigationBounds,
   comparableDateValue,
   compareRange,
   formatDateOnly,
@@ -489,8 +490,9 @@ function DatePickerPanel({
       selected={parseDateOnly(date)}
       month={calendarMonth}
       onMonthChange={setCalendarMonth}
-      startMonth={minDate}
-      endMonth={maxDate}
+      captionLayout="dropdown"
+      navLayout="around"
+      {...calendarNavigationBounds(calendarMonth, minDate, maxDate)}
       fixedWeeks={kind === 'datetime-local'}
       weekStartsOn={1}
       showOutsideDays={false}
@@ -856,6 +858,9 @@ function RangeDateEditor({
       </div>
       <Calendar
         mode="range"
+        captionLayout="dropdown"
+        navLayout="around"
+        {...calendarNavigationBounds(month)}
         className="portal-range-calendar"
         weekStartsOn={1}
         numberOfMonths={numberOfMonths}
@@ -1371,6 +1376,9 @@ function MultipleDatePanel({
       </div>
       <Calendar
         mode="multiple"
+        captionLayout="dropdown"
+        navLayout="around"
+        {...calendarNavigationBounds(month)}
         className="portal-multiple-date-calendar"
         weekStartsOn={1}
         fixedWeeks

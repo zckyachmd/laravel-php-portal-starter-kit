@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Auth\AccessSettings;
 use App\Jobs\SendPortalPasswordResetLink;
 use Illuminate\Http\Response;
 use Illuminate\Support\Str;
@@ -16,7 +17,9 @@ final class PasswordRecoveryController
         // Queue every valid address independently of account existence; the
         // password broker's result is never reflected in the HTTP response.
         abort_if(app()->environment('production') && config('queue.default') === 'sync', 503, 'Password recovery is temporarily unavailable.');
-        SendPortalPasswordResetLink::dispatch(Str::lower($validated['email']));
+        $policy = app(AccessSettings::class)->current();
+        abort_unless($policy['forgot_password_enabled'] && $policy['reset_email_enabled'], 403, 'Password recovery is unavailable.');
+        SendPortalPasswordResetLink::dispatch(Str::lower($validated['email']), $policy['recovery_epoch']);
 
         return response()->noContent(202);
     }

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   canonicalTime,
+  calendarNavigationBounds,
   compareRange,
   formatDateOnly,
   isDateValue,
@@ -227,4 +228,28 @@ test('datetime range keeps start and end times independently selected', () => {
     end: '2027-01-05 07:00',
     status: 'valid',
   })
+})
+
+test('calendar month/year jumps retain future months and preserve explicit date bounds', () => {
+  const month = parseDateOnly('2026-12-28')!
+  const normal = calendarNavigationBounds(month)
+  assert.equal(formatDateOnly(normal.startMonth), '1926-01-01')
+  assert.equal(formatDateOnly(normal.endMonth), '2126-12-01')
+  const min = parseDateOnly('2026-11-22')!
+  const max = parseDateOnly('2027-02-10')!
+  const bounded = calendarNavigationBounds(month, min, max)
+  assert.equal(bounded.startMonth, min)
+  assert.equal(bounded.endMonth, max)
+  assert.equal(
+    formatDateOnly(
+      calendarNavigationBounds(parseDateOnly('0002-05-17')!).startMonth,
+    ),
+    '0001-01-01',
+  )
+  assert.equal(
+    formatDateOnly(
+      calendarNavigationBounds(parseDateOnly('9998-11-01')!).endMonth,
+    ),
+    '9999-12-01',
+  )
 })

@@ -1,13 +1,35 @@
 import type { Language } from './auth-language-context'
 import type { ThemeMode } from '@/lib/theme-context'
-import { useState, type ReactNode } from 'react'
+import { useState, useRef, type ReactNode } from 'react'
+import './auth-layout.css'
 import { Link } from '@tanstack/react-router'
-import { ArrowLeft, CircleHelp, Layers, Moon, Sun } from 'lucide-react'
+import {
+  ArrowLeft,
+  ChevronDown,
+  CircleHelp,
+  Monitor,
+  Moon,
+  Sun,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { useTheme } from '@/lib/theme-context'
 import { revealAppearance } from '@/lib/appearance-transition'
 import { LanguageSelect } from './auth-language'
-import { useAppearanceLabels, useAuthLanguage } from './auth-language-context'
+import {
+  BrandMark,
+  BrandArtwork,
+} from '@/features/settings/components/branding-media'
+import { draftBrandUrl } from '@/features/settings/components/brand-assets'
+import { useApplicationDescriptor } from '@/features/settings/api/application-settings-client'
+import { useAuthLanguage } from './auth-language-context'
 
 export function AuthHeader({
   exit,
@@ -21,23 +43,30 @@ export function AuthHeader({
   preferencesDisabled?: boolean
 }) {
   const { t } = useAuthLanguage()
-  const { resolvedTheme, setTheme, label } = useAppearanceLabels()
+  const descriptor = useApplicationDescriptor()
+  const { theme, setTheme } = useTheme()
+  const appearanceTrigger = useRef<HTMLButtonElement>(null)
+  const appearanceLabel = t('Appearance', 'Tampilan')
+  const appearanceOptions = {
+    system: t('System', 'Sistem'),
+    light: t('Light', 'Terang'),
+    dark: t('Dark', 'Gelap'),
+  }
   return (
-    <header className="flex items-center justify-between gap-3 px-3 py-2 sm:px-8 min-h-[64px] shrink-0 border-b bg-card">
+    <header className="auth-review-header flex items-center justify-between gap-3 px-3 py-2 sm:px-8 min-h-[64px] shrink-0 border-b bg-card">
       <Link
         to="/"
         className="flex min-w-0 flex-1 items-center gap-3 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="portal-brand-mark !size-9 !rounded-lg">
-          <Layers aria-hidden="true" className="size-5" />
+          <BrandMark
+            src={draftBrandUrl('logo', undefined, descriptor.data?.brand?.logo)}
+          />
         </span>
         <span className="min-w-0">
           <strong className="block truncate text-base font-semibold leading-tight">
-            Portal
+            {descriptor.data?.name ?? 'Portal'}
           </strong>
-          <small className="hidden min-[360px]:block truncate text-xs leading-relaxed text-muted-foreground">
-            {t('Admin workspace', 'Ruang kerja admin')}
-          </small>
         </span>
       </Link>
       <div className="flex shrink-0 items-center gap-1">
@@ -45,26 +74,48 @@ export function AuthHeader({
           onChange={onLanguageChange}
           disabled={preferencesDisabled}
         />
-        <Button
-          type="button"
-          size="icon"
-          className="portal-appearance-trigger"
-          variant="ghost"
-          aria-label={label}
-          disabled={preferencesDisabled}
-          onClick={(event) => {
-            const next = resolvedTheme === 'dark' ? 'light' : 'dark'
-            if (onAppearanceChange)
-              onAppearanceChange(next, event.currentTarget)
-            else revealAppearance(event.currentTarget, () => setTheme(next))
-          }}
-        >
-          {resolvedTheme === 'dark' ? (
-            <Sun aria-hidden="true" />
-          ) : (
-            <Moon aria-hidden="true" />
-          )}
-        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              ref={appearanceTrigger}
+              type="button"
+              variant="outline"
+              size="icon"
+              className="auth-review-appearance"
+              disabled={preferencesDisabled}
+              aria-label={appearanceLabel + ': ' + appearanceOptions[theme]}
+            >
+              {theme === 'system' ? (
+                <Monitor aria-hidden="true" />
+              ) : theme === 'dark' ? (
+                <Moon aria-hidden="true" />
+              ) : (
+                <Sun aria-hidden="true" />
+              )}
+              <ChevronDown className="size-3" aria-hidden="true" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuRadioGroup
+              value={theme}
+              onValueChange={(value) => {
+                if (value !== 'system' && value !== 'light' && value !== 'dark')
+                  return
+                const origin = appearanceTrigger.current
+                if (origin && onAppearanceChange)
+                  onAppearanceChange(value, origin)
+                else if (origin) revealAppearance(origin, () => setTheme(value))
+                else setTheme(value)
+              }}
+            >
+              {(['light', 'dark', 'system'] as const).map((value) => (
+                <DropdownMenuRadioItem key={value} value={value}>
+                  {appearanceOptions[value]}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
         {exit}
       </div>
     </header>
@@ -74,9 +125,13 @@ export function AuthHeader({
 export function AuthFooter({ end }: { end?: ReactNode }) {
   const { t } = useAuthLanguage()
   const [year] = useState(() => new Date().getFullYear())
+  const descriptor = useApplicationDescriptor()
   return (
-    <footer className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-t bg-card px-3 py-2 text-xs text-muted-foreground sm:px-8">
-      <span>© {year} Portal</span>
+    <footer className="auth-review-footer flex min-h-12 shrink-0 items-center justify-between gap-3 border-t bg-card px-3 py-2 text-xs text-muted-foreground sm:px-8">
+      <span className="min-w-0">
+        © {year} {descriptor.data?.name ?? 'Portal'}.{' '}
+        {t('All rights reserved.', 'Hak cipta dilindungi.')}
+      </span>
       {end ?? (
         <Button
           asChild
@@ -85,7 +140,6 @@ export function AuthFooter({ end }: { end?: ReactNode }) {
           className="min-h-11 min-w-0 px-2"
         >
           <Link to="/help" search={{ topic: undefined }}>
-            <CircleHelp aria-hidden="true" />
             {t('Help', 'Bantuan')}
           </Link>
         </Button>
@@ -98,9 +152,10 @@ export function AuthLayout({
   children,
   split = false,
   wide = false,
+  intent,
   exit,
-  intent = 'login',
   hideHelp = false,
+  gate = false,
 }: {
   children: ReactNode
   split?: boolean
@@ -108,116 +163,168 @@ export function AuthLayout({
   exit?: ReactNode
   intent?: 'login' | 'register'
   hideHelp?: boolean
+  gate?: boolean
 }) {
+  const descriptor = useApplicationDescriptor()
   const { t } = useAuthLanguage()
+  const [year] = useState(() => new Date().getFullYear())
+  const appName = descriptor.data?.name ?? 'Portal'
   return (
-    <div className="min-h-dvh flex flex-col bg-background">
+    <div
+      className={
+        'auth-review-page min-h-dvh flex flex-col ' +
+        (split
+          ? 'auth-review-split ' +
+            (intent === 'register' ? 'auth-review-register' : '')
+          : gate
+            ? 'auth-review-gate'
+            : '')
+      }
+    >
       <AuthHeader exit={exit} />
       {split ? (
-        <main className="grid min-w-0 flex-1 bg-card lg:grid-cols-[minmax(0,1.08fr)_minmax(0,.92fr)]">
-          <section className="mx-auto flex w-full min-w-0 max-w-[505px] flex-col justify-start gap-6 px-4 pt-14 pb-10 sm:px-8 lg:justify-center lg:py-14">
-            {children}
-          </section>
-          <aside className="portal-auth-brand portal-highlight relative hidden min-w-0 flex-col justify-between overflow-hidden p-[clamp(2.5rem,5vw,4.5rem)] lg:flex">
-            <span className="text-xs font-semibold uppercase tracking-wide opacity-85">
-              {t('Secure sign-in', 'Masuk secara aman')}
-            </span>
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 280 220"
-              fill="none"
-              className="mx-auto my-8 w-full max-w-[340px] shrink-0"
-            >
-              <rect
-                x="42"
-                y="32"
-                width="178"
-                height="130"
-                rx="20"
-                fill="white"
-                fillOpacity=".07"
-                stroke="white"
-                strokeOpacity=".23"
-              />
-              <rect
-                x="64"
-                y="49"
-                width="178"
-                height="130"
-                rx="20"
-                fill="white"
-                fillOpacity=".06"
-                stroke="white"
-                strokeOpacity=".5"
-              />
-              <path
-                d="M88 82h79M88 109h113M88 136h57"
-                stroke="white"
-                strokeOpacity=".72"
-                strokeWidth="2"
-                strokeLinecap="round"
-              />
-              <circle
-                cx="209"
-                cy="141"
-                r="21"
-                fill="white"
-                fillOpacity=".15"
-                stroke="white"
-                strokeOpacity=".73"
-              />
-              <path
-                d="m201 141 6 6 10-13"
-                stroke="white"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <circle cx="43" cy="32" r="3.5" fill="white" fillOpacity=".86" />
-              <circle
-                cx="242"
-                cy="179"
-                r="3.5"
-                fill="white"
-                fillOpacity=".86"
-              />
-            </svg>
-            <div className="space-y-3">
-              <h2 className="max-w-[17ch] text-[clamp(2rem,3vw,3rem)] leading-[1.12] font-semibold tracking-tight">
-                {intent === 'register'
-                  ? t(
-                      'Get access to your workspace',
-                      'Dapatkan akses ruang kerja Anda',
-                    )
-                  : t('Access your workspace', 'Akses ruang kerja Anda')}
-              </h2>
-              <p className="max-w-[39ch] text-[15px] leading-relaxed opacity-90">
-                {intent === 'register'
-                  ? t(
-                      'Verify your email and request access to your organization.',
-                      'Verifikasi email dan ajukan akses ke organisasi Anda.',
-                    )
-                  : t(
-                      'Sign in with your account.',
-                      'Masuk menggunakan akun Anda.',
+        <main className="auth-review-main min-w-0 flex-1">
+          <div className="auth-review-split-card">
+            <section className="auth-review-form min-w-0 flex flex-col justify-center gap-5">
+              {children}
+            </section>
+            <aside className="auth-review-artwork portal-auth-brand portal-highlight relative hidden min-w-0 flex-col justify-between overflow-hidden lg:flex">
+              <div className="auth-review-artwork-image">
+                <BrandArtwork
+                  src={draftBrandUrl(
+                    'artwork',
+                    undefined,
+                    descriptor.data?.brand?.artwork,
+                  )}
+                >
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 310 220"
+                    fill="none"
+                    className="mx-auto w-full max-w-[310px] shrink-0"
+                  >
+                    <path
+                      d="M28 171 155 94l127 77-127 37L28 171Z"
+                      fill="#162944"
+                      fillOpacity=".18"
+                    />
+                    <path
+                      d="m155 24 111 55-111 55L44 79 155 24Z"
+                      fill="#c7d6ec"
+                      fillOpacity=".07"
+                      stroke="#9bb1d1"
+                      strokeOpacity=".34"
+                    />
+                    <path
+                      d="m44 79 111 55 111-55v24l-111 55L44 103V79Z"
+                      fill="#1e344f"
+                      fillOpacity=".35"
+                      stroke="#8fa5c4"
+                      strokeOpacity=".3"
+                    />
+                    <path
+                      d="m155 68 88 43-88 43-88-43 88-43Z"
+                      fill="#6783a8"
+                      fillOpacity=".24"
+                      stroke="#c6d5e9"
+                      strokeOpacity=".7"
+                    />
+                    <path
+                      d="m67 111 88 43 88-43v17l-88 45-88-45v-17Z"
+                      fill="#1e344f"
+                      fillOpacity=".56"
+                      stroke="#a3b8d5"
+                      strokeOpacity=".42"
+                    />
+                    <path
+                      d="m155 104 56 28-56 28-56-28 56-28Z"
+                      fill="#deebfa"
+                      fillOpacity=".19"
+                      stroke="#e2edf9"
+                      strokeOpacity=".85"
+                    />
+                    <path
+                      d="m99 132 56 28 56-28v14l-56 28-56-28v-14Z"
+                      fill="#35507a"
+                      stroke="#dae6f6"
+                      strokeOpacity=".63"
+                    />
+                    <path
+                      d="M44 79 155 24m0 110 111-55M67 111l88-43m-56 64 56-28"
+                      stroke="#e4efff"
+                      strokeOpacity=".28"
+                    />
+                    <circle cx="44" cy="79" r="3" fill="#c9d8ed" />
+                    <circle cx="243" cy="111" r="2.5" fill="#c9d8ed" />
+                    <circle cx="155" cy="174" r="2.5" fill="#d8e9ff" />
+                    <path
+                      d="M29 186h50m152 0h50M18 65v-19h19m255 19V46h-19"
+                      stroke="#c9d8ed"
+                      strokeOpacity=".25"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </BrandArtwork>
+              </div>
+              <div className="auth-review-panel-name relative flex items-center gap-2 font-semibold">
+                <span className="size-6">
+                  <BrandMark
+                    src={draftBrandUrl(
+                      'logo',
+                      undefined,
+                      descriptor.data?.brand?.logo,
                     )}
-              </p>
-            </div>
-          </aside>
+                  />
+                </span>
+                {appName}
+              </div>
+              <div className="auth-review-panel-copy relative space-y-2">
+                <p className="max-w-[300px] text-3xl leading-tight font-semibold tracking-tight">
+                  {t(
+                    'Your workspace, connected.',
+                    'Ruang kerja Anda, terhubung.',
+                  )}
+                </p>
+                <p className="text-sm">
+                  {descriptor.data?.tagline ||
+                    t(
+                      'A place to work together.',
+                      'Tempat untuk bekerja bersama.',
+                    )}
+                </p>
+              </div>
+              <div className="auth-review-panel-footer relative flex items-center justify-between gap-2 border-t py-4 text-xs">
+                <span>
+                  © {year} {appName}.{' '}
+                  {t('All rights reserved.', 'Hak cipta dilindungi.')}
+                </span>
+                {!hideHelp && (
+                  <Link
+                    to="/help"
+                    search={{ topic: undefined }}
+                    className="flex items-center gap-1 shrink-0"
+                  >
+                    <CircleHelp className="size-4" aria-hidden="true" />
+                    {t('Help', 'Bantuan')}
+                  </Link>
+                )}
+              </div>
+            </aside>
+          </div>
         </main>
       ) : (
-        <main className="flex min-w-0 flex-1 items-center justify-center px-3 py-8 sm:px-6 sm:py-10">
+        <main className="auth-review-main min-w-0 flex-1">
           <Card
             className={
-              'w-full overflow-hidden rounded-[var(--portal-radius-panel)] border p-0 shadow-[var(--portal-shadow-panel)] ' +
+              'auth-review-card w-full overflow-hidden border p-0 ' +
               (wide === 'recovery'
-                ? 'max-w-[920px]'
+                ? 'max-w-[760px]'
                 : wide
                   ? 'max-w-[640px]'
                   : 'max-w-[500px]')
             }
           >
-            <section className="mx-auto w-full min-w-0 space-y-5 p-5 sm:p-8">
+            <section className="auth-review-card-body mx-auto w-full min-w-0 space-y-5">
               {children}
             </section>
           </Card>
@@ -236,7 +343,7 @@ export function AuthHeading({
 }) {
   return (
     <div className="space-y-2">
-      <h1 className="text-2xl leading-tight font-semibold tracking-tight sm:text-[30px]">
+      <h1 className="auth-review-heading text-2xl leading-tight font-semibold tracking-tight sm:text-[28px]">
         {title}
       </h1>
       <p className="text-sm leading-relaxed text-muted-foreground">

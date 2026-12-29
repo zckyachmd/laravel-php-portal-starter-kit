@@ -5,11 +5,18 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { AccountPreferencesAppearance } from './accountPreferencesAppearance';
+import type { AccountPreferencesDefaultAppearance } from './accountPreferencesDefaultAppearance';
+import type { AccountPreferencesDefaultLocale } from './accountPreferencesDefaultLocale';
 import type { AccountPreferencesLocale } from './accountPreferencesLocale';
 
 export interface AccountPreferences {
   locale: AccountPreferencesLocale;
-  /** Valid IANA timezone identifier; default Asia/Jakarta. */
+  /** Effective IANA timezone. */
   timezone: string;
   appearance: AccountPreferencesAppearance;
+  locale_locked: boolean;
+  timezone_locked: boolean;
+  default_locale: AccountPreferencesDefaultLocale;
+  default_timezone: string;
+  default_appearance: AccountPreferencesDefaultAppearance;
 }

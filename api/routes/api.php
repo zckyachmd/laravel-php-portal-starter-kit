@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\HealthController;
+use App\Http\Middleware\RequireInstallationProfile;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function (): void {
@@ -8,8 +9,9 @@ Route::prefix('v1')->group(function (): void {
     Route::get('/health', HealthController::class)->name('api.v1.health');
 
     // First-party SPA session and CSRF protected endpoints.
-    Route::middleware('api.session')->group([
+    Route::middleware([RequireInstallationProfile::class, 'api.session'])->group([
         __DIR__.'/api/v1/auth.php',
         __DIR__.'/api/v1/account.php',
+        __DIR__.'/api/v1/settings.php',
     ]);
 });

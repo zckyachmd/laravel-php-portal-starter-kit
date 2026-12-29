@@ -6,6 +6,50 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Portal Starter Kit</title>
+    <style>
+      html {
+        background: #f3f2ee;
+        color-scheme: light;
+      }
+      html.dark {
+        background: #0b0c0e;
+        color-scheme: dark;
+      }
+    </style>
+    <script>
+      // Presentation hints only: no identity, session, token, or access authority.
+      ;(() => {
+        const valid = (v) =>
+          ['light', 'dark', 'system'].includes(v) ? v : null
+        const read = (kind, key) => {
+          try {
+            return valid(window[kind].getItem(key))
+          } catch {
+            return null
+          }
+        }
+        const accountPath =
+          /\/(?:dashboard|guide|account\/(?:profile(?:\/edit)?|preferences|security(?:\/totp|\/passkeys\/add)?)|settings\/(?:application|authentication|access-registration))\/?$/.test(
+            location.pathname,
+          )
+        const account = accountPath
+          ? read('sessionStorage', 'portal-account-appearance')
+          : null
+        const mode =
+          account ||
+          read('localStorage', 'portal-appearance') ||
+          read('localStorage', 'portal-default-appearance') ||
+          'system'
+        const dark =
+          mode === 'dark' ||
+          (mode === 'system' &&
+            matchMedia('(prefers-color-scheme: dark)').matches)
+        const root = document.documentElement
+        if (account) root.dataset.portalBootAccount = account
+        root.classList.toggle('dark', dark)
+        root.style.colorScheme = dark ? 'dark' : 'light'
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

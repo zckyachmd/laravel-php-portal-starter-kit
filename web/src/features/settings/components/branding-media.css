@@ -1,0 +1,116 @@
+.brand-artwork-fullscreen {
+  box-shadow: none;
+}
+.brand-artwork-fullscreen > [data-slot='dialog-header'] {
+  padding: max(17px, env(safe-area-inset-top)) 62px 14px 18px;
+}
+.brand-artwork-fullscreen [data-slot='dialog-title'] {
+  font-size: 21px;
+  letter-spacing: -0.03em;
+  outline: none;
+}
+.brand-artwork-close {
+  position: absolute;
+  top: max(10px, env(safe-area-inset-top));
+  right: 16px;
+  min-width: 44px;
+  min-height: 44px;
+}
+.brand-artwork-mobile-body {
+  padding: 16px 18px 18px;
+}
+.brand-artwork-source {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 11px 12px;
+  background: var(--muted);
+}
+.brand-artwork-source button {
+  min-height: 44px;
+}
+.brand-artwork-mobile-grid {
+  display: grid;
+  gap: 15px;
+  margin-top: 16px;
+}
+.brand-artwork-mobile-preview {
+  width: min(200px, 80%);
+  margin-inline: auto;
+  display: grid;
+  gap: 6px;
+}
+.brand-artwork-mobile-frame {
+  position: relative;
+  aspect-ratio: 4 / 5;
+  width: 100%;
+  border-radius: 9px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.brand-artwork-preview-copy {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+  gap: 8px;
+  padding: 13px;
+  color: white;
+  pointer-events: none;
+  font-size: 13px;
+}
+.brand-artwork-preview-copy strong {
+  font-size: 18px;
+  letter-spacing: -0.03em;
+  line-height: 1.18;
+  overflow-wrap: anywhere;
+}
+.brand-artwork-preview-copy small {
+  font-size: 11px;
+}
+.brand-artwork-mobile-controls {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.brand-artwork-mobile-controls label {
+  gap: 0;
+}
+.brand-artwork-mobile-controls label span {
+  font-size: 13px;
+  font-weight: 550;
+}
+.brand-artwork-mobile-controls input[type='range'] {
+  min-height: 44px;
+  margin: 0;
+}
+.brand-artwork-fullscreen > .brand-artwork-mobile-footer {
+  flex-direction: row;
+  gap: 10px;
+  padding: 12px 18px max(12px, env(safe-area-inset-bottom));
+  background: var(--popover);
+}
+.brand-artwork-mobile-footer button {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+}
+@media (max-width: 359px) {
+  .brand-artwork-fullscreen > [data-slot='dialog-header'] {
+    padding-left: 14px;
+  }
+  .brand-artwork-mobile-body {
+    padding-inline: 14px;
+  }
+  .brand-artwork-fullscreen > .brand-artwork-mobile-footer {
+    padding-inline: 14px;
+  }
+  .brand-artwork-mobile-preview {
+    width: min(176px, 80%);
+  }
+}

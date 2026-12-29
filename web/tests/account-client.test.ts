@@ -13,6 +13,20 @@ import {
 } from '../src/features/account/api/account-client.ts'
 import { ApiHttpError } from '../src/services/api/client.ts'
 
+const defaultCover = {
+  template: 'slate-contour',
+  custom: false,
+  revision: null,
+  upload_available: true,
+}
+
+const preferencePolicy = {
+  locale_locked: false,
+  timezone_locked: false,
+  default_locale: 'en',
+  default_timezone: 'Asia/Jakarta',
+  default_appearance: 'system',
+}
 const current = {
   id: 'opaque-current',
   current: true,
@@ -32,6 +46,7 @@ test('account response decoders reject invalid identity and preference data', ()
       pending_email: null,
       pending_email_expires_at: null,
       profile_updated_at: null,
+      cover: defaultCover,
     }).email_verified,
     true,
   )
@@ -46,14 +61,21 @@ test('account response decoders reject invalid identity and preference data', ()
   )
   assert.deepEqual(
     decodePreferences({
+      ...preferencePolicy,
       locale: 'id',
       timezone: 'Asia/Jakarta',
       appearance: 'dark',
     }),
-    { locale: 'id', timezone: 'Asia/Jakarta', appearance: 'dark' },
+    {
+      ...preferencePolicy,
+      locale: 'id',
+      timezone: 'Asia/Jakarta',
+      appearance: 'dark',
+    },
   )
   assert.throws(() =>
     decodePreferences({
+      ...preferencePolicy,
       locale: 'id',
       timezone: 'unknown/timezone',
       appearance: 'dark',
@@ -104,6 +126,7 @@ test('preference patch and revoke use CSRF, encode exact opaque ID, and do not r
         return new Response(null, { status: 204 })
       if (path.endsWith('/preferences'))
         return Response.json({
+          ...preferencePolicy,
           locale: 'id',
           timezone: 'Asia/Jakarta',
           appearance: 'dark',
@@ -196,11 +219,22 @@ test('pending email remains separate from verified identity and nullable timesta
     pending_email: 'next@example.test',
     pending_email_expires_at: '2026-12-23T08:00:00Z',
     profile_updated_at: null,
+    cover: defaultCover,
   }
   const result = decodeProfile(base)
   assert.equal(result.email, 'current@example.test')
   assert.equal(result.pending_email, 'next@example.test')
   assert.equal(result.email_verified, true)
+  assert.deepEqual(result.cover, defaultCover)
+  assert.throws(() =>
+    decodeProfile({ ...base, cover: { ...defaultCover, custom: true } }),
+  )
+  assert.throws(() =>
+    decodeProfile({
+      ...base,
+      cover: { ...defaultCover, template: 'not-allowed' },
+    }),
+  )
   assert.throws(() =>
     decodeProfile({ ...base, pending_email_expires_at: null }),
   )
@@ -306,5 +340,21 @@ test('recovery summary accepts exact unused counts and unknown legacy size, reje
   )
   assert.throws(() =>
     decodeSecurity({ ...security, recovery_codes_remaining: null }),
+  )
+})
+
+test('effective preferences reject a locked value inconsistent with the application default', () => {
+  const data = {
+    ...preferencePolicy,
+    locale: 'id',
+    timezone: 'UTC',
+    appearance: 'dark',
+  }
+  assert.throws(() => decodePreferences({ ...data, locale_locked: true }))
+  assert.throws(() => decodePreferences({ ...data, timezone_locked: true }))
+  assert.equal(
+    decodePreferences({ ...data, locale_locked: true, default_locale: 'id' })
+      .locale_locked,
+    true,
   )
 })

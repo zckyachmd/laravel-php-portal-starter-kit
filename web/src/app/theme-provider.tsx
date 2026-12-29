@@ -7,14 +7,18 @@ import {
 } from 'react'
 import { ThemeContext, type ThemeMode } from '@/lib/theme-context'
 const key = 'portal-appearance'
-function getStoredTheme(): ThemeMode {
+const defaultKey = 'portal-default-appearance'
+const accountKey = 'portal-account-appearance'
+function validTheme(value: unknown): ThemeMode | null {
+  return value === 'light' || value === 'dark' || value === 'system'
+    ? value
+    : null
+}
+function getStoredTheme(storageKey = key): ThemeMode | null {
   try {
-    const value = localStorage.getItem(key)
-    return value === 'light' || value === 'dark' || value === 'system'
-      ? value
-      : 'system'
+    return validTheme(localStorage.getItem(storageKey))
   } catch {
-    return 'system'
+    return null
   }
 }
 function subscribe(callback: () => void) {
@@ -23,7 +27,40 @@ function subscribe(callback: () => void) {
   return () => query.removeEventListener('change', callback)
 }
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setMode] = useState<ThemeMode>(getStoredTheme)
+  const [personalTheme, setPersonalTheme] = useState<ThemeMode | null>(() =>
+    getStoredTheme(),
+  )
+  const [defaultTheme, setDefaultTheme] = useState<ThemeMode>(
+    () => getStoredTheme(defaultKey) ?? 'system',
+  )
+  const [bootstrapAccountTheme, setBootstrapAccountTheme] =
+    useState<ThemeMode | null>(() =>
+      validTheme(document.documentElement.dataset.portalBootAccount),
+    )
+  const [accountTheme, setVerifiedAccountTheme] = useState<ThemeMode | null>(
+    null,
+  )
+  const theme =
+    accountTheme ?? bootstrapAccountTheme ?? personalTheme ?? defaultTheme
+  const applyDefaultTheme = useCallback((next: ThemeMode) => {
+    setDefaultTheme(next)
+    try {
+      localStorage.setItem(defaultKey, next)
+    } catch {
+      /* optional visual hint */
+    }
+  }, [])
+  const setAccountTheme = useCallback((next: ThemeMode | null) => {
+    setVerifiedAccountTheme(next)
+    setBootstrapAccountTheme(null)
+    delete document.documentElement.dataset.portalBootAccount
+    try {
+      if (next) sessionStorage.setItem(accountKey, next)
+      else sessionStorage.removeItem(accountKey)
+    } catch {
+      /* optional visual hint */
+    }
+  }, [])
   const prefersDark = useSyncExternalStore(
     subscribe,
     () => window.matchMedia('(prefers-color-scheme: dark)').matches,
@@ -32,7 +69,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const resolvedTheme =
     theme === 'system' ? (prefersDark ? 'dark' : 'light') : theme
   const setTheme = useCallback((next: ThemeMode) => {
-    setMode(next)
+    setPersonalTheme(next)
     try {
       localStorage.setItem(key, next)
     } catch {
@@ -44,7 +81,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     document.documentElement.style.colorScheme = resolvedTheme
   }, [resolvedTheme])
   return (
-    <ThemeContext.Provider value={{ theme, resolvedTheme, setTheme }}>
+    <ThemeContext.Provider
+      value={{
+        theme,
+        resolvedTheme,
+        setTheme,
+        setAccountTheme,
+        applyDefaultTheme,
+      }}
+    >
       {children}
     </ThemeContext.Provider>
   )

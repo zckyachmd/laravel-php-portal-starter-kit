@@ -31,6 +31,8 @@ export {
   cancelTotpEnrollment,
   disableTotp,
   regenerateRecoveryCodes,
+  finishRecoveryCodeRotation,
+  cancelRecoveryCodeRotation,
 } from './api/auth-client'
 export { safeQrSource, validNewPassword } from './api/session-state'
 

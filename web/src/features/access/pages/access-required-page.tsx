@@ -33,7 +33,9 @@ export function AccessRequiredPage() {
       >
         {t('Check access again', 'Periksa akses kembali')}
       </WorkingButton>
-      <SignOutButton variant="outline" />
+      <div className="flex justify-center">
+        <SignOutButton />
+      </div>
     </AuthLayout>
   )
 }

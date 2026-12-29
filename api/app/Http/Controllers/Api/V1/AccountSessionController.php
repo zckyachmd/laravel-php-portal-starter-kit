@@ -4,11 +4,13 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Auth\DatabaseSessions;
 use App\Auth\PortalSession;
+use App\Auth\RecoveryCodeRotation;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 final class AccountSessionController
 {
@@ -35,15 +37,23 @@ final class AccountSessionController
         abort_if(hash_equals($this->sessions->opaqueId($user, $request->session()->getId()), $id), 409, 'Use sign out to end the current session.');
         abort_unless(preg_match('/^[a-f0-9]{64}$/D', $id) === 1, 404);
 
-        foreach ($this->sessions->activeFor($user)->cursor() as $row) {
-            if (hash_equals($this->sessions->opaqueId($user, $row->id), $id)) {
-                abort_unless($this->sessions->activeFor($user)->where('id', $row->id)->delete() === 1, 404);
+        DB::transaction(function () use ($request, $user, $id): void {
+            $locked = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
+            $user->refresh();
+            abort_unless($this->portal->state($request) === 'authenticated'
+                && $this->portal->credentialFingerprint($locked) === $request->session()->get('portal.credential_proof'), 403);
+            foreach ($this->sessions->activeFor($locked)->cursor() as $row) {
+                if (hash_equals($this->sessions->opaqueId($locked, $row->id), $id)) {
+                    abort_unless($this->sessions->activeFor($locked)->where('id', $row->id)->delete() === 1, 404);
+                    app(RecoveryCodeRotation::class)->forgetSession($locked, $row->id);
 
-                return response()->noContent();
+                    return;
+                }
             }
-        }
+            abort(404);
+        });
 
-        abort(404);
+        return response()->noContent();
     }
 
     private function user(): User

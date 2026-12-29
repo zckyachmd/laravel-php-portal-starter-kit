@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import './account-presentation.css'
 import { useQueryClient } from '@tanstack/react-query'
 import { useBlocker } from '@tanstack/react-router'
 import {
@@ -7,7 +8,6 @@ import {
   useAuthLanguage,
   useSessionIdentity,
 } from '@/features/auth'
-import { useTheme } from '@/lib/theme-context'
 import {
   Card,
   CardHeader,
@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
-import { Sun, Moon, Monitor } from 'lucide-react'
+import { Sun, Moon, Monitor, Lock } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   AlertDialog,
@@ -52,6 +52,7 @@ export function PreferencesPage() {
     >
       {!preferences.data || preferences.isError ? (
         <AccountPending
+          variant="preferences"
           error={preferences.error}
           retry={() => void preferences.refetch()}
         />
@@ -69,16 +70,19 @@ function PreferenceForm({
   current: AccountPreferences
   id: string
 }) {
-  const { t, setLanguage } = useAuthLanguage()
-  const { setTheme } = useTheme()
+  const { t } = useAuthLanguage()
   const client = useQueryClient()
   const [draft, setDraft] = useState(current)
   const [baseline, setBaseline] = useState(current)
   if (JSON.stringify(baseline) !== JSON.stringify(current)) {
     setDraft({
-      locale: draft.locale === baseline.locale ? current.locale : draft.locale,
+      ...current,
+      locale:
+        current.locale_locked || draft.locale === baseline.locale
+          ? current.locale
+          : draft.locale,
       timezone:
-        draft.timezone === baseline.timezone
+        current.timezone_locked || draft.timezone === baseline.timezone
           ? current.timezone
           : draft.timezone,
       appearance:
@@ -119,8 +123,6 @@ function PreferenceForm({
     void action.run(
       async () => {
         const next = await updatePreferences(draft)
-        setLanguage(next.locale)
-        setTheme(next.appearance)
         setDraft(next)
         client.setQueryData(['account', id, 'preferences'], next)
         notify(true)
@@ -144,9 +146,9 @@ function PreferenceForm({
   }).format(previewDate)
   return (
     <>
-      <form className="space-y-4 min-w-0" onSubmit={submit}>
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-          <Card className="min-w-0">
+      <form className="space-y-5 min-w-0" onSubmit={submit}>
+        <div className="grid gap-5 items-stretch lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+          <Card className="account-form-panel account-preferences-pair min-w-0">
             <CardHeader>
               <CardTitle>
                 {t('Language & timezone', 'Bahasa & zona waktu')}
@@ -158,39 +160,56 @@ function PreferenceForm({
                 )}
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-5 border-t pt-4">
+            <CardContent className="space-y-5">
               <div className="space-y-2">
                 <Label id="preference-language-label">
                   {t('Language', 'Bahasa')}
+                  {current.locale_locked && (
+                    <Lock className="size-4" aria-hidden="true" />
+                  )}
                 </Label>
+                {current.locale_locked && (
+                  <p className="text-xs text-muted-foreground">
+                    {t(
+                      'Managed by the application.',
+                      'Dikelola oleh aplikasi.',
+                    )}
+                  </p>
+                )}
                 <RadioGroup
                   aria-labelledby="preference-language-label"
                   value={draft.locale}
                   onValueChange={(value) =>
                     setDraft({ ...draft, locale: value === 'id' ? 'id' : 'en' })
                   }
-                  disabled={action.busy}
+                  disabled={action.busy || current.locale_locked}
                   className="grid grid-cols-2 gap-2"
                 >
                   {[
                     {
                       value: 'en',
                       title: 'English (EN)',
-                      detail: t('Default language', 'Bahasa bawaan'),
+                      detail:
+                        current.default_locale === 'en'
+                          ? t('Application default', 'Bawaan aplikasi')
+                          : 'English',
                     },
                     {
                       value: 'id',
                       title: 'Indonesia (ID)',
-                      detail: 'Bahasa Indonesia',
+                      detail:
+                        current.default_locale === 'id'
+                          ? t('Application default', 'Bawaan aplikasi')
+                          : 'Bahasa Indonesia',
                     },
                   ].map((option) => (
                     <Label
                       key={option.value}
                       htmlFor={'preference-language-' + option.value}
                       className={
-                        'relative flex min-w-0 min-h-16 items-center rounded-lg border cursor-pointer p-2 sm:p-3 focus-within:ring-2 focus-within:ring-ring ' +
+                        'relative flex min-w-0 min-h-16 items-center rounded-lg border cursor-pointer p-3 sm:p-4 focus-within:ring-2 focus-within:ring-ring transition-colors ' +
                         (draft.locale === option.value
-                          ? 'border-sidebar-primary bg-accent/60 text-accent-foreground'
+                          ? 'border-sidebar-primary bg-accent text-accent-foreground ring-1 ring-sidebar-primary/20'
                           : 'hover:bg-muted/40')
                       }
                     >
@@ -233,18 +252,33 @@ function PreferenceForm({
                 }}
                 value={draft.timezone}
                 options={options}
-                disabled={action.busy}
+                disabled={action.busy || current.timezone_locked}
                 onChange={(timezone) => setDraft({ ...draft, timezone })}
               />
+              {current.timezone_locked && (
+                <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Lock className="size-4" aria-hidden="true" />
+                  {t(
+                    'Timezone is managed by the application.',
+                    'Zona waktu dikelola oleh aplikasi.',
+                  )}
+                </p>
+              )}
             </CardContent>
           </Card>
-          <Card className="min-w-0">
+          <Card className="account-form-panel account-preferences-pair min-w-0">
             <CardHeader>
               <CardTitle>{t('Local preview', 'Pratinjau lokal')}</CardTitle>
+              <CardDescription>
+                {t(
+                  'See how your preferences affect displayed dates.',
+                  'Lihat bagaimana preferensi memengaruhi tampilan tanggal.',
+                )}
+              </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4 border-t pt-4">
-              <div className="rounded-lg border bg-muted/40 px-4 py-4">
-                <p className="text-2xl font-semibold tabular-nums tracking-tight">
+            <CardContent className="space-y-4">
+              <div className="rounded-lg border bg-muted px-4 py-5 sm:px-5 sm:py-6">
+                <p className="text-3xl font-semibold tabular-nums tracking-tight">
                   {localTime}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground break-words">
@@ -264,25 +298,28 @@ function PreferenceForm({
                   <dt className="text-muted-foreground">
                     {t('Application defaults', 'Bawaan aplikasi')}
                   </dt>
-                  <dd className="font-medium">EN · Asia/Jakarta</dd>
+                  <dd className="font-medium">
+                    {current.default_locale.toUpperCase()} ·{' '}
+                    {current.default_timezone}
+                  </dd>
                 </div>
               </dl>
             </CardContent>
           </Card>
         </div>
-        <Card className="min-w-0">
+        <Card className="account-form-panel min-w-0">
           <CardHeader>
             <CardTitle id="preference-theme-label">
               {t('Appearance', 'Tampilan')}
             </CardTitle>
             <CardDescription>
               {t(
-                'Choose how Portal looks on your account.',
-                'Pilih tampilan Portal pada akun Anda.',
+                'Choose the appearance for your account.',
+                'Pilih tampilan untuk akun Anda.',
               )}
             </CardDescription>
           </CardHeader>
-          <CardContent className="border-t pt-4">
+          <CardContent>
             <RadioGroup
               aria-labelledby="preference-theme-label"
               value={draft.appearance}
@@ -292,7 +329,7 @@ function PreferenceForm({
                   appearance: value as AccountPreferences['appearance'],
                 })
               }
-              className="grid grid-cols-3 gap-1.5 sm:gap-3"
+              className="grid grid-cols-3 gap-2 sm:gap-3"
               disabled={action.busy}
             >
               {[
@@ -308,9 +345,9 @@ function PreferenceForm({
                   key={value}
                   htmlFor={'theme-' + value}
                   className={
-                    'relative grid min-w-0 gap-2 sm:gap-3 cursor-pointer rounded-lg border p-1.5 sm:p-3 focus-within:ring-2 focus-within:ring-ring ' +
+                    'relative grid min-w-0 gap-2 sm:gap-3 cursor-pointer rounded-lg border p-1.5 sm:p-3 focus-within:ring-2 focus-within:ring-ring transition-colors ' +
                     (draft.appearance === value
-                      ? 'border-sidebar-primary bg-accent/50 text-accent-foreground'
+                      ? 'border-sidebar-primary bg-accent text-accent-foreground ring-1 ring-sidebar-primary/20'
                       : 'hover:bg-muted/40')
                   }
                 >
@@ -329,12 +366,12 @@ function PreferenceForm({
             </RadioGroup>
           </CardContent>
         </Card>
-        <div className="space-y-2 py-1">
-          <p className="text-xs text-muted-foreground sm:text-right">
-            {dirty
-              ? t('Unsaved changes', 'Perubahan belum disimpan')
-              : t('No changes', 'Tidak ada perubahan')}
-          </p>
+        <div className="space-y-2 border-t pt-4">
+          {dirty && (
+            <p className="text-xs text-muted-foreground sm:text-right">
+              {t('Unsaved changes', 'Perubahan belum disimpan')}
+            </p>
+          )}
           <div className="account-action-row">
             <Button
               type="button"
@@ -342,9 +379,10 @@ function PreferenceForm({
               disabled={action.busy}
               onClick={() => {
                 setDraft({
-                  locale: 'en',
-                  timezone: 'Asia/Jakarta',
-                  appearance: 'system',
+                  ...draft,
+                  locale: current.default_locale,
+                  timezone: current.default_timezone,
+                  appearance: current.default_appearance,
                 })
                 action.clear()
               }}

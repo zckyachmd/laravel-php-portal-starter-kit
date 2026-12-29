@@ -129,12 +129,16 @@ test('registration options are no-store and strict booleans, never inferred', as
       assert.equal(options?.cache, 'no-store')
       return Response.json({
         registration_enabled: false,
+        forgot_password_enabled: true,
+        reset_email_enabled: false,
         passkeys_enabled: false,
       })
     },
   )
   assert.deepEqual(await getAuthOptions(), {
     registration_enabled: false,
+    forgot_password_enabled: true,
+    reset_email_enabled: false,
     passkeys_enabled: false,
   })
 })

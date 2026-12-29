@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { CheckCircle2, Clock } from 'lucide-react'
+import { CheckCircle2, Clock, KeyRound } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { AuthLayout, AuthHeading } from './auth-layout'
 import { useAuthLanguage } from './auth-language-context'
 import { AuthError, WorkingButton } from './auth-action'
 import { useAuthAction } from './auth-action-state'
-import type { RecoveryReceipt } from './recovery-receipt'
+import {
+  recoveryReceiptDelayMs,
+  type RecoveryReceipt,
+} from './recovery-receipt'
+import type { Session } from '../api/session-state'
 import { useSessionRefresh } from '../api/use-auth-session'
 
 export function RecoverySuccess({
@@ -13,14 +17,14 @@ export function RecoverySuccess({
   onFinish,
 }: {
   receipt: RecoveryReceipt
-  onFinish: () => void
+  onFinish: (viewRecovery: boolean, session: Session) => Promise<void> | void
 }) {
   const { t } = useAuthLanguage()
   const refresh = useSessionRefresh()
   const action = useAuthAction()
-  const duration = receipt.remaining <= 1 ? 10 : 5
-  const [remainingMs, setRemainingMs] = useState(duration * 1000)
-  const timeRef = useRef(duration * 1000)
+  const durationMs = recoveryReceiptDelayMs(receipt.remaining)
+  const [remainingMs, setRemainingMs] = useState(durationMs)
+  const timeRef = useRef(durationMs)
   const [paused, setPaused] = useState(
     () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   )
@@ -48,11 +52,12 @@ export function RecoverySuccess({
     // Countdown uses a monotonic ref; remainingMs only triggers the expiration effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paused, hidden, action.busy])
-  function finish() {
+  function finish(viewRecovery = false) {
     attempted.current = true
+    if (viewRecovery) setPaused(true)
     void action.run(async () => {
-      await refresh()
-      onFinish()
+      const session = await refresh()
+      await onFinish(viewRecovery, session)
     })
   }
   useEffect(() => {
@@ -125,6 +130,17 @@ export function RecoverySuccess({
                 'Simpan kode yang tersisa di tempat aman.',
               )}
         </p>
+        <WorkingButton
+          variant="outline"
+          className="w-full min-h-11 h-auto whitespace-normal py-2"
+          busy={action.busy}
+          onClick={() => finish(true)}
+        >
+          <KeyRound aria-hidden="true" className="size-4 shrink-0" />
+          {receipt.remaining
+            ? t('View remaining codes', 'Lihat kode tersisa')
+            : t('Manage recovery codes', 'Kelola kode pemulihan')}
+        </WorkingButton>
       </div>
       <div className="border-t pt-4 space-y-2">
         <h2 className="text-sm font-semibold">
@@ -132,8 +148,8 @@ export function RecoverySuccess({
         </h2>
         <p className="text-sm text-muted-foreground">
           {t(
-            'You will continue to the next available step for your account.',
-            'Anda akan melanjutkan ke langkah yang tersedia untuk akun Anda.',
+            'Complete any required sign-in steps first. Viewing codes requires a new identity confirmation in Account Security.',
+            'Selesaikan langkah masuk yang diwajibkan terlebih dahulu. Melihat kode memerlukan konfirmasi identitas baru di Keamanan Akun.',
           )}
         </p>
       </div>
@@ -142,7 +158,10 @@ export function RecoverySuccess({
           <span className="flex gap-2 items-center text-sm font-medium text-muted-foreground">
             <Clock aria-hidden="true" className="size-4" />
             {paused
-              ? t('Countdown paused', 'Hitung mundur dijeda')
+              ? t('Countdown paused', 'Hitung mundur dijeda') +
+                ' · ' +
+                seconds +
+                's'
               : t('Continuing in', 'Melanjutkan dalam') + ' ' + seconds + 's'}
           </span>
           {remainingMs > 0 && (
@@ -163,14 +182,14 @@ export function RecoverySuccess({
         >
           <div
             className="h-full rounded-full bg-sidebar-primary"
-            style={{ width: (remainingMs / (duration * 1000)) * 100 + '%' }}
+            style={{ width: (remainingMs / durationMs) * 100 + '%' }}
           />
         </div>
         <AuthError error={action.error} />
         <WorkingButton
           className="w-full min-h-11"
           busy={action.busy}
-          onClick={finish}
+          onClick={() => finish()}
         >
           {t('Continue now', 'Lanjutkan sekarang')}
         </WorkingButton>

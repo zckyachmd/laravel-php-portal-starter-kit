@@ -1,6 +1,6 @@
-import { KeyRound, ShieldCheck } from 'lucide-react'
+import { KeyRound, ShieldCheck, LoaderCircle, Info } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { AuthError } from './auth-action'
 import { useAuthLanguage } from './auth-language-context'
 import {
@@ -9,8 +9,29 @@ import {
   PasskeyUnavailable,
 } from '../api/passkey-client'
 
-export function PasskeyErrorNotice({ error }: { error: unknown }) {
+export function PasskeyErrorNotice({
+  error,
+  guest = false,
+}: {
+  error: unknown
+  guest?: boolean
+}) {
   const { t } = useAuthLanguage()
+  if (error instanceof PasskeyCancelled && guest)
+    return (
+      <Alert role="status" className="bg-accent/40 border-accent">
+        <Info aria-hidden="true" />
+        <AlertTitle>
+          {t('Verification not completed', 'Verifikasi belum selesai')}
+        </AlertTitle>
+        <AlertDescription>
+          {t(
+            'Try again to continue. Your progress will not be lost.',
+            'Coba lagi untuk melanjutkan. Progres Anda tidak hilang.',
+          )}
+        </AlertDescription>
+      </Alert>
+    )
   if (error instanceof PasskeyCancelled)
     return (
       <Alert role="status">
@@ -49,10 +70,34 @@ export function PasskeyErrorNotice({ error }: { error: unknown }) {
 export function PasskeyVisual({
   pending,
   children,
+  guest = false,
 }: {
   pending: boolean
   children?: ReactNode
+  guest?: boolean
 }) {
+  const { t } = useAuthLanguage()
+  if (guest && pending)
+    return (
+      <div
+        role="status"
+        className="auth-passkey-wait flex gap-3 rounded-lg border bg-muted/35 p-3"
+      >
+        <LoaderCircle
+          aria-hidden="true"
+          className="mt-1 size-6 shrink-0 text-sidebar-primary motion-safe:animate-spin"
+        />
+        <div className="min-w-0 flex-1 space-y-1">
+          <p className="font-semibold">
+            {t('Waiting for your device', 'Menunggu perangkat Anda')}
+          </p>
+          <p className="text-sm text-muted-foreground">{children}</p>
+          <div className="auth-passkey-progress" aria-hidden="true">
+            <span />
+          </div>
+        </div>
+      </div>
+    )
   return (
     <div className="relative grid place-items-center rounded-xl bg-accent/60 p-5 overflow-hidden">
       <div className="flex items-center gap-4 relative z-10">

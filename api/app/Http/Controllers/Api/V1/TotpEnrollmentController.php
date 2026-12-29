@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Auth\PortalSession;
+use App\Inbox\AccountInbox;
+use App\Inbox\AccountNoticeType;
 use App\Models\User;
 use Closure;
 use Illuminate\Http\JsonResponse;
@@ -109,6 +111,7 @@ final class TotpEnrollmentController
                     'two_factor_enrollment_verified_at' => null,
                 ])->save();
                 $this->portal->recordFactorProof($request, $user);
+                app(AccountInbox::class)->record($user, AccountNoticeType::AuthenticatorActivated);
                 TwoFactorAuthenticationConfirmed::dispatch($user);
             }
         });
@@ -181,7 +184,7 @@ final class TotpEnrollmentController
             $locked = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
             abort_unless($locked->hasVerifiedEmail() && $this->portal->credentialFingerprint($locked) === $request->session()->get('portal.credential_proof'), 403);
             $user->refresh();
-            abort_if($this->portal->state($request) === 'guest', 403);
+            abort_if(in_array($this->portal->state($request), ['guest', 'password_change_required'], true), 403);
             $result = $action($locked);
             $user->refresh();
 

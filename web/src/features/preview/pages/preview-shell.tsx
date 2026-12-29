@@ -5,7 +5,7 @@ import {
   PortalShell,
   type PortalNavGroup,
 } from '@/components/shared/portal-shell'
-import { HealthStatus } from '@/features/health'
+import { PortalReleaseHealth } from '@/features/health'
 import { PreviewStateContext } from './preview-state'
 
 const destinations = {
@@ -108,7 +108,7 @@ export function PreviewShell() {
       footer={
         <>
           <span>© Portal · Development preview</span>
-          <HealthStatus />
+          <PortalReleaseHealth />
         </>
       }
     >

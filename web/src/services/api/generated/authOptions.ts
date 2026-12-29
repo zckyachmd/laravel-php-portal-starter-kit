@@ -7,5 +7,7 @@
 
 export interface AuthOptions {
   registration_enabled: boolean;
+  forgot_password_enabled: boolean;
+  reset_email_enabled: boolean;
   passkeys_enabled: boolean;
 }

@@ -24,28 +24,31 @@ return [
     | Required Multi-Factor Authentication
     |--------------------------------------------------------------------------
     |
-    | Portal access requires an eligible enrolled factor by default. Only an
-    | explicit boolean false disables this enrollment requirement; malformed
-    | values retain the secure default. Fortify configures the underlying MFA
-    | feature and methods, whereas this setting governs portal access.
+    | Seeds the typed authentication policy once during initial migration.
+    | A clean installation does not force enrollment unless explicitly enabled.
+    | Malformed values fail closed; enrolled factors still require proof on
+    | sign-in. After migration, the persisted policy is authoritative.
     |
     */
 
-    'mfa_required' => env('PORTAL_MFA_REQUIRED', true) !== false,
+    'mfa_required' => env('PORTAL_MFA_REQUIRED', false) !== false,
 
     /*
     |--------------------------------------------------------------------------
     | Public Registration
     |--------------------------------------------------------------------------
     |
-    | Account registration is opt-in. Only an explicit boolean true permits
-    | the versioned registration endpoint; missing or malformed values deny
-    | it. Registration never automatically assigns a team, role or capability.
-    | Fortify handles registration mechanics; the portal owns admission policy.
+    | Bootstrap defaults are enabled for registration and password recovery.
+    | Explicit false or malformed values deny admission. The typed persisted
+    | policy takes precedence after migration. No automatic role or team grant.
+    | Invitation is reserved until the access lifecycle is implemented.
     |
     */
 
-    'registration_enabled' => env('PORTAL_REGISTRATION_ENABLED', false) === true,
+    'registration_enabled' => env('PORTAL_REGISTRATION_ENABLED', true) === true,
+    'forgot_password_enabled' => env('PORTAL_FORGOT_PASSWORD_ENABLED', true) === true,
+    'reset_email_enabled' => env('PORTAL_RESET_EMAIL_ENABLED', true) === true,
+    'invitation_enabled' => env('PORTAL_INVITATION_ENABLED', true) === true,
 
     /*
     |--------------------------------------------------------------------------

@@ -2,6 +2,7 @@
 
 namespace App\Actions\Fortify;
 
+use App\Auth\PasswordLifecycle;
 use App\Auth\PasswordRules;
 use App\Models\User;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -28,12 +29,17 @@ final class CreateNewUser implements CreatesNewUsers
         ])->validate();
 
         try {
-            return DB::transaction(fn (): User => User::create([
-                'name' => $validated['name'],
-                'username' => $validated['username'],
-                'email' => $validated['email'],
-                'password' => $validated['password'],
-            ]));
+            return DB::transaction(function () use ($validated): User {
+                $user = new User([
+                    'name' => $validated['name'],
+                    'username' => $validated['username'],
+                    'email' => $validated['email'],
+                    'password' => $validated['password'],
+                ]);
+                $user->forceFill(PasswordLifecycle::changedFields())->save();
+
+                return $user;
+            });
         } catch (UniqueConstraintViolationException) {
             Validator::make($input, [
                 'username' => [Rule::unique('users', 'username')],

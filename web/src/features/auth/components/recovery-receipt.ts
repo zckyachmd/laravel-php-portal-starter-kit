@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react'
+import type { Session } from '../api/session-state'
 
 export type RecoveryReceipt = {
   remaining: number
@@ -14,4 +15,19 @@ export const recoveryReceiptContext = createContext<
 
 export function useRecoveryReceipt() {
   return useContext(recoveryReceiptContext)
+}
+
+/** Only the visual receipt delay changes; server authentication lifetimes do not. */
+export function recoveryReceiptDelayMs(remaining: number): number {
+  return remaining <= 1 ? 15_000 : 7_500
+}
+
+/** A receipt never grants access: a freshly fetched fully authenticated session must match. */
+export function canContinueToRecoverySecurity(
+  receipt: RecoveryReceipt,
+  session: Session,
+): boolean {
+  return (
+    session.state === 'authenticated' && session.user?.id === receipt.userId
+  )
 }

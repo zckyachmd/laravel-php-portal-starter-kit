@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, type FormEvent } from 'react'
+import './account-presentation.css'
 import { validUsername } from '../../auth/api/session-state'
 import { blocksAccountDraftNavigation } from '../components/account-draft-navigation'
 import {
@@ -7,15 +8,7 @@ import {
   useSearch,
   useBlocker,
 } from '@tanstack/react-router'
-import {
-  Mail,
-  AtSign,
-  Clock,
-  Check,
-  Pencil,
-  ArrowLeft,
-  ShieldCheck,
-} from 'lucide-react'
+import { Mail, AtSign, Clock, Check, Pencil, ShieldCheck } from 'lucide-react'
 import {
   WorkingButton,
   useAuthAction,
@@ -47,6 +40,12 @@ import {
   AlertAction,
 } from '@/components/ui/alert'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { notifyPortal } from '@/components/shared/notify-portal'
 import {
   AlertDialog,
@@ -72,16 +71,52 @@ import {
   cancelPendingEmail,
 } from '../api/account-client'
 import type { AccountProfile } from '@/services/api/generated/accountProfile'
+import type { AccountProfileCoverTemplate } from '@/services/api/generated/accountProfileCoverTemplate'
+import {
+  ProfileCover,
+  ProfileCoverEditor,
+} from '../components/profile-cover-editor'
+import type { AccountSecurity } from '@/services/api/generated/accountSecurity'
+import type { AccountPreferences } from '@/services/api/generated/accountPreferences'
 
-function ProfileCover({ className = '' }: { className?: string }) {
+function VerifiedEmailMark({ label }: { label: string }) {
   return (
-    <div
-      aria-hidden="true"
-      className={
-        'bg-[repeating-linear-gradient(125deg,transparent_0px,transparent_46px,rgba(255,255,255,0.05)_47px,transparent_48px),linear-gradient(110deg,var(--portal-highlight-surface),color-mix(in_srgb,var(--portal-highlight-surface)_50%,var(--card)))] ' +
-        className
-      }
-    />
+    <TooltipProvider delayDuration={150}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            className="account-verified-mark"
+            aria-label={label}
+          >
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M12 2.3c1.35 0 2.29 1.56 3.3 2.02 1.02.45 2.74.03 3.67.97.94.94.52 2.66.98 3.67.45 1.02 2.01 1.95 2.01 3.3s-1.56 2.29-2.01 3.3c-.46 1.02-.04 2.74-.98 3.68-.93.93-2.65.51-3.67.97C14.29 20.66 13.35 22 12 22s-2.29-1.34-3.3-1.79c-1.02-.46-2.74-.04-3.67-.97-.94-.94-.52-2.66-.98-3.68C3.6 14.55 2.04 13.61 2.04 12.26s1.56-2.28 2.01-3.3c.46-1.01.04-2.73.98-3.67.93-.94 2.65-.52 3.67-.97C9.71 3.86 10.65 2.3 12 2.3Z"
+                fill="var(--portal-highlight-surface)"
+                stroke="#344d73"
+                strokeWidth=".7"
+              />
+              <path
+                d="M12 3.6c1.12 0 2 1.41 2.93 1.82.9.42 2.54.03 3.36.85"
+                stroke="#a4b5d0"
+                strokeWidth=".8"
+                strokeLinecap="round"
+              />
+              <path
+                d="m7.7 12.13 2.87 2.87 5.8-5.8"
+                stroke="white"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="top" sideOffset={5}>
+          {label}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   )
 }
 function IdentityAvatar({
@@ -132,6 +167,8 @@ function useProfileContext() {
       !!passkeys.data?.passkeys.length &&
       browserPasskeysAvailable(),
     timezone: prefs.data?.timezone ?? 'Asia/Jakarta',
+    security: security.isError ? undefined : security.data,
+    preferences: prefs.isError ? undefined : prefs.data,
   }
 }
 export function ProfilePage() {
@@ -169,6 +206,7 @@ export function ProfilePage() {
       )}
       {!ctx.profile.data || ctx.profile.isError ? (
         <AccountPending
+          variant="profile"
           error={ctx.profile.error}
           retry={() => void ctx.profile.refetch()}
         />
@@ -178,6 +216,8 @@ export function ProfilePage() {
           passwordEnabled={ctx.passwordEnabled}
           passkeyEligible={ctx.passkeyEligible}
           timezone={ctx.timezone}
+          security={ctx.security}
+          preferences={ctx.preferences}
           onChanged={() => ctx.profile.refetch()}
         />
       )}
@@ -189,12 +229,16 @@ function ProfileSummary({
   passwordEnabled,
   passkeyEligible,
   timezone,
+  security,
+  preferences,
   onChanged,
 }: {
   profile: AccountProfile
   passwordEnabled: boolean
   passkeyEligible: boolean
   timezone: string
+  security?: AccountSecurity
+  preferences?: AccountPreferences
   onChanged: () => Promise<unknown>
 }) {
   const { t, language } = useAuthLanguage()
@@ -289,19 +333,26 @@ function ProfileSummary({
   return (
     <div className="space-y-6 min-w-0">
       <Card className="gap-0 py-0 shadow-sm">
-        <ProfileCover className="h-20 sm:h-24" />
-        <div className="relative px-4 sm:px-6 pb-5 sm:pb-6">
-          <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 sm:gap-x-5 sm:grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-y-4">
+        <ProfileCover cover={profile.cover} className="h-28 sm:h-44" />
+        <div className="relative">
+          <div className="account-profile-identity grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 sm:gap-x-5 sm:grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-y-4 px-4 pb-5 sm:px-7 sm:pb-6">
             <IdentityAvatar
               name={profile.name}
-              className="-mt-8 sm:-mt-10 size-20 sm:size-24 border-4 border-card shadow-md"
+              className="-mt-8 sm:-mt-11 size-19 sm:size-25 border-4 border-card shadow-lg"
             />
             <div className="min-w-0 pt-3 sm:pt-4 space-y-1">
-              <h2 className="text-xl sm:text-2xl font-semibold tracking-tight break-words">
-                {profile.name}
-              </h2>
-              <p className="text-xs sm:text-sm text-muted-foreground">
-                {t('Personal account', 'Akun pribadi')}
+              <div className="flex items-center gap-1.5">
+                <h2 className="account-profile-name min-w-0 text-xl sm:text-[1.625rem] font-semibold leading-tight tracking-tight break-words">
+                  {profile.name}
+                </h2>
+                {profile.email_verified && (
+                  <VerifiedEmailMark
+                    label={t('Email verified', 'Email terverifikasi')}
+                  />
+                )}
+              </div>
+              <p className="text-xs sm:text-sm font-mono text-muted-foreground break-all">
+                @{profile.username}
               </p>
             </div>
             <Button
@@ -317,10 +368,10 @@ function ProfileSummary({
           </div>
           <dl
             aria-label={t('Identity details', 'Detail identitas')}
-            className="grid grid-cols-1 sm:grid-cols-2 gap-y-0 sm:gap-x-6 mt-5 border-y"
+            className="account-identity-details grid grid-cols-1 sm:grid-cols-2 border-t"
           >
-            <div className="py-4 sm:pr-4 flex min-w-0 items-start gap-3">
-              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+            <div className="account-identity-item">
+              <span className="account-identity-glyph">
                 <AtSign className="size-4" aria-hidden="true" />
               </span>
               <div className="min-w-0 flex-1">
@@ -338,8 +389,8 @@ function ProfileSummary({
                 </p>
               </div>
             </div>
-            <div className="border-t sm:border-t-0 sm:border-l sm:pl-6 py-4 flex min-w-0 items-start gap-3">
-              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+            <div className="account-identity-item">
+              <span className="account-identity-glyph">
                 <Mail className="size-4" aria-hidden="true" />
               </span>
               <div className="min-w-0 flex-1">
@@ -374,14 +425,53 @@ function ProfileSummary({
                 </p>
               </div>
             </div>
+            {security && (
+              <div className="account-identity-item">
+                <span className="account-identity-glyph">
+                  <ShieldCheck className="size-4" aria-hidden="true" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <dt className="text-xs font-medium text-muted-foreground">
+                    {t('Authenticator app', 'Aplikasi autentikator')}
+                  </dt>
+                  <dd className="mt-1 text-sm font-semibold">
+                    {security.totp_enabled
+                      ? t('Enrolled', 'Terdaftar')
+                      : t('Not enrolled', 'Belum terdaftar')}
+                  </dd>
+                  {security.totp_enabled &&
+                    security.recovery_codes_remaining !== null &&
+                    security.recovery_codes_total !== null && (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {t(
+                          `${security.recovery_codes_remaining} of ${security.recovery_codes_total} recovery codes unused`,
+                          `${security.recovery_codes_remaining} dari ${security.recovery_codes_total} kode pemulihan belum digunakan`,
+                        )}
+                      </p>
+                    )}
+                </div>
+              </div>
+            )}
+            {preferences && (
+              <div className="account-identity-item">
+                <span className="account-identity-glyph">
+                  <Clock className="size-4" aria-hidden="true" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <dt className="text-xs font-medium text-muted-foreground">
+                    {t('Locale & timezone', 'Bahasa & zona waktu')}
+                  </dt>
+                  <dd className="mt-1 text-sm font-semibold break-words">
+                    {preferences.locale === 'id' ? 'Indonesia' : 'English'} ·{' '}
+                    {preferences.timezone}
+                  </dd>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {t('Managed in Preferences', 'Dikelola di Preferensi')}
+                  </p>
+                </div>
+              </div>
+            )}
           </dl>
-          {profile.profile_updated_at && (
-            <p className="mt-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <Clock aria-hidden="true" className="size-4" />
-              {t('Profile updated', 'Profil diperbarui')}{' '}
-              {date(profile.profile_updated_at)}
-            </p>
-          )}
         </div>
       </Card>
       {profile.pending_email && (
@@ -509,14 +599,30 @@ export function ProfileEditPage() {
   return (
     <AccountLayout
       hideSectionHeading
+      back={{
+        to: '/account/profile',
+        label: t('Back to profile', 'Kembali ke profil'),
+      }}
       title={t('Edit profile', 'Edit profil')}
       description={t(
         'Update your name, username or request a change to your verified email.',
         'Perbarui nama, nama pengguna, atau ajukan perubahan email terverifikasi.',
       )}
     >
+      <div>
+        <h2 className="text-xl font-semibold">
+          {t('Edit profile', 'Edit profil')}
+        </h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {t(
+            'Update your name, username or sign-in email.',
+            'Perbarui nama, nama pengguna, atau email masuk.',
+          )}
+        </p>
+      </div>
       {!ctx.profile.data || ctx.profile.isError ? (
         <AccountPending
+          variant="profile-edit"
           error={ctx.profile.error}
           retry={() => void ctx.profile.refetch()}
         />
@@ -546,6 +652,21 @@ function ProfileEditor({
   const [name, setName] = useState(profile.name)
   const [username, setUsername] = useState(profile.username)
   const [email, setEmail] = useState(profile.pending_email ?? profile.email)
+  const [template, setTemplate] = useState<AccountProfileCoverTemplate>(
+    profile.cover.template,
+  )
+  const [draftImage, setDraftImage] = useState<string | null>()
+  const coverDirty =
+    draftImage !== undefined &&
+    (draftImage !== null ||
+      profile.cover.custom ||
+      template !== profile.cover.template)
+  const [coverConflict, setCoverConflict] = useState(false)
+  const coverRejected =
+    action.error instanceof ApiHttpError &&
+    action.error.status === 422 &&
+    action.error.validationFields.some((field) => field.startsWith('cover'))
+
   const usernameRejected =
     action.error instanceof ApiHttpError &&
     action.error.validationFields.includes('username')
@@ -572,7 +693,8 @@ function ProfileEditor({
   const dirty =
     name !== profile.name ||
     username !== profile.username ||
-    email !== (profile.pending_email ?? profile.email)
+    email !== (profile.pending_email ?? profile.email) ||
+    coverDirty
   const blocker = useBlocker({
     shouldBlockFn: ({ current, next }) =>
       blocksAccountDraftNavigation(
@@ -584,6 +706,7 @@ function ProfileEditor({
     withResolver: true,
   })
   function submit(method?: 'password' | 'passkey') {
+    if (coverConflict) return
     void action.run(
       async () => {
         if (method === 'passkey') await verifyPasskey('confirm')
@@ -592,6 +715,15 @@ function ProfileEditor({
           name: name.trim(),
           username: username.toLowerCase(),
           email: email.trim(),
+          ...(coverDirty && draftImage !== undefined
+            ? {
+                cover: {
+                  template,
+                  image: draftImage,
+                  expected_revision: profile.cover.revision,
+                },
+              }
+            : {}),
         })
         completed.current = true
         notifyPortal({
@@ -618,7 +750,9 @@ function ProfileEditor({
         await navigate({ to: '/account/profile', ignoreBlocker: true })
       },
       (error) => {
-        if (error instanceof ApiHttpError && error.status === 423) {
+        if (error instanceof ApiHttpError && error.status === 409) {
+          setCoverConflict(true)
+        } else if (error instanceof ApiHttpError && error.status === 423) {
           setProof(true)
           setPassword('')
         } else if (
@@ -655,7 +789,11 @@ function ProfileEditor({
           }
         } else if (!(
           error instanceof ApiHttpError &&
-          [401, 403, 423].includes(error.status)
+          ([401, 403, 409, 423].includes(error.status) ||
+            (error.status === 422 &&
+              error.validationFields.some((field) =>
+                field.startsWith('cover'),
+              )))
         )) {
           notifyPortal({
             operationId: 'account.profile.save',
@@ -673,38 +811,24 @@ function ProfileEditor({
   }
   return (
     <>
-      <Button asChild variant="ghost" size="sm" className="-ml-2">
-        <Link to="/account/profile">
-          <ArrowLeft aria-hidden="true" />
-          {t('Back to profile', 'Kembali ke profil')}
-        </Link>
-      </Button>
-      <div>
-        <h2 className="text-xl font-semibold">
-          {t('Edit profile', 'Edit profil')}
-        </h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {t(
-            'Update your name, username or sign-in email.',
-            'Perbarui nama, nama pengguna, atau email masuk.',
-          )}
-        </p>
-      </div>
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)]">
-        <Card>
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(260px,1fr)] items-start">
+        <Card className="account-form-panel">
           <CardHeader>
-            <CardTitle>{t('Personal details', 'Informasi pribadi')}</CardTitle>
+            <CardTitle>
+              {t('Profile cover & identity', 'Sampul & identitas profil')}
+            </CardTitle>
             <CardDescription>
               {t(
-                'Changes to your email are verified before becoming active.',
-                'Perubahan email diverifikasi sebelum menjadi aktif.',
+                'Choose a cover and update your profile identity.',
+                'Pilih sampul dan perbarui identitas profil Anda.',
               )}
             </CardDescription>
           </CardHeader>
           <CardContent>
             <form
               ref={formRef}
-              className="space-y-4 border-t pt-4"
+              id="profile-edit-form"
+              className="space-y-4"
               onSubmit={(event: FormEvent) => {
                 event.preventDefault()
                 submit(proof ? 'password' : undefined)
@@ -719,7 +843,42 @@ function ProfileEditor({
                     : null
                 }
               />
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-3">
+                <h3 className="text-sm font-semibold">
+                  {t('Cover preview', 'Pratinjau sampul')}
+                </h3>
+                <ProfileCover
+                  cover={profile.cover}
+                  template={template}
+                  draftImage={draftImage}
+                  className="h-24 sm:h-28 rounded-lg"
+                />
+                <ProfileCoverEditor
+                  cover={profile.cover}
+                  template={template}
+                  draftImage={draftImage}
+                  onChange={(nextTemplate, nextImage) => {
+                    setTemplate(nextTemplate)
+                    setDraftImage(nextImage)
+                    if (!coverConflict) action.clear()
+                  }}
+                  disabled={action.busy || coverConflict}
+                  error={
+                    coverConflict
+                      ? t(
+                          'The saved cover changed. Return to your profile and reopen the editor before saving again.',
+                          'Sampul tersimpan telah berubah. Kembali ke profil dan buka ulang editor sebelum menyimpan.',
+                        )
+                      : coverRejected
+                        ? t(
+                            'The cover could not be saved. Try a different image or template.',
+                            'Sampul gagal disimpan. Coba gambar atau templat lain.',
+                          )
+                        : undefined
+                  }
+                />
+              </div>
+              <div className="grid gap-4">
                 <div className="space-y-2">
                   <Label htmlFor="profile-name">
                     {t('Full name', 'Nama lengkap')}
@@ -786,8 +945,8 @@ function ProfileEditor({
                           'Nama pengguna tidak tersedia. Pilih yang lain.',
                         )
                       : t(
-                          '3–32 characters: start with a letter or number; use lowercase letters, numbers, dots, underscores or hyphens.',
-                          '3–32 karakter: mulai dengan huruf atau angka; gunakan huruf kecil, angka, titik, garis bawah, atau tanda hubung.',
+                          '3–32 characters: start with a letter or number; use lowercase letters, numbers, dots, underscores or hyphens. Must be unique.',
+                          '3–32 karakter: mulai dengan huruf atau angka; gunakan huruf kecil, angka, titik, garis bawah, atau tanda hubung. Harus unik.',
                         )}
                   </p>
                 </div>
@@ -832,6 +991,14 @@ function ProfileEditor({
                         )}
                   </p>
                 )}
+                {email === profile.email && (
+                  <p className="text-xs text-muted-foreground">
+                    {t(
+                      'Changing your email requires identity confirmation and verification.',
+                      'Perubahan email memerlukan konfirmasi identitas dan verifikasi.',
+                    )}
+                  </p>
+                )}
                 {email !== profile.email && (
                   <p className="text-sm text-muted-foreground">
                     {t(
@@ -858,6 +1025,7 @@ function ProfileEditor({
                   busy={action.busy}
                   disabled={
                     !dirty ||
+                    coverConflict ||
                     usernameInvalid ||
                     usernameRejected ||
                     emailInvalid ||
@@ -868,59 +1036,71 @@ function ProfileEditor({
                   {t('Confirm with passkey', 'Konfirmasi dengan passkey')}
                 </WorkingButton>
               )}
-              <div className="border-t pt-4 space-y-2">
-                <p className="text-xs text-muted-foreground sm:text-right">
-                  {dirty
-                    ? t('Unsaved changes', 'Perubahan belum disimpan')
-                    : t('No changes', 'Tidak ada perubahan')}
-                </p>
-                <div className="account-action-row">
-                  <Button asChild variant="outline">
-                    <Link to="/account/profile">{t('Cancel', 'Batal')}</Link>
-                  </Button>
-                  {(!proof || passwordEnabled) && (
-                    <WorkingButton
-                      type="submit"
-                      busy={action.busy}
-                      disabled={
-                        !dirty ||
-                        !name.trim() ||
-                        nameRejected ||
-                        usernameInvalid ||
-                        usernameRejected ||
-                        emailInvalid ||
-                        emailRejected ||
-                        (proof && !password)
-                      }
-                    >
-                      {t('Save changes', 'Simpan perubahan')}
-                    </WorkingButton>
-                  )}
-                </div>
-              </div>
             </form>
+            <div className="border-t pt-4 space-y-2">
+              {dirty && (
+                <p className="text-xs text-muted-foreground sm:text-right">
+                  {t('Unsaved changes', 'Perubahan belum disimpan')}
+                </p>
+              )}
+              <div className="account-action-row">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={action.busy}
+                  onClick={() => void navigate({ to: '/account/profile' })}
+                >
+                  {t('Cancel', 'Batal')}
+                </Button>
+                {(!proof || passwordEnabled) && (
+                  <WorkingButton
+                    type="submit"
+                    form="profile-edit-form"
+                    busy={action.busy}
+                    disabled={
+                      !dirty ||
+                      coverConflict ||
+                      !name.trim() ||
+                      nameRejected ||
+                      usernameInvalid ||
+                      usernameRejected ||
+                      emailInvalid ||
+                      emailRejected ||
+                      (proof && !password)
+                    }
+                  >
+                    {t('Save changes', 'Simpan perubahan')}
+                  </WorkingButton>
+                )}
+              </div>
+            </div>
           </CardContent>
         </Card>
-        <div className="space-y-4 min-w-0">
-          <Card>
+        <div className="hidden lg:block space-y-4 min-w-0">
+          <Card className="account-form-panel">
             <CardHeader>
-              <ProfileCover className="h-16 rounded-lg mb-2" />
               <CardTitle>{t('Profile preview', 'Pratinjau profil')}</CardTitle>
               <CardDescription>
                 {t(
-                  'This preview reflects your unsaved name and username.',
-                  'Pratinjau menampilkan nama dan nama pengguna yang belum disimpan.',
+                  'This preview reflects your unsaved cover and identity.',
+                  'Pratinjau menampilkan sampul dan identitas yang belum disimpan.',
                 )}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
+              <ProfileCover
+                cover={profile.cover}
+                template={template}
+                draftImage={draftImage}
+                className="h-20 sm:h-24 rounded-lg"
+              />
               <div className="flex items-center gap-3">
                 <IdentityAvatar
                   name={name || profile.name}
                   className="size-12"
                 />
                 <div className="min-w-0">
-                  <p className="font-medium break-words">
+                  <p className="font-semibold break-words">
                     {name || profile.name}
                   </p>
                   <p className="text-sm text-muted-foreground break-all">
@@ -938,20 +1118,9 @@ function ProfileEditor({
               )}
             </CardContent>
           </Card>
-          <Alert role="status" className="bg-muted border p-4">
-            <ShieldCheck aria-hidden="true" />
-            <AlertTitle>
-              {t('Email changes are protected', 'Perubahan email dilindungi')}
-            </AlertTitle>
-            <AlertDescription>
-              {t(
-                'You may be asked to confirm your identity. Until verification, your current email stays active.',
-                'Anda mungkin diminta mengonfirmasi identitas. Hingga verifikasi, email saat ini tetap aktif.',
-              )}
-            </AlertDescription>
-          </Alert>
         </div>
       </div>
+
       <AlertDialog
         open={blocker.status === 'blocked'}
         onOpenChange={(open) => {

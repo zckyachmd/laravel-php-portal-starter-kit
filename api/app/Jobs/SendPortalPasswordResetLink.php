@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Auth\AccessSettings;
 use App\Models\User;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -19,7 +20,12 @@ final class SendPortalPasswordResetLink implements ShouldBeEncrypted, ShouldQueu
 
     public int $backoff = 60;
 
-    public function __construct(public readonly string $email) {}
+    public ?int $recoveryEpoch = null;
+
+    public function __construct(public readonly string $email, ?int $recoveryEpoch = null)
+    {
+        $this->recoveryEpoch = $recoveryEpoch;
+    }
 
     public function handle(): void
     {
@@ -27,7 +33,12 @@ final class SendPortalPasswordResetLink implements ShouldBeEncrypted, ShouldQueu
             DB::transaction(function (): void {
                 // Serialize both generation and reset for the matching user;
                 // the provider still applies its native expiry/throttle.
-                User::query()->where('email', $this->email)->lockForUpdate()->first();
+                $user = User::query()->where('email', $this->email)->lockForUpdate()->first();
+                $policy = app(AccessSettings::class)->current(lock: true);
+                if (! $user || ! filled($user->getAuthPassword()) || ! $policy['forgot_password_enabled']
+                    || ! $policy['reset_email_enabled'] || $this->recoveryEpoch !== $policy['recovery_epoch']) {
+                    return;
+                }
                 Password::broker()->sendResetLink(['email' => $this->email]);
             });
         } catch (Throwable) {

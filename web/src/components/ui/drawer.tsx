@@ -49,10 +49,12 @@ function DrawerContent({
   children,
   size,
   height = 'content',
+  showHandle = true,
   ...props
 }: React.ComponentProps<typeof DrawerPrimitive.Content> & {
   size?: 'sm' | 'md' | 'lg'
   height?: 'content' | 'tall'
+  showHandle?: boolean
 }) {
   return (
     <DrawerPortal data-slot="drawer-portal">
@@ -69,11 +71,19 @@ function DrawerContent({
         )}
         {...props}
       >
-        <div className="mx-auto mt-4 hidden h-1 w-[100px] shrink-0 rounded-full bg-muted group-data-[vaul-drawer-direction=bottom]/drawer-content:block" />
+        {showHandle && (
+          <div className="mx-auto mt-4 hidden h-1 w-[100px] shrink-0 rounded-full bg-muted group-data-[vaul-drawer-direction=bottom]/drawer-content:block" />
+        )}
         {children}
       </DrawerPrimitive.Content>
     </DrawerPortal>
   )
+}
+
+function DrawerHandle(
+  props: React.ComponentProps<typeof DrawerPrimitive.Handle>,
+) {
+  return <DrawerPrimitive.Handle data-slot="drawer-handle" {...props} />
 }
 
 function DrawerHeader({ className, ...props }: React.ComponentProps<'div'>) {
@@ -150,6 +160,7 @@ export {
   DrawerOverlay,
   DrawerTrigger,
   DrawerClose,
+  DrawerHandle,
   DrawerContent,
   DrawerHeader,
   DrawerFooter,

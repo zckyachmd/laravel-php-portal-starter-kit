@@ -620,3 +620,116 @@
     --cell-size: min(44px, calc((100vw - 36px) / 7));
   }
 }
+
+/* Native DayPicker month/year selectors; visible keyboard focus and compact
+   caption geometry without changing calendar selection or mobile day sizing. */
+:is(
+    .portal-datetime-calendar,
+    .portal-range-calendar,
+    .portal-multiple-date-calendar
+  )
+  .rdp-month {
+  position: relative;
+}
+:is(
+    .portal-datetime-calendar,
+    .portal-range-calendar,
+    .portal-multiple-date-calendar
+  )
+  .rdp-month
+  > .rdp-button_previous {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+}
+:is(
+    .portal-datetime-calendar,
+    .portal-range-calendar,
+    .portal-multiple-date-calendar
+  )
+  .rdp-month
+  > .rdp-button_next {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+}
+:is(
+    .portal-datetime-calendar,
+    .portal-range-calendar,
+    .portal-multiple-date-calendar
+  )
+  .rdp-dropdown_root {
+  display: grid;
+  align-items: center;
+  min-width: 44px;
+  height: var(--cell-size);
+  padding-inline: 6px;
+  border: 1px solid var(--border);
+  background: var(--popover);
+}
+:is(
+    .portal-datetime-calendar,
+    .portal-range-calendar,
+    .portal-multiple-date-calendar
+  )
+  .rdp-dropdown_root:focus-within {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+:is(
+    .portal-datetime-calendar,
+    .portal-range-calendar,
+    .portal-multiple-date-calendar
+  )
+  .rdp-dropdown {
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+:is(
+    .portal-datetime-calendar,
+    .portal-range-calendar,
+    .portal-multiple-date-calendar
+  )
+  .rdp-caption_label {
+  font-size: 12px;
+  white-space: nowrap;
+}
+@media (max-width: 767px) {
+  :is(
+      .portal-datetime-calendar,
+      .portal-range-calendar,
+      .portal-multiple-date-calendar
+    )
+    .rdp-month_caption,
+  :is(
+      .portal-datetime-calendar,
+      .portal-range-calendar,
+      .portal-multiple-date-calendar
+    )
+    .rdp-dropdown_root {
+    min-height: 46px;
+  }
+}
+
+@media (max-width: 767px) {
+  :is(
+      .portal-datetime-calendar,
+      .portal-range-calendar,
+      .portal-multiple-date-calendar
+    )
+    .rdp-month_caption {
+    padding-inline: 44px;
+  }
+  :is(
+      .portal-datetime-calendar,
+      .portal-range-calendar,
+      .portal-multiple-date-calendar
+    )
+    .rdp-month
+    > :is(.rdp-button_previous, .rdp-button_next) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

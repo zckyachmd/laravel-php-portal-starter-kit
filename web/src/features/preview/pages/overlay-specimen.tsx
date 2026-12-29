@@ -1266,7 +1266,7 @@ export function ShellSpecimen({
           <div className="grid gap-2 text-sm sm:grid-cols-2 xl:grid-cols-4">
             <div className="flex items-start gap-2">
               <Search className="size-4 mt-0.5 text-muted-foreground shrink-0" />
-              <span>Command search: use the topbar or Ctrl/⌘ K.</span>
+              <span>Command search: use the sidebar or Ctrl/⌘ K.</span>
             </div>
             <div className="flex items-start gap-2">
               <Bell className="size-4 mt-0.5 text-muted-foreground shrink-0" />
@@ -1280,7 +1280,9 @@ export function ShellSpecimen({
             </div>
             <div className="flex items-start gap-2">
               <ArrowRight className="size-4 mt-0.5 text-muted-foreground shrink-0" />
-              <span>Footer: compare copyright and live API status.</span>
+              <span>
+                Footer: compare copyright, release and live API status.
+              </span>
             </div>
           </div>
         </CardContent>

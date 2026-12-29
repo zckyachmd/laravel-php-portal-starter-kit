@@ -1,10 +1,11 @@
+import { recoveryAvailability } from '../api/recovery-availability'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearch } from '@tanstack/react-router'
-import { KeyRound } from 'lucide-react'
+import { KeyRound, Mail, Info } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { ChallengeInput } from '@/components/shared/challenge-input'
 import { AuthHeading, AuthLayout, BackAction } from '../components/auth-layout'
 import { useAuthLanguage } from '../components/auth-language-context'
@@ -22,6 +23,8 @@ import {
   resendVerification,
 } from '../api/auth-client'
 import { useAuthOptions, useSessionRefresh } from '../api/use-auth-session'
+import { registrationAvailability } from '../api/registration-availability'
+import { useApplicationDescriptor } from '@/features/settings/api/application-settings-client'
 import { useSessionIdentity } from '../components/auth-session-context'
 import { PasskeyErrorNotice, PasskeyVisual } from '../components/passkey-action'
 import { browserPasskeysAvailable, verifyPasskey } from '../api/passkey-client'
@@ -29,6 +32,7 @@ import { PasswordField } from '../components/password-field'
 import { SignOutButton } from '../components/sign-out-button'
 export function LoginPage() {
   const { t } = useAuthLanguage()
+  const descriptor = useApplicationDescriptor()
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const action = useAuthAction()
@@ -54,7 +58,9 @@ export function LoginPage() {
   return (
     <AuthLayout split>
       <AuthHeading
-        title={t('Sign in to Portal', 'Masuk ke Portal')}
+        title={
+          t('Sign in to ', 'Masuk ke ') + (descriptor.data?.name ?? 'Portal')
+        }
         description={t(
           options.data?.passkeys_enabled
             ? 'Use your organization credentials or an enrolled passkey to continue.'
@@ -101,12 +107,14 @@ export function LoginPage() {
           disabled={action.busy || passkey.busy}
           label={t('Password', 'Kata sandi')}
           labelAction={
-            <Link
-              to="/forgot-password"
-              className="text-sm font-medium text-primary underline-offset-4 hover:underline"
-            >
-              {t('Forgot password?', 'Lupa kata sandi?')}
-            </Link>
+            recoveryAvailability(options, 'request') === 'open' ? (
+              <Link
+                to="/forgot-password"
+                className="text-sm font-medium text-primary underline-offset-4 hover:underline"
+              >
+                {t('Forgot password?', 'Lupa kata sandi?')}
+              </Link>
+            ) : undefined
           }
         />
         <WorkingButton
@@ -125,9 +133,9 @@ export function LoginPage() {
             {t('OR', 'ATAU')}
             <span className="h-px flex-1 bg-border" />
           </div>
-          <PasskeyErrorNotice error={passkey.error} />
+          <PasskeyErrorNotice guest error={passkey.error} />
           {passkey.busy && (
-            <PasskeyVisual pending>
+            <PasskeyVisual guest pending>
               {t(
                 'Follow the prompt on your device.',
                 'Ikuti petunjuk pada perangkat Anda.',
@@ -161,7 +169,7 @@ export function LoginPage() {
           )}
         </div>
       )}
-      {!options.isError && options.data?.registration_enabled && (
+      {registrationAvailability(options) === 'open' && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm text-muted-foreground">
           <span>{t('Need an account?', 'Belum punya akun?')}</span>
           <Button
@@ -340,20 +348,33 @@ export function VerificationPage() {
   return (
     <AuthLayout>
       <AuthHeading
-        title={t('Verify your email address', 'Verifikasi alamat email')}
-        description={
-          <>
-            {t(
-              'Open the verification link in your inbox for',
-              'Buka tautan verifikasi di kotak masuk',
-            )}{' '}
-            <strong className="break-all font-medium text-foreground">
-              {session.user?.email}
-            </strong>
-            .
-          </>
-        }
+        title={t('Verify your email', 'Verifikasi email')}
+        description={t(
+          'Email verification is required before you can access the workspace.',
+          'Verifikasi email diperlukan sebelum Anda dapat mengakses ruang kerja.',
+        )}
       />
+      <div className="flex min-w-0 items-center gap-2 rounded-lg border bg-muted/35 p-3 text-sm">
+        <Mail
+          className="size-4 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <span className="min-w-0 break-words font-medium">
+          {session.user?.email}
+        </span>
+      </div>
+      <Alert className="border-accent bg-accent/40">
+        <Info aria-hidden="true" />
+        <AlertTitle>
+          {t('Access pending verification', 'Akses menunggu verifikasi')}
+        </AlertTitle>
+        <AlertDescription>
+          {t(
+            'Open the verification link in your inbox, then refresh this page to continue.',
+            'Buka tautan verifikasi di kotak masuk, lalu perbarui halaman ini untuk melanjutkan.',
+          )}
+        </AlertDescription>
+      </Alert>
       {search.error === 'invalid-link' && (
         <Alert>
           <AlertDescription>
@@ -369,9 +390,21 @@ export function VerificationPage() {
         operationId="auth.verify-email"
         fieldHandled={limited}
       />
-      <div className="flex flex-wrap gap-3">
+      <div className="grid gap-2">
+        <Button
+          className="min-h-11 w-full"
+          disabled={action.busy}
+          onClick={() =>
+            void action.run(async () => {
+              await refresh()
+            })
+          }
+        >
+          {t('I’ve verified, refresh', 'Sudah diverifikasi, perbarui')}
+        </Button>
         <WorkingButton
-          className="min-h-11 flex-[1_1_190px]"
+          variant="outline"
+          className="min-h-11 w-full"
           busy={action.busy}
           disabled={remaining > 0}
           onClick={() =>
@@ -411,20 +444,8 @@ export function VerificationPage() {
         >
           {remaining > 0
             ? t('Resend available in', 'Kirim ulang dalam') + ' ' + countdown
-            : t('Resend link', 'Kirim ulang tautan')}
+            : t('Resend verification email', 'Kirim ulang email verifikasi')}
         </WorkingButton>
-        <Button
-          variant="outline"
-          className="min-h-11 flex-[1_1_190px]"
-          disabled={action.busy}
-          onClick={() =>
-            void action.run(async () => {
-              await refresh()
-            })
-          }
-        >
-          {t('I’ve verified, refresh', 'Sudah diverifikasi, perbarui')}
-        </Button>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
         <p className="text-sm text-muted-foreground">

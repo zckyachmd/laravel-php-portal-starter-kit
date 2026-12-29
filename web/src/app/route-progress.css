@@ -1,0 +1,35 @@
+.portal-route-progress {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 3px;
+  z-index: 100;
+  overflow: hidden;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--sidebar-primary) 15%, transparent);
+}
+.portal-route-progress::before {
+  content: '';
+  position: absolute;
+  width: 28%;
+  height: 100%;
+  border-radius: 0 2px 2px 0;
+  background: var(--sidebar-primary);
+  transform: translateX(115%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .portal-route-progress::before {
+    animation: portal-route-progress 1.15s ease-in-out infinite;
+  }
+  @keyframes portal-route-progress {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(460%);
+    }
+  }
+}
+html[data-portal-motion='reduce'] .portal-route-progress::before {
+  animation: none;
+  transform: translateX(115%);
+}

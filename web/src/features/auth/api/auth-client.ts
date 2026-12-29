@@ -10,6 +10,8 @@ import type { TwoFactorConfirmationInput } from '@/services/api/generated/twoFac
 import type { TwoFactorQrCode } from '@/services/api/generated/twoFactorQrCode'
 import type { TwoFactorSecretKey } from '@/services/api/generated/twoFactorSecretKey'
 import type { TwoFactorRecoveryCodes } from '@/services/api/generated/twoFactorRecoveryCodes'
+import type { RecoveryCodeRotationCandidate } from '@/services/api/generated/recoveryCodeRotationCandidate'
+import type { RecoveryCodeRotationInput } from '@/services/api/generated/recoveryCodeRotationInput'
 
 import type { RegisterInput } from '@/services/api/generated/registerInput'
 import type { ForgotPasswordInput } from '@/services/api/generated/forgotPasswordInput'
@@ -172,11 +174,15 @@ export function getAuthOptions(signal?: AbortSignal) {
       if (
         !isRecord(data) ||
         typeof data.registration_enabled !== 'boolean' ||
+        typeof data.forgot_password_enabled !== 'boolean' ||
+        typeof data.reset_email_enabled !== 'boolean' ||
         typeof data.passkeys_enabled !== 'boolean'
       )
         throw new ApiResponseError('Invalid auth options')
       return {
         registration_enabled: data.registration_enabled,
+        forgot_password_enabled: data.forgot_password_enabled,
+        reset_email_enabled: data.reset_email_enabled,
         passkeys_enabled: data.passkeys_enabled,
       } satisfies AuthOptions
     },
@@ -203,15 +209,42 @@ export async function disableTotp() {
     [204],
   )
 }
-export async function regenerateRecoveryCodes() {
+export async function regenerateRecoveryCodes(): Promise<RecoveryCodeRotationCandidate> {
   const data = await readJson(
     await mutate('/user/two-factor-recovery-codes', undefined, [200]),
   )
   if (
-    !Array.isArray(data) ||
-    !data.length ||
-    !data.every((code) => typeof code === 'string' && code.length)
+    !isRecord(data) ||
+    typeof data.candidate_id !== 'string' ||
+    !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(
+      data.candidate_id,
+    ) ||
+    typeof data.expires_at !== 'string' ||
+    !Number.isFinite(Date.parse(data.expires_at)) ||
+    !Array.isArray(data.codes) ||
+    data.codes.length !== 8 ||
+    !data.codes.every((code) => typeof code === 'string' && code.length > 0) ||
+    new Set(data.codes).size !== data.codes.length
   )
-    throw new ApiResponseError('Invalid recovery code response')
-  return data as TwoFactorRecoveryCodes
+    throw new ApiResponseError('Invalid pending recovery code response')
+  return {
+    candidate_id: data.candidate_id,
+    expires_at: data.expires_at,
+    codes: data.codes,
+  }
+}
+
+export async function finishRecoveryCodeRotation(candidateId: string) {
+  const input: RecoveryCodeRotationInput = { candidate_id: candidateId }
+  await mutate('/user/two-factor-recovery-codes/finish', { ...input }, [204])
+}
+
+export async function cancelRecoveryCodeRotation(candidateId: string) {
+  const input: RecoveryCodeRotationInput = { candidate_id: candidateId }
+  await sessionMutation(
+    '/api/v1/auth/user/two-factor-recovery-codes/pending',
+    'DELETE',
+    { ...input },
+    [204],
+  )
 }

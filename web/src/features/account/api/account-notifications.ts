@@ -1,0 +1,99 @@
+import {
+  ApiResponseError,
+  assertPortalPrefix,
+  getJson,
+} from '../../../services/api/client.ts'
+import { sessionMutation } from '../../../services/api/session-mutation.ts'
+import type { AccountNotification } from '@/services/api/generated/accountNotification'
+import type { AccountNotificationPage } from '@/services/api/generated/accountNotificationPage'
+
+const types = [
+  'account.authenticator_activated',
+  'account.recovery_codes_replaced',
+  'account.password_changed',
+] as const
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+function id(value: unknown): value is string {
+  return typeof value === 'string' && uuid.test(value)
+}
+function date(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^\d{4}-\d{2}-\d{2}T/.test(value) &&
+    Number.isFinite(Date.parse(value))
+  )
+}
+export function decodeAccountNotifications(
+  value: unknown,
+): AccountNotificationPage {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new ApiResponseError('Invalid notifications')
+  const data = value as Record<string, unknown>
+  if (
+    !Array.isArray(data.items) ||
+    data.items.length > 20 ||
+    typeof data.unread_count !== 'number' ||
+    !Number.isSafeInteger(data.unread_count) ||
+    data.unread_count < 0 ||
+    !(data.next_cursor === null || id(data.next_cursor))
+  )
+    throw new ApiResponseError('Invalid notification page')
+  const items: AccountNotification[] = data.items.map((value) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value))
+      throw new ApiResponseError('Invalid notification')
+    const item = value as Record<string, unknown>
+    const type = types.find((type) => type === item.type)
+    if (
+      !id(item.id) ||
+      !type ||
+      !date(item.created_at) ||
+      !(item.read_at === null || date(item.read_at))
+    )
+      throw new ApiResponseError('Invalid notification')
+    return {
+      id: item.id,
+      type,
+      created_at: item.created_at,
+      read_at: item.read_at,
+    }
+  })
+  if (
+    new Set(items.map((item) => item.id)).size !== items.length ||
+    (data.next_cursor !== null && items.at(-1)?.id !== data.next_cursor)
+  )
+    throw new ApiResponseError('Invalid notification cursor')
+  return {
+    items,
+    unread_count: data.unread_count,
+    next_cursor: data.next_cursor,
+  }
+}
+export function getAccountNotifications(
+  unread: boolean,
+  cursor: string | null,
+  signal?: AbortSignal,
+) {
+  const params = new URLSearchParams({ filter: unread ? 'unread' : 'all' })
+  if (cursor) params.set('cursor', cursor)
+  return getJson(
+    `/api/v1/account/notifications?${params.toString()}`,
+    decodeAccountNotifications,
+    signal,
+    'no-store',
+  )
+}
+export async function markAccountNotificationsRead(noticeId?: string) {
+  if (noticeId !== undefined && !id(noticeId))
+    throw new ApiResponseError('Invalid notification reference')
+  const path = noticeId
+    ? '/api/v1/account/notifications/' + encodeURIComponent(noticeId) + '/read'
+    : '/api/v1/account/notifications/read-all'
+  assertPortalPrefix(
+    await sessionMutation(
+      path as `/api/v1/${string}`,
+      'POST',
+      undefined,
+      [204],
+    ),
+  )
+}

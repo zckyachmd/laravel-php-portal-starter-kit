@@ -1,12 +1,15 @@
-import { useState, type ReactNode } from 'react'
-import { Link, useLocation, useNavigate } from '@tanstack/react-router'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useRouterState, useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import {
-  BookOpen,
   LayoutDashboard,
   UserRound,
   SlidersHorizontal,
   ShieldCheck,
+  Settings,
+  Cog,
+  UserRoundPlus,
+  LogOut,
 } from 'lucide-react'
 import {
   PortalShell,
@@ -20,9 +23,13 @@ import {
   useSessionRefresh,
 } from '@/features/auth'
 import { notifyPortal } from '@/components/shared/notify-portal'
-import { HealthStatus } from '@/features/health'
+import { PortalReleaseHealth } from '@/features/health'
 import { useTheme } from '@/lib/theme-context'
+import { BrandMark } from '@/features/settings/components/branding-media'
+import { draftBrandUrl } from '@/features/settings/components/brand-assets'
+import { useApplicationDescriptor } from '@/features/settings/api/application-settings-client'
 import { revealAppearance } from '@/lib/appearance-transition'
+import { useAccountInbox } from './use-account-inbox'
 import { useAccountPreferences } from '../api/account-queries'
 import { updatePreferences } from '../api/account-client'
 import type { AccountPreferences } from '@/services/api/generated/accountPreferences'
@@ -35,15 +42,33 @@ export function AuthenticatedPortalShell({
   const [year] = useState(() => new Date().getFullYear())
   const session = useSessionIdentity()
   const id = session.user?.id ?? ''
+  const activeIdentity = useRef(id)
+  useLayoutEffect(() => {
+    activeIdentity.current = id
+    return () => {
+      activeIdentity.current = ''
+    }
+  }, [id])
   const query = useAccountPreferences(id)
+  const descriptor = useApplicationDescriptor()
   const client = useQueryClient()
-  const { setLanguage, t } = useAuthLanguage()
-  const { setTheme } = useTheme()
+  const { setAccountLanguage, t } = useAuthLanguage()
+  const { setAccountTheme } = useTheme()
   const action = useAuthAction()
   const signout = useAuthAction()
   const refresh = useSessionRefresh()
-  const path = useLocation().pathname
+  // Keep the chrome aligned with the actual committed outlet during lazy navigation.
+  const path = useRouterState({
+    select: (state) =>
+      state.matches.at(-1)?.pathname ?? state.location.pathname,
+  })
   const navigate = useNavigate()
+  const inbox = useAccountInbox(
+    id,
+    activeIdentity,
+    query.data?.timezone,
+    () => void navigate({ to: '/account/security' }),
+  )
   const user = session.user
   const initials =
     user?.name
@@ -53,7 +78,11 @@ export function AuthenticatedPortalShell({
       .map((word) => word[0]?.toUpperCase())
       .join('') || 'P'
   const accountItems = [
-    { id: '/account/profile', label: t('Profile', 'Profil'), icon: UserRound },
+    {
+      id: '/account/profile',
+      label: t('My account', 'Akun saya'),
+      icon: UserRound,
+    },
     {
       id: '/account/preferences',
       label: t('Preferences', 'Preferensi'),
@@ -76,28 +105,65 @@ export function AuthenticatedPortalShell({
         },
       ],
     },
-    {
-      label: t('Account', 'Akun'),
+  ]
+  const canViewApplication = session.capabilities.includes(
+    'settings.application.view',
+  )
+  const canViewAuthentication = session.capabilities.includes(
+    'settings.authentication.view',
+  )
+  const canViewAccess = session.capabilities.includes('settings.access.view')
+  if (canViewApplication || canViewAuthentication || canViewAccess) {
+    groups.push({
+      label: t('Administration', 'Administrasi'),
       items: [
         {
-          id: '/account/profile',
-          label: t('My account', 'Akun saya'),
-          icon: UserRound,
+          id: '/settings',
+          label: t('Settings', 'Pengaturan'),
+          icon: Settings,
+          children: [
+            ...(canViewApplication
+              ? [
+                  {
+                    id: '/settings/application',
+                    label: t('Application', 'Aplikasi'),
+                    icon: Cog,
+                  },
+                ]
+              : []),
+            ...(canViewAuthentication
+              ? [
+                  {
+                    id: '/settings/authentication',
+                    label: t('Authentication', 'Autentikasi'),
+                    icon: ShieldCheck,
+                  },
+                ]
+              : []),
+            ...(canViewAccess
+              ? [
+                  {
+                    id: '/settings/access-registration',
+                    label: t('Access & registration', 'Akses & pendaftaran'),
+                    icon: UserRoundPlus,
+                  },
+                ]
+              : []),
+          ],
         },
       ],
-    },
-  ]
+    })
+  }
   const commandGroups = [
-    groups[0]!,
+    ...groups,
     { label: t('My account', 'Akun saya'), items: accountItems },
-    {
-      label: t('Help', 'Bantuan'),
-      items: [{ id: '/guide', label: t('Guide', 'Panduan'), icon: BookOpen }],
-    },
   ]
   function go(to: string) {
     switch (to) {
       case '/dashboard':
+      case '/settings/application':
+      case '/settings/authentication':
+      case '/settings/access-registration':
       case '/guide':
       case '/account/profile':
       case '/account/preferences':
@@ -118,8 +184,9 @@ export function AuthenticatedPortalShell({
         await client.cancelQueries({ queryKey: ['account', id, 'preferences'] })
         const next = await updatePreferences({ ...current, ...change })
         const apply = () => {
-          setLanguage(next.locale)
-          setTheme(next.appearance)
+          if (activeIdentity.current !== id || !id) return
+          setAccountLanguage(next.locale)
+          setAccountTheme(next.appearance)
           client.setQueryData(['account', id, 'preferences'], next)
         }
         if (origin?.isConnected) revealAppearance(origin, apply)
@@ -141,24 +208,42 @@ export function AuthenticatedPortalShell({
     )
   }
   const preferenceDisabled = !query.data || query.isError || action.busy
-  const accountPage = path.startsWith('/account/')
   const activeAccount = accountItems.find(
     (item) => item.id === path || path.startsWith(item.id + '/'),
   )
   return (
     <PortalShell
       brand={{
-        title: 'Portal',
-        tagline: t('Admin workspace', 'Ruang kerja admin'),
+        title: descriptor.data?.name ?? 'Portal',
+        mark: (
+          <BrandMark
+            src={draftBrandUrl('logo', undefined, descriptor.data?.brand?.logo)}
+          />
+        ),
+        tagline:
+          descriptor.data?.tagline ??
+          t('Member workspace', 'Ruang kerja anggota'),
       }}
       groups={groups}
       commandGroups={commandGroups}
-      active={accountPage ? '/account/profile' : path}
-      breadcrumbRoot={t('Admin console', 'Konsol admin')}
+      active={path}
+      breadcrumbRoot={t('Workspace', 'Ruang kerja')}
       breadcrumbLabel={
-        activeAccount
-          ? t('My account', 'Akun saya') + ' / ' + activeAccount.label
-          : undefined
+        path === '/settings/access-registration'
+          ? t('Settings', 'Pengaturan') +
+            ' / ' +
+            t('Access & registration', 'Akses & pendaftaran')
+          : path === '/settings/application'
+            ? t('Settings', 'Pengaturan') + ' / ' + t('Application', 'Aplikasi')
+            : path === '/settings/authentication'
+              ? t('Settings', 'Pengaturan') +
+                ' / ' +
+                t('Authentication', 'Autentikasi')
+              : activeAccount
+                ? activeAccount.id === '/account/profile'
+                  ? activeAccount.label
+                  : t('My account', 'Akun saya') + ' / ' + activeAccount.label
+                : undefined
       }
       onNavigate={go}
       translate={t}
@@ -169,16 +254,20 @@ export function AuthenticatedPortalShell({
       }}
       appearanceDisabled={preferenceDisabled}
       onAppearanceChange={(appearance, origin) => save({ appearance }, origin)}
+      inbox={inbox}
       account={{
         name: user?.name ?? t('Account', 'Akun'),
         initials,
         actions: [
           ...accountItems.map((item) => ({
             label: item.label,
+            icon: item.icon,
             onSelect: () => go(item.id),
           })),
           {
             label: t('Sign out', 'Keluar'),
+            icon: LogOut,
+            danger: true,
             onSelect: () =>
               void signout.run(
                 async () => {
@@ -198,13 +287,15 @@ export function AuthenticatedPortalShell({
       }}
       footer={
         <>
-          <span>{'© ' + year + ' Portal'}</span>
-          <Link
-            to="/health"
-            className="rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <HealthStatus translate={t} />
-          </Link>
+          <span>
+            {'© ' +
+              year +
+              ' ' +
+              (descriptor.data?.name ?? 'Portal') +
+              '. ' +
+              t('All rights reserved.', 'Hak cipta dilindungi.')}
+          </span>
+          <PortalReleaseHealth translate={t} />
         </>
       }
     >

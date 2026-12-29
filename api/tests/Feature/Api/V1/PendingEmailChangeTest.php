@@ -16,7 +16,8 @@ uses(RefreshDatabase::class);
 
 function pendingEmailFixture(): User
 {
-    config(['portal.mfa_required' => false, 'app.url' => 'https://portal.example.test']);
+    setForceMfaFixture(false);
+    config(['app.url' => 'https://portal.example.test']);
     $user = User::factory()->create(['password' => Hash::make('email-change-test-password')]);
     $user->givePermissionTo(Permission::findOrCreate('admin.console.enter', 'web'));
 

@@ -12,29 +12,42 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { AuthError } from '@/features/auth'
+import {
+  AccountLoadingSkeleton,
+  type AccountLoadingVariant,
+} from './account-loading-skeleton'
 
 export function AccountLayout({
   children,
   title,
   description,
   hideSectionHeading = false,
+  back,
 }: {
   children: ReactNode
   title: string
   description: string
   hideSectionHeading?: boolean
+  back?: { to: '/account/profile' | '/account/security'; label: string }
 }) {
   const { t } = useAuthLanguage()
   return (
     <div className="min-w-0 flex flex-col gap-3 sm:gap-5">
       <div className="relative min-h-11 sm:min-h-0">
-        <Button asChild variant="ghost" size="sm" className="-ml-1 sm:hidden">
-          <Link to="/dashboard">
-            <ArrowLeft aria-hidden="true" />
-            {t('Admin console', 'Konsol admin')}
-          </Link>
-        </Button>
-        <div className="sr-only sm:not-sr-only sm:space-y-1">
+        {back ? (
+          <Button
+            asChild
+            variant="ghost"
+            size="sm"
+            className="-ml-2 mb-1 min-h-11 sm:min-h-9 self-start"
+          >
+            <Link to={back.to}>
+              <ArrowLeft aria-hidden="true" />
+              {back.label}
+            </Link>
+          </Button>
+        ) : null}
+        <div className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
             {t('My account', 'Akun saya')}
           </h1>
@@ -91,11 +104,25 @@ export function AccountLayout({
 export function AccountPending({
   error,
   retry,
+  variant,
 }: {
   error?: unknown
   retry?: () => void
+  variant?: AccountLoadingVariant
 }) {
   const { t } = useAuthLanguage()
+  if (!error && variant)
+    return (
+      <div
+        role="status"
+        aria-busy="true"
+        aria-label={t('Loading account', 'Memuat akun')}
+      >
+        <div aria-hidden="true" className="space-y-5">
+          <AccountLoadingSkeleton variant={variant} />
+        </div>
+      </div>
+    )
   return (
     <Card>
       <CardContent className="space-y-4 pt-2">
@@ -109,6 +136,7 @@ export function AccountPending({
         ) : (
           <div
             role="status"
+            aria-busy="true"
             aria-label={t('Loading account', 'Memuat akun')}
             className="space-y-3"
           >

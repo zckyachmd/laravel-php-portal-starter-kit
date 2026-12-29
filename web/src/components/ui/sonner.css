@@ -1,0 +1,68 @@
+/* Mobile feedback rail: the dialog reserves a stable band before any toast. */
+@media (max-width: 640px) {
+  .toaster[data-sonner-toaster][data-x-position='center'] {
+    left: max(12px, env(safe-area-inset-left));
+    right: max(12px, env(safe-area-inset-right));
+    top: max(8px, env(safe-area-inset-top));
+    width: auto;
+    max-width: 320px;
+    margin-inline: auto;
+    transform: none;
+  }
+
+  .toaster[data-sonner-toaster] [data-sonner-toast] {
+    left: 0;
+    right: 0;
+    width: 100%;
+  }
+
+  .toaster[data-sonner-toaster] [data-sonner-toast][data-front='false'] {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .toaster .portal-toast-content {
+    align-items: center;
+    min-height: 48px;
+    gap: 8px;
+    padding: 10px 44px 10px 12px;
+  }
+
+  .toaster .portal-toast-content > svg {
+    margin-top: 0;
+  }
+
+  .toaster .portal-toast-close {
+    position: absolute;
+    inset: 0 0 auto auto;
+    width: 44px;
+    height: 44px;
+    opacity: 1;
+    transform: none;
+    background: transparent;
+    border: 0;
+    pointer-events: auto;
+  }
+
+  .toaster .portal-toast-close:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -3px;
+  }
+
+  .toaster .portal-toast-timer {
+    margin-block-end: 2px;
+  }
+
+  [data-slot='dialog-content'].portal-recovery-feedback-dialog {
+    --feedback-top: max(8px, env(safe-area-inset-top));
+    --feedback-bottom: max(12px, env(safe-area-inset-bottom));
+    --feedback-rail: calc(var(--feedback-top) + 100px);
+    top: calc((100dvh + var(--feedback-rail) - var(--feedback-bottom)) / 2);
+    max-width: calc(100% - 24px);
+    max-height: calc(100dvh - var(--feedback-rail) - var(--feedback-bottom));
+  }
+
+  .portal-recovery-feedback-dialog > [data-slot='dialog-header'] {
+    padding-right: 16px;
+  }
+}

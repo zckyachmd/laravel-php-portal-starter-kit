@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { AuthIdentity } from './authIdentity';
+import type { AuthSessionPasswordChangeReason } from './authSessionPasswordChangeReason';
 import type { AuthState } from './authState';
 
 /**
@@ -15,4 +16,6 @@ export interface AuthSession {
   user: AuthIdentity | null;
   capabilities: string[];
   mfa_required: boolean;
+  /** Present only when password_change_required. */
+  password_change_reason?: AuthSessionPasswordChangeReason;
 }

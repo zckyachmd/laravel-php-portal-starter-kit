@@ -11,6 +11,7 @@ export const sessionRoutes = {
   guest: '/login',
   two_factor_challenge: '/two-factor-challenge',
   verification_required: '/verify-email',
+  password_change_required: '/required-password',
   mfa_enrollment_required: '/mfa-enrollment',
   passkey_challenge_required: '/passkey-challenge',
   mfa_recovery_required: '/mfa-recovery',
@@ -35,6 +36,7 @@ export function decodeSession(value: unknown): Session {
   }
   const state = value.state as SessionState
   const capabilities = value.capabilities as string[]
+  const reason = value.password_change_reason
   const anonymous = state === 'guest' || state === 'two_factor_challenge'
   if (
     (anonymous && value.user !== null) ||
@@ -46,6 +48,10 @@ export function decodeSession(value: unknown): Session {
         !validUsername(value.user.username) ||
         typeof value.user.email !== 'string' ||
         typeof value.user.email_verified !== 'boolean')) ||
+    (state === 'password_change_required' &&
+      ((reason !== 'first_login' && reason !== 'expired') ||
+        !(value.user as NonNullable<Session['user']>).email_verified)) ||
+    (state !== 'password_change_required' && reason !== undefined) ||
     (state !== 'authenticated' && capabilities.length !== 0) ||
     (state === 'authenticated' &&
       (!capabilities.includes('admin.console.enter') ||
@@ -58,6 +64,9 @@ export function decodeSession(value: unknown): Session {
     user: value.user as Session['user'],
     capabilities,
     mfa_required: value.mfa_required,
+    ...(reason === 'first_login' || reason === 'expired'
+      ? { password_change_reason: reason }
+      : {}),
   }
 }
 
@@ -75,7 +84,8 @@ export function safeQrSource(svg: string): string {
 export function isPrivateQueryKey(key: readonly unknown[]) {
   return (
     !(key.length === 1 && key[0] === 'health') &&
-    !(key.length === 2 && key[0] === 'auth' && key[1] === 'session')
+    !(key.length === 2 && key[0] === 'auth' && key[1] === 'session') &&
+    !(key.length === 2 && key[0] === 'application' && key[1] === 'presentation')
   )
 }
 
@@ -87,6 +97,9 @@ const guestPaths = [
 ]
 const authenticatedPaths = [
   '/dashboard',
+  '/settings/application',
+  '/settings/authentication',
+  '/settings/access-registration',
   '/account/profile',
   '/account/profile/edit',
   '/account/preferences',

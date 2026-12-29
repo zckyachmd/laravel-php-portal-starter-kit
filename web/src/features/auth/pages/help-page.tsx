@@ -1,3 +1,4 @@
+import { useApplicationDescriptor } from '@/features/settings/api/application-settings-client'
 import { useState, type ReactNode } from 'react'
 import { Link, useSearch } from '@tanstack/react-router'
 import {
@@ -281,6 +282,7 @@ function BackLink({
 
 function HelpContent({ guide }: { guide: boolean }) {
   const { t } = useAuthLanguage()
+  const descriptor = useApplicationDescriptor()
   const session = useSessionIdentity()
   const { topic } = useSearch({ strict: false })
   const [query, setQuery] = useState('')
@@ -399,9 +401,30 @@ function HelpContent({ guide }: { guide: boolean }) {
             {t('Get support', 'Dapatkan bantuan')}
           </h1>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            {t(
-              'Contact your organization’s established support channel. A dedicated support address has not been configured in this portal.',
-              'Hubungi kanal bantuan resmi organisasi Anda. Alamat dukungan khusus belum dikonfigurasi di portal ini.',
+            {descriptor.data?.support_email ? (
+              <>
+                {t(
+                  'Contact the configured support address:',
+                  'Hubungi alamat bantuan yang tersedia:',
+                )}{' '}
+                <a
+                  className="font-medium text-foreground underline break-all"
+                  href={
+                    'mailto:' +
+                    descriptor.data.support_email
+                      .split('@')
+                      .map(encodeURIComponent)
+                      .join('@')
+                  }
+                >
+                  {descriptor.data.support_email}
+                </a>
+              </>
+            ) : (
+              t(
+                'Contact your organization’s established support channel.',
+                'Hubungi kanal bantuan resmi organisasi Anda.',
+              )
             )}
           </p>
           <p className="text-sm">

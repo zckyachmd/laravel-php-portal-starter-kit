@@ -18,9 +18,9 @@ final class PortalSession
         return $user instanceof User ? $user : null;
     }
 
-    public function mfaRequired(): bool
+    public function mfaRequired(?User $user = null): bool
     {
-        return config('portal.mfa_required', true) !== false;
+        return app(MfaPolicyRules::class)->requires($user ?? $this->user());
     }
 
     public function hasConfirmedFactor(User $user): bool
@@ -59,7 +59,7 @@ final class PortalSession
         $hasPasskeys = $user->hasPasskeysEnabled();
 
         return ($hasPasskeys && config('portal.passkeys_enabled') === true)
-            || (! $hasPasskeys && ! $this->mfaRequired() && filled($user->getAuthPassword()));
+            || (! $hasPasskeys && ! $this->mfaRequired($user) && filled($user->getAuthPassword()));
     }
 
     public function recordFactorProof(Request $request, User $user): void
@@ -188,17 +188,20 @@ final class PortalSession
         if (! $user->hasVerifiedEmail()) {
             return 'verification_required';
         }
+        if (app(PasswordLifecycle::class)->reason($user) !== null) {
+            return 'password_change_required';
+        }
         $passkeyProof = $this->validPasskeyProof($request, $user);
         $hasPasskeys = $user->hasPasskeysEnabled();
         if ($this->hasVerifiedTotpEnrollment($request, $user)
             && ! ($request->session()->get('portal.account_enrollment') === $user->getKey()
-                && (! $this->mfaRequired() || $passkeyProof) && (! $hasPasskeys || $passkeyProof))) {
+                && (! $this->mfaRequired($user) || $passkeyProof) && (! $hasPasskeys || $passkeyProof))) {
             return 'mfa_recovery_required';
         }
         if ($hasPasskeys && ! $this->hasConfirmedFactor($user) && ! $passkeyProof) {
             return 'passkey_challenge_required';
         }
-        if ($this->mfaRequired() && ! $this->hasConfirmedFactor($user) && ! $passkeyProof) {
+        if ($this->mfaRequired($user) && ! $this->hasConfirmedFactor($user) && ! $passkeyProof) {
             return 'mfa_enrollment_required';
         }
         if ($this->hasConfirmedFactor($user) && $request->session()->get('portal.recovery_pending') === $user->getKey()

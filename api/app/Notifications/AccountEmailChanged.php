@@ -12,7 +12,7 @@ final class AccountEmailChanged extends Notification implements ShouldBeEncrypte
 {
     use Queueable;
 
-    public function __construct()
+    public function __construct(private readonly ?string $accountId = null)
     {
         $this->afterCommit();
     }
@@ -25,9 +25,6 @@ final class AccountEmailChanged extends Notification implements ShouldBeEncrypte
 
     public function toMail(object $notifiable): MailMessage
     {
-        return (new MailMessage)
-            ->subject(__('Your account email was changed'))
-            ->line(__('Your account sign-in email address has been changed and verified.'))
-            ->line(__('If this was not you, contact your administrator immediately.'));
+        return app(PortalMail::class)->changed($this->accountId ?? null);
     }
 }

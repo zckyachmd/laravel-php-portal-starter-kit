@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /*
@@ -47,4 +48,10 @@ expect()->extend('toBeOne', function () {
 function something()
 {
     // ..
+}
+
+/** Set an explicit persisted policy in an isolated test database, not runtime config. */
+function setForceMfaFixture(bool $required): void
+{
+    DB::table('portal_authentication_settings')->where('id', 1)->update(['force_mfa' => $required]);
 }

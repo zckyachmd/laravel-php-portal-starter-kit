@@ -24,7 +24,7 @@ export function PasskeyChallengePage() {
           'Gunakan perangkat keamanan terdaftar untuk menyelesaikan proses masuk.',
         )}
       />
-      <PasskeyVisual pending={action.busy}>
+      <PasskeyVisual guest pending={action.busy}>
         {action.busy
           ? t(
               'Follow the prompt on your device.',
@@ -35,7 +35,7 @@ export function PasskeyChallengePage() {
               'Browser terhubung secara aman dengan perangkat terdaftar.',
             )}
       </PasskeyVisual>
-      <PasskeyErrorNotice error={action.error} />
+      <PasskeyErrorNotice guest error={action.error} />
       {eligible ? (
         <WorkingButton
           className="w-full"

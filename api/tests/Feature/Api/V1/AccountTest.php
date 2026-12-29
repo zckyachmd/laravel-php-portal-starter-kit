@@ -17,7 +17,7 @@ uses(RefreshDatabase::class);
 
 function accountFixture(): User
 {
-    config(['portal.mfa_required' => false]);
+    setForceMfaFixture(false);
     $user = User::factory()->create(['password' => Hash::make('account-test-secret')]);
     $user->givePermissionTo(Permission::create(['name' => 'admin.console.enter', 'guard_name' => 'web']));
 
@@ -29,8 +29,8 @@ it('persists scoped profile and preferences and guards email changes', function 
     $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user)])->actingAs($user, 'web');
     $this->getJson('/api/v1/account/profile')->assertOk()->assertJsonPath('id', (string) $user->id)->assertJsonPath('username', $user->username);
     $this->patchJson('/api/v1/account/profile', ['name' => 'Renamed', 'username' => $user->username, 'email' => $user->email])->assertOk()->assertJsonPath('name', 'Renamed');
-    $this->getJson('/api/v1/account/preferences')->assertExactJson(['locale' => 'en', 'timezone' => 'Asia/Jakarta', 'appearance' => 'system']);
-    $this->patchJson('/api/v1/account/preferences', ['locale' => 'id', 'timezone' => 'Asia/Jakarta', 'appearance' => 'dark'])->assertExactJson(['locale' => 'id', 'timezone' => 'Asia/Jakarta', 'appearance' => 'dark']);
+    $this->getJson('/api/v1/account/preferences')->assertExactJson(['locale' => 'en', 'timezone' => 'Asia/Jakarta', 'appearance' => 'system', 'locale_locked' => false, 'timezone_locked' => false, 'default_locale' => 'en', 'default_timezone' => 'Asia/Jakarta', 'default_appearance' => 'system']);
+    $this->patchJson('/api/v1/account/preferences', ['locale' => 'id', 'timezone' => 'Asia/Jakarta', 'appearance' => 'dark'])->assertExactJson(['locale' => 'id', 'timezone' => 'Asia/Jakarta', 'appearance' => 'dark', 'locale_locked' => false, 'timezone_locked' => false, 'default_locale' => 'en', 'default_timezone' => 'Asia/Jakarta', 'default_appearance' => 'system']);
     $this->patchJson('/api/v1/account/preferences', ['locale' => 'xx', 'timezone' => 'invalid-zone', 'appearance' => 'neon'])->assertUnprocessable();
     $this->patchJson('/api/v1/account/profile', ['name' => 'Renamed', 'username' => $user->username, 'email' => 'changed@example.test'])->assertStatus(423);
     Notification::fake();
@@ -41,7 +41,7 @@ it('persists scoped profile and preferences and guards email changes', function 
 });
 
 it('denies account information to users without explicit access', function (): void {
-    config(['portal.mfa_required' => false]);
+    setForceMfaFixture(false);
     $user = User::factory()->create();
     $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user)])->actingAs($user, 'web');
     $this->getJson('/api/v1/account/profile')->assertForbidden();

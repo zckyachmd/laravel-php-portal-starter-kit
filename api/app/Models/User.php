@@ -21,7 +21,7 @@ use Laravel\Passkeys\PasskeyAuthenticatable;
 use Spatie\Permission\Traits\HasRoles;
 
 #[Fillable(['name', 'username', 'email', 'password'])]
-#[Hidden(['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes', 'two_factor_recovery_code_total', 'two_factor_enrollment_owner', 'two_factor_enrollment_verified_at', 'auth_security_version', 'pending_email_nonce', 'pending_email', 'pending_email_expires_at'])]
+#[Hidden(['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes', 'two_factor_recovery_code_total', 'two_factor_enrollment_owner', 'two_factor_enrollment_verified_at', 'auth_security_version', 'password_change_required', 'password_changed_at', 'pending_email_nonce', 'pending_email', 'pending_email_expires_at'])]
 class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 {
     /** @use HasFactory<UserFactory> */
@@ -100,6 +100,13 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         $this->notify(new QueuedVerifyEmail);
     }
 
+    public function passwordChangedAt(): ?CarbonInterface
+    {
+        $changedAt = $this->getAttribute('password_changed_at');
+
+        return $changedAt instanceof CarbonInterface ? $changedAt : null;
+    }
+
     /**
      * Get the attributes that should be cast.
      *
@@ -115,6 +122,8 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             'two_factor_enrollment_verified_at' => 'datetime',
             'two_factor_recovery_code_total' => 'integer',
             'password' => 'hashed',
+            'password_change_required' => 'boolean',
+            'password_changed_at' => 'datetime',
             'auth_security_version' => 'integer',
         ];
     }

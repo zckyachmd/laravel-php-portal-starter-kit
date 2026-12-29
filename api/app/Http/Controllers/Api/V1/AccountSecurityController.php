@@ -4,10 +4,15 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Auth\DatabaseSessions;
 use App\Auth\PasskeyCeremony;
+use App\Auth\PasswordLifecycle;
 use App\Auth\PasswordRules;
 use App\Auth\PendingEmailChange;
 use App\Auth\PortalSession;
+use App\Auth\RecoveryCodeRotation;
+use App\Inbox\AccountInbox;
+use App\Inbox\AccountNoticeType;
 use App\Models\User;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -17,29 +22,63 @@ use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Actions\DisableTwoFactorAuthentication;
-use Laravel\Fortify\Actions\GenerateNewRecoveryCodes;
 use Laravel\Fortify\Events\PasswordUpdatedViaController;
+use Laravel\Fortify\Events\RecoveryCodesGenerated;
 
 final class AccountSecurityController
 {
     public function __construct(private readonly PortalSession $portal, private readonly DatabaseSessions $sessions) {}
 
-    public function regenerateRecoveryCodes(Request $request, GenerateNewRecoveryCodes $generate): JsonResponse
+    public function regenerateRecoveryCodes(Request $request, RecoveryCodeRotation $rotation): JsonResponse
     {
         $user = $this->requireUser();
-        $codes = DB::transaction(function () use ($request, $user, $generate): array {
+        $candidate = DB::transaction(function () use ($request, $user, $rotation): array {
             $locked = $this->lockAuthorizedUser($request, $user);
-            abort_unless($this->portal->hasConfirmedFactor($locked), 409, 'No confirmed authenticator is enrolled.');
-            abort_if($request->session()->has('portal.recovery_pending'), 409, 'Complete current recovery-code setup first.');
-            $generate($locked);
-            $locked->recordRecoveryCodeSet();
+            $this->requireActiveAuthenticator($request, $locked);
 
-            return $locked->recoveryCodes();
+            return $rotation->stage($request, $locked);
         });
+        // The short-lived, session-bound candidate is the scoped continuation
+        // of this proof. It cannot authorize any other sensitive operation.
+        $request->session()->forget('auth.password_confirmed_at');
+
+        return response()->json($candidate);
+    }
+
+    public function finishRecoveryCodeRotation(Request $request, RecoveryCodeRotation $rotation): Response
+    {
+        $user = $this->requireUser();
+        $id = $request->validate(['candidate_id' => ['required', 'uuid']])['candidate_id'];
+        DB::transaction(function () use ($request, $user, $rotation, $id): void {
+            $locked = $this->lockAuthorizedUser($request, $user);
+            $this->requireActiveAuthenticator($request, $locked);
+            $rotation->finish($request, $locked, $id);
+            app(AccountInbox::class)->record($locked, AccountNoticeType::RecoveryCodesReplaced);
+            $user->refresh();
+        });
+        RecoveryCodesGenerated::dispatch($user);
         $request->session()->forget('auth.password_confirmed_at');
         $request->session()->regenerate(true);
 
-        return response()->json($codes);
+        return response()->noContent();
+    }
+
+    public function cancelRecoveryCodeRotation(Request $request, RecoveryCodeRotation $rotation): Response
+    {
+        $user = $this->requireUser();
+        $id = $request->validate(['candidate_id' => ['required', 'uuid']])['candidate_id'];
+        DB::transaction(function () use ($request, $user, $rotation, $id): void {
+            $locked = $this->lockAuthorizedUser($request, $user);
+            $rotation->cancel($request, $locked, $id);
+        });
+
+        return response()->noContent();
+    }
+
+    private function requireActiveAuthenticator(Request $request, User $user): void
+    {
+        abort_unless($this->portal->hasConfirmedFactor($user), 409, 'No confirmed authenticator is enrolled.');
+        abort_if($request->session()->has('portal.recovery_pending'), 409, 'Complete current recovery-code setup first.');
     }
 
     public function disableTotp(Request $request, DisableTwoFactorAuthentication $disable, PasskeyCeremony $ceremony): Response
@@ -55,6 +94,7 @@ final class AccountSecurityController
             }
             $this->sessions->revoke($locked, $request->session()->getId());
             $disable($locked);
+            app(RecoveryCodeRotation::class)->forgetUser($locked);
             $locked->forceFill(['two_factor_recovery_code_total' => null])->save();
             // Invalidate stale in-flight sessions as well as rows already in storage.
             $locked->increment('auth_security_version');
@@ -71,21 +111,94 @@ final class AccountSecurityController
         return response()->noContent();
     }
 
-    public function changePassword(Request $request): Response
+    public function viewRecoveryCodes(Request $request): JsonResponse
     {
         $user = $this->requireUser();
+        // Only an explicit JSON body carries this operation's independent proof.
+        abort_unless($request->isJson() && $request->query->count() === 0, 422);
+        abort_unless(array_keys($request->json()->all()) === ['current_password'], 422);
+        $validated = $request->validate([
+            'current_password' => ['required', 'string', 'regex:/\\A[^\\x00]{1,72}\\z/'],
+        ]);
+        $codes = DB::transaction(function () use ($request, $user, $validated): array {
+            $locked = $this->lockAuthorizedUser($request, $user);
+            $this->requireActiveAuthenticator($request, $locked);
+            abort_unless(filled($locked->getAuthPassword()), 403, 'Password confirmation is unavailable.');
+            abort_if(filled($locked->two_factor_enrollment_owner) || $locked->two_factor_enrollment_verified_at !== null
+                || DB::table('pending_recovery_rotations')->where('user_id', $locked->getKey())->where('expires_at', '>', now())->exists(),
+                409, 'Complete or cancel the pending recovery-code operation first.');
+            if (config('session.driver') === 'database') {
+                abort_unless($this->sessions->activeFor($locked)->where('id', $request->session()->getId())->exists(), 403);
+            } else {
+                abort_unless(app()->environment('testing'), 503, 'Account session management is unavailable.');
+            }
+            if (! Hash::check($validated['current_password'], $locked->getAuthPassword())) {
+                throw ValidationException::withMessages(['current_password' => ['The current password is incorrect.']]);
+            }
+
+            try {
+                $remaining = $locked->recoveryCodes();
+            } catch (DecryptException|\JsonException) {
+                abort(409, 'Recovery codes are unavailable.');
+            }
+            $remaining = $this->validatedRecoveryCodes($remaining);
+
+            DB::table('account_security_event_audit')->insert([
+                'id' => (string) Str::uuid7(),
+                'actor_user_id' => $locked->getKey(),
+                'event' => 'recovery_codes_viewed',
+                'created_at' => now(),
+            ]);
+
+            return $remaining;
+        });
+
+        // Do not create or consume a general-purpose session confirmation here.
+        return response()->json(['codes' => $codes])->header('Cache-Control', 'no-store, private');
+    }
+
+    /** @return list<string> */
+    private function validatedRecoveryCodes(mixed $decoded): array
+    {
+        // Stored legacy JSON can be invalid despite Fortify's array PHPDoc.
+        abort_unless(is_array($decoded) && array_is_list($decoded) && count($decoded) <= 20, 409, 'Recovery codes are unavailable.');
+        $codes = [];
+        foreach ($decoded as $code) {
+            abort_unless(is_string($code) && $code !== '' && strlen($code) <= 128 && ! in_array($code, $codes, true), 409, 'Recovery codes are unavailable.');
+            $codes[] = $code;
+        }
+
+        return $codes;
+    }
+
+    public function changePassword(Request $request): Response
+    {
+        return $this->changeLocalPassword($request, 'authenticated');
+    }
+
+    public function changeRequiredPassword(Request $request): Response
+    {
+        return $this->changeLocalPassword($request, 'password_change_required');
+    }
+
+    private function changeLocalPassword(Request $request, string $expectedState): Response
+    {
+        $user = $this->requireUser();
+        abort_unless($this->portal->state($request) === $expectedState && filled($user->getAuthPassword()), 403);
         $validated = $request->validate([
             'current_password' => ['required', 'string', 'current_password:web'],
             'password' => [...PasswordRules::newPassword(), 'different:current_password'],
         ]);
-        DB::transaction(function () use ($request, $user, $validated): void {
-            $locked = $this->lockAuthorizedUser($request, $user);
+        DB::transaction(function () use ($request, $user, $validated, $expectedState): void {
+            $locked = $this->lockAuthorizedUser($request, $user, $expectedState);
             if (! Hash::check($validated['current_password'], $locked->getAuthPassword())) {
                 throw ValidationException::withMessages(['current_password' => ['The current password is incorrect.']]);
             }
             $this->sessions->revoke($locked, $request->session()->getId());
             Password::broker()->deleteToken($locked);
-            $locked->forceFill(['password' => $validated['password'], 'remember_token' => Str::random(60), ...PendingEmailChange::clearFields()])->save();
+            app(RecoveryCodeRotation::class)->forgetUser($locked);
+            $locked->forceFill(['password' => $validated['password'], 'remember_token' => Str::random(60), ...PendingEmailChange::clearFields(), ...PasswordLifecycle::changedFields()])->save();
+            app(AccountInbox::class)->record($locked, AccountNoticeType::PasswordChanged);
             $user->refresh();
         });
         event(new PasswordUpdatedViaController($user));
@@ -104,11 +217,11 @@ final class AccountSecurityController
         return $user;
     }
 
-    private function lockAuthorizedUser(Request $request, User $user): User
+    private function lockAuthorizedUser(Request $request, User $user, string $expectedState = 'authenticated'): User
     {
         $locked = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
         $user->refresh();
-        abort_unless($this->portal->state($request) === 'authenticated'
+        abort_unless($this->portal->state($request) === $expectedState
             && $this->portal->credentialFingerprint($locked) === $request->session()->get('portal.credential_proof'), 403);
 
         return $locked;

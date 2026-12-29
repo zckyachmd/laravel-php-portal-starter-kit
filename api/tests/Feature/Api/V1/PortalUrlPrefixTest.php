@@ -31,7 +31,8 @@ it('keeps the root default while rejecting unsafe or reserved SPA prefixes', fun
 });
 
 it('preserves root API and signed email paths while prefixing the SPA destinations and reset link', function (): void {
-    config(['portal.url_prefix' => '/portal', 'app.url' => 'https://example.test', 'app.env' => 'production', 'portal.mfa_required' => false]);
+    config(['portal.url_prefix' => '/portal', 'app.url' => 'https://example.test', 'app.env' => 'production']);
+    setForceMfaFixture(false);
     $user = User::factory()->unverified()->create(['password' => Hash::make('prefix-test-password')]);
     $this->getJson('/api/v1/health')->assertOk()->assertHeaderMissing('Set-Cookie');
     $this->getJson('/portal/api/v1/health')->assertNotFound();

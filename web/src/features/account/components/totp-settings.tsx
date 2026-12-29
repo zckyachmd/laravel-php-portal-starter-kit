@@ -1,28 +1,22 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import {
   ShieldCheck,
   RefreshCw,
   KeyRound,
-  ScanLine,
   CheckCircle2,
   LockKeyhole,
   ArrowRight,
   Maximize2,
 } from 'lucide-react'
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-} from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert'
 import { AccountMethodRow } from './account-method-row'
+import { RecoveryCodesReveal } from './recovery-codes-reveal'
 import {
   Dialog,
   DialogContent,
+  DialogBody,
   DialogHeader,
   DialogTitle,
   DialogDescription,
@@ -30,11 +24,13 @@ import {
   DialogTrigger,
   DialogClose,
 } from '@/components/ui/dialog'
-import { AuthenticatorApps } from '@/components/shared/authenticator-apps'
 import { notifyPortal } from '@/components/shared/notify-portal'
 import { RecoveryCodeStorage } from '@/components/shared/recovery-code-storage'
 import { TotpEnrollmentCancelDialog } from '@/components/shared/totp-enrollment-cancel-dialog'
-import { canAcknowledgeRecoveryCodes } from '@/components/shared/recovery-code-storage-state'
+import {
+  canCompleteRecoveryEnrollment,
+  canFinishRecoveryRotation,
+} from '@/components/shared/recovery-code-storage-state'
 import { ChallengeInput } from '@/components/shared/challenge-input'
 import {
   PasswordField,
@@ -55,6 +51,8 @@ import {
   cancelTotpEnrollment,
   disableTotp,
   regenerateRecoveryCodes,
+  finishRecoveryCodeRotation,
+  cancelRecoveryCodeRotation,
   safeQrSource,
 } from '@/features/auth'
 import { ApiHttpError } from '@/services/api/client'
@@ -92,6 +90,7 @@ export function TotpSettings({
   initialOperation,
   onSetup,
   onClose,
+  onActivated,
 }: {
   enabled: boolean
   pending: boolean
@@ -104,9 +103,10 @@ export function TotpSettings({
   onChanged: () => Promise<unknown>
   initialOperation?: 'enroll' | 'resume'
   onSetup?: () => void
-  onClose?: () => void
+  onClose?: () => void | Promise<void>
+  onActivated?: () => Promise<void>
 }) {
-  const { t, language } = useAuthLanguage()
+  const { t } = useAuthLanguage()
   const action = useAuthAction()
   const copy = useAuthAction()
   const refresh = useSessionRefresh()
@@ -120,7 +120,11 @@ export function TotpSettings({
   const [key, setKey] = useState('')
   const [code, setCode] = useState('')
   const [codes, setCodes] = useState<string[]>([])
-  const [saved, setSaved] = useState(false)
+  const [rotation, setRotation] = useState<{
+    candidate_id: string
+    expires_at: string
+  } | null>(null)
+  const [rotationUnavailable, setRotationUnavailable] = useState(false)
   const [exported, setExported] = useState(false)
   const [draftStarted, setDraftStarted] = useState(
     initialOperation === 'resume',
@@ -143,10 +147,33 @@ export function TotpSettings({
   const currentStep =
     stage === 'codes' || operation === 'resume' ? 2 : stage === 'verify' ? 1 : 0
   const setupSteps = [
-    { title: t('Confirm identity', 'Konfirmasi identitas'), icon: LockKeyhole },
-    { title: t('Connect', 'Hubungkan'), icon: ScanLine },
-    { title: t('Recovery codes', 'Kode pemulihan'), icon: KeyRound },
+    {
+      title: t('Confirm identity', 'Konfirmasi identitas'),
+      short: t('Identity', 'Identitas'),
+    },
+    { title: t('Connect', 'Hubungkan'), short: t('Connect', 'Hubungkan') },
+    {
+      title: t('Recovery codes', 'Kode pemulihan'),
+      short: t('Recovery', 'Pemulihan'),
+    },
   ]
+
+  useEffect(() => {
+    if (!rotation || action.busy || cancellation.busy) return
+    const timeout = window.setTimeout(
+      () => {
+        setRotation(null)
+        setCodes([])
+        setExported(false)
+        setRotationUnavailable(true)
+        setStage('start')
+        setProof(true)
+        setPassword('')
+      },
+      Math.max(0, Date.parse(rotation.expires_at) - Date.now()),
+    )
+    return () => window.clearTimeout(timeout)
+  }, [rotation, action.busy, cancellation.busy])
 
   function clear() {
     setPassword('')
@@ -155,7 +182,8 @@ export function TotpSettings({
     setKey('')
     setCode('')
     setCodes([])
-    setSaved(false)
+    setRotation(null)
+    setRotationUnavailable(false)
     setExported(false)
     setDraftStarted(false)
     setStage('start')
@@ -174,7 +202,33 @@ export function TotpSettings({
       setCancelOpen(true)
       return
     }
-    if (stage !== 'codes') {
+    if (operation === 'regenerate' && stage === 'codes' && rotation) {
+      void cancellation.run(async () => {
+        try {
+          await cancelRecoveryCodeRotation(rotation.candidate_id)
+        } catch (error) {
+          if (!(error instanceof ApiHttpError) || error.status !== 409)
+            throw error
+          notifyPortal({
+            operationId: 'account.totp.rotation-unavailable',
+            title: t(
+              'Replacement is no longer pending',
+              'Penggantian tidak lagi tertunda',
+            ),
+            description: t(
+              'Review current security settings before trying again.',
+              'Tinjau pengaturan keamanan terbaru sebelum mencoba lagi.',
+            ),
+            variant: 'info',
+          })
+        }
+        closeAfterMutation()
+        await onChanged()
+        await refresh()
+      })
+      return
+    }
+    if (stage !== 'codes' || operation === 'regenerate') {
       setOperation(null)
       clear()
       void onChanged()
@@ -201,6 +255,21 @@ export function TotpSettings({
     />
   )
   function errorHandler(error: unknown) {
+    if (
+      error instanceof ApiHttpError &&
+      error.status === 409 &&
+      operation === 'regenerate' &&
+      stage === 'codes'
+    ) {
+      setRotation(null)
+      setCodes([])
+      setExported(false)
+      setRotationUnavailable(true)
+      setStage('start')
+      setProof(true)
+      setPassword('')
+      return
+    }
     if (error instanceof ApiHttpError && error.status === 423) {
       setProof(true)
       setPassword('')
@@ -237,8 +306,14 @@ export function TotpSettings({
         setCodes(values)
         setStage('codes')
       } else if (current === 'regenerate') {
-        const values = await regenerateRecoveryCodes()
-        setCodes(values)
+        const candidate = await regenerateRecoveryCodes()
+        setRotation({
+          candidate_id: candidate.candidate_id,
+          expires_at: candidate.expires_at,
+        })
+        setRotationUnavailable(false)
+        setExported(false)
+        setCodes(candidate.codes)
         setStage('codes')
       } else if (current === 'disable') {
         await disableTotp()
@@ -260,23 +335,41 @@ export function TotpSettings({
     clear()
     onClose?.()
   }
-  const recoveryReady = canAcknowledgeRecoveryCodes(
-    codes.length,
-    exported,
-    saved,
-  )
+  const recoveryReady =
+    operation === 'regenerate'
+      ? canFinishRecoveryRotation(
+          codes.length,
+          exported,
+          rotation?.expires_at ?? null,
+        )
+      : canCompleteRecoveryEnrollment(codes.length, exported)
   function finish(method?: 'password' | 'passkey') {
-    if (!recoveryReady) return
+    if (!recoveryReady || cancellation.busy) return
     void action.run(async () => {
-      if (method === 'password') await confirmPassword(password)
-      else if (method === 'passkey') await verifyPasskey('confirm')
-      if (operation === 'resume') await acknowledgeRecoveryCodes()
+      if (operation === 'regenerate') {
+        if (!rotation) return
+        await finishRecoveryCodeRotation(rotation.candidate_id)
+      } else {
+        if (method === 'password') await confirmPassword(password)
+        else if (method === 'passkey') await verifyPasskey('confirm')
+        if (operation === 'resume') await acknowledgeRecoveryCodes()
+      }
       notifyPortal({
         operationId: 'account.totp.saved',
-        title: t('Recovery codes saved', 'Kode pemulihan disimpan'),
+        title:
+          operation === 'regenerate'
+            ? t('Recovery codes replaced', 'Kode pemulihan diganti')
+            : t('Recovery codes saved', 'Kode pemulihan disimpan'),
         variant: 'success',
         dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
       })
+      if (initialOperation && operation === 'resume' && onActivated) {
+        setCodes([])
+        setExported(false)
+        setPassword('')
+        await onActivated()
+        return
+      }
       closeAfterMutation()
       await onChanged()
       await refresh()
@@ -290,9 +383,21 @@ export function TotpSettings({
         : operation === 'regenerate'
           ? t('Replace recovery codes?', 'Ganti kode pemulihan?')
           : t('Set up authenticator app', 'Siapkan aplikasi autentikator')
-  const form = (
+  const formContent = (
     <>
-      {' '}
+      {rotationUnavailable && operation === 'regenerate' && (
+        <Alert role="status">
+          <AlertDescription>
+            {t(
+              'This replacement is no longer pending. Review your current security settings or confirm your identity to start again.',
+              'Penggantian tidak lagi tertunda. Tinjau pengaturan keamanan terbaru atau konfirmasi identitas untuk memulai kembali.',
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
+      {cancellation.error && operation === 'regenerate' && (
+        <PasskeyErrorNotice error={cancellation.error} />
+      )}{' '}
       <PasskeyErrorNotice
         error={
           invalidCode ||
@@ -304,16 +409,18 @@ export function TotpSettings({
             : action.error
         }
       />
-      {action.error instanceof ApiHttpError && action.error.status === 409 && (
-        <Alert role="alert">
-          <AlertDescription>
-            {t(
-              'Your authentication settings have changed. Close this dialog and review the latest settings before trying again.',
-              'Pengaturan autentikasi telah berubah. Tutup dialog dan tinjau pengaturan terbaru sebelum mencoba lagi.',
-            )}
-          </AlertDescription>
-        </Alert>
-      )}
+      {!rotationUnavailable &&
+        action.error instanceof ApiHttpError &&
+        action.error.status === 409 && (
+          <Alert role="alert">
+            <AlertDescription>
+              {t(
+                'Your authentication settings have changed. Close this dialog and review the latest settings before trying again.',
+                'Pengaturan autentikasi telah berubah. Tutup dialog dan tinjau pengaturan terbaru sebelum mencoba lagi.',
+              )}
+            </AlertDescription>
+          </Alert>
+        )}
       {initialOperation &&
         stage === 'start' &&
         (operation === 'resume' ? (
@@ -335,23 +442,7 @@ export function TotpSettings({
         ) : null)}
       {stage === 'verify' && (
         <div className="space-y-5">
-          <div className="flex gap-2 items-start">
-            <span className="grid size-6 shrink-0 rounded-full place-items-center bg-muted text-xs font-medium">
-              1
-            </span>
-            <div>
-              <p className="font-medium">
-                {t('Scan the QR code', 'Pindai kode QR')}
-              </p>
-              <p className="text-sm text-muted-foreground mt-1">
-                {t(
-                  'Open your authenticator app and add a new account.',
-                  'Buka aplikasi autentikator dan tambahkan akun baru.',
-                )}
-              </p>
-            </div>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-[auto_minmax(0,1fr)] items-center rounded-xl border p-4">
+          <div className="grid gap-4 sm:grid-cols-[auto_minmax(0,1fr)] items-center">
             <Dialog>
               <DialogTrigger asChild>
                 <button
@@ -402,6 +493,12 @@ export function TotpSettings({
                   'Tidak dapat memindai? Masukkan kunci ini',
                 )}
               </p>
+              <p className="text-sm text-muted-foreground">
+                {t(
+                  'Scan the QR code in your authenticator app, or use this setup key.',
+                  'Pindai kode QR di aplikasi autentikator, atau gunakan kunci ini.',
+                )}
+              </p>
               <div className="flex flex-wrap items-center gap-2">
                 <code className="flex-1 min-w-0 break-all border rounded-md p-2 text-sm select-all bg-muted">
                   {key}
@@ -446,54 +543,48 @@ export function TotpSettings({
               </div>
             </div>
           </div>
-          <div className="flex gap-2 items-start border-t pt-4">
-            <span className="grid size-6 shrink-0 rounded-full place-items-center bg-muted text-xs font-medium">
-              2
-            </span>
-            <div>
-              <p className="font-medium">
-                {t('Verify your code', 'Verifikasi kode Anda')}
-              </p>
-              <p className="text-sm text-muted-foreground mt-1">
-                {t(
-                  'Enter the current 6-digit code from your app.',
-                  'Masukkan kode enam digit terbaru dari aplikasi Anda.',
-                )}
-              </p>
-            </div>
+          <div className="border-t pt-4">
+            <ChallengeInput
+              label={t('Verification code', 'Kode verifikasi')}
+              value={code}
+              onChange={(next) => {
+                setCode(next)
+                action.clear()
+              }}
+              error={
+                invalidCode
+                  ? t(
+                      'Enter a valid current code. Wait for the next code and try again.',
+                      'Masukkan kode terbaru yang valid. Tunggu kode berikutnya lalu coba lagi.',
+                    )
+                  : undefined
+              }
+              format={{ length: 6, alphabet: 'digits' }}
+              disabled={action.busy}
+            />
           </div>
-          <ChallengeInput
-            label={t('Verification code', 'Kode verifikasi')}
-            value={code}
-            onChange={(next) => {
-              setCode(next)
-              action.clear()
-            }}
-            error={
-              invalidCode
-                ? t(
-                    'Enter a valid current code. Wait for the next code and try again.',
-                    'Masukkan kode terbaru yang valid. Tunggu kode berikutnya lalu coba lagi.',
-                  )
-                : undefined
-            }
-            format={{ length: 6, alphabet: 'digits' }}
-            disabled={action.busy}
-          />
         </div>
       )}
-      {stage === 'codes' && (
-        <RecoveryCodeStorage
-          codes={codes}
-          exported={exported}
-          saved={saved}
-          onExported={() => setExported(true)}
-          onSavedChange={setSaved}
-          t={t}
-          disabled={action.busy}
-          wide={!!initialOperation}
-        />
-      )}
+      {stage === 'codes' &&
+        (operation === 'regenerate' ? (
+          <RecoveryCodeStorage
+            presentation="rotation"
+            codes={codes}
+            exported={exported}
+            onExported={() => setExported(true)}
+            t={t}
+            disabled={action.busy || cancellation.busy}
+          />
+        ) : (
+          <RecoveryCodeStorage
+            presentation="enrollment"
+            codes={codes}
+            exported={exported}
+            onExported={() => setExported(true)}
+            t={t}
+            disabled={action.busy || cancellation.busy}
+          />
+        ))}
       {proof &&
         (!(
           stage === 'start' &&
@@ -577,160 +668,151 @@ export function TotpSettings({
           {t('Confirm with passkey', 'Konfirmasi dengan passkey')}
         </WorkingButton>
       )}
-      <Footer className="account-action-row">
-        {(stage !== 'codes' || operation === 'resume') && (
-          <Button
-            variant="outline"
-            disabled={action.busy || cancellation.busy}
-            onClick={close}
-          >
-            {t('Cancel', 'Batal')}
-          </Button>
-        )}
-        {stage === 'codes' ? (
+    </>
+  )
+  const formActions = (
+    <Footer className="account-action-row">
+      {(stage !== 'codes' ||
+        operation === 'resume' ||
+        operation === 'regenerate') && (
+        <Button
+          variant="outline"
+          disabled={action.busy || cancellation.busy}
+          onClick={close}
+        >
+          {t('Cancel', 'Batal')}
+        </Button>
+      )}
+      {stage === 'codes' ? (
+        <WorkingButton
+          busy={action.busy}
+          disabled={
+            !recoveryReady ||
+            cancellation.busy ||
+            (proof && (!passwordEnabled || !password))
+          }
+          type={proof ? 'submit' : 'button'}
+          form={proof ? 'account-totp-proof-form' : undefined}
+          onClick={proof ? undefined : () => finish()}
+        >
+          {operation === 'resume'
+            ? t('Activate', 'Aktifkan')
+            : t('Finish', 'Selesai')}
+        </WorkingButton>
+      ) : (
+        (!proof || passwordEnabled) && (
           <WorkingButton
             busy={action.busy}
+            variant={operation === 'disable' ? 'destructive' : 'default'}
             disabled={
-              !recoveryReady || (proof && (!passwordEnabled || !password))
+              (proof && (!password || invalidProof)) ||
+              (stage === 'verify' && code.length !== 6)
             }
             type={proof ? 'submit' : 'button'}
             form={proof ? 'account-totp-proof-form' : undefined}
-            onClick={proof ? undefined : () => finish()}
+            onClick={proof ? undefined : () => submit()}
           >
-            {operation === 'resume'
-              ? t('Activate', 'Aktifkan')
-              : t('Done', 'Selesai')}
+            {stage === 'verify'
+              ? t('Verify code', 'Verifikasi kode')
+              : operation === 'disable'
+                ? t('Disable authenticator', 'Nonaktifkan autentikator')
+                : operation === 'regenerate'
+                  ? t('Replace codes', 'Ganti kode')
+                  : operation === 'resume'
+                    ? t('View recovery codes', 'Lihat kode pemulihan')
+                    : proof
+                      ? t('Confirm password', 'Konfirmasi kata sandi')
+                      : t('Connect authenticator', 'Hubungkan autentikator')}
+            {stage === 'start' && operation === 'enroll' && (
+              <ArrowRight aria-hidden="true" />
+            )}
           </WorkingButton>
-        ) : (
-          (!proof || passwordEnabled) && (
-            <WorkingButton
-              busy={action.busy}
-              variant={operation === 'disable' ? 'destructive' : 'default'}
-              disabled={
-                (proof && (!password || invalidProof)) ||
-                (stage === 'verify' && code.length !== 6)
-              }
-              type={proof ? 'submit' : 'button'}
-              form={proof ? 'account-totp-proof-form' : undefined}
-              onClick={proof ? undefined : () => submit()}
-            >
-              {stage === 'verify'
-                ? t('Verify code', 'Verifikasi kode')
-                : operation === 'disable'
-                  ? t('Disable authenticator', 'Nonaktifkan autentikator')
-                  : operation === 'regenerate'
-                    ? t('Replace codes', 'Ganti kode')
-                    : operation === 'resume'
-                      ? t('View recovery codes', 'Lihat kode pemulihan')
-                      : proof
-                        ? t('Confirm password', 'Konfirmasi kata sandi')
-                        : t('Connect authenticator', 'Hubungkan autentikator')}
-              {stage === 'start' && operation === 'enroll' && (
-                <ArrowRight aria-hidden="true" />
-              )}
-            </WorkingButton>
-          )
-        )}
-      </Footer>
-    </>
+        )
+      )}
+    </Footer>
   )
   if (initialOperation)
     return (
       <>
-        <div
-          className={
-            'grid gap-4 items-start ' +
-            (stage === 'codes' || operation === 'resume'
-              ? 'w-full'
-              : 'lg:grid-cols-[minmax(0,1.55fr)_minmax(260px,1fr)]')
-          }
-        >
-          <Card className="min-w-0">
-            <CardHeader>
-              <ol
-                aria-label={t('Setup steps', 'Langkah pengaturan')}
-                className="grid grid-cols-3 gap-2 sm:gap-3 border-b pb-4"
-              >
-                {setupSteps.map(({ title, icon: Icon }, index) => (
-                  <li
-                    key={title}
-                    aria-current={index === currentStep ? 'step' : undefined}
+        <section className="min-w-0 space-y-5">
+          <div className="space-y-2">
+            <ol
+              aria-label={t('Setup steps', 'Langkah pengaturan')}
+              className="grid grid-cols-3 gap-2 sm:gap-3 border-b pb-4"
+            >
+              {setupSteps.map(({ title, short }, index) => (
+                <li
+                  key={title}
+                  aria-label={title}
+                  aria-current={index === currentStep ? 'step' : undefined}
+                  className={
+                    'min-w-0 flex flex-col items-center gap-1.5 sm:flex-row sm:gap-2 pb-2 border-b-2 ' +
+                    (index === currentStep
+                      ? 'border-sidebar-primary text-foreground'
+                      : index < currentStep
+                        ? 'border-transparent text-muted-foreground'
+                        : 'border-transparent text-muted-foreground')
+                  }
+                >
+                  <span
                     className={
-                      'min-w-0 flex flex-col items-center gap-1.5 sm:flex-row sm:gap-2 pb-2 border-b-2 ' +
+                      'grid size-7 shrink-0 place-items-center rounded-full text-xs ' +
                       (index === currentStep
-                        ? 'border-sidebar-primary text-foreground'
+                        ? 'bg-sidebar-primary text-sidebar-primary-foreground'
                         : index < currentStep
-                          ? 'border-success/70 text-success'
-                          : 'border-transparent text-muted-foreground')
+                          ? 'bg-success-surface text-success'
+                          : 'bg-muted')
                     }
                   >
-                    <span
-                      className={
-                        'grid size-7 shrink-0 place-items-center rounded-full text-xs ' +
-                        (index === currentStep
-                          ? 'bg-sidebar-primary text-sidebar-primary-foreground'
-                          : index < currentStep
-                            ? 'bg-success-surface text-success'
-                            : 'bg-muted')
-                      }
-                    >
-                      {index < currentStep ? (
-                        <CheckCircle2 className="size-4" aria-hidden="true" />
-                      ) : (
-                        <Icon className="size-4" aria-hidden="true" />
-                      )}
-                    </span>
-                    <span className="min-w-0 text-center sm:text-left text-xs sm:text-sm leading-tight font-medium break-words">
-                      {title}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-              <CardTitle className="text-lg mt-3">
-                {stage === 'verify'
-                  ? t('Connect your authenticator', 'Hubungkan autentikator')
-                  : stage === 'codes' || operation === 'resume'
-                    ? t('Save recovery codes', 'Simpan kode pemulihan')
-                    : proof
-                      ? t('Confirm your identity', 'Konfirmasi identitas Anda')
-                      : t(
-                          'Connect your authenticator',
-                          'Hubungkan autentikator',
-                        )}
-              </CardTitle>
-              <CardDescription>
-                {stage === 'verify'
+                    {index < currentStep ? (
+                      <CheckCircle2 className="size-4" aria-hidden="true" />
+                    ) : (
+                      <span aria-hidden="true">{index + 1}</span>
+                    )}
+                  </span>
+                  <span className="min-w-0 text-center sm:text-left text-xs sm:text-sm leading-tight font-medium break-words">
+                    <span className="hidden sm:inline">{title}</span>
+                    <span className="sm:hidden">{short}</span>
+                  </span>
+                </li>
+              ))}
+            </ol>
+            <h3 className="text-lg font-semibold mt-3">
+              {stage === 'verify'
+                ? t('Connect your authenticator', 'Hubungkan autentikator')
+                : stage === 'codes' || operation === 'resume'
+                  ? t('Save recovery codes', 'Simpan kode pemulihan')
+                  : proof
+                    ? t('Confirm your identity', 'Konfirmasi identitas Anda')
+                    : t('Connect your authenticator', 'Hubungkan autentikator')}
+            </h3>
+            <p className="text-sm text-muted-foreground">
+              {stage === 'verify'
+                ? t(
+                    'Scan the generated QR code and enter the current verification code.',
+                    'Pindai kode QR yang dibuat dan masukkan kode verifikasi terbaru.',
+                  )
+                : stage === 'codes' || operation === 'resume'
                   ? t(
-                      'Scan the generated QR code and enter the current verification code.',
-                      'Pindai kode QR yang dibuat dan masukkan kode verifikasi terbaru.',
+                      'Each recovery code can be used once.',
+                      'Setiap kode pemulihan hanya dapat digunakan sekali.',
                     )
-                  : stage === 'codes' || operation === 'resume'
+                  : proof
                     ? t(
-                        'Keep recovery codes safe to complete setup.',
-                        'Simpan kode pemulihan dengan aman untuk menyelesaikan pengaturan.',
+                        'Verify your identity before generating the QR code.',
+                        'Verifikasi identitas sebelum membuat kode QR.',
                       )
-                    : proof
-                      ? t(
-                          'Verify your identity before generating the QR code.',
-                          'Verifikasi identitas sebelum membuat kode QR.',
-                        )
-                      : t(
-                          'Generate a QR code to connect your authenticator.',
-                          'Buat kode QR untuk menghubungkan autentikator.',
-                        )}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">{form}</CardContent>
-          </Card>
-          {stage !== 'codes' && operation !== 'resume' && (
-            <AuthenticatorApps
-              compact
-              language={language}
-              id="account-authenticator-apps"
-              showRecoveryHint={false}
-            />
-          )}
-        </div>
+                    : t(
+                        'Generate a QR code to connect your authenticator.',
+                        'Buat kode QR untuk menghubungkan autentikator.',
+                      )}
+            </p>
+          </div>
+          <div className="space-y-4">
+            {formContent}
+            {formActions}
+          </div>
+        </section>
         {cancelDialog}
       </>
     )
@@ -811,22 +893,15 @@ export function TotpSettings({
           </p>
         )}
       </AccountMethodRow>
-      <AccountMethodRow
-        icon={KeyRound}
-        title={t('Recovery codes', 'Kode pemulihan')}
-        description={
-          enabled && !pending
-            ? t(
-                'One-time backup codes if your authenticator becomes unavailable.',
-                'Kode cadangan sekali pakai jika autentikator tidak tersedia.',
-              )
-            : t(
-                'Available when authenticator setup is complete.',
-                'Tersedia setelah pengaturan autentikator selesai.',
-              )
-        }
-        status={
-          enabled && !pending ? (
+      {enabled && !pending && (
+        <AccountMethodRow
+          icon={KeyRound}
+          title={t('Recovery codes', 'Kode pemulihan')}
+          description={t(
+            'One-time backup codes if your authenticator becomes unavailable.',
+            'Kode cadangan sekali pakai jika autentikator tidak tersedia.',
+          )}
+          status={
             recoveryCodesRemaining === null ? undefined : (
               <Badge
                 variant="outline"
@@ -847,25 +922,29 @@ export function TotpSettings({
                     )}
               </Badge>
             )
-          ) : (
-            <Badge variant="outline">
-              {t('Setup required', 'Perlu pengaturan')}
-            </Badge>
-          )
-        }
-        action={
-          enabled && !pending ? (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => open('regenerate')}
-            >
-              <RefreshCw aria-hidden="true" />
-              {t('Replace codes', 'Ganti kode')}
-            </Button>
-          ) : undefined
-        }
-      />
+          }
+          action={
+            <>
+              {passwordEnabled && !operation && (
+                <RecoveryCodesReveal
+                  key={recoveryCodesRemaining + ':' + recoveryCodesTotal}
+                  available={true}
+                  remaining={recoveryCodesRemaining}
+                  total={recoveryCodesTotal}
+                />
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => open('regenerate')}
+              >
+                <RefreshCw aria-hidden="true" />
+                {t('Replace codes', 'Ganti kode')}
+              </Button>
+            </>
+          }
+        />
+      )}
       <Dialog
         open={!!operation}
         onOpenChange={(value) => {
@@ -873,6 +952,21 @@ export function TotpSettings({
         }}
       >
         <DialogContent
+          size={
+            operation === 'regenerate' && stage === 'codes'
+              ? 'wide'
+              : 'standard'
+          }
+          layout={
+            operation === 'regenerate' && stage === 'codes'
+              ? 'scroll'
+              : 'default'
+          }
+          className={
+            operation === 'regenerate' && stage === 'codes'
+              ? 'portal-recovery-feedback-dialog max-w-[min(51.25rem,calc(100%_-_2rem))]'
+              : undefined
+          }
           showCloseButton={stage !== 'codes' && !action.busy}
           onEscapeKeyDown={(event) => {
             if (action.busy || stage === 'codes') event.preventDefault()
@@ -885,10 +979,15 @@ export function TotpSettings({
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription>
               {stage === 'codes'
-                ? t(
-                    'Store these codes somewhere safe. Each code is single-use.',
-                    'Simpan kode ini di tempat aman. Setiap kode hanya dapat digunakan sekali.',
-                  )
+                ? operation === 'regenerate'
+                  ? t(
+                      'Copy or download the new codes before finishing.',
+                      'Salin atau unduh kode baru sebelum menyelesaikan proses.',
+                    )
+                  : t(
+                      'Store these codes somewhere safe. Each code is single-use.',
+                      'Simpan kode ini di tempat aman. Setiap kode hanya dapat digunakan sekali.',
+                    )
                 : operation === 'disable'
                   ? disableRequiresPasskeyConfirmation
                     ? t(
@@ -901,8 +1000,8 @@ export function TotpSettings({
                       )
                   : operation === 'regenerate'
                     ? t(
-                        'Confirm your identity to replace your recovery codes. Your previous codes will stop working.',
-                        'Konfirmasi identitas untuk mengganti kode pemulihan. Kode sebelumnya tidak akan berlaku lagi.',
+                        'Confirm your identity to prepare new recovery codes. Your previous codes remain active until you select Finish.',
+                        'Konfirmasi identitas untuk menyiapkan kode pemulihan baru. Kode sebelumnya tetap aktif hingga Anda memilih Selesai.',
                       )
                     : t(
                         'Complete setup using a trusted device.',
@@ -910,7 +1009,12 @@ export function TotpSettings({
                       )}
             </DialogDescription>
           </DialogHeader>
-          {form}
+          {operation === 'regenerate' && stage === 'codes' ? (
+            <DialogBody className="space-y-4">{formContent}</DialogBody>
+          ) : (
+            formContent
+          )}
+          {formActions}
         </DialogContent>
       </Dialog>
     </>

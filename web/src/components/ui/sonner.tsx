@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react'
+import './sonner.css'
 import { useTheme } from '@/lib/theme-context'
 import { Toaster as Sonner, type ToasterProps } from 'sonner'
 import {
@@ -8,7 +10,26 @@ import {
   Loader2Icon,
 } from 'lucide-react'
 
-const Toaster = ({ ...props }: ToasterProps) => {
+const mobileToastQuery = '(max-width: 640px)'
+function subscribeMobileToast(onChange: () => void) {
+  const media = window.matchMedia(mobileToastQuery)
+  media.addEventListener('change', onChange)
+  return () => media.removeEventListener('change', onChange)
+}
+
+const Toaster = ({
+  position = 'bottom-right',
+  mobileOffset,
+  visibleToasts,
+  ...props
+}: ToasterProps) => {
+  // Mobile forms and recovery flows use bottom actions; keep one notification
+  // stack in the top safe area rather than covering the action buttons.
+  const mobile = useSyncExternalStore(
+    subscribeMobileToast,
+    () => window.matchMedia(mobileToastQuery).matches,
+    () => false,
+  )
   const { theme = 'system' } = useTheme()
 
   return (
@@ -36,6 +57,18 @@ const Toaster = ({ ...props }: ToasterProps) => {
         },
       }}
       {...props}
+      position={mobile ? 'top-center' : position}
+      visibleToasts={mobile ? 1 : visibleToasts}
+      expand={mobile ? false : props.expand}
+      mobileOffset={
+        mobile
+          ? {
+              top: 'max(8px, env(safe-area-inset-top))',
+              left: 'max(12px, env(safe-area-inset-left))',
+              right: 'max(12px, env(safe-area-inset-right))',
+            }
+          : mobileOffset
+      }
     />
   )
 }

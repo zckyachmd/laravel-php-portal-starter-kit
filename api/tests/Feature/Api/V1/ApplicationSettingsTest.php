@@ -1,0 +1,141 @@
+<?php
+
+use App\Auth\ApplicationBranding;
+use App\Auth\ApplicationSettings;
+use App\Auth\PortalSession;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Spatie\Permission\Models\Permission;
+
+uses(RefreshDatabase::class);
+
+function applicationSettingsActor(bool $view = true, bool $manage = true): User
+{
+    setForceMfaFixture(false);
+    $user = User::factory()->create(['password' => Hash::make('application-settings-test-password')]);
+    $user->givePermissionTo(Permission::findOrCreate(PortalSession::ENTRY_PERMISSION, 'web'));
+    if ($view) {
+        $user->givePermissionTo(Permission::findByName(ApplicationSettings::VIEW, 'web'));
+    }
+    if ($manage) {
+        $user->givePermissionTo(Permission::findByName(ApplicationSettings::MANAGE, 'web'));
+    }
+
+    return $user;
+}
+
+it('defaults safely, exposes only application presentation and rejects unauthorized settings writes', function (): void {
+    $defaults = app(ApplicationSettings::class)->current();
+    expect($defaults)->toBe([
+        'name' => 'Portal', 'tagline' => 'Member workspace', 'support_email' => null,
+        'default_locale' => 'en', 'default_timezone' => 'Asia/Jakarta', 'default_appearance' => 'system',
+        'locale_locked' => false, 'timezone_locked' => false, 'version' => 1,
+        'brand' => ['logo' => null, 'artwork' => null, 'upload_available' => app(ApplicationBranding::class)->canUpload()],
+    ]);
+    $this->getJson('/api/v1/application')->assertOk()->assertExactJson($defaults)->assertHeader('Cache-Control', 'no-store, private');
+    $this->getJson('/api/v1/settings/application')->assertUnauthorized();
+    $actor = applicationSettingsActor(view: false, manage: true);
+    $this->postJson('/api/v1/auth/login', ['identifier' => $actor->email, 'password' => 'application-settings-test-password'])->assertOk();
+    $this->getJson('/api/v1/settings/application')->assertForbidden();
+    $this->patchJson('/api/v1/settings/application', $defaults)->assertForbidden();
+    $actor->givePermissionTo(ApplicationSettings::VIEW);
+    $actor->revokePermissionTo(ApplicationSettings::MANAGE);
+    $actor->refresh();
+    $this->actingAs($actor, 'web');
+    $this->getJson('/api/v1/settings/application')->assertOk();
+    $this->patchJson('/api/v1/settings/application', $defaults)->assertForbidden();
+});
+
+it('requires fresh proof and exact version, independently locks effective locale and timezone, and preserves personal values and audit', function (): void {
+    $actor = applicationSettingsActor();
+    $actor->preferences()->create(['locale' => 'en', 'timezone' => 'UTC', 'appearance' => 'dark']);
+    $this->postJson('/api/v1/auth/login', ['identifier' => $actor->email, 'password' => 'application-settings-test-password'])->assertOk();
+    $settings = app(ApplicationSettings::class)->current();
+    $request = array_replace($settings, [
+        'name' => 'Example Portal', 'tagline' => 'Workspace', 'support_email' => 'support@example.test',
+        'default_locale' => 'id', 'default_timezone' => 'Asia/Tokyo', 'default_appearance' => 'light',
+        'locale_locked' => true, 'timezone_locked' => true,
+    ]);
+    $path = '/api/v1/settings/application';
+    $preferences = '/api/v1/account/preferences';
+    $this->patchJson($path, $request)->assertStatus(423);
+    $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'application-settings-test-password'])->assertCreated();
+    $this->patchJson($path, array_replace($request, ['version' => 2]))->assertStatus(409);
+    $this->patchJson($path, $request)->assertOk()->assertJsonPath('version', 2)->assertSessionMissing('auth.password_confirmed_at');
+    $this->getJson('/api/v1/application')->assertJsonPath('locale_locked', true)->assertJsonPath('default_locale', 'id');
+    $this->getJson($preferences)->assertJsonPath('locale', 'id')->assertJsonPath('timezone', 'Asia/Tokyo')->assertJsonPath('appearance', 'dark')->assertJsonPath('locale_locked', true);
+    $this->patchJson($preferences, ['locale' => 'en', 'timezone' => 'UTC', 'appearance' => 'system'])->assertUnprocessable()->assertJsonValidationErrors(['locale', 'timezone']);
+    $this->patchJson($preferences, ['locale' => 'id', 'timezone' => 'Asia/Tokyo', 'appearance' => 'system'])->assertOk()->assertJsonPath('appearance', 'system');
+    $this->assertDatabaseHas('user_preferences', ['user_id' => $actor->id, 'locale' => 'en', 'timezone' => 'UTC', 'appearance' => 'system']);
+    $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'application-settings-test-password'])->assertCreated();
+    $request = array_replace($request, ['version' => 2, 'locale_locked' => false]);
+    $this->patchJson($path, $request)->assertOk()->assertJsonPath('version', 3);
+    $this->getJson($preferences)->assertJsonPath('locale', 'en')->assertJsonPath('timezone', 'Asia/Tokyo');
+    $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'application-settings-test-password'])->assertCreated();
+    $this->patchJson($path, array_replace($request, ['version' => 3, 'timezone_locked' => false]))->assertOk()->assertJsonPath('version', 4);
+    $this->getJson($preferences)->assertJsonPath('locale', 'en')->assertJsonPath('timezone', 'UTC');
+    $this->assertDatabaseCount('portal_application_setting_changes', 3);
+    $this->assertDatabaseHas('portal_application_setting_changes', ['actor_user_id' => $actor->id, 'version' => 2]);
+});
+
+it('uses application defaults for absent values, including appearance, and never writes forced values as personal overrides', function (): void {
+    $actor = applicationSettingsActor();
+    DB::table('portal_application_settings')->where('id', 1)->update(['default_locale' => 'id', 'default_timezone' => 'Asia/Tokyo', 'default_appearance' => 'light', 'locale_locked' => true]);
+    $this->postJson('/api/v1/auth/login', ['identifier' => $actor->email, 'password' => 'application-settings-test-password'])->assertOk();
+    $this->getJson('/api/v1/account/preferences')->assertJsonPath('locale', 'id')->assertJsonPath('timezone', 'Asia/Tokyo')->assertJsonPath('appearance', 'light');
+    $this->patchJson('/api/v1/account/preferences', ['locale' => 'id', 'timezone' => 'Asia/Tokyo', 'appearance' => 'dark'])->assertOk();
+    $this->assertDatabaseHas('user_preferences', ['user_id' => $actor->id, 'locale' => null, 'timezone' => null, 'appearance' => 'dark']);
+    DB::table('portal_application_settings')->where('id', 1)->update(['default_locale' => 'en', 'default_timezone' => 'UTC', 'locale_locked' => false]);
+    $this->getJson('/api/v1/account/preferences')->assertJsonPath('locale', 'en')->assertJsonPath('timezone', 'UTC')->assertJsonPath('appearance', 'dark');
+});
+
+it('saves normalized branding only with current authorized settings proof and exposes only committed exact media', function (): void {
+    if (! app(ApplicationBranding::class)->canUpload()) {
+        $this->markTestSkipped('GD is required for the raster fixture.');
+    }
+    $make = function (int $w, int $h): string {
+        $canvas = imagecreatetruecolor($w, $h);
+        imagefill($canvas, 0, 0, imagecolorallocate($canvas, 20, 40, 60));
+        ob_start();
+        imagepng($canvas);
+        $bytes = ob_get_clean();
+
+        return base64_encode($bytes);
+    };
+    $actor = applicationSettingsActor();
+    $this->postJson('/api/v1/auth/login', ['identifier' => $actor->email, 'password' => 'application-settings-test-password'])->assertOk();
+    $settings = app(ApplicationSettings::class)->current();
+    $input = $settings + ['brand_images' => ['logo' => $make(256, 256), 'artwork' => $make(960, 1200)]];
+    $path = '/api/v1/settings/application';
+    $proof = fn () => $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'application-settings-test-password'])->assertCreated();
+    $this->patchJson($path, $input)->assertStatus(423);
+    $proof();
+    $this->patchJson($path, array_replace($input, ['brand_images' => ['logo' => $make(64, 64)]]))->assertUnprocessable();
+    $this->assertDatabaseCount('portal_application_setting_changes', 0);
+    $proof();
+    $this->patchJson($path, array_replace($input, ['version' => 2]))->assertConflict();
+    $proof();
+    $saved = $this->patchJson($path, $input)->assertOk()->assertJsonPath('version', 2)->json();
+    $logo = $saved['brand']['logo'];
+    $artwork = $saved['brand']['artwork'];
+    expect($logo)->not->toBeNull();
+    expect($artwork)->not->toBeNull();
+    $audit = DB::table('portal_application_setting_changes')->first();
+    expect($audit->values)->not->toContain($input['brand_images']['logo']);
+    expect($audit->values)->toContain($logo);
+    $this->getJson('/api/v1/application')->assertExactJson($saved);
+    foreach (['logo' => [$logo, 256, 256, 'image/png'], 'favicon' => [$logo, 64, 64, 'image/png'], 'artwork' => [$artwork, 960, 1200, 'image/jpeg']] as $kind => [$revision, $w, $h, $mime]) {
+        $response = $this->get('/api/v1/application/brand/'.$kind.'?revision='.$revision)->assertOk()->assertHeader('Content-Type', $mime)->assertHeader('Cache-Control', 'no-store, private')->assertHeader('X-Content-Type-Options', 'nosniff');
+        $header = getimagesizefromstring($response->getContent());
+        expect([$header[0], $header[1]])->toBe([$w, $h]);
+    }
+    config(['branding.upload_enabled' => false]);
+    $proof();
+    $this->patchJson($path, array_replace($input, ['version' => 2]))->assertForbidden();
+    $proof();
+    $this->patchJson($path, array_replace($settings, ['version' => 2, 'brand_images' => ['logo' => null]]))->assertOk()->assertJsonPath('brand.logo', null)->assertJsonPath('brand.artwork', $artwork);
+    $this->get('/api/v1/application/brand/logo?revision='.$logo)->assertNotFound();
+    $this->get('/api/v1/application/brand/favicon?revision='.$logo)->assertNotFound();
+});

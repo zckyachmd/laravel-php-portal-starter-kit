@@ -15,12 +15,16 @@ use Illuminate\Validation\ValidationException;
 
 final class PendingEmailChange
 {
-    public function __construct(private readonly PortalSession $portal, private readonly DatabaseSessions $sessions, private readonly VerificationLink $links) {}
+    public function __construct(private readonly PortalSession $portal, private readonly DatabaseSessions $sessions, private readonly VerificationLink $links, private readonly ProfileCover $covers) {}
 
-    public function update(Request $request, User $user, string $name, string $username, string $email): void
+    /** @param array{template:string,image:?string,expected_revision:?string}|null $cover */
+    public function update(Request $request, User $user, string $name, string $username, string $email, ?array $cover = null): void
     {
-        DB::transaction(function () use ($request, $user, $name, $username, $email): void {
+        DB::transaction(function () use ($request, $user, $name, $username, $email, $cover): void {
             $locked = $this->lockUser($request, $user);
+            if ($cover !== null && $this->covers->apply($locked, $cover)) {
+                $locked->forceFill(['profile_updated_at' => now()])->save();
+            }
             if ($locked->name !== $name || $locked->username !== $username) {
                 try {
                     $locked->forceFill(['name' => $name, 'username' => $username, 'profile_updated_at' => now()])->save();
@@ -79,7 +83,7 @@ final class PendingEmailChange
                     ...self::clearFields(),
                 ])->save();
                 Password::broker()->deleteToken($locked);
-                Notification::route('mail', $previous)->notify(new AccountEmailChanged);
+                Notification::route('mail', $previous)->notify(new AccountEmailChanged((string) $locked->getKey()));
                 $user->refresh();
             });
         } catch (UniqueConstraintViolationException) {
@@ -121,7 +125,7 @@ final class PendingEmailChange
             'hash' => $this->hash($user),
         ], absolute: false);
         $url = $this->links->publicOrigin().$path;
-        Notification::route('mail', $email)->notify(new VerifyPendingEmailChange($url));
+        Notification::route('mail', $email)->notify(new VerifyPendingEmailChange($url, (string) $user->getKey(), (int) config('portal.pending_email_timeout_minutes', 60)));
     }
 
     private function hash(User $user): string

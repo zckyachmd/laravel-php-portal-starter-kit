@@ -13,14 +13,16 @@ use PragmaRX\Google2FA\Google2FA;
 
 uses(RefreshDatabase::class);
 
-it('defaults registration off and creates a restricted user only when enabled', function (): void {
+it('defaults registration on and creates a restricted user only when enabled', function (): void {
     Notification::fake();
     $data = ['name' => 'Synthetic User', 'username' => 'synthetic-user', 'email' => 'NEW@EXAMPLE.TEST', 'password' => 'a-long-test-password', 'password_confirmation' => 'a-long-test-password'];
-    $this->getJson('/api/v1/auth/options')->assertExactJson(['registration_enabled' => false, 'passkeys_enabled' => false]);
+    $this->getJson('/api/v1/auth/options')->assertExactJson(['registration_enabled' => true, 'forgot_password_enabled' => true, 'reset_email_enabled' => true, 'passkeys_enabled' => false]);
+    DB::table('portal_authentication_settings')->where('id', 1)->update(['registration_enabled' => false]);
+    $this->getJson('/api/v1/auth/options')->assertJsonPath('registration_enabled', false);
     $this->postJson('/api/v1/auth/register', $data)->assertForbidden();
     expect(User::count())->toBe(0);
-    config(['portal.registration_enabled' => true]);
-    $this->getJson('/api/v1/auth/options')->assertExactJson(['registration_enabled' => true, 'passkeys_enabled' => false]);
+    DB::table('portal_authentication_settings')->where('id', 1)->update(['registration_enabled' => true]);
+    $this->getJson('/api/v1/auth/options')->assertExactJson(['registration_enabled' => true, 'forgot_password_enabled' => true, 'reset_email_enabled' => true, 'passkeys_enabled' => false]);
     $this->postJson('/api/v1/auth/register', $data + ['is_admin' => true, 'role' => 'Super Admin'])->assertCreated();
     $user = User::where('email', 'new@example.test')->sole();
     expect($user->hasVerifiedEmail())->toBeFalse();
@@ -61,8 +63,8 @@ it('queues identical reset jobs and builds a trusted SPA link only for an existi
     Queue::assertPushed(SendPortalPasswordResetLink::class, 2);
 
     Notification::fake();
-    (new SendPortalPasswordResetLink($user->email))->handle();
-    (new SendPortalPasswordResetLink('unknown@example.test'))->handle();
+    (new SendPortalPasswordResetLink($user->email, 1))->handle();
+    (new SendPortalPasswordResetLink('unknown@example.test', 1))->handle();
     Notification::assertSentTo($user, ResetPassword::class, function ($notification) use ($user): bool {
         $url = $notification->toMail($user)->actionUrl;
 
@@ -103,7 +105,7 @@ it('returns the same invalid token response for unknown email and expired token'
 
 it('validates passwords using character minimum and the bcrypt byte boundary', function (): void {
     Notification::fake();
-    config(['portal.registration_enabled' => true]);
+    DB::table('portal_authentication_settings')->where('id', 1)->update(['registration_enabled' => true]);
     $valid = str_repeat('é', 36);
     $invalid = str_repeat('é', 37);
     $data = ['name' => 'Synthetic User', 'username' => 'synthetic-user', 'email' => 'bytes@example.test'];
@@ -118,7 +120,7 @@ it('validates passwords using character minimum and the bcrypt byte boundary', f
 });
 
 it('normalizes registration username and rejects duplicate or malformed handles', function (): void {
-    config(['portal.registration_enabled' => true]);
+    DB::table('portal_authentication_settings')->where('id', 1)->update(['registration_enabled' => true]);
     User::factory()->create(['username' => 'existing-handle']);
     $data = ['name' => 'Synthetic User', 'email' => 'registered@example.test', 'password' => 'new-password-test', 'password_confirmation' => 'new-password-test'];
     $this->postJson('/api/v1/auth/register', $data + ['username' => 'EXISTING-HANDLE'])->assertUnprocessable()->assertJsonValidationErrors('username');
@@ -130,7 +132,7 @@ it('normalizes registration username and rejects duplicate or malformed handles'
 });
 
 it('returns a field error for a unique username collision after validation', function (): void {
-    config(['portal.registration_enabled' => true]);
+    DB::table('portal_authentication_settings')->where('id', 1)->update(['registration_enabled' => true]);
     User::creating(function (User $user): void {
         if ($user->username === 'race-handle') {
             DB::table('users')->insert(['name' => 'Race fixture', 'username' => 'race-handle', 'email' => 'racer@example.test', 'password' => $user->password]);

@@ -1,9 +1,11 @@
 import { ApiResponseError, getJson } from '../../../services/api/client.ts'
 import { sessionMutation } from '../../../services/api/session-mutation.ts'
 import type { AccountProfile } from '@/services/api/generated/accountProfile'
+import type { AccountProfileCover } from '@/services/api/generated/accountProfileCover'
 import type { AccountPasswordInput } from '@/services/api/generated/accountPasswordInput'
 import type { AccountProfileInput } from '@/services/api/generated/accountProfileInput'
 import type { AccountPreferences } from '@/services/api/generated/accountPreferences'
+import type { AccountPreferenceInput } from '@/services/api/generated/accountPreferenceInput'
 import type { AccountSecurity } from '@/services/api/generated/accountSecurity'
 import type { AccountPasskeys } from '@/services/api/generated/accountPasskeys'
 import type { AccountSessions } from '@/services/api/generated/accountSessions'
@@ -16,6 +18,31 @@ function nullableTimestamp(value: unknown): value is string | null {
     value === null ||
     (typeof value === 'string' && Number.isFinite(Date.parse(value)))
   )
+}
+function decodeProfileCover(value: unknown): AccountProfileCover {
+  if (
+    !record(value) ||
+    (value.template !== 'slate-contour' &&
+      value.template !== 'warm-grid' &&
+      value.template !== 'horizon-arc' &&
+      value.template !== 'monolith') ||
+    typeof value.custom !== 'boolean' ||
+    typeof value.upload_available !== 'boolean' ||
+    (value.revision !== null &&
+      (typeof value.revision !== 'string' ||
+        !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(
+          value.revision,
+        ))) ||
+    (value.custom && value.revision === null) ||
+    (value.revision === null && value.template !== 'slate-contour')
+  )
+    throw new ApiResponseError('Invalid profile cover')
+  return {
+    template: value.template,
+    custom: value.custom,
+    revision: value.revision,
+    upload_available: value.upload_available,
+  }
 }
 export function decodeProfile(value: unknown): AccountProfile {
   if (
@@ -41,6 +68,7 @@ export function decodeProfile(value: unknown): AccountProfile {
     pending_email: value.pending_email,
     pending_email_expires_at: value.pending_email_expires_at,
     profile_updated_at: value.profile_updated_at,
+    cover: decodeProfileCover(value.cover),
   }
 }
 export function validTimezone(value: string) {
@@ -52,18 +80,36 @@ export function validTimezone(value: string) {
   }
 }
 export function decodePreferences(value: unknown): AccountPreferences {
+  const isLocale = (locale: unknown) => locale === 'en' || locale === 'id'
+  const isAppearance = (appearance: unknown) =>
+    appearance === 'system' || appearance === 'light' || appearance === 'dark'
   if (
     !record(value) ||
-    (value.locale !== 'en' && value.locale !== 'id') ||
-    !['light', 'dark', 'system'].includes(String(value.appearance)) ||
+    !isLocale(value.locale) ||
+    !isAppearance(value.appearance) ||
     typeof value.timezone !== 'string' ||
-    !validTimezone(value.timezone)
+    !validTimezone(value.timezone) ||
+    typeof value.locale_locked !== 'boolean' ||
+    typeof value.timezone_locked !== 'boolean' ||
+    !isLocale(value.default_locale) ||
+    !isAppearance(value.default_appearance) ||
+    typeof value.default_timezone !== 'string' ||
+    !validTimezone(value.default_timezone) ||
+    (value.locale_locked && value.locale !== value.default_locale) ||
+    (value.timezone_locked && value.timezone !== value.default_timezone)
   )
     throw new ApiResponseError('Invalid account preferences')
   return {
-    locale: value.locale,
+    locale: value.locale as AccountPreferences['locale'],
     appearance: value.appearance as AccountPreferences['appearance'],
     timezone: value.timezone,
+    locale_locked: value.locale_locked,
+    timezone_locked: value.timezone_locked,
+    default_locale:
+      value.default_locale as AccountPreferences['default_locale'],
+    default_timezone: value.default_timezone,
+    default_appearance:
+      value.default_appearance as AccountPreferences['default_appearance'],
   }
 }
 export function decodeSecurity(value: unknown): AccountSecurity {
@@ -159,11 +205,15 @@ export async function updateProfile(input: AccountProfileInput) {
   )
   return decodeProfile(await response.json())
 }
-export async function updatePreferences(input: AccountPreferences) {
+export async function updatePreferences(input: AccountPreferenceInput) {
   const response = await sessionMutation(
     '/api/v1/account/preferences',
     'PATCH',
-    { ...input },
+    {
+      locale: input.locale,
+      timezone: input.timezone,
+      appearance: input.appearance,
+    },
     [200],
   )
   return decodePreferences(await response.json())

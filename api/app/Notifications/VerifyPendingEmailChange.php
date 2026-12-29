@@ -12,7 +12,7 @@ final class VerifyPendingEmailChange extends Notification implements ShouldBeEnc
 {
     use Queueable;
 
-    public function __construct(private readonly string $verificationUrl)
+    public function __construct(private readonly string $verificationUrl, private readonly ?string $accountId = null, private readonly ?int $expiryMinutes = null)
     {
         $this->afterCommit();
     }
@@ -25,10 +25,6 @@ final class VerifyPendingEmailChange extends Notification implements ShouldBeEnc
 
     public function toMail(object $notifiable): MailMessage
     {
-        return (new MailMessage)
-            ->subject(__('Confirm your new email address'))
-            ->line(__('Your current sign-in address remains unchanged until you verify this address.'))
-            ->action(__('Verify new email'), $this->verificationUrl)
-            ->line(__('If you did not request this change, ignore this message.'));
+        return app(PortalMail::class)->pending($this->verificationUrl, $this->accountId ?? null, $this->expiryMinutes ?? null);
     }
 }

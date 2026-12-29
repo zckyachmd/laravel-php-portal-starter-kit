@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Auth\AccessSettings;
 use App\Auth\PasswordRules;
 use App\Auth\PortalSession;
 use App\Models\User;
@@ -9,6 +10,7 @@ use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
 
 final class PortalAuthBoundary
@@ -40,18 +42,26 @@ final class PortalAuthBoundary
         }
 
         if (in_array($stage, ['register', 'forgot', 'reset'], true)) {
+            $policy = app(AccessSettings::class)->current();
             if ($stage === 'register') {
-                abort_unless(config('portal.registration_enabled') === true, 403, 'Registration is disabled.');
+                abort_unless($policy['registration_enabled'], 403, 'Registration is disabled.');
+            } elseif ($stage === 'forgot') {
+                abort_unless($policy['forgot_password_enabled'] && $policy['reset_email_enabled'], 403, 'Password recovery is unavailable.');
+            } else {
+                abort_unless($policy['reset_email_enabled'], 403, 'Password recovery is unavailable.');
             }
             abort_if($this->portal->user() !== null || $this->portal->challengedUser($request) !== null, 409, 'Finish or cancel the current sign-in first.');
             $validated = $request->validate(['email' => ['required', 'string', 'email', 'max:255']]);
             $request->merge(['email' => Str::lower($validated['email']), 'remember' => false]);
 
             if ($stage === 'register') {
-                $response = $next($request);
-                $this->portal->recordCurrentCredentialProof($request);
+                return DB::transaction(function () use ($request, $next): Response {
+                    abort_unless(app(AccessSettings::class)->current(lock: true)['registration_enabled'], 403, 'Registration is disabled.');
+                    $response = $next($request);
+                    $this->portal->recordCurrentCredentialProof($request);
 
-                return $response;
+                    return $response;
+                });
             }
             if ($stage === 'reset') {
                 $request->validate([
@@ -61,7 +71,12 @@ final class PortalAuthBoundary
 
                 return DB::transaction(function () use ($request, $next): Response {
                     // Hold the account lock until the broker deletes its one-use token.
-                    User::query()->where('email', $request->input('email'))->lockForUpdate()->first();
+                    $user = User::query()->where('email', $request->input('email'))->lockForUpdate()->first();
+                    $policy = app(AccessSettings::class)->current(lock: true);
+                    abort_unless($policy['reset_email_enabled'], 403, 'Password recovery is unavailable.');
+                    if (! $user || ! filled($user->getAuthPassword())) {
+                        throw ValidationException::withMessages(['token' => ['The password reset link is invalid or expired.']]);
+                    }
 
                     return $next($request);
                 });
@@ -100,7 +115,7 @@ final class PortalAuthBoundary
         if ($stage === 'password') {
             $user = $this->portal->user();
             abort_unless($user !== null, 401);
-            abort_unless($user->hasVerifiedEmail(), 403);
+            abort_unless($user->hasVerifiedEmail() && $this->portal->state($request) !== 'password_change_required', 403);
             $request->validate(['password' => ['required', 'string']]);
         }
 

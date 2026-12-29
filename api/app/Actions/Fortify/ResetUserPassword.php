@@ -3,8 +3,10 @@
 namespace App\Actions\Fortify;
 
 use App\Auth\DatabaseSessions;
+use App\Auth\PasswordLifecycle;
 use App\Auth\PasswordRules;
 use App\Auth\PendingEmailChange;
+use App\Auth\RecoveryCodeRotation;
 use App\Models\User;
 use Illuminate\Support\Facades\Validator;
 use Laravel\Fortify\Contracts\ResetsUserPasswords;
@@ -19,6 +21,7 @@ final class ResetUserPassword implements ResetsUserPasswords
         $validated = Validator::make($input, ['password' => PasswordRules::newPassword()])->validate();
 
         $this->sessions->revoke($user);
-        $user->forceFill(['password' => $validated['password'], ...PendingEmailChange::clearFields()])->save();
+        app(RecoveryCodeRotation::class)->forgetUser($user);
+        $user->forceFill(['password' => $validated['password'], ...PendingEmailChange::clearFields(), ...PasswordLifecycle::changedFields()])->save();
     }
 }

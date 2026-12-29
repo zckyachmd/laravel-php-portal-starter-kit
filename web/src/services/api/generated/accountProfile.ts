@@ -4,6 +4,7 @@
  * Portal API
  * OpenAPI spec version: 1.0.0
  */
+import type { AccountProfileCover } from './accountProfileCover';
 
 export interface AccountProfile {
   id: string;
@@ -22,8 +23,9 @@ export interface AccountProfile {
   /** @nullable */
   pending_email_expires_at: string | null;
   /**
-     * Last actual profile-specific name, username or verified email change; null when not recorded.
+     * Last actual profile-specific name, username, verified email or cover change; null when not recorded.
      * @nullable
      */
   profile_updated_at: string | null;
+  cover: AccountProfileCover;
 }

@@ -1,5 +1,5 @@
 import { useNavigate } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Monitor,
   Smartphone,
@@ -45,6 +45,7 @@ import { ApiHttpError } from '@/services/api/client'
 import { AccountMethodRow } from '../components/account-method-row'
 import { PasswordSettings } from '../components/password-settings'
 import { TotpSettings } from '../components/totp-settings'
+import { clearRecoveryViewIntent } from '../components/recovery-view-intent'
 import { PasskeySettings } from '../components/passkey-settings'
 import { AccountLayout, AccountPending } from '../components/account-layout'
 import {
@@ -127,6 +128,17 @@ export function SecurityPage() {
       (!options.data.passkeys_enabled ||
         (!passkeys.isError && !!passkeys.data)))
   const recoveryPending = security.data?.totp_recovery_pending === true
+  useEffect(() => {
+    if (
+      security.isError ||
+      (security.data &&
+        (!security.data.totp_enabled ||
+          security.data.totp_recovery_pending ||
+          !security.data.password_enabled ||
+          !security.data.recovery_codes_remaining))
+    )
+      clearRecoveryViewIntent()
+  }, [security.data, security.isError])
   const activeSessions = devices.data?.sessions ?? []
   const currentSession = activeSessions.find((row) => row.current)
   const otherSessions = activeSessions.filter((row) => !row.current)
@@ -139,6 +151,14 @@ export function SecurityPage() {
         'Kelola cara Anda masuk dan perangkat yang memiliki akses.',
       )}
     >
+      {!security.isError &&
+        !options.isError &&
+        !protectionKnown &&
+        (security.isPending ||
+          options.isPending ||
+          (options.data?.passkeys_enabled === true && passkeys.isPending)) && (
+          <AccountPending variant="security-status" />
+        )}
       {security.data && !security.isError && protectionKnown && (
         <Alert
           role="status"
@@ -203,6 +223,7 @@ export function SecurityPage() {
         <div className="space-y-4 min-w-0">
           {!security.data || security.isError ? (
             <AccountPending
+              variant="security-methods"
               error={security.error}
               retry={() => void security.refetch()}
             />
@@ -256,6 +277,7 @@ export function SecurityPage() {
                     }
                   />
                   <TotpSettings
+                    key={id}
                     enabled={security.data.totp_enabled}
                     pending={security.data.totp_recovery_pending}
                     passwordEnabled={security.data.password_enabled}
@@ -307,6 +329,7 @@ export function SecurityPage() {
         <div id="device-sessions" className="min-w-0 scroll-mt-4">
           {!devices.data || devices.isError ? (
             <AccountPending
+              variant="security-sessions"
               error={devices.error}
               retry={() => void devices.refetch()}
             />

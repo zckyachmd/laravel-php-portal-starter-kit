@@ -12,6 +12,7 @@ export const AuthState = {
   guest: 'guest',
   two_factor_challenge: 'two_factor_challenge',
   verification_required: 'verification_required',
+  password_change_required: 'password_change_required',
   mfa_enrollment_required: 'mfa_enrollment_required',
   passkey_challenge_required: 'passkey_challenge_required',
   mfa_recovery_required: 'mfa_recovery_required',

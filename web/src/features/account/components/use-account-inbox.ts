@@ -1,0 +1,141 @@
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
+import { useRef, useState } from 'react'
+import type { PortalInbox } from '@/components/shared/portal-shell'
+import { notifyPortal } from '@/components/shared/notify-portal'
+import { useAuthLanguage } from '@/features/auth'
+import {
+  getAccountNotifications,
+  markAccountNotificationsRead,
+} from '../api/account-notifications'
+
+export function useAccountInbox(
+  accountId: string,
+  activeIdentity: React.RefObject<string>,
+  timezone: string | undefined,
+  navigate: () => void,
+): PortalInbox {
+  const { t, language } = useAuthLanguage()
+  const client = useQueryClient()
+  const [unreadOnly, setUnreadOnly] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const running = useRef(false)
+  const prefix = ['account', accountId, 'notifications'] as const
+  const query = useInfiniteQuery({
+    queryKey: [...prefix, unreadOnly],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) =>
+      getAccountNotifications(unreadOnly, pageParam, signal),
+    getNextPageParam: (page, pages, _last, params) =>
+      page.next_cursor && !params.includes(page.next_cursor) && pages.length
+        ? page.next_cursor
+        : undefined,
+    enabled: !!accountId,
+    retry: false,
+    staleTime: 0,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: 'always',
+  })
+  async function mark(noticeId?: string) {
+    if (running.current || activeIdentity.current !== accountId || !accountId)
+      return false
+    running.current = true
+    setBusy(true)
+    try {
+      await markAccountNotificationsRead(noticeId)
+      if (activeIdentity.current !== accountId) return false
+      await client.invalidateQueries({ queryKey: prefix })
+      return activeIdentity.current === accountId
+    } catch {
+      if (activeIdentity.current === accountId)
+        notifyPortal({
+          title: t(
+            'Could not update notifications',
+            'Notifikasi gagal diperbarui',
+          ),
+          operationId: 'account.notifications.read',
+          variant: 'error',
+          dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
+        })
+      return false
+    } finally {
+      running.current = false
+      setBusy(false)
+    }
+  }
+  const labels = {
+    'account.authenticator_activated': [
+      t('Authenticator activated', 'Autentikator diaktifkan'),
+      t(
+        'Your authenticator is now active.',
+        'Autentikator akun Anda kini aktif.',
+      ),
+    ],
+    'account.recovery_codes_replaced': [
+      t('Recovery codes replaced', 'Kode pemulihan diganti'),
+      t(
+        'Your recovery code set was renewed.',
+        'Kode pemulihan akun Anda diperbarui.',
+      ),
+    ],
+    'account.password_changed': [
+      t('Password changed', 'Kata sandi diubah'),
+      t(
+        'Your account password was updated.',
+        'Kata sandi akun Anda diperbarui.',
+      ),
+    ],
+  }
+  const records = [
+    ...new Map(
+      (query.data?.pages.flatMap((page) => page.items) ?? []).map((item) => [
+        item.id,
+        item,
+      ]),
+    ).values(),
+  ]
+  function format(instant: string) {
+    const options: Intl.DateTimeFormatOptions = {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: timezone,
+    }
+    try {
+      return new Intl.DateTimeFormat(
+        language === 'id' ? 'id-ID' : 'en-US',
+        options,
+      ).format(new Date(instant))
+    } catch {
+      return new Intl.DateTimeFormat(language === 'id' ? 'id-ID' : 'en-US', {
+        ...options,
+        timeZone: 'UTC',
+      }).format(new Date(instant))
+    }
+  }
+  return {
+    items: records.map((item) => ({
+      id: item.id,
+      title: labels[item.type][0],
+      description: labels[item.type][1],
+      time: format(item.created_at),
+      unread: item.read_at === null,
+      onOpen: async () => {
+        if (item.read_at === null && !(await mark(item.id))) return false
+        if (activeIdentity.current !== accountId) return false
+        navigate()
+        return true
+      },
+    })),
+    unreadCount: query.isError ? undefined : query.data?.pages[0]?.unread_count,
+    unreadOnly,
+    onFilterChange: setUnreadOnly,
+    onOpen: () => void query.refetch(),
+    pending: query.isPending,
+    failed: query.isError,
+    busy: busy || query.isFetchingNextPage,
+    onRetry: () => void query.refetch(),
+    onMarkAll: () => void mark(),
+    hasMore: query.hasNextPage,
+    onLoadMore: () => void query.fetchNextPage(),
+  }
+}

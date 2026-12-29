@@ -1,15 +1,23 @@
 <?php
 
+use App\Auth\DatabaseSessions;
 use App\Auth\PortalSession;
+use App\Auth\RecoveryCodeRotation;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use PragmaRX\Google2FA\Google2FA;
 use Spatie\Permission\Models\Permission;
 
 uses(RefreshDatabase::class);
+
+beforeEach(function (): void {
+    setForceMfaFixture(true);
+});
 
 function securityFixture(): User
 {
@@ -24,7 +32,7 @@ function securityFixture(): User
     return $user;
 }
 
-it('rotates recovery codes only after fresh proof, with old codes invalid and last factor retained', function (): void {
+it('stages recovery codes after fresh proof and rotates only on finish, retaining the last factor', function (): void {
     $user = securityFixture();
     $login = ['identifier' => $user->email, 'password' => 'original-password-test'];
     $this->postJson('/api/v1/auth/login', $login)->assertExactJson(['two_factor' => true]);
@@ -35,13 +43,20 @@ it('rotates recovery codes only after fresh proof, with old codes invalid and la
     $this->getJson('/api/v1/auth/user/two-factor-recovery-codes')->assertForbidden();
     $beforeSession = session()->getId();
     $beforeToken = session()->token();
-    $codes = $this->postJson('/api/v1/auth/user/two-factor-recovery-codes')->assertOk()->assertJsonCount(8)
+    $candidate = $this->withCredentials()->withCookie((string) config('session.cookie'), $beforeSession)->postJson('/api/v1/auth/user/two-factor-recovery-codes')->assertOk()->assertJsonCount(8, 'codes')
         ->assertHeader('Cache-Control', 'no-store, private')->json();
+    $codes = $candidate['codes'];
     expect($codes)->not->toContain('original-code-b');
+    expect($user->fresh()->recoveryCodes())->toBe(['original-code-b']);
+    expect(session()->getId())->toBe($beforeSession);
+    expect(session()->token())->toBe($beforeToken);
+    $this->getJson('/api/v1/account/security')->assertJsonPath('recovery_codes_remaining', 1);
+    $this->postJson('/api/v1/auth/user/two-factor-recovery-codes/finish', ['candidate_id' => $candidate['candidate_id']])->assertNoContent();
     expect(session()->getId())->not->toBe($beforeSession);
     expect(session()->token())->not->toBe($beforeToken);
-    $this->getJson('/api/v1/access')->assertOk();
+    $this->withCookie((string) config('session.cookie'), session()->getId())->getJson('/api/v1/access')->assertOk();
     expect($user->fresh()->recoveryCodes())->toBe($codes);
+    $this->postJson('/api/v1/auth/user/two-factor-recovery-codes/finish', ['candidate_id' => $candidate['candidate_id']])->assertStatus(409);
     $this->getJson('/api/v1/account/security')->assertJsonPath('recovery_codes_remaining', 8)->assertJsonPath('recovery_codes_total', 8);
     $this->postJson('/api/v1/auth/user/two-factor-recovery-codes')->assertStatus(423);
     $this->postJson('/api/v1/auth/user/confirm-password', ['password' => $login['password']])->assertCreated();
@@ -93,7 +108,8 @@ it('changes the current password, revokes other sessions and reset tokens, prese
 });
 
 it('allows optional TOTP removal while retaining the current rotated session and revoking old sessions', function (): void {
-    config(['portal.mfa_required' => false, 'portal.passkeys_enabled' => false]);
+    setForceMfaFixture(false);
+    config(['portal.passkeys_enabled' => false]);
     $user = securityFixture();
     $login = ['identifier' => $user->email, 'password' => 'original-password-test'];
     DB::table('sessions')->insert([
@@ -132,10 +148,11 @@ it('allows optional TOTP removal while retaining the current rotated session and
 });
 
 it('does not remove the last authenticator when MFA is required or no password sign-in remains', function (): void {
-    config(['portal.mfa_required' => true, 'portal.passkeys_enabled' => false]);
+    setForceMfaFixture(true);
+    config(['portal.passkeys_enabled' => false]);
     $user = securityFixture();
     expect(app(PortalSession::class)->canDisableTotp($user))->toBeFalse();
-    config(['portal.mfa_required' => false]);
+    setForceMfaFixture(false);
     DB::table('users')->where('id', $user->getKey())->update(['password' => '']);
     expect(app(PortalSession::class)->canDisableTotp($user->fresh()))->toBeFalse();
 });
@@ -153,4 +170,111 @@ it('shows unused code counts without guessing a legacy total or exposing code va
     $user->forceFill(['two_factor_recovery_codes' => 'legacy-unreadable-ciphertext'])->save();
     $this->getJson('/api/v1/account/security')->assertJsonPath('recovery_codes_remaining', null)
         ->assertJsonPath('recovery_codes_total', null);
+});
+
+it('cancels only the pending replacement and keeps existing codes usable', function (): void {
+    $user = securityFixture();
+    $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'original-password-test'])->assertOk();
+    $this->postJson('/api/v1/auth/two-factor-challenge', ['code' => app(Google2FA::class)->getCurrentOtp(decrypt($user->two_factor_secret))])->assertNoContent();
+    $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'original-password-test'])->assertCreated();
+    $this->withCredentials()->withCookie((string) config('session.cookie'), session()->getId());
+    $draft = $this->postJson('/api/v1/auth/user/two-factor-recovery-codes')->assertOk()->json();
+    $encrypted = DB::table('pending_recovery_rotations')->where('user_id', $user->id)->value('encrypted_codes');
+    expect($encrypted)->toBeString()->not->toContain($draft['codes'][0]);
+    expect($user->fresh()->recoveryCodes())->toBe(['original-code-a', 'original-code-b']);
+    expect(session()->has('auth.password_confirmed_at'))->toBeFalse();
+    $this->deleteJson('/api/v1/auth/user/two-factor-recovery-codes/pending', ['candidate_id' => $draft['candidate_id']])->assertNoContent();
+    $this->assertDatabaseMissing('pending_recovery_rotations', ['user_id' => $user->id]);
+    $this->postJson('/api/v1/auth/user/two-factor-recovery-codes/finish', ['candidate_id' => $draft['candidate_id']])->assertStatus(409);
+    expect($user->fresh()->recoveryCodes())->toBe(['original-code-a', 'original-code-b']);
+});
+
+it('rejects expired replacement and prunes its encrypted draft without changing the active set', function (): void {
+    $user = securityFixture();
+    $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'original-password-test'])->assertOk();
+    $this->postJson('/api/v1/auth/two-factor-challenge', ['code' => app(Google2FA::class)->getCurrentOtp(decrypt($user->two_factor_secret))])->assertNoContent();
+    $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'original-password-test'])->assertCreated();
+    $this->withCredentials()->withCookie((string) config('session.cookie'), session()->getId());
+    $draft = $this->postJson('/api/v1/auth/user/two-factor-recovery-codes')->assertOk()->json();
+    $this->travel(5)->minutes();
+    $this->postJson('/api/v1/auth/user/two-factor-recovery-codes/finish', ['candidate_id' => $draft['candidate_id']])->assertStatus(409);
+    expect(app(RecoveryCodeRotation::class)->pruneExpired())->toBe(1);
+    expect($user->fresh()->recoveryCodes())->toBe(['original-code-a', 'original-code-b']);
+    $this->assertDatabaseMissing('pending_recovery_rotations', ['user_id' => $user->id]);
+});
+
+it('does not let a previous candidate finish or cancel a newly intended set or cross session boundaries', function (): void {
+    $user = securityFixture();
+    $login = ['identifier' => $user->email, 'password' => 'original-password-test'];
+    $this->postJson('/api/v1/auth/login', $login)->assertOk();
+    $this->postJson('/api/v1/auth/two-factor-challenge', ['recovery_code' => 'original-code-a'])->assertOk();
+    $this->postJson('/api/v1/auth/user/confirm-password', ['password' => $login['password']])->assertCreated();
+    $this->withCredentials()->withCookie((string) config('session.cookie'), session()->getId());
+    $first = $this->postJson('/api/v1/auth/user/two-factor-recovery-codes')->assertOk()->json();
+    // Same authorized login state, different session ID: no continuation grant.
+    session()->migrate(true);
+    $this->withCookie((string) config('session.cookie'), session()->getId());
+    $this->postJson('/api/v1/auth/user/two-factor-recovery-codes/finish', ['candidate_id' => $first['candidate_id']])->assertStatus(409);
+    $this->postJson('/api/v1/auth/user/confirm-password', ['password' => $login['password']])->assertCreated();
+    $second = $this->postJson('/api/v1/auth/user/two-factor-recovery-codes')->assertOk()->json();
+    expect($second['candidate_id'])->not->toBe($first['candidate_id']);
+    $this->deleteJson('/api/v1/auth/user/two-factor-recovery-codes/pending', ['candidate_id' => $first['candidate_id']])->assertStatus(409);
+    $this->postJson('/api/v1/auth/user/two-factor-recovery-codes/finish', ['candidate_id' => $first['candidate_id']])->assertStatus(409);
+    expect($user->fresh()->recoveryCodes())->toBe(['original-code-b']);
+    $this->postJson('/api/v1/auth/user/two-factor-recovery-codes/finish', ['candidate_id' => $second['candidate_id']])->assertNoContent();
+    expect($user->fresh()->recoveryCodes())->toBe($second['codes']);
+});
+
+it('invalidates pending codes when the verified authenticator or password changes', function (): void {
+    $user = securityFixture();
+    $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'original-password-test'])->assertOk();
+    $this->postJson('/api/v1/auth/two-factor-challenge', ['code' => app(Google2FA::class)->getCurrentOtp(decrypt($user->two_factor_secret))])->assertNoContent();
+    $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'original-password-test'])->assertCreated();
+    $this->withCredentials()->withCookie((string) config('session.cookie'), session()->getId());
+    $draft = $this->postJson('/api/v1/auth/user/two-factor-recovery-codes')->assertOk()->json();
+    $this->patchJson('/api/v1/account/password', ['current_password' => 'original-password-test', 'password' => 'replacement-password-test', 'password_confirmation' => 'replacement-password-test'])->assertNoContent();
+    $this->assertDatabaseMissing('pending_recovery_rotations', ['user_id' => $user->id]);
+    $this->withCookie((string) config('session.cookie'), session()->getId())->postJson('/api/v1/auth/user/two-factor-recovery-codes/finish', ['candidate_id' => $draft['candidate_id']])->assertStatus(409);
+    expect($user->fresh()->recoveryCodes())->toBe(['original-code-a', 'original-code-b']);
+});
+
+it('prevents a revoked database session from activating its own pending replacement', function (): void {
+    config(['session.driver' => 'database']);
+    app('session')->forgetDrivers();
+    app()->forgetInstance('session.store');
+    $user = securityFixture();
+    $login = ['identifier' => $user->email, 'password' => 'original-password-test'];
+    $cookieName = (string) config('session.cookie');
+    $response = $this->postJson('/api/v1/auth/login', $login)->assertOk();
+    $this->withCredentials()->withCookie($cookieName, $response->getCookie($cookieName)->getValue());
+    $response = $this->postJson('/api/v1/auth/two-factor-challenge', ['recovery_code' => 'original-code-a'])->assertOk();
+    $this->withCookie($cookieName, $response->getCookie($cookieName)->getValue());
+    $response = $this->postJson('/api/v1/auth/user/confirm-password', ['password' => $login['password']])->assertCreated();
+    $originalSession = $response->getCookie($cookieName)->getValue();
+    $this->assertDatabaseHas('sessions', ['id' => $originalSession, 'user_id' => $user->id]);
+    $this->withCookie($cookieName, $originalSession);
+    $draft = $this->postJson('/api/v1/auth/user/two-factor-recovery-codes')->assertOk()->json();
+    $this->assertDatabaseHas('pending_recovery_rotations', ['candidate_id' => $draft['candidate_id']]);
+    // Model a second authenticated device using an isolated synthetic session record.
+    $second = Str::random(40);
+    $row = DB::table('sessions')->where('id', $originalSession)->first();
+    DB::table('sessions')->insert(['id' => $second, 'user_id' => $user->id, 'payload' => $row->payload, 'last_activity' => now()->timestamp]);
+    $this->withCookie($cookieName, $second)->postJson('/api/v1/auth/user/confirm-password', ['password' => $login['password']])->assertCreated();
+    $id = app(DatabaseSessions::class)->opaqueId($user, $originalSession);
+    $this->deleteJson('/api/v1/account/sessions/'.$id)->assertNoContent();
+    $this->assertDatabaseMissing('pending_recovery_rotations', ['candidate_id' => $draft['candidate_id']]);
+    $this->assertDatabaseMissing('sessions', ['id' => $originalSession]);
+    expect($user->fresh()->recoveryCodes())->toBe(['original-code-b']);
+});
+
+it('adds and rolls back only the pending rotation table without modifying the existing recovery set', function (): void {
+    $user = securityFixture();
+    $migration = require database_path('migrations/2026_12_23_000010_create_pending_recovery_rotations.php');
+    $ciphertext = $user->two_factor_recovery_codes;
+    $migration->down();
+    expect(Schema::hasTable('pending_recovery_rotations'))->toBeFalse();
+    expect($user->fresh()->two_factor_recovery_codes)->toBe($ciphertext);
+    $migration->up();
+    expect(Schema::hasTable('pending_recovery_rotations'))->toBeTrue();
+    expect($user->fresh()->two_factor_recovery_codes)->toBe($ciphertext);
 });
