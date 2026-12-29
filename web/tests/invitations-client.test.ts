@@ -144,3 +144,22 @@ test('new-account offer can lack identity before verified registration, register
     decodeInvitation({ ...offer, recipient_name: 'Unexpected' }, null),
   )
 })
+
+import { exactRecipientEmail } from '../src/features/access-management/api/invitations-client.ts'
+
+test('registered invitation lookup accepts only a complete exact email and normalizes casing', () => {
+  for (const draft of [
+    '',
+    'Maya',
+    'maya@',
+    'maya@example',
+    'maya@example.',
+    'maya @example.test',
+    'maya@@example.test',
+  ])
+    assert.equal(exactRecipientEmail(draft), '')
+  assert.equal(
+    exactRecipientEmail('  Maya@EXAMPLE.TEST  '),
+    'maya@example.test',
+  )
+})

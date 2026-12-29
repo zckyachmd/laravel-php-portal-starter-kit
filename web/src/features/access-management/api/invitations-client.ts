@@ -211,6 +211,12 @@ export function getInvitations(
     signal,
   )
 }
+export function exactRecipientEmail(value: string) {
+  const email = value.trim().toLowerCase()
+  return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    ? email
+    : ''
+}
 export function getInvitationRecipients(
   teamId: string | null,
   search: string,

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Button } from '@/components/ui/button'
+import { SearchableOptionSelect } from '@/components/shared/option-select'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
@@ -9,6 +9,7 @@ import { ApiHttpError } from '@/services/api/client'
 import { getTeam, getTeams } from '@/features/teams/api/teams-client'
 import { useDebouncedSearch } from '../api/use-access-list'
 import {
+  exactRecipientEmail,
   getInvitationRecipients,
   getInvitations,
   getNewAccountInvitationRoles,
@@ -106,8 +107,8 @@ export function InviteFlow({
   const [teamSearch, setTeamSearch] = useState('')
   const [selectedTeamId, setSelectedTeamId] = useState('')
   const [search, setSearch] = useState('')
-  const [lookup, setLookup] = useState('')
-  const [recipientId, setRecipientId] = useState('')
+  const [selectedRecipient, setSelectedRecipient] =
+    useState<InvitationRecipient>()
   const [roleSearch, setRoleSearch] = useState('')
   const [roleId, setRoleId] = useState('')
   const [method, setMethod] = useState<InvitationMethod>(
@@ -204,6 +205,9 @@ export function InviteFlow({
   const emailReady =
     exactEmail.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(exactEmail)
   const effectiveEmail = useDebouncedSearch(exactEmail)
+  const recipientEmail = exactRecipientEmail(search)
+  const lookup = useDebouncedSearch(recipientEmail, 350)
+  const lookupReady = !!recipientEmail && recipientEmail === lookup
   const debouncedRole = useDebouncedSearch(roleSearch)
   const recipients = useQuery({
     queryKey: [
@@ -216,19 +220,24 @@ export function InviteFlow({
     queryFn: ({ signal }) =>
       getInvitationRecipients(effectiveTeamId, lookup, signal, transport),
     enabled:
-      selectedScopeReady &&
-      !newRecipient &&
-      !!lookup &&
-      search.trim() === lookup,
+      authorityReady && selectedScopeReady && !newRecipient && lookupReady,
     gcTime: 0,
     staleTime: 0,
     retry: false,
   })
+  const eligibleRecipients =
+    lookupReady && recipients.isSuccess && !recipients.isFetching
+      ? recipients.data.filter(
+          (item) =>
+            item.id !== accountId && exactRecipientEmail(item.email) === lookup,
+        )
+      : []
+  const recipientId = selectedRecipient?.id ?? ''
   const recipient = newRecipient
     ? newAllowed && emailReady
       ? { id: null, name: null, email: exactEmail }
       : undefined
-    : recipients.data?.find((item) => item.id === recipientId)
+    : selectedRecipient
   const roles = useQuery({
     queryKey: [
       invitationCacheNamespace(transport),
@@ -256,11 +265,12 @@ export function InviteFlow({
             transport,
           ),
     enabled:
+      authorityReady &&
       selectedScopeReady &&
       !!recipient &&
       (newRecipient
         ? newAllowed && emailReady && effectiveEmail === exactEmail
-        : search.trim() === lookup),
+        : !!selectedRecipient),
     gcTime: 0,
     staleTime: 0,
     retry: false,
@@ -272,11 +282,7 @@ export function InviteFlow({
     recipient &&
     (newRecipient
       ? newAllowed && emailReady && effectiveEmail === exactEmail
-      : !!lookup &&
-        search.trim() === lookup &&
-        recipients.isSuccess &&
-        !recipients.isFetching &&
-        recipient.id !== accountId) &&
+      : !!selectedRecipient && recipient.id !== accountId) &&
     role &&
     role.definition_version > 0 &&
     roles.isSuccess &&
@@ -288,21 +294,10 @@ export function InviteFlow({
   function resetRecipient() {
     setRecipientKind('registered')
     setSearch('')
-    setLookup('')
-    setRecipientId('')
+    setSelectedRecipient(undefined)
     setRoleId('')
     setRoleSearch('')
     setError(null)
-  }
-  function find() {
-    if (!selectedScopeReady || !search.trim() || search.trim().length > 254)
-      return
-    setRecipientId('')
-    setRoleId('')
-    setRoleSearch('')
-    setError(null)
-    if (lookup === search.trim()) void recipients.refetch()
-    else setLookup(search.trim())
   }
   if (proof)
     return (
@@ -390,7 +385,6 @@ export function InviteFlow({
         (wantsTeam
           ? (teams.error ?? selectedTeam.error ?? teamAuthority.error)
           : null) ??
-        recipients.error ??
         roles.error
       }
       disabled={!valid}
@@ -563,65 +557,65 @@ export function InviteFlow({
             </>
           ) : (
             <>
-              <div className="space-y-2">
-                <Label htmlFor="invitation-lookup">
-                  {t('Find registered account', 'Cari akun terdaftar')}
-                </Label>
-                <div className="flex flex-wrap gap-2">
-                  <Input
-                    id="invitation-lookup"
-                    value={search}
-                    maxLength={254}
-                    placeholder={t(
-                      'Exact email address',
-                      'Alamat email yang persis',
-                    )}
-                    className="min-h-11 min-w-0 flex-[1_1_11rem]"
-                    onChange={(e) => {
-                      setSearch(e.target.value)
-                      setRecipientId('')
-                      setRoleId('')
-                      setRoleSearch('')
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault()
-                        find()
-                      }
-                    }}
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="min-h-11"
-                    disabled={!search.trim() || recipients.isFetching}
-                    onClick={find}
-                  >
-                    {t('Find account', 'Cari akun')}
-                  </Button>
-                </div>
-              </div>
-              <AccessSelect
-                id="invitation-recipient"
+              <SearchableOptionSelect
                 label={t('Recipient', 'Penerima')}
                 value={recipientId}
-                choices={(recipients.data ?? [])
-                  .filter((r) => r.id !== accountId)
-                  .map((r) => ({ id: r.id, label: r.name + ' · ' + r.email }))}
+                options={eligibleRecipients.map((item) => ({
+                  value: item.id,
+                  label: item.name,
+                  description: item.email,
+                }))}
+                disabled={!authorityReady || !selectedScopeReady}
+                responsiveSheet
+                remoteSearch={{
+                  onQueryChange: setSearch,
+                  pending:
+                    !!recipientEmail && (!lookupReady || recipients.isFetching),
+                  selectedOption: selectedRecipient
+                    ? {
+                        value: selectedRecipient.id,
+                        label: selectedRecipient.name,
+                      }
+                    : undefined,
+                  loadingLabel: t('Finding account…', 'Mencari akun…'),
+                }}
+                messages={{
+                  select: t(
+                    'Select a registered account',
+                    'Pilih akun terdaftar',
+                  ),
+                  search: t('Exact email address', 'Alamat email yang persis'),
+                  clear: t('Clear', 'Hapus'),
+                  clearSearch: t('Clear search', 'Hapus pencarian'),
+                  current: t('Current selection', 'Pilihan saat ini'),
+                  empty: recipientEmail
+                    ? t(
+                        'No eligible account found.',
+                        'Tidak ada akun yang memenuhi syarat.',
+                      )
+                    : t(
+                        'Enter the complete email address.',
+                        'Masukkan alamat email lengkap.',
+                      ),
+                  count: (count) => t(count + ' account', count + ' akun'),
+                  close: t('Close', 'Tutup'),
+                  expand: t('Expand options', 'Perluas opsi'),
+                  collapse: t('Collapse options', 'Perkecil opsi'),
+                }}
                 onChange={(id) => {
-                  setRecipientId(id)
+                  const item = eligibleRecipients.find(
+                    (candidate) => candidate.id === id,
+                  )
+                  if (id && !item) return
+                  setSelectedRecipient(item)
                   setRoleId('')
                   setRoleSearch('')
+                  setError(null)
                 }}
-                disabled={
-                  !recipients.isSuccess ||
-                  recipients.isFetching ||
-                  lookup !== search.trim()
-                }
               />
-              {recipient && search.trim() === lookup && (
-                <p className="break-all text-xs text-muted-foreground sm:hidden">
-                  {recipient.email}
+              {selectedRecipient && (
+                <p className="break-all text-xs text-muted-foreground">
+                  {selectedRecipient.email}
                 </p>
               )}
             </>
@@ -629,7 +623,7 @@ export function InviteFlow({
           {recipient &&
             (newRecipient
               ? newAllowed && effectiveEmail === exactEmail
-              : search.trim() === lookup) && (
+              : !!selectedRecipient) && (
               <>
                 <div className="space-y-2">
                   <Label htmlFor="invitation-role-search">
