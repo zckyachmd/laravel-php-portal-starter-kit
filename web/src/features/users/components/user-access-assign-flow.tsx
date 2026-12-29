@@ -1,12 +1,17 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { cn } from '@/lib/utils'
 import { AccessActionDialog } from '@/features/access-management/components/access-action-dialog'
-import { AccessSelect } from '@/features/access-management/components/access-presentation'
-import { useDebouncedSearch } from '@/features/access-management/api/use-access-list'
+import {
+  SearchableOptionSelect,
+  type SelectOption,
+} from '@/components/shared/option-select'
+import {
+  accessDenied,
+  useDebouncedSearch,
+} from '@/features/access-management/api/use-access-list'
 import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
 import { getTeam, getTeams } from '@/features/teams/api/teams-client'
 import { TeamMemberFlow } from '@/features/teams/components/team-member-flow'
@@ -39,9 +44,11 @@ export function UserAccessAssignFlow({
     session.capabilities.includes('admin.console.enter')
   const [scope, setScope] = useState<'app' | 'team'>(canApp ? 'app' : 'team'),
     [teamSearch, setTeamSearch] = useState(''),
-    [teamId, setTeamId] = useState(''),
+    [teamOption, setTeamOption] = useState<SelectOption>(),
     [stage, setStage] = useState(false)
+  const teamId = teamOption?.value ?? ''
   const search = useDebouncedSearch(teamSearch)
+  const searchPending = search !== teamSearch
   const teams = useQuery({
     queryKey: ['team-admin', accountId, 'user-assignment-choices', search],
     queryFn: ({ signal }) =>
@@ -67,8 +74,8 @@ export function UserAccessAssignFlow({
         team.isSuccess &&
         team.data.active &&
         team.data.capabilities.manage_members &&
-        teams.data?.items.some((item) => item.id === teamId) &&
-        teamSearch === search
+        !accessDenied(teams.error) &&
+        !!teamOption
   if (stage && scope === 'app' && canApp)
     return (
       <UserAppRoleFlow
@@ -84,6 +91,8 @@ export function UserAccessAssignFlow({
     scope === 'team' &&
     canTeam &&
     team.isSuccess &&
+    team.data.active &&
+    !accessDenied(teams.error) &&
     team.data.capabilities.manage_members
   )
     return (
@@ -112,9 +121,7 @@ export function UserAccessAssignFlow({
       busy={false}
       error={teams.error ?? team.error}
       disabled={
-        !eligible ||
-        !authorityReady ||
-        (scope === 'team' && (team.isFetching || teams.isFetching))
+        !eligible || !authorityReady || (scope === 'team' && team.isFetching)
       }
       onClose={onClose}
       onSubmit={() => setStage(true)}
@@ -131,7 +138,7 @@ export function UserAccessAssignFlow({
             if (v === 'app' || v === 'team') {
               setScope(v)
               setTeamSearch('')
-              setTeamId('')
+              setTeamOption(undefined)
             }
           }}
         >
@@ -187,31 +194,48 @@ export function UserAccessAssignFlow({
         </RadioGroup>
       </fieldset>
       {scope === 'team' && (
-        <div className="space-y-2">
-          <Label htmlFor="assignment-team-search">
-            {t('Find team', 'Cari tim')}
-          </Label>
-          <Input
-            className="min-h-11"
-            id="assignment-team-search"
-            value={teamSearch}
-            onChange={(e) => {
-              setTeamSearch(e.target.value)
-              setTeamId('')
-            }}
-          />
-          <AccessSelect
-            id="assignment-team"
-            label={t('Team', 'Tim')}
-            value={teamId}
-            choices={(teams.data?.items ?? []).map((item) => ({
-              id: item.id,
-              label: item.name,
-            }))}
-            onChange={setTeamId}
-            disabled={!teams.isSuccess || search !== teamSearch}
-          />
-        </div>
+        <SearchableOptionSelect
+          label={t('Team', 'Tim')}
+          value={teamId}
+          options={
+            teams.isSuccess && !searchPending && !teams.isFetching
+              ? teams.data.items.map((item) => ({
+                  value: item.id,
+                  label: item.name,
+                }))
+              : []
+          }
+          disabled={!authorityReady}
+          allowClear
+          responsiveSheet
+          remoteSearch={{
+            onQueryChange: setTeamSearch,
+            pending: searchPending || teams.isPending || teams.isFetching,
+            selectedOption: teamOption,
+            loadingLabel: t('Searching teams…', 'Mencari tim…'),
+          }}
+          messages={{
+            select: t('Select a team', 'Pilih tim'),
+            search: t('Search teams…', 'Cari tim…'),
+            clear: t('Clear', 'Hapus'),
+            clearSearch: t('Clear search', 'Hapus pencarian'),
+            current: t('Current selection', 'Pilihan saat ini'),
+            empty: t(
+              'No matching active teams.',
+              'Tidak ada tim aktif yang cocok.',
+            ),
+            count: (count) =>
+              t(count + (count === 1 ? ' team' : ' teams'), count + ' tim'),
+          }}
+          onChange={(id) => {
+            if (!id) return setTeamOption(undefined)
+            if (!teams.isSuccess || teams.isFetching || searchPending) return
+            const item = teams.data.items.find(
+              (candidate) => candidate.id === id,
+            )
+            if (item) setTeamOption({ value: item.id, label: item.name })
+          }}
+        />
       )}
       <div className="rounded-lg border bg-muted/25 p-3 text-sm">
         <p className="text-xs text-muted-foreground">

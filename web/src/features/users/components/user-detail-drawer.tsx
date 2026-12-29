@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
@@ -56,6 +56,7 @@ export function UserDetailDrawer({
     staleTime: 0,
     refetchOnWindowFocus: 'always',
   })
+  const openingFocus = useRef<HTMLDivElement>(null)
   const denied = accessDenied(query.error)
   useEffect(() => {
     if (denied) queueMicrotask(onClose)
@@ -72,6 +73,10 @@ export function UserDetailDrawer({
         presentation="inspector"
         size="xl"
         className="min-w-0 gap-0 [&>[data-slot=sheet-close]]:size-11"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          openingFocus.current?.focus({ preventScroll: true })
+        }}
         onCloseAutoFocus={(event) => {
           if (onRestoreFocus) {
             event.preventDefault()
@@ -79,7 +84,11 @@ export function UserDetailDrawer({
           }
         }}
       >
-        <SheetHeader className="min-h-20 justify-center border-b pr-14">
+        <SheetHeader
+          ref={openingFocus}
+          tabIndex={-1}
+          className="min-h-20 justify-center border-b pr-14 outline-none"
+        >
           <SheetTitle className={query.data ? 'sr-only' : undefined}>
             {query.data?.user.name ?? t('Account details', 'Detail akun')}
           </SheetTitle>
@@ -169,7 +178,16 @@ function UserDetailContent({
   }, [lostAction])
   return (
     <div className="min-w-0 space-y-4">
-      <Tabs defaultValue="overview">
+      <Tabs
+        defaultValue="overview"
+        onPointerDownCapture={(e) => {
+          e.currentTarget.dataset.inputModality = 'pointer'
+        }}
+        onKeyDownCapture={(e) => {
+          delete e.currentTarget.dataset.inputModality
+        }}
+        className="group/inspector-tabs"
+      >
         <div className="min-w-0 overflow-x-auto border-b">
           <TabsList
             variant="line"
@@ -177,19 +195,19 @@ function UserDetailContent({
           >
             <TabsTrigger
               value="overview"
-              className="min-h-12 min-w-0 px-1 sm:px-3"
+              className="min-h-12 min-w-0 px-1 sm:px-3 group-data-[input-modality=pointer]/inspector-tabs:focus-visible:ring-0 group-data-[input-modality=pointer]/inspector-tabs:focus-visible:outline-none group-data-[input-modality=pointer]/inspector-tabs:focus-visible:border-transparent"
             >
               {t('Overview', 'Ringkasan')}
             </TabsTrigger>
             <TabsTrigger
               value="access"
-              className="min-h-12 min-w-0 px-1 sm:px-3"
+              className="min-h-12 min-w-0 px-1 sm:px-3 group-data-[input-modality=pointer]/inspector-tabs:focus-visible:ring-0 group-data-[input-modality=pointer]/inspector-tabs:focus-visible:outline-none group-data-[input-modality=pointer]/inspector-tabs:focus-visible:border-transparent"
             >
               {t('Access', 'Akses')}
             </TabsTrigger>
             <TabsTrigger
               value="security"
-              className="min-h-12 min-w-0 px-1 sm:px-3"
+              className="min-h-12 min-w-0 px-1 sm:px-3 group-data-[input-modality=pointer]/inspector-tabs:focus-visible:ring-0 group-data-[input-modality=pointer]/inspector-tabs:focus-visible:outline-none group-data-[input-modality=pointer]/inspector-tabs:focus-visible:border-transparent"
             >
               {t('Security', 'Keamanan')}
             </TabsTrigger>

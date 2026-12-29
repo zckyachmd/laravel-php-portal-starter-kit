@@ -55,12 +55,13 @@ import { cn } from '@/lib/utils'
 import {
   Drawer,
   DrawerTrigger,
-  DrawerContent,
   DrawerTitle,
   DrawerDescription,
   DrawerBody,
   DrawerClose,
 } from '@/components/ui/drawer'
+import { ExpandableDrawerContent } from './expandable-drawer'
+import { useExpandableDrawer } from './use-expandable-drawer'
 import { ExportMenu, type ExportMenuProps } from './export-menu'
 import {
   hasOptionalTableColumns,
@@ -152,6 +153,7 @@ export function DataTableOrder({
   const sortable = columns.filter((c) => c.sortable)
   const selected = sortable.find((c) => c.id === columnId)
   const [open, setOpen] = useState(false)
+  const drawer = useExpandableDrawer()
   const triggerRef = useRef<HTMLButtonElement>(null)
   const restorePending = useRef(false)
   useEffect(() => {
@@ -162,7 +164,14 @@ export function DataTableOrder({
   }, [open, disabled])
   const t = (en: string, id: string) => (locale === 'id' ? id : en)
   return (
-    <Drawer open={open} onOpenChange={setOpen}>
+    <Drawer
+      open={open}
+      onOpenChange={(next) => {
+        if (next) drawer.reset()
+        setOpen(next)
+      }}
+      {...drawer.rootProps}
+    >
       <DrawerTrigger asChild>
         <Button
           variant="outline"
@@ -186,7 +195,10 @@ export function DataTableOrder({
           />
         </Button>
       </DrawerTrigger>
-      <DrawerContent
+      <ExpandableDrawerContent
+        state={drawer}
+        expandLabel={t('Expand ordering', 'Perluas pengurutan')}
+        collapseLabel={t('Collapse ordering', 'Ciutkan pengurutan')}
         size="md"
         onCloseAutoFocus={(event) => {
           event.preventDefault()
@@ -197,7 +209,7 @@ export function DataTableOrder({
           }
         }}
       >
-        <div className="flex items-start justify-between gap-2 px-4 pt-4">
+        <div className="flex shrink-0 items-start justify-between gap-2 px-4 pb-2">
           <div>
             <DrawerTitle>{t('Order by', 'Urutkan berdasarkan')}</DrawerTitle>
             <DrawerDescription>
@@ -246,7 +258,7 @@ export function DataTableOrder({
             }),
           )}
         </DrawerBody>
-      </DrawerContent>
+      </ExpandableDrawerContent>
     </Drawer>
   )
 }

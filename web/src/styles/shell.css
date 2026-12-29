@@ -1990,3 +1990,49 @@ button.portal-toast-content:hover {
     gap: 9px;
   }
 }
+
+[data-slot='drawer-content'].portal-expandable-drawer[data-vaul-drawer-direction='bottom'] {
+  height: 100dvh;
+  min-height: 0;
+  max-height: 100dvh;
+  overflow: hidden;
+}
+.portal-expandable-surface {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: calc(100dvh - var(--snap-point-height, 0px));
+  overflow: hidden;
+}
+.portal-expandable-surface .portal-expandable-handle {
+  position: relative;
+  width: 92px;
+  height: 44px;
+  min-height: 44px;
+  flex-shrink: 0;
+  margin: 0 auto;
+  background: transparent;
+  opacity: 1;
+  cursor: ns-resize;
+  touch-action: none;
+  border-radius: 8px;
+}
+.portal-expandable-handle::before {
+  content: '';
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  transform: translateX(-50%);
+  border-radius: 8px;
+  background: var(--muted-foreground);
+}
+.portal-expandable-handle:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.portal-expandable-handle > [data-vaul-handle-hitarea] {
+  width: 100%;
+  height: 44px;
+}

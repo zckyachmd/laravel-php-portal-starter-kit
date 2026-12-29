@@ -111,6 +111,7 @@ export function SearchableOptionSelect({
   filterCategories = false,
   allowClear = true,
   responsiveSheet = false,
+  remoteSearch,
   messages = {
     select: 'Select an option',
     search: 'Search options…',
@@ -129,6 +130,12 @@ export function SearchableOptionSelect({
   filterCategories?: boolean
   allowClear?: boolean
   responsiveSheet?: boolean
+  remoteSearch?: {
+    onQueryChange: (query: string) => void
+    pending: boolean
+    selectedOption?: SelectOption
+    loadingLabel: string
+  }
   messages?: {
     select: string
     search: string
@@ -150,17 +157,30 @@ export function SearchableOptionSelect({
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<string>()
   const trigger = useRef<HTMLButtonElement>(null)
+  const pointerOpen = useRef(false)
   const search = useRef<HTMLInputElement>(null)
-  const selected = options.find((option) => option.value === value)
+  const selected =
+    options.find((option) => option.value === value) ??
+    (remoteSearch?.selectedOption?.value === value
+      ? remoteSearch.selectedOption
+      : undefined)
   const categories = filterCategories ? optionCategories(options) : []
   const effectiveCategory =
     category && categories.includes(category) ? category : undefined
-  const visible = filterSelectOptions(options, query, effectiveCategory)
+  const visible = remoteSearch
+    ? remoteSearch.pending
+      ? []
+      : options
+    : filterSelectOptions(options, query, effectiveCategory)
+  function updateQuery(next: string) {
+    setQuery(next)
+    remoteSearch?.onQueryChange(next)
+  }
 
   function changeOpen(next: boolean) {
     setOpen(next)
     if (!next) {
-      setQuery('')
+      updateQuery('')
       setCategory(undefined)
     }
   }
@@ -168,6 +188,12 @@ export function SearchableOptionSelect({
     <Button
       type="button"
       ref={trigger}
+      onPointerDown={() => {
+        pointerOpen.current = true
+      }}
+      onKeyDown={() => {
+        pointerOpen.current = false
+      }}
       id={id}
       aria-label={
         label + (selected ? ': ' + selected.label : ': ' + messages.select)
@@ -208,7 +234,7 @@ export function SearchableOptionSelect({
           <CommandInput
             ref={search}
             value={query}
-            onValueChange={setQuery}
+            onValueChange={updateQuery}
             placeholder={messages.search}
             aria-label={messages.search}
             className="min-h-(--portal-control-height-sm) py-0"
@@ -220,7 +246,7 @@ export function SearchableOptionSelect({
               variant="ghost"
               aria-label={messages.clearSearch + ' ' + label}
               onClick={() => {
-                setQuery('')
+                updateQuery('')
                 search.current?.focus()
               }}
             >
@@ -262,7 +288,9 @@ export function SearchableOptionSelect({
               role="status"
               className="text-center p-4 text-sm text-muted-foreground"
             >
-              {messages.empty}
+              {remoteSearch?.pending
+                ? remoteSearch.loadingLabel
+                : messages.empty}
             </p>
           )}
         </CommandList>
@@ -271,7 +299,9 @@ export function SearchableOptionSelect({
         className="border-t pt-2 mt-1 text-xs text-muted-foreground"
         aria-live="polite"
       >
-        {messages.count(visible.length)}
+        {remoteSearch?.pending
+          ? remoteSearch.loadingLabel
+          : messages.count(visible.length)}
       </span>
     </>
   )
@@ -312,7 +342,10 @@ export function SearchableOptionSelect({
             collisionPadding={12}
             className="portal-select-options portal-option-search-popover w-[var(--radix-popover-trigger-width)] min-w-0 max-w-[calc(100vw-24px)] gap-0 p-2"
             onOpenAutoFocus={(event) => {
-              if (window.matchMedia('(pointer: coarse)').matches)
+              if (
+                (remoteSearch && pointerOpen.current) ||
+                window.matchMedia('(pointer: coarse)').matches
+              )
                 event.preventDefault()
             }}
           >

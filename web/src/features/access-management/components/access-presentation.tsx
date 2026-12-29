@@ -23,13 +23,14 @@ import { Label } from '@/components/ui/label'
 import {
   Drawer,
   DrawerTrigger,
-  DrawerContent,
   DrawerTitle,
   DrawerDescription,
   DrawerBody,
   DrawerClose,
   DrawerFooter,
 } from '@/components/ui/drawer'
+import { ExpandableDrawerContent } from '@/components/shared/expandable-drawer'
+import { useExpandableDrawer } from '@/components/shared/use-expandable-drawer'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { Search, X } from 'lucide-react'
 import { useAuthLanguage } from '@/features/auth'
@@ -365,6 +366,7 @@ export function AccessToolbar({
   const { t } = useAuthLanguage()
   const searchRef = useRef<HTMLInputElement>(null)
   const mobile = useIsMobile()
+  const drawer = useExpandableDrawer()
   return (
     <div
       className="flex min-w-0 flex-wrap items-center gap-2"
@@ -400,7 +402,12 @@ export function AccessToolbar({
         )}
       </div>
       {groupMobileFilters && mobile ? (
-        <Drawer>
+        <Drawer
+          onOpenChange={(next) => {
+            if (next) drawer.reset()
+          }}
+          {...drawer.rootProps}
+        >
           <DrawerTrigger asChild>
             <Button
               variant="outline"
@@ -411,8 +418,13 @@ export function AccessToolbar({
               {t('Filters', 'Filter')}
             </Button>
           </DrawerTrigger>
-          <DrawerContent size="md">
-            <div className="flex items-start justify-between gap-2 px-4 pt-4">
+          <ExpandableDrawerContent
+            size="md"
+            state={drawer}
+            expandLabel={t('Expand filters', 'Perluas filter')}
+            collapseLabel={t('Collapse filters', 'Ciutkan filter')}
+          >
+            <div className="flex shrink-0 items-start justify-between gap-2 px-4 pb-2">
               <div>
                 <DrawerTitle>{t('Filters', 'Filter')}</DrawerTitle>
                 <DrawerDescription>
@@ -453,7 +465,7 @@ export function AccessToolbar({
                 <Button className="min-h-11">{t('Done', 'Selesai')}</Button>
               </DrawerClose>
             </DrawerFooter>
-          </DrawerContent>
+          </ExpandableDrawerContent>
         </Drawer>
       ) : (
         filters?.map((f) => <AccessFilterControl key={f.label} f={f} />)

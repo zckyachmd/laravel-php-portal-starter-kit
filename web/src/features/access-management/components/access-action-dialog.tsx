@@ -1,4 +1,4 @@
-import type { ReactNode, FormEvent } from 'react'
+import { useRef, type ReactNode, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -18,6 +18,7 @@ export function AccessActionDialog({
   error,
   disabled,
   destructive,
+  review = false,
   onClose,
   onSubmit,
   children,
@@ -29,11 +30,13 @@ export function AccessActionDialog({
   error: unknown
   disabled?: boolean
   destructive?: boolean
+  review?: boolean
   onClose: () => void
   onSubmit: () => void
   children: ReactNode
 }) {
   const { t } = useAuthLanguage()
+  const heading = useRef<HTMLDivElement>(null)
   function submit(e: FormEvent) {
     e.preventDefault()
     if (!busy && !disabled) onSubmit()
@@ -48,13 +51,23 @@ export function AccessActionDialog({
       <DialogContent
         size="lg"
         layout="scroll"
+        onOpenAutoFocus={(event) => {
+          if (review) {
+            event.preventDefault()
+            heading.current?.focus({ preventScroll: true })
+          }
+        }}
         onEscapeKeyDown={(e) => {
           if (busy) e.preventDefault()
         }}
         onPointerDownOutside={(e) => e.preventDefault()}
         showCloseButton={!busy}
       >
-        <DialogHeader className="border-b px-5 py-4 pr-14">
+        <DialogHeader
+          ref={heading}
+          tabIndex={-1}
+          className="border-b px-5 py-4 pr-14 outline-none"
+        >
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
