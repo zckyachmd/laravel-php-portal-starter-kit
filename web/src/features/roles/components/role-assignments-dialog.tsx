@@ -1,7 +1,8 @@
-import { Search, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Search, ChevronLeft, ChevronRight, X } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
+  DialogClose,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -69,13 +70,24 @@ export function RoleAssignmentsDialog({
       <DialogContent
         size={mobile ? 'full' : 'wide'}
         layout="scroll"
+        showCloseButton={false}
         className="max-w-[min(560px,calc(100%-2rem))] max-sm:max-w-full"
       >
-        <DialogHeader className="border-b p-5">
+        <DialogHeader className="relative border-b p-5 pr-14">
           <DialogTitle>{t('Role assignments', 'Penetapan peran')}</DialogTitle>
           <DialogDescription>
             {name} · {t('Application role', 'Peran aplikasi')}
           </DialogDescription>
+          <DialogClose asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="absolute top-3 right-3 max-sm:size-11"
+              aria-label={t('Close', 'Tutup')}
+            >
+              <X aria-hidden />
+            </Button>
+          </DialogClose>
         </DialogHeader>
         <div className="min-h-0 space-y-3 overflow-y-auto p-4 sm:p-5">
           <div className="relative">
@@ -203,25 +215,17 @@ export function RoleAssignmentsDialog({
                 )}
           </p>
         </div>
-        <DialogFooter className="border-t p-4">
-          <div className="flex w-full flex-wrap justify-end gap-2">
-            {onOpenUsers && (
-              <Button
-                variant="outline"
-                className="min-h-11 flex-[1_0_10rem] sm:flex-none"
-                onClick={onOpenUsers}
-              >
-                {t('Open Users', 'Buka Pengguna')}
-              </Button>
-            )}
+        {onOpenUsers && (
+          <DialogFooter className="border-t p-4">
             <Button
-              className="min-h-11 flex-[1_0_10rem] sm:flex-none"
-              onClick={onClose}
+              variant="outline"
+              className="min-h-11"
+              onClick={onOpenUsers}
             >
-              {t('Done', 'Selesai')}
+              {t('Open Users', 'Buka Pengguna')}
             </Button>
-          </div>
-        </DialogFooter>
+          </DialogFooter>
+        )}
       </DialogContent>
     </Dialog>
   )

@@ -108,6 +108,7 @@ function RolesWorkspace({
   const routeKey = route.editor ? route.editor + ':' + (route.role ?? '') : ''
   const focusAfterEditor = useRef(false)
   const directoryScroll = useRef(0)
+  const duplicateNotice = useRef<string | null>(null)
   const [editorKey, setEditorKey] = useState('')
   const [filters, setFilters] = useState<RoleFilters>(initialFilters),
     [editor, setEditor] = useState<RoleEditorState | null>(null),
@@ -116,6 +117,10 @@ function RolesWorkspace({
     [assignmentSearch, setAssignmentSearch] = useState(''),
     [assignmentPage, setAssignmentPage] = useState(1),
     [operation, setOperation] = useState<Operation | null>(null),
+    [duplicateRequest, setDuplicateRequest] = useState<{
+      role: AppRole
+      fromDetails: boolean
+    } | null>(null),
     [error, setError] = useState<unknown>(null),
     [detailBusy, setDetailBusy] = useState(false),
     [stale, setStale] = useState(false),
@@ -185,6 +190,8 @@ function RolesWorkspace({
           setEditor(null)
           setEditorKey('')
           setOperation(null)
+          setDuplicateRequest(null)
+          duplicateNotice.current = null
           setConfirm(null)
           setStale(false)
         }
@@ -284,6 +291,23 @@ function RolesWorkspace({
       setError(null)
       setStale(false)
       setEditorKey(routeKey)
+      if (
+        route.editor === 'duplicate' &&
+        duplicateNotice.current !== null &&
+        duplicateNotice.current === route.role
+      ) {
+        duplicateNotice.current = null
+        notifyPortal({
+          operationId: 'roles.duplicate-draft',
+          title: t('Duplicate draft ready', 'Draf duplikat siap'),
+          description: t(
+            'Review the new role and save when ready. The original role is unchanged.',
+            'Tinjau peran baru dan simpan jika siap. Peran asli tidak berubah.',
+          ),
+          variant: 'info',
+          dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
+        })
+      }
       window.scrollTo({ top: 0, behavior: 'instant' })
     })
     return () => {
@@ -292,6 +316,7 @@ function RolesWorkspace({
   }, [
     routeKey,
     route.editor,
+    route.role,
     canManage,
     editorKey,
     editorUnavailable,
@@ -387,10 +412,11 @@ function RolesWorkspace({
     mode: 'view' | 'edit' | 'duplicate' | 'archive' | 'restore',
   ) {
     if (detailBusy || !fresh) return
-    if (mode === 'edit' || mode === 'duplicate') {
+    if (mode === 'edit') {
       if (!mayChange(role) || role.archived) return
       directoryScroll.current = window.scrollY
       focusAfterEditor.current = true
+      setView(null)
       void navigate({
         to: '/roles',
         search: { editor: mode, role: role.id },
@@ -398,6 +424,7 @@ function RolesWorkspace({
       })
       return
     }
+    const fromDetails = view?.id === role.id
     setDetailBusy(true)
     setError(null)
     try {
@@ -414,7 +441,13 @@ function RolesWorkspace({
         setView(actual)
         return
       }
+      if (mode === 'duplicate') {
+        setView(null)
+        setDuplicateRequest({ role: actual, fromDetails })
+        return
+      }
       if (mode === 'archive' || mode === 'restore') {
+        setView(null)
         setOperation({ kind: mode, role: actual })
         return
       }
@@ -423,6 +456,25 @@ function RolesWorkspace({
     } finally {
       setDetailBusy(false)
     }
+  }
+  function cancelDuplicate() {
+    if (duplicateRequest?.fromDetails) setView(duplicateRequest.role)
+    setDuplicateRequest(null)
+  }
+  function confirmDuplicate() {
+    const role = duplicateRequest?.role
+    if (!role || !mayChange(role) || role.archived) return
+    setDuplicateRequest(null)
+    duplicateNotice.current = role.id
+    directoryScroll.current = window.scrollY
+    focusAfterEditor.current = true
+    void navigate({
+      to: '/roles',
+      search: { editor: 'duplicate', role: role.id },
+      resetScroll: false,
+    }).catch(() => {
+      duplicateNotice.current = null
+    })
   }
   function openAssignments(role: AppRole) {
     if (!canAssignments) return
@@ -852,6 +904,27 @@ function RolesWorkspace({
           onAssignments={
             canAssignments ? () => openAssignments(view) : undefined
           }
+          busy={detailBusy}
+          onEdit={
+            mayChange(view) && !view.archived
+              ? () => void select(view, 'edit')
+              : undefined
+          }
+          onDuplicate={
+            mayChange(view) && !view.archived
+              ? () => void select(view, 'duplicate')
+              : undefined
+          }
+          onArchive={
+            mayChange(view) && !view.archived
+              ? () => void select(view, 'archive')
+              : undefined
+          }
+          onRestore={
+            mayChange(view) && view.archived
+              ? () => void select(view, 'restore')
+              : undefined
+          }
         />
       )}
       {assigned && !lostAssignments && (
@@ -942,6 +1015,47 @@ function RolesWorkspace({
             onError={onProofError}
           />
         )}
+      <AlertDialog
+        open={!!duplicateRequest && !lostManage}
+        onOpenChange={(open) => {
+          if (!open) cancelDuplicate()
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t('Duplicate role?', 'Duplikat peran?')}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t('Create a new draft from ', 'Buat draf baru dari ')}
+              <strong>{duplicateRequest?.role.name}</strong>
+              {t(
+                '. Permissions and description are copied, but user assignments are not. No new role is saved yet.',
+                '. Izin dan deskripsi disalin, tetapi penetapan pengguna tidak. Peran baru belum disimpan.',
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter layout="adaptive">
+            <AlertDialogCancel className="min-h-11" onClick={cancelDuplicate}>
+              {t('Cancel', 'Batal')}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className="min-h-11"
+              disabled={
+                !duplicateRequest ||
+                !mayChange(duplicateRequest.role) ||
+                duplicateRequest.role.archived
+              }
+              onClick={(event) => {
+                event.preventDefault()
+                confirmDuplicate()
+              }}
+            >
+              {t('Duplicate role', 'Duplikat peran')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog
         open={!!confirm || blocker.status === 'blocked'}
         onOpenChange={(open) => {
