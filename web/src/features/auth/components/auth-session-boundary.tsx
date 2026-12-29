@@ -32,6 +32,7 @@ import {
   type RecoveryReceipt,
 } from './recovery-receipt'
 import { RecoverySuccess } from './recovery-success'
+import { SessionExitPending } from './session-exit-pending'
 import {
   useAuthBoundary,
   useAuthSession,
@@ -215,22 +216,10 @@ function AuthFlowPage() {
   }, [checking, signingOut])
   if (signingOut)
     return (
-      <div
-        data-portal-signout
-        className="min-h-dvh grid place-items-center bg-background px-4"
-        role="status"
-        aria-busy="true"
-      >
-        <div className="max-w-xs text-center space-y-2">
-          <p className="font-medium">{t('Signing out…', 'Sedang keluar…')}</p>
-          <p className="text-sm text-muted-foreground">
-            {t(
-              'Please wait while your session is ended.',
-              'Tunggu sementara sesi Anda diakhiri.',
-            )}
-          </p>
-        </div>
-      </div>
+      <SessionExitPending
+        name={descriptor.data?.name ?? 'Portal'}
+        logo={descriptor.data?.brand?.logo}
+      />
     )
   if (!ownsAuthFlowPath(pathname)) return null
   if (query.isError)

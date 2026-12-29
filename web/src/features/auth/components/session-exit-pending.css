@@ -1,0 +1,104 @@
+.portal-signout-frame {
+  display: grid;
+  place-items: center;
+  position: relative;
+  isolation: isolate;
+  min-height: 100dvh;
+  overflow: hidden;
+  padding: 24px 16px;
+  background: #f3f2ee;
+}
+.dark .portal-signout-frame {
+  background: var(--background);
+}
+.portal-signout-frame::before,
+.portal-signout-frame::after {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  content: '';
+  width: min(52vw, 600px);
+  aspect-ratio: 1;
+  border: 1px solid color-mix(in oklab, var(--border) 75%, transparent);
+  border-radius: 32%;
+  background: color-mix(in oklab, var(--muted) 55%, transparent);
+  box-shadow: 0 0 0 38px color-mix(in oklab, var(--muted) 36%, transparent);
+  transform: rotate(-24deg);
+}
+.portal-signout-frame::before {
+  left: -14vw;
+  bottom: -20vw;
+}
+.portal-signout-frame::after {
+  right: -15vw;
+  top: -22vw;
+  background: transparent;
+}
+.dark .portal-signout-frame::before,
+.dark .portal-signout-frame::after {
+  opacity: 0.32;
+}
+.portal-signout-card {
+  width: min(100%, 326px);
+  padding: 30px 24px 27px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 19px;
+  text-align: center;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--card-foreground);
+  box-shadow:
+    0 2px 6px rgb(20 20 25 / 0.045),
+    0 12px 30px rgb(20 20 25 / 0.065);
+}
+.portal-signout-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  max-width: 100%;
+  font-size: 15px;
+  font-weight: 600;
+}
+.portal-signout-brand .portal-brand-mark {
+  flex-shrink: 0;
+  background: #35507a;
+  color: white;
+}
+.portal-signout-track {
+  position: relative;
+  width: 118px;
+  height: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--muted);
+}
+.portal-signout-track > span {
+  display: block;
+  width: 42%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--sidebar-primary);
+  animation: portal-signout-progress 1.25s ease-in-out infinite;
+}
+@keyframes portal-signout-progress {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .portal-signout-track > span {
+    animation: none;
+    transform: translateX(69%);
+  }
+}
+:root[data-reduced-motion='true'] .portal-signout-track > span {
+  animation: none;
+  transform: translateX(69%);
+}
