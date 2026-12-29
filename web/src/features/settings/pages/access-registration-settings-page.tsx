@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Fingerprint, ShieldCheck, ShieldAlert } from 'lucide-react'
+import { Fingerprint, ShieldAlert } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -22,16 +22,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog'
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogCancel,
-  AlertDialogAction,
-} from '@/components/ui/alert-dialog'
+import { SettingsDiscardDialog } from '../components/settings-discard-dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { notifyPortal } from '@/components/shared/notify-portal'
 import { useAccountSecurity, useAccountPasskeys } from '@/features/account'
@@ -342,18 +333,6 @@ function PolicyEditor({
               </p>
             </div>
           )}
-          <Alert className="bg-accent/35 border-accent p-3">
-            <ShieldCheck aria-hidden="true" />
-            <AlertTitle>
-              {t('Protected security change', 'Perubahan keamanan terlindungi')}
-            </AlertTitle>
-            <AlertDescription>
-              {t(
-                'Only authorized administrators may change policy after fresh identity verification.',
-                'Hanya administrator yang berizin dapat mengubah kebijakan setelah verifikasi identitas ulang.',
-              )}
-            </AlertDescription>
-          </Alert>
           {!canManage && (
             <p className="text-sm text-muted-foreground">
               {t(
@@ -371,8 +350,8 @@ function PolicyEditor({
               <AlertDescription className="min-w-0 space-y-3 text-pretty">
                 <span className="block">
                   {t(
-                    'Your draft was not saved. Reload the current policy before editing again.',
-                    'Draf Anda tidak tersimpan. Muat ulang kebijakan saat ini sebelum mengedit kembali.',
+                    'Reloading will discard your unsaved draft.',
+                    'Muat ulang akan membuang draf yang belum tersimpan.',
                   )}
                 </span>
                 <Button
@@ -518,46 +497,21 @@ function PolicyEditor({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <AlertDialog
+      <SettingsDiscardDialog
         open={blocker.status === 'blocked'}
-        onOpenChange={(open) => {
-          if (!open && blocker.status === 'blocked') blocker.reset()
+        description={t(
+          'Your access policy draft has not been saved.',
+          'Draf kebijakan akses Anda belum tersimpan.',
+        )}
+        onKeepEditing={() => {
+          if (blocker.status === 'blocked') blocker.reset()
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t(
-                'Discard unsaved changes?',
-                'Buang perubahan yang belum disimpan?',
-              )}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {t(
-                'Your access policy draft has not been saved.',
-                'Draf kebijakan akses Anda belum tersimpan.',
-              )}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel
-              onClick={() => blocker.status === 'blocked' && blocker.reset()}
-            >
-              {t('Keep editing', 'Lanjutkan edit')}
-            </AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => {
-                if (blocker.status !== 'blocked') return
-                discard()
-                blocker.proceed()
-              }}
-            >
-              {t('Discard changes', 'Buang perubahan')}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        onDiscard={() => {
+          if (blocker.status !== 'blocked') return
+          discard()
+          blocker.proceed()
+        }}
+      />
     </>
   )
 }
