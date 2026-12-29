@@ -266,6 +266,7 @@ export function TeamsPage({
               columns={columns}
               hiddenColumns={[]}
               actions={actions}
+              getRowAction={() => actions[0]}
               locale={language}
               compactMobile={{
                 identity: (row) => (

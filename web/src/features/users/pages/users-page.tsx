@@ -427,6 +427,7 @@ export function UsersPage({
                 columns={columns}
                 hiddenColumns={hiddenColumns}
                 actions={actions}
+                getRowAction={() => actions[0]}
                 locale={language}
                 compactMobile={{
                   identity: (row) => (

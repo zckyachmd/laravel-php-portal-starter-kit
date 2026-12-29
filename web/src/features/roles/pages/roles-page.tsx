@@ -782,6 +782,7 @@ function RolesWorkspace({
             columns={columns}
             hiddenColumns={[]}
             actions={actions}
+            getRowAction={() => actions[0]}
             compactMobile={{
               identity: (role) => (
                 <span className="block min-w-0 whitespace-normal">

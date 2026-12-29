@@ -75,6 +75,7 @@ import {
 } from './table-columns'
 import { selectionState, toggleRecord, toggleVisible } from './table-selection'
 import { tablePaginationInfo } from './table-pagination'
+import { resolveRowPrimary, useRowPrimaryAction } from './row-primary-action'
 
 export interface DataColumn<T> {
   id: string
@@ -272,6 +273,10 @@ interface DataTableProps<T> {
   columns: readonly DataColumn<T>[]
   hiddenColumns: readonly string[]
   actions?: readonly DataRowAction<T>[]
+  /** Optional exact primary action per row. Context menu actions remain independent.
+   * Return undefined to disable it; destructive actions are never primary.
+   */
+  getRowAction?: (row: T) => DataRowAction<T> | undefined
   compactMobile?: {
     identity?: (row: T) => ReactNode
     summary?: (row: T) => ReactNode
@@ -359,6 +364,7 @@ export function DataTable<T>({
   columns,
   hiddenColumns,
   actions = [],
+  getRowAction,
   compactMobile,
   rowLabel = rowId,
   locale = 'en',
@@ -430,6 +436,8 @@ export function DataTable<T>({
       selection.onChange(toggleVisible(selection.selected, visibleIds))
   }
   const busy = !!(loading || refreshing || error)
+  const primaryHandlers = useRowPrimaryAction()
+  const primaryFor = (row: T) => resolveRowPrimary(row, busy, getRowAction)
   const showRows = !loading && !error
   const skeletonCount = Math.min(5, Math.max(1, rows.length || 5))
   const emptyState = (
@@ -581,13 +589,33 @@ export function DataTable<T>({
                 const rowActions = actions.filter(
                   (action) => !action.available || action.available(row),
                 )
+                const primary = primaryFor(row)
                 const rowElement = (
                   <TableRow
                     key={id}
                     data-state={
                       selection?.selected.includes(id) ? 'selected' : undefined
                     }
-                    tabIndex={!busy && rowActions.length ? 0 : undefined}
+                    tabIndex={
+                      !busy && (rowActions.length || primary) ? 0 : undefined
+                    }
+                    data-primary-row={primary ? 'true' : undefined}
+                    aria-keyshortcuts={primary ? 'Enter' : undefined}
+                    aria-description={
+                      primary
+                        ? primary.label +
+                          ' · ' +
+                          tr('Press Enter', 'Tekan Enter')
+                        : undefined
+                    }
+                    className={
+                      primary
+                        ? 'cursor-pointer focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2'
+                        : undefined
+                    }
+                    {...primaryHandlers(
+                      primary ? () => primary.onSelect(row) : undefined,
+                    )}
                   >
                     {selection && (
                       <TableCell>
@@ -751,13 +779,21 @@ export function DataTable<T>({
             const rowActions = actions.filter(
               (action) => !action.available || action.available(row),
             )
+            const primary = primaryFor(row)
             const mobileIdentity =
               compactMobile?.identity?.(row) ?? identity?.cell(row) ?? id
             const detailColumns = visible
               .slice(1)
               .filter((c) => !compactMobile?.summaryColumnIds?.includes(c.id))
             return (
-              <div key={id} className="p-3">
+              <div
+                key={id}
+                data-primary-row={primary ? 'true' : undefined}
+                className={cn('p-3', primary && 'cursor-pointer')}
+                {...primaryHandlers(
+                  primary ? () => primary.onSelect(row) : undefined,
+                )}
+              >
                 <div className="flex items-center gap-2">
                   {selection && (
                     <Checkbox
@@ -767,7 +803,57 @@ export function DataTable<T>({
                       onCheckedChange={() => toggleSelection(id)}
                     />
                   )}
-                  {detailColumns.length > 0 ? (
+                  {primary ? (
+                    <>
+                      <button
+                        type="button"
+                        className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left rounded-md focus-visible:outline-2 focus-visible:outline-ring"
+                        aria-label={primary.label + ': ' + rowLabel(row)}
+                        {...primaryHandlers(() => primary.onSelect(row), {
+                          nativeButton: true,
+                        })}
+                      >
+                        <span className="min-w-0 flex-1 break-words font-medium">
+                          {mobileIdentity}
+                        </span>
+                      </button>
+                      {detailColumns.length > 0 && (
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="size-11 shrink-0"
+                          aria-expanded={isExpanded}
+                          aria-label={
+                            (isExpanded
+                              ? tr(
+                                  'Hide row fields for ',
+                                  'Sembunyikan kolom untuk ',
+                                )
+                              : tr(
+                                  'Show row fields for ',
+                                  'Tampilkan kolom untuk ',
+                                )) + rowLabel(row)
+                          }
+                          onClick={() =>
+                            setExpanded((value) =>
+                              isExpanded
+                                ? value.filter((key) => key !== id)
+                                : [...value, id],
+                            )
+                          }
+                        >
+                          <ChevronDown
+                            aria-hidden
+                            className={cn(
+                              'size-4 transition-transform',
+                              isExpanded && 'rotate-180',
+                            )}
+                          />
+                        </Button>
+                      )}
+                    </>
+                  ) : detailColumns.length > 0 ? (
                     <button
                       type="button"
                       className="flex min-w-0 flex-1 items-center gap-3 text-left min-h-11"

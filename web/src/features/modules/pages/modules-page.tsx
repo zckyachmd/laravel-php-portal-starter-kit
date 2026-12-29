@@ -1,7 +1,11 @@
 import {
   RowActionMenuContent,
   RowActionMenuItem,
+  RowActionContextContent,
+  RowActionContextItem,
 } from '@/components/shared/action-menu'
+import { ContextMenu, ContextMenuTrigger } from '@/components/ui/context-menu'
+import { useRowPrimaryAction } from '@/components/shared/row-primary-action'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useRef, useState } from 'react'
 import './modules-layout.css'
@@ -301,6 +305,7 @@ function RegistryEditor({
   onReload: () => Promise<ModuleRegistry>
 }) {
   const canManage = grantedManage && authorityReady
+  const rowPrimary = useRowPrimaryAction()
   const { t } = useAuthLanguage(),
     qc = useQueryClient(),
     locale = t('en', 'id') as 'en' | 'id'
@@ -355,6 +360,12 @@ function RegistryEditor({
         ? label(b).localeCompare(label(a), locale)
         : label(a).localeCompare(label(b), locale),
     )
+  function openFromRow(key: string, row: HTMLElement) {
+    openDetails(
+      key,
+      row.querySelector<HTMLButtonElement>('button[data-module-row-key]'),
+    )
+  }
   function openDetails(key: string, trigger: HTMLButtonElement | null) {
     detailTrigger.current = trigger
     setSelected(key)
@@ -614,55 +625,111 @@ function RegistryEditor({
                 </TableHeader>
                 <TableBody>
                   {list.map((m) => (
-                    <TableRow key={m.key}>
-                      <TableCell>
-                        <button
-                          type="button"
-                          className="flex min-w-0 max-w-[28rem] items-center gap-3 whitespace-normal text-left"
-                          data-module-row-key={m.key}
-                          onClick={(event) =>
-                            openDetails(m.key, event.currentTarget)
+                    <ContextMenu key={m.key}>
+                      <ContextMenuTrigger asChild>
+                        <TableRow
+                          data-primary-row={
+                            authorityReady && !busy ? 'true' : undefined
+                          }
+                          className={
+                            authorityReady && !busy
+                              ? 'cursor-pointer'
+                              : undefined
+                          }
+                          {...rowPrimary(
+                            authorityReady && !busy
+                              ? (el) => openFromRow(m.key, el)
+                              : undefined,
+                          )}
+                        >
+                          <TableCell>
+                            <button
+                              type="button"
+                              className="flex min-w-0 max-w-[28rem] items-center gap-3 whitespace-normal text-left"
+                              data-module-row-key={m.key}
+                              onClick={(event) =>
+                                openDetails(m.key, event.currentTarget)
+                              }
+                            >
+                              <span className="grid size-9 shrink-0 place-items-center rounded-md border bg-muted/30">
+                                <ModuleIcon name={m.icon} />
+                              </span>
+                              <div className="min-w-0">
+                                <p className="break-words font-medium">
+                                  {label(m)}
+                                </p>
+                                <p className="break-words text-xs text-muted-foreground">
+                                  {m.key}
+                                </p>
+                              </div>
+                            </button>
+                          </TableCell>
+                          <TableCell>{scope(m)}</TableCell>
+                          <TableCell>
+                            <Badge variant="outline">{availability(m)}</Badge>
+                          </TableCell>
+                          <TableCell>
+                            <span className="flex items-center gap-1.5 text-muted-foreground">
+                              {m.protected && (
+                                <Lock className="size-3.5 shrink-0" />
+                              )}
+                              {navStatus(m)}
+                            </span>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <ModuleRowActions
+                              label={label(m)}
+                              onDetails={(trigger) =>
+                                openDetails(m.key, trigger)
+                              }
+                            />
+                          </TableCell>
+                        </TableRow>
+                      </ContextMenuTrigger>
+                      <RowActionContextContent>
+                        <RowActionContextItem
+                          label={t('View details', 'Lihat detail')}
+                          onSelect={() =>
+                            openDetails(
+                              m.key,
+                              Array.from(
+                                document.querySelectorAll<HTMLButtonElement>(
+                                  'button[data-module-row-key]',
+                                ),
+                              ).find(
+                                (button) =>
+                                  button.dataset.moduleRowKey === m.key &&
+                                  button.getClientRects().length > 0,
+                              ) ?? null,
+                            )
                           }
                         >
-                          <span className="grid size-9 shrink-0 place-items-center rounded-md border bg-muted/30">
-                            <ModuleIcon name={m.icon} />
-                          </span>
-                          <div className="min-w-0">
-                            <p className="break-words font-medium">
-                              {label(m)}
-                            </p>
-                            <p className="break-words text-xs text-muted-foreground">
-                              {m.key}
-                            </p>
-                          </div>
-                        </button>
-                      </TableCell>
-                      <TableCell>{scope(m)}</TableCell>
-                      <TableCell>
-                        <Badge variant="outline">{availability(m)}</Badge>
-                      </TableCell>
-                      <TableCell>
-                        <span className="flex items-center gap-1.5 text-muted-foreground">
-                          {m.protected && (
-                            <Lock className="size-3.5 shrink-0" />
-                          )}
-                          {navStatus(m)}
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <ModuleRowActions
-                          label={label(m)}
-                          onDetails={(trigger) => openDetails(m.key, trigger)}
-                        />
-                      </TableCell>
-                    </TableRow>
+                          <Eye aria-hidden="true" className="size-4" />
+                        </RowActionContextItem>
+                      </RowActionContextContent>
+                    </ContextMenu>
                   ))}
                 </TableBody>
               </Table>
             </div>
             <div className="divide-y md:hidden">
               {list.map((m) => (
-                <div key={m.key} className="min-w-0 space-y-3 p-3">
+                <div
+                  key={m.key}
+                  data-primary-row={
+                    authorityReady && !busy ? 'true' : undefined
+                  }
+                  className={
+                    authorityReady && !busy
+                      ? 'min-w-0 space-y-3 p-3 cursor-pointer'
+                      : 'min-w-0 space-y-3 p-3'
+                  }
+                  {...rowPrimary(
+                    authorityReady && !busy
+                      ? (el) => openFromRow(m.key, el)
+                      : undefined,
+                  )}
+                >
                   <div className="flex min-w-0 items-start gap-2">
                     <button
                       type="button"
