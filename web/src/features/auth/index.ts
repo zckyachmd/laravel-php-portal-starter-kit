@@ -8,7 +8,10 @@ export { useAuthAction } from './components/auth-action-state'
 export { SignOutButton } from './components/sign-out-button'
 export { useAuthLanguage } from './components/auth-language-context'
 export { useSessionRefresh } from './api/use-auth-session'
-export { useSessionIdentity } from './components/auth-session-context'
+export {
+  useLogout,
+  useSessionIdentity,
+} from './components/auth-session-context'
 
 export { PasswordField } from './components/password-field'
 export { confirmPassword } from './api/auth-client'

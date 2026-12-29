@@ -17,10 +17,9 @@ import {
 import {
   useAuthLanguage,
   useSessionIdentity,
-  useSessionRefresh,
   useAuthAction,
+  useLogout,
   useAuthOptions,
-  logout,
 } from '@/features/auth'
 import { invitationAvailable } from '@/features/invitations/api/invitation-client'
 import { useAccountPreferences } from '@/features/account/api/account-queries'
@@ -64,12 +63,11 @@ export function TeamContextShell({
     select: (state) =>
       state.matches.at(-1)?.pathname ?? state.location.pathname,
   })
-  const refresh = useSessionRefresh()
   const descriptor = useApplicationDescriptor()
   const invitationOptions = useAuthOptions()
   const preferences = useAccountPreferences(accountId)
   const action = useAuthAction(),
-    signout = useAuthAction()
+    signout = useLogout()
   const [year] = useState(() => new Date().getFullYear())
   const activeIdentity = useRef(accountId)
   useLayoutEffect(() => {
@@ -286,19 +284,7 @@ export function TeamContextShell({
             label: t('Sign out', 'Keluar'),
             icon: LogOut,
             danger: true,
-            onSelect: () =>
-              void signout.run(
-                async () => {
-                  await logout()
-                  await refresh()
-                },
-                () =>
-                  notifyPortal({
-                    title: t('Could not sign out', 'Gagal keluar'),
-                    variant: 'error',
-                    operationId: 'workspace.signout',
-                  }),
-              ),
+            onSelect: signout,
           },
         ],
       }}

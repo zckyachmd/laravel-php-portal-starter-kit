@@ -23,14 +23,20 @@ import { useApplicationDescriptor } from '@/features/settings/api/application-se
 import { AuthLayout, AuthHeading, GuestAuthFrame } from './auth-layout'
 import { AuthLanguageProvider } from './auth-language'
 import { useAuthLanguage } from './auth-language-context'
-import { sessionContext } from './auth-session-context'
+import { LogoutProvider, sessionContext } from './auth-session-context'
+import { logout } from '../api/auth-client'
+import { notifyPortal } from '@/components/shared/notify-portal'
 import {
   recoveryReceiptContext,
   canContinueToRecoverySecurity,
   type RecoveryReceipt,
 } from './recovery-receipt'
 import { RecoverySuccess } from './recovery-success'
-import { useAuthBoundary, useAuthSession } from '../api/use-auth-session'
+import {
+  useAuthBoundary,
+  useAuthSession,
+  useSessionRefresh,
+} from '../api/use-auth-session'
 import {
   ownsAuthFlowPath,
   isSelfAccountPath,
@@ -115,6 +121,46 @@ function AuthFlowPage() {
   })
   const invitationContinuation = hasInvitationContinuation(pathname, search)
   const navigate = useNavigate()
+  const refreshSession = useSessionRefresh()
+  const exitInProgress = useRef(false)
+  const [signingOut, setSigningOut] = useState(false)
+  async function signout() {
+    if (exitInProgress.current) return
+    exitInProgress.current = true
+    setSigningOut(true)
+    try {
+      // A failed request is ambiguous: reconcile with the server before restoring any private UI.
+      try {
+        await logout()
+      } catch {
+        /* Session reconciliation decides the outcome. */
+      }
+      const next = await refreshSession()
+      if (next.state === 'guest') {
+        await navigate({ to: '/login', replace: true, ignoreBlocker: true })
+      } else {
+        notifyPortal({
+          operationId: 'account.signout',
+          title: t('Could not sign out', 'Gagal keluar'),
+          variant: 'error',
+          dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
+        })
+      }
+    } catch {
+      notifyPortal({
+        operationId: 'account.signout',
+        title: t(
+          'Could not confirm sign out',
+          'Tidak dapat memastikan sesi telah berakhir',
+        ),
+        variant: 'error',
+        dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
+      })
+    } finally {
+      exitInProgress.current = false
+      setSigningOut(false)
+    }
+  }
   const session = query.data
   const confirmedIdentity = useRef<string | null>(null)
   const observedIdentity =
@@ -160,13 +206,32 @@ function AuthFlowPage() {
       session?.state === 'team_workspace') &&
     query.isFetching
   useLayoutEffect(() => {
-    if (checking)
+    if (checking || signingOut)
       document.documentElement.dataset.portalCheckingSession = 'true'
     else delete document.documentElement.dataset.portalCheckingSession
     return () => {
       delete document.documentElement.dataset.portalCheckingSession
     }
-  }, [checking])
+  }, [checking, signingOut])
+  if (signingOut)
+    return (
+      <div
+        data-portal-signout
+        className="min-h-dvh grid place-items-center bg-background px-4"
+        role="status"
+        aria-busy="true"
+      >
+        <div className="max-w-xs text-center space-y-2">
+          <p className="font-medium">{t('Signing out…', 'Sedang keluar…')}</p>
+          <p className="text-sm text-muted-foreground">
+            {t(
+              'Please wait while your session is ended.',
+              'Tunggu sementara sesi Anda diakhiri.',
+            )}
+          </p>
+        </div>
+      </div>
+    )
   if (!ownsAuthFlowPath(pathname)) return null
   if (query.isError)
     return (
@@ -273,61 +338,65 @@ function AuthFlowPage() {
   if (!permitsSessionPath(session.state, pathname))
     return <Navigate to={route} replace />
   return (
-    <recoveryReceiptContext.Provider value={setReceipt}>
-      <sessionContext.Provider value={session}>
-        {(session.state === 'team_workspace' ||
-          (session.state === 'authenticated' && !!lastContext)) &&
-        (isSelfAccountPath(pathname) || pathname === '/guide') ? (
-          <>
-            {checking && workspaceLoading}
-            <div hidden={checking} inert={checking}>
-              <PreferencesSync
-                key={session.user?.id}
-                fallback={workspaceLoading}
-              >
-                <TeamAccountShell contextId={lastContext}>
+    <LogoutProvider value={() => void signout()}>
+      <recoveryReceiptContext.Provider value={setReceipt}>
+        <sessionContext.Provider value={session}>
+          {(session.state === 'team_workspace' ||
+            (session.state === 'authenticated' && !!lastContext)) &&
+          (isSelfAccountPath(pathname) || pathname === '/guide') ? (
+            <>
+              {checking && workspaceLoading}
+              <div hidden={checking} inert={checking}>
+                <PreferencesSync
+                  key={session.user?.id}
+                  fallback={workspaceLoading}
+                >
+                  <TeamAccountShell contextId={lastContext}>
+                    <Outlet />
+                  </TeamAccountShell>
+                </PreferencesSync>
+              </div>
+            </>
+          ) : (session.state === 'team_workspace' ||
+              (session.state === 'authenticated' &&
+                isWorkspacePath(pathname))) &&
+            isWorkspacePath(pathname) ? (
+            <>
+              {checking && workspaceLoading}
+              <div hidden={checking} inert={checking}>
+                <PreferencesSync
+                  key={session.user?.id}
+                  fallback={workspaceLoading}
+                >
                   <Outlet />
-                </TeamAccountShell>
-              </PreferencesSync>
-            </div>
-          </>
-        ) : (session.state === 'team_workspace' ||
-            (session.state === 'authenticated' && isWorkspacePath(pathname))) &&
-          isWorkspacePath(pathname) ? (
-          <>
-            {checking && workspaceLoading}
-            <div hidden={checking} inert={checking}>
-              <PreferencesSync
-                key={session.user?.id}
-                fallback={workspaceLoading}
-              >
-                <Outlet />
-              </PreferencesSync>
-            </div>
-          </>
-        ) : session.state === 'authenticated' && pathname !== '/invitation' ? (
-          <>
-            {checking && workspaceLoading}
-            <div hidden={checking} inert={checking}>
-              <PreferencesSync
-                key={session.user?.id}
-                fallback={workspaceLoading}
-              >
-                <AuthenticatedPortalShell>
-                  <Outlet />
-                </AuthenticatedPortalShell>
-              </PreferencesSync>
-            </div>
-          </>
-        ) : session.state === 'guest' &&
-          usesSharedGuestChrome(committedPath) ? (
-          <GuestAuthFrame path={committedPath}>
+                </PreferencesSync>
+              </div>
+            </>
+          ) : session.state === 'authenticated' &&
+            pathname !== '/invitation' ? (
+            <>
+              {checking && workspaceLoading}
+              <div hidden={checking} inert={checking}>
+                <PreferencesSync
+                  key={session.user?.id}
+                  fallback={workspaceLoading}
+                >
+                  <AuthenticatedPortalShell>
+                    <Outlet />
+                  </AuthenticatedPortalShell>
+                </PreferencesSync>
+              </div>
+            </>
+          ) : session.state === 'guest' &&
+            usesSharedGuestChrome(committedPath) ? (
+            <GuestAuthFrame path={committedPath}>
+              <Outlet />
+            </GuestAuthFrame>
+          ) : (
             <Outlet />
-          </GuestAuthFrame>
-        ) : (
-          <Outlet />
-        )}
-      </sessionContext.Provider>
-    </recoveryReceiptContext.Provider>
+          )}
+        </sessionContext.Provider>
+      </recoveryReceiptContext.Provider>
+    </LogoutProvider>
   )
 }

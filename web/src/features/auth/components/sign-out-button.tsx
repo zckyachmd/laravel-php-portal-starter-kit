@@ -1,8 +1,6 @@
 import { useAuthLanguage } from './auth-language-context'
-import { AuthError, WorkingButton } from './auth-action'
-import { useAuthAction } from './auth-action-state'
-import { useSessionRefresh } from '../api/use-auth-session'
-import { logout } from '../api/auth-client'
+import { WorkingButton } from './auth-action'
+import { useLogout } from './auth-session-context'
 export function SignOutButton({
   variant = 'ghost',
   label,
@@ -11,24 +9,15 @@ export function SignOutButton({
   variant?: 'ghost' | 'outline'
 }) {
   const { t } = useAuthLanguage()
-  const action = useAuthAction()
-  const refresh = useSessionRefresh()
+  const signout = useLogout()
   return (
-    <div className="space-y-2">
-      <WorkingButton
-        variant={variant}
-        type="button"
-        busy={action.busy}
-        onClick={() =>
-          void action.run(async () => {
-            await logout()
-            await refresh()
-          })
-        }
-      >
-        {label ?? t('Sign out', 'Keluar')}
-      </WorkingButton>
-      <AuthError error={action.error} />
-    </div>
+    <WorkingButton
+      variant={variant}
+      type="button"
+      busy={false}
+      onClick={signout}
+    >
+      {label ?? t('Sign out', 'Keluar')}
+    </WorkingButton>
   )
 }

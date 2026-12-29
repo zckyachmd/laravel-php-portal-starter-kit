@@ -26,12 +26,11 @@ import {
   useAuthorizedNavigation,
 } from '../api/authorized-navigation'
 import {
-  logout,
   useAuthAction,
+  useLogout,
   useAuthLanguage,
   useAuthOptions,
   useSessionIdentity,
-  useSessionRefresh,
 } from '@/features/auth'
 import { notifyPortal } from '@/components/shared/notify-portal'
 import { invitationAvailable } from '@/features/invitations/api/invitation-client'
@@ -67,8 +66,7 @@ export function AuthenticatedPortalShell({
   const { setAccountLanguage, t } = useAuthLanguage()
   const { setAccountTheme } = useTheme()
   const action = useAuthAction()
-  const signout = useAuthAction()
-  const refresh = useSessionRefresh()
+  const signout = useLogout()
   // Keep the chrome aligned with the actual committed outlet during lazy navigation.
   const path = useRouterState({
     select: (state) =>
@@ -280,20 +278,7 @@ export function AuthenticatedPortalShell({
             label: t('Sign out', 'Keluar'),
             icon: LogOut,
             danger: true,
-            onSelect: () =>
-              void signout.run(
-                async () => {
-                  await logout()
-                  await refresh()
-                },
-                () =>
-                  notifyPortal({
-                    operationId: 'account.signout',
-                    title: t('Could not sign out', 'Gagal keluar'),
-                    variant: 'error',
-                    dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
-                  }),
-              ),
+            onSelect: signout,
           },
         ],
       }}
