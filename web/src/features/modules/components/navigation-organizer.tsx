@@ -483,7 +483,7 @@ export function NavigationOrganizer({
     <section className="min-w-0 space-y-4" data-module-navigation-workspace>
       <header className="space-y-2">
         <Button
-          variant="ghost"
+          variant="text"
           className="min-h-11 px-0"
           onClick={onCancel}
           disabled={busy}

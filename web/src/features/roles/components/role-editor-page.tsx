@@ -65,8 +65,8 @@ export function RoleEditorPage({
   return (
     <section className="min-w-0 space-y-4" data-slot="role-editor-page">
       <Button
-        variant="ghost"
-        className="min-h-11 px-0 text-muted-foreground hover:text-foreground"
+        variant="text"
+        className="min-h-11 px-0"
         disabled={busy}
         onClick={onClose}
       >

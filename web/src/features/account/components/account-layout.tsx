@@ -37,7 +37,7 @@ export function AccountLayout({
         {back ? (
           <Button
             asChild
-            variant="ghost"
+            variant="text"
             size="sm"
             className="-ml-2 mb-1 min-h-11 sm:min-h-9 self-start"
           >

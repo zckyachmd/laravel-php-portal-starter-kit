@@ -853,8 +853,8 @@ function RolesWorkspace({
           editorUnavailable) && (
           <div className="space-y-4">
             <Button
-              variant="ghost"
-              className="min-h-11 px-0 text-muted-foreground hover:text-foreground"
+              variant="text"
+              className="min-h-11 px-0"
               onClick={() => clearEditor()}
             >
               <ArrowLeft aria-hidden />

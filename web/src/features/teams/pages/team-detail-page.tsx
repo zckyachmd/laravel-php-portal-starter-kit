@@ -217,7 +217,7 @@ function TeamDetailContent({
         back={
           onBack && (
             <Button
-              variant="ghost"
+              variant="text"
               className="-ml-2.5 min-h-11 px-2.5"
               onClick={onBack}
             >

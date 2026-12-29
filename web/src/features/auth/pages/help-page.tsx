@@ -275,7 +275,7 @@ function BackLink({
 }) {
   return (
     <Button
-      variant="ghost"
+      variant="text"
       asChild
       className="min-h-11 min-w-0 justify-start gap-2 -ml-2 px-2"
     >

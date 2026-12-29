@@ -13,29 +13,46 @@ const stage = {
 } as const
 
 export function RouteProgress() {
-  const [progress, setProgress] = useState<number | null>(null)
+  const [status, setStatus] = useState<{
+    navigation: number
+    progress: number
+  } | null>(null)
+  const progress = status?.progress ?? null
   const language = useDocumentLanguage()
   useLayoutEffect(() => {
     let target: string | null = null
     let frame = 0
+    let completion = 0
+    let navigation = 0
+    function clearCompletion() {
+      window.cancelAnimationFrame(frame)
+      window.clearTimeout(completion)
+    }
     function begin(href: string) {
       if (target === href) return
-      window.cancelAnimationFrame(frame)
+      clearCompletion()
       target = href
-      setProgress(stage.navigation)
+      navigation += 1
+      setStatus({ navigation, progress: stage.navigation })
     }
     function advance(href: string, value: number) {
       if (target !== href) return
-      setProgress((prior) => Math.max(prior ?? 0, value))
+      setStatus(
+        (prior) =>
+          prior && { ...prior, progress: Math.max(prior.progress, value) },
+      )
     }
     function finish(href: string) {
       if (target !== href) return
       advance(href, stage.resolved)
       target = null
-      // Allow the committed final state one paint; never delay route resolution.
+      // Show the committed full-width state briefly after a paint, without delaying routing.
+      const committed = navigation
       frame = window.requestAnimationFrame(() => {
         frame = window.requestAnimationFrame(() => {
-          if (target === null) setProgress(null)
+          completion = window.setTimeout(() => {
+            if (target === null && committed === navigation) setStatus(null)
+          }, 100)
         })
       })
     }
@@ -80,7 +97,7 @@ export function RouteProgress() {
       unsubscribeLoaded()
       unsubscribeMounting()
       unsubscribeFinish()
-      window.cancelAnimationFrame(frame)
+      clearCompletion()
     }
   }, [])
   if (progress === null) return null
@@ -110,6 +127,7 @@ export function RouteProgress() {
       aria-valuetext={text}
     >
       <div
+        key={status?.navigation}
         className="portal-route-progress-fill"
         style={{ width: progress + '%' }}
       />

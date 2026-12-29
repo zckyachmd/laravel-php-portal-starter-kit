@@ -30,7 +30,7 @@ function BackToLogin() {
   return (
     <Button
       asChild
-      variant="ghost"
+      variant="text"
       size="sm"
       className="-ml-2 min-h-11 min-w-0 w-fit self-start justify-start px-2"
     >
@@ -270,7 +270,7 @@ export function RegisterPage() {
       {invited ? (
         <Button
           asChild
-          variant="ghost"
+          variant="text"
           size="sm"
           className="-ml-2 min-h-11 w-fit px-2"
         >

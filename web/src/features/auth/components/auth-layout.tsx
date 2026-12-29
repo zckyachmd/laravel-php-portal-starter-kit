@@ -416,7 +416,7 @@ export function BackAction({
     <Button
       type="button"
       className="-ml-2 min-h-11 min-w-0 w-fit self-start justify-start px-2"
-      variant="ghost"
+      variant="text"
       size="sm"
       disabled={disabled}
       onClick={onClick}

@@ -20,3 +20,8 @@
 html[data-portal-motion='reduce'] .portal-route-progress-fill {
   transition: none;
 }
+
+.portal-route-progress[aria-valuenow='100'] .portal-route-progress-fill {
+  border-radius: 0;
+  transition: none;
+}

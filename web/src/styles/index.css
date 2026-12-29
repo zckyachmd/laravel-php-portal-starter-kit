@@ -91,6 +91,21 @@
   }
 }
 
+/* Explicit scrollbar utility classes still take precedence. */
+@layer base {
+  @media (pointer: fine) and (forced-colors: none) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: color-mix(
+          in srgb,
+          var(--muted-foreground) 55%,
+          transparent
+        )
+        transparent;
+    }
+  }
+}
+
 /* Portalled overlays must follow the same protected revalidation boundary. */
 :root[data-portal-checking-session='true']
   :is(
