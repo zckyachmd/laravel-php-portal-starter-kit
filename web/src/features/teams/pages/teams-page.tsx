@@ -1,8 +1,7 @@
-import { ArrowUpRight } from 'lucide-react'
+import { ArrowUpRight, Pencil, Plus } from 'lucide-react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DataTable,
@@ -52,9 +51,9 @@ export function TeamsPage({
   const view =
     session.capabilities.includes('teams.view') &&
     session.capabilities.includes('admin.console.enter')
+  const manageTeam = view && session.capabilities.includes('teams.manage')
   const manage =
-    view &&
-    session.capabilities.includes('teams.manage') &&
+    manageTeam &&
     session.capabilities.includes('teams.admins.manage') &&
     session.capabilities.includes('teams.members.manage')
   const [search, setSearch] = useState(''),
@@ -62,7 +61,10 @@ export function TeamsPage({
     [sort, setSort] = useState<TeamQuery['sort']>('name'),
     [direction, setDirection] = useState<TeamQuery['direction']>('asc'),
     [page, setPage] = useState(1),
-    [create, setCreate] = useState(false)
+    [create, setCreate] = useState(false),
+    [edit, setEdit] = useState<{ accountId: string; team: TeamSummary } | null>(
+      null,
+    )
   const debounced = useDebouncedSearch(search)
   const input = { search: debounced, status, sort, direction, page }
   const query = useQuery({
@@ -76,9 +78,18 @@ export function TeamsPage({
     refetchOnWindowFocus: 'always',
   })
   const denied = accessDenied(query.error)
+  const editAvailable =
+    !!edit &&
+    manageTeam &&
+    !denied &&
+    edit.accountId === accountId &&
+    !query.data?.items.some((row) => row.id === edit.team.id && !row.active)
   useEffect(() => {
     if (denied || !manage) queueMicrotask(() => setCreate(false))
   }, [denied, manage])
+  useEffect(() => {
+    if (edit && !editAvailable) queueMicrotask(() => setEdit(null))
+  }, [edit, editAvailable])
   if (!view || denied) return <SettingsError code={403} />
   const columns: DataColumn<TeamSummary>[] = [
     {
@@ -128,6 +139,24 @@ export function TeamsPage({
       label: t('Open team', 'Buka tim'),
       icon: ArrowUpRight,
       onSelect: (row) => onOpenTeam(row.id),
+    },
+    {
+      label: t('Edit team', 'Edit tim'),
+      icon: Pencil,
+      available: (row) => manageTeam && row.active,
+      onSelect: (row) => {
+        if (
+          manageTeam &&
+          row.active &&
+          query.isSuccess &&
+          !query.isFetching &&
+          !query.isPlaceholderData &&
+          search === debounced
+        ) {
+          setCreate(false)
+          setEdit({ accountId, team: row })
+        }
+      },
     },
   ]
   function selectSort(id: string, next: 'asc' | 'desc') {
@@ -307,6 +336,20 @@ export function TeamsPage({
           }
         </AccessLoadState>
       </section>
+      {edit && editAvailable && (
+        <TeamEditFlow
+          key={edit.team.id}
+          accountId={accountId}
+          team={edit.team}
+          onClose={() => setEdit(null)}
+          onSaved={async () => {
+            setEdit(null)
+            await client.invalidateQueries({
+              queryKey: ['team-admin', accountId],
+            })
+          }}
+        />
+      )}
       {create && manage && !accessDenied(query.error) && (
         <TeamEditFlow
           accountId={accountId}

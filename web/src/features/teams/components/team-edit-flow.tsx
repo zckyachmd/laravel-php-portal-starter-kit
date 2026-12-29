@@ -17,6 +17,7 @@ import {
   getTeamCandidates,
   updateTeam,
   type TeamDetail,
+  type TeamSummary,
 } from '../api/teams-client'
 export function TeamEditFlow({
   accountId,
@@ -25,7 +26,7 @@ export function TeamEditFlow({
   onSaved,
 }: {
   accountId: string
-  team?: TeamDetail
+  team?: TeamSummary
   onClose: () => void
   onSaved: (team: TeamDetail) => Promise<void> | void
 }) {
@@ -105,7 +106,7 @@ export function TeamEditFlow({
       }
       submitLabel={t('Continue', 'Lanjutkan')}
       busy={false}
-      error={error ?? candidate.error}
+      error={error ?? (team ? null : candidate.error)}
       disabled={!valid}
       onClose={onClose}
       onSubmit={() => {
