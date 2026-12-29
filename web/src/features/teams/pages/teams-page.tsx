@@ -1,0 +1,257 @@
+import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Plus } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import {
+  DataTable,
+  type DataColumn,
+  type DataRowAction,
+} from '@/components/shared/data-table'
+import {
+  AccessLoadState,
+  AccessPageHeader,
+  AccessStats,
+  AccessToolbar,
+  TeamIdentity,
+} from '@/features/access-management/components/access-presentation'
+import { useDebouncedSearch } from '@/features/access-management/api/use-access-list'
+import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
+import { SettingsError } from '@/features/settings/components/settings-error'
+import { Badge } from '@/components/ui/badge'
+import { getTeams, type TeamSummary, type TeamQuery } from '../api/teams-client'
+import { TeamEditFlow } from '../components/team-edit-flow'
+export function TeamStatus({ active }: { active: boolean }) {
+  const { t } = useAuthLanguage()
+  return (
+    <Badge variant="outline" className="font-normal">
+      {active ? t('Active', 'Aktif') : t('Archived', 'Diarsipkan')}
+    </Badge>
+  )
+}
+export function TeamsPage({
+  onOpenTeam,
+}: {
+  onOpenTeam: (id: string) => void
+}) {
+  const { t, language } = useAuthLanguage(),
+    session = useSessionIdentity(),
+    client = useQueryClient()
+  const accountId = session.user?.id ?? ''
+  const view =
+    session.capabilities.includes('teams.view') &&
+    session.capabilities.includes('admin.console.enter')
+  const manage =
+    view &&
+    session.capabilities.includes('teams.manage') &&
+    session.capabilities.includes('teams.admins.manage') &&
+    session.capabilities.includes('teams.members.manage')
+  const [search, setSearch] = useState(''),
+    [status, setStatus] = useState<TeamQuery['status']>('all'),
+    [sort, setSort] = useState<TeamQuery['sort']>('name'),
+    [direction, setDirection] = useState<TeamQuery['direction']>('asc'),
+    [page, setPage] = useState(1),
+    [create, setCreate] = useState(false)
+  const debounced = useDebouncedSearch(search)
+  const input = { search: debounced, status, sort, direction, page }
+  const query = useQuery({
+    queryKey: ['team-admin', accountId, 'directory', input],
+    queryFn: ({ signal }) => getTeams(input, signal),
+    enabled: view,
+    staleTime: 0,
+    retry: false,
+    refetchOnWindowFocus: 'always',
+  })
+  if (!view) return <SettingsError code={403} />
+  const columns: DataColumn<TeamSummary>[] = [
+    {
+      id: 'name',
+      label: t('Team', 'Tim'),
+      required: true,
+      sortable: true,
+      cell: (row) => (
+        <TeamIdentity name={row.name} secondary={row.description} />
+      ),
+    },
+    {
+      id: 'members',
+      label: t('Members', 'Anggota'),
+      sortable: true,
+      cell: (row) => <span className="tabular-nums">{row.members ?? '—'}</span>,
+    },
+    {
+      id: 'effective_admins',
+      label: t('Team admins', 'Admin tim'),
+      sortable: true,
+      cell: (row) => (
+        <span className="tabular-nums">{row.effective_admins ?? '—'}</span>
+      ),
+    },
+    {
+      id: 'status',
+      label: t('Status', 'Status'),
+      cell: (row) => <TeamStatus active={row.active} />,
+    },
+  ]
+  const actions: DataRowAction<TeamSummary>[] = [
+    {
+      label: t('Open team', 'Buka tim'),
+      onSelect: (row) => onOpenTeam(row.id),
+    },
+  ]
+  function selectSort(id: string, next: 'asc' | 'desc') {
+    if (!['name', 'members', 'effective_admins', 'created'].includes(id)) return
+    setSort(id as TeamQuery['sort'])
+    setDirection(next)
+    setPage(1)
+  }
+  return (
+    <main className="min-w-0 space-y-5">
+      <AccessPageHeader
+        title={t('Teams', 'Tim')}
+        description={t(
+          'Manage workspaces and their memberships.',
+          'Kelola ruang kerja dan keanggotaannya.',
+        )}
+        stats={
+          query.data && !query.isError ? (
+            <AccessStats
+              items={
+                query.data.counts
+                  ? [
+                      {
+                        count: query.data.counts.total,
+                        label: t('teams', 'tim'),
+                      },
+                      {
+                        count: query.data.counts.active,
+                        label: t('active', 'aktif'),
+                      },
+                      {
+                        count: query.data.counts.archived,
+                        label: t('archived', 'diarsipkan'),
+                      },
+                    ]
+                  : [
+                      {
+                        count: query.data.total,
+                        label: t('matching teams', 'tim yang cocok'),
+                      },
+                    ]
+              }
+            />
+          ) : undefined
+        }
+        actions={
+          manage && (
+            <Button
+              className="min-h-11 whitespace-nowrap"
+              onClick={() => setCreate(true)}
+            >
+              <Plus aria-hidden />
+              {t('Create team', 'Buat tim')}
+            </Button>
+          )
+        }
+      />
+      <section className="space-y-3">
+        <AccessToolbar
+          search={search}
+          onSearch={(value) => {
+            setSearch(value)
+            setPage(1)
+          }}
+          placeholder={t('Search teams…', 'Cari tim…')}
+          filters={[
+            {
+              label: t('Status', 'Status'),
+              value: status,
+              options: [
+                { value: 'all', label: t('All statuses', 'Semua status') },
+                { value: 'active', label: t('Active', 'Aktif') },
+                { value: 'archived', label: t('Archived', 'Diarsipkan') },
+              ],
+              onChange(value) {
+                if (
+                  value === 'all' ||
+                  value === 'active' ||
+                  value === 'archived'
+                ) {
+                  setStatus(value)
+                  setPage(1)
+                }
+              },
+            },
+          ]}
+          canClear={search !== '' || status !== 'all'}
+          onClear={() => {
+            setSearch('')
+            setStatus('all')
+            setPage(1)
+          }}
+        />
+        <AccessLoadState
+          loading={query.isPending || search !== debounced}
+          error={query.error}
+          onRetry={() => void query.refetch()}
+        >
+          {query.data && (
+            <DataTable
+              rows={query.data.items}
+              rowId={(row) => row.id}
+              rowLabel={(row) => row.name}
+              columns={columns}
+              hiddenColumns={[]}
+              actions={actions}
+              locale={language}
+              compactMobile={{
+                identity: (row) => (
+                  <TeamIdentity
+                    name={row.name}
+                    secondary={
+                      row.members === null
+                        ? t('Archived', 'Diarsipkan')
+                        : `${row.members} ${t('members', 'anggota')} · ${row.effective_admins ?? '—'} ${t('admins', 'admin')}`
+                    }
+                  />
+                ),
+                sortLabel: t('Sort teams', 'Urutkan tim'),
+                ascendingLabel: t('Ascending', 'Menaik'),
+                descendingLabel: t('Descending', 'Menurun'),
+              }}
+              sort={{
+                columnId: sort,
+                direction,
+                onChange: (id) =>
+                  selectSort(
+                    id,
+                    sort === id && direction === 'asc' ? 'desc' : 'asc',
+                  ),
+                onSelect: selectSort,
+              }}
+              navigation={{
+                mode: 'pagination',
+                page: query.data.page,
+                pageSize: query.data.per_page,
+                total: query.data.total,
+                onPageChange: setPage,
+              }}
+            />
+          )}
+        </AccessLoadState>
+      </section>
+      {create && manage && (
+        <TeamEditFlow
+          accountId={accountId}
+          onClose={() => setCreate(false)}
+          onSaved={async (team) => {
+            setCreate(false)
+            await client.invalidateQueries({
+              queryKey: ['team-admin', accountId],
+            })
+            onOpenTeam(team.id)
+          }}
+        />
+      )}
+    </main>
+  )
+}

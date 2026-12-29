@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ChevronDown,
   ArrowDown,
@@ -17,15 +17,22 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import {
+  NativeSelect,
+  NativeSelectOption,
+  NativeSelectOptGroup as NativeSelectOptGroupPrimitive,
+} from '@/components/ui/native-select'
 import {
   Popover,
   PopoverContent,
@@ -68,6 +75,7 @@ export interface DataColumn<T> {
 export interface DataRowAction<T> {
   label: string
   destructive?: boolean
+  available?: (row: T) => boolean
   onSelect: (row: T) => void
 }
 export interface DataFacet {
@@ -102,7 +110,7 @@ type TableNavigation =
       pageSize: number
       total: number
       onPageChange: (page: number) => void
-      onPageSizeChange: (size: number) => void
+      onPageSizeChange?: (size: number) => void
     }
   | {
       mode: 'scroll'
@@ -117,10 +125,19 @@ interface DataTableProps<T> {
   columns: readonly DataColumn<T>[]
   hiddenColumns: readonly string[]
   actions?: readonly DataRowAction<T>[]
+  compactMobile?: {
+    identity?: (row: T) => ReactNode
+    sortLabel: string
+    ascendingLabel: string
+    descendingLabel: string
+  }
+  rowLabel?: (row: T) => string
+  locale?: 'en' | 'id'
   sort?: {
     columnId: string
     direction: 'asc' | 'desc'
     onChange: (id: string) => void
+    onSelect?: (id: string, direction: 'asc' | 'desc') => void
   }
   selection?: DataTableSelection
   navigation: TableNavigation
@@ -128,37 +145,48 @@ interface DataTableProps<T> {
   error?: boolean
   onRetry?: () => void
   emptyTitle?: string
+  emptyDescription?: string
 }
 
 function RowActions<T>({
   row,
   actions,
   label,
+  locale,
 }: {
   row: T
   actions: readonly DataRowAction<T>[]
   label: string
+  locale: 'en' | 'id'
 }) {
+  if (!actions.length) return null
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label={'Actions for ' + label}
+          className="max-md:size-11"
+          aria-label={
+            (locale === 'id' ? 'Tindakan untuk ' : 'Actions for ') + label
+          }
         >
           <Ellipsis />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {actions.map((action) => (
-          <DropdownMenuItem
-            key={action.label}
-            className={action.destructive ? 'text-destructive' : undefined}
-            onSelect={() => action.onSelect(row)}
-          >
-            {action.label}
-          </DropdownMenuItem>
+        {actions.map((action, index) => (
+          <Fragment key={action.label}>
+            {action.destructive &&
+              index > 0 &&
+              !actions[index - 1]?.destructive && <DropdownMenuSeparator />}
+            <DropdownMenuItem
+              className={action.destructive ? 'text-destructive' : undefined}
+              onSelect={() => action.onSelect(row)}
+            >
+              {action.label}
+            </DropdownMenuItem>
+          </Fragment>
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -171,14 +199,19 @@ export function DataTable<T>({
   columns,
   hiddenColumns,
   actions = [],
+  compactMobile,
+  rowLabel = rowId,
+  locale = 'en',
   selection,
   sort,
   navigation,
   loading,
   error,
   onRetry,
-  emptyTitle = 'No matching records',
+  emptyTitle,
+  emptyDescription,
 }: DataTableProps<T>) {
+  const tr = (en: string, id: string) => (locale === 'id' ? id : en)
   const visible = visibleTableColumns(columns, hiddenColumns)
   const pagination =
     navigation.mode === 'pagination'
@@ -239,7 +272,7 @@ export function DataTable<T>({
     return (
       <div
         role="status"
-        aria-label="Loading records"
+        aria-label={tr('Loading records', 'Memuat data')}
         className="rounded-xl border p-4 space-y-4"
       >
         {[0, 1, 2, 3].map((index) => (
@@ -254,10 +287,12 @@ export function DataTable<T>({
   if (error)
     return (
       <div className="rounded-xl border p-8 text-center">
-        <p className="font-medium">Could not load records</p>
+        <p className="font-medium">
+          {tr('Could not load records', 'Data tidak dapat dimuat')}
+        </p>
         {onRetry && (
           <Button variant="outline" className="mt-3" onClick={onRetry}>
-            Retry
+            {tr('Retry', 'Coba lagi')}
           </Button>
         )}
       </div>
@@ -266,9 +301,15 @@ export function DataTable<T>({
     return (
       <div className="rounded-xl border p-8 text-center">
         <Search className="mx-auto mb-3 size-6 text-muted-foreground" />
-        <p className="font-medium">{emptyTitle}</p>
+        <p className="font-medium">
+          {emptyTitle ?? tr('No matching records', 'Tidak ada data yang cocok')}
+        </p>
         <p className="mt-1 text-sm text-muted-foreground">
-          Adjust your search or filters to try again.
+          {emptyDescription ??
+            tr(
+              'Adjust your search or filters to try again.',
+              'Sesuaikan pencarian atau filter untuk mencoba lagi.',
+            )}
         </p>
       </div>
     )
@@ -323,20 +364,25 @@ export function DataTable<T>({
                 </TableHead>
               ))}
               {actions.length > 0 && (
-                <TableHead className="w-12 text-right pr-4">Actions</TableHead>
+                <TableHead className="w-12 text-right pr-4">
+                  {tr('Actions', 'Tindakan')}
+                </TableHead>
               )}
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.map((row) => {
               const id = rowId(row)
+              const rowActions = actions.filter(
+                (action) => !action.available || action.available(row),
+              )
               const rowElement = (
                 <TableRow
                   key={id}
                   data-state={
                     selection?.selected.includes(id) ? 'selected' : undefined
                   }
-                  tabIndex={actions.length ? 0 : undefined}
+                  tabIndex={rowActions.length ? 0 : undefined}
                 >
                   {selection && (
                     <TableCell>
@@ -355,25 +401,36 @@ export function DataTable<T>({
                   ))}
                   {actions.length > 0 && (
                     <TableCell className="text-right">
-                      <RowActions row={row} actions={actions} label={id} />
+                      <RowActions
+                        row={row}
+                        actions={rowActions}
+                        label={rowLabel(row)}
+                        locale={locale}
+                      />
                     </TableCell>
                   )}
                 </TableRow>
               )
-              return actions.length ? (
+              return rowActions.length ? (
                 <ContextMenu key={id}>
                   <ContextMenuTrigger asChild>{rowElement}</ContextMenuTrigger>
                   <ContextMenuContent>
-                    {actions.map((action) => (
-                      <ContextMenuItem
-                        key={action.label}
-                        className={
-                          action.destructive ? 'text-destructive' : undefined
-                        }
-                        onSelect={() => action.onSelect(row)}
-                      >
-                        {action.label}
-                      </ContextMenuItem>
+                    {rowActions.map((action, index) => (
+                      <Fragment key={action.label}>
+                        {action.destructive &&
+                          index > 0 &&
+                          !rowActions[index - 1]?.destructive && (
+                            <ContextMenuSeparator />
+                          )}
+                        <ContextMenuItem
+                          className={
+                            action.destructive ? 'text-destructive' : undefined
+                          }
+                          onSelect={() => action.onSelect(row)}
+                        >
+                          {action.label}
+                        </ContextMenuItem>
+                      </Fragment>
                     ))}
                   </ContextMenuContent>
                 </ContextMenu>
@@ -396,49 +453,95 @@ export function DataTable<T>({
             Select all {visibleIds.length} shown
           </label>
         )}
-        {sort && visible.some((column) => column.sortable) && (
-          <div
-            className="flex flex-wrap items-center gap-2 p-3"
-            aria-label="Sort records"
-          >
-            <span className="text-xs text-muted-foreground">Sort by</span>
-            {visible
-              .filter((column) => column.sortable)
-              .map((column) => (
-                <Button
-                  key={column.id}
-                  size="sm"
-                  variant={
-                    sort.columnId === column.id ? 'secondary' : 'outline'
-                  }
-                  aria-pressed={sort.columnId === column.id}
-                  aria-label={
-                    'Sort by ' +
-                    column.label +
-                    (sort.columnId === column.id
-                      ? ', ' +
-                        (sort.direction === 'asc' ? 'ascending' : 'descending')
-                      : '')
-                  }
-                  onClick={() => sort.onChange(column.id)}
-                >
-                  {column.label}
-                  {sort.columnId === column.id ? (
-                    sort.direction === 'asc' ? (
-                      <ArrowUp />
-                    ) : (
-                      <ArrowDown />
-                    )
-                  ) : (
-                    <ArrowUpDown />
-                  )}
-                </Button>
-              ))}
+        {compactMobile &&
+        sort?.onSelect &&
+        visible.some((column) => column.sortable) ? (
+          <div className="p-3">
+            <NativeSelect
+              className="w-full"
+              size="lg"
+              aria-label={compactMobile.sortLabel}
+              value={sort.columnId + ':' + sort.direction}
+              onChange={(event) => {
+                const option = event.target.value
+                for (const column of visible.filter((item) => item.sortable)) {
+                  if (option === column.id + ':asc')
+                    sort.onSelect?.(column.id, 'asc')
+                  if (option === column.id + ':desc')
+                    sort.onSelect?.(column.id, 'desc')
+                }
+              }}
+            >
+              {visible
+                .filter((column) => column.sortable)
+                .map((column) => (
+                  <NativeSelectOptGroupPrimitive
+                    key={column.id}
+                    label={column.label}
+                  >
+                    <NativeSelectOption value={column.id + ':asc'}>
+                      {column.label} · {compactMobile.ascendingLabel}
+                    </NativeSelectOption>
+                    <NativeSelectOption value={column.id + ':desc'}>
+                      {column.label} · {compactMobile.descendingLabel}
+                    </NativeSelectOption>
+                  </NativeSelectOptGroupPrimitive>
+                ))}
+            </NativeSelect>
           </div>
+        ) : (
+          sort &&
+          visible.some((column) => column.sortable) && (
+            <div
+              className="flex flex-wrap items-center gap-2 p-3"
+              aria-label="Sort records"
+            >
+              <span className="text-xs text-muted-foreground">Sort by</span>
+              {visible
+                .filter((column) => column.sortable)
+                .map((column) => (
+                  <Button
+                    key={column.id}
+                    size="sm"
+                    variant={
+                      sort.columnId === column.id ? 'secondary' : 'outline'
+                    }
+                    aria-pressed={sort.columnId === column.id}
+                    aria-label={
+                      'Sort by ' +
+                      column.label +
+                      (sort.columnId === column.id
+                        ? ', ' +
+                          (sort.direction === 'asc'
+                            ? 'ascending'
+                            : 'descending')
+                        : '')
+                    }
+                    onClick={() => sort.onChange(column.id)}
+                  >
+                    {column.label}
+                    {sort.columnId === column.id ? (
+                      sort.direction === 'asc' ? (
+                        <ArrowUp />
+                      ) : (
+                        <ArrowDown />
+                      )
+                    ) : (
+                      <ArrowUpDown />
+                    )}
+                  </Button>
+                ))}
+            </div>
+          )
         )}
         {rows.map((row) => {
           const id = rowId(row)
           const isExpanded = expanded.includes(id)
+          const rowActions = actions.filter(
+            (action) => !action.available || action.available(row),
+          )
+          const mobileIdentity =
+            compactMobile?.identity?.(row) ?? identity?.cell(row) ?? id
           return (
             <div key={id} className="p-3">
               <div className="flex items-center gap-2">
@@ -464,7 +567,7 @@ export function DataTable<T>({
                     }
                   >
                     <span className="min-w-0 flex-1 break-words font-medium">
-                      {identity?.cell(row) ?? id}
+                      {mobileIdentity}
                     </span>
                     <ChevronDown
                       className={cn(
@@ -476,11 +579,16 @@ export function DataTable<T>({
                   </button>
                 ) : (
                   <span className="min-w-0 flex-1 break-words font-medium">
-                    {identity?.cell(row) ?? id}
+                    {mobileIdentity}
                   </span>
                 )}
-                {actions.length > 0 && (
-                  <RowActions row={row} actions={actions} label={id} />
+                {rowActions.length > 0 && (
+                  <RowActions
+                    row={row}
+                    actions={rowActions}
+                    label={rowLabel(row)}
+                    locale={locale}
+                  />
                 )}
               </div>
               {isExpanded && visible.length > 1 && (
@@ -516,45 +624,50 @@ export function DataTable<T>({
                 <span className="font-medium tabular-nums text-foreground">
                   {pagination.first}–{pagination.last}
                 </span>{' '}
-                of{' '}
+                {tr('of', 'dari')}{' '}
                 <span className="font-medium tabular-nums text-foreground">
                   {navigation.total}
                 </span>{' '}
-                records
+                {tr('records', 'data')}
               </p>
-              <label className="flex shrink-0 items-center gap-2 border-l border-border/75 pl-3 text-sm font-medium text-foreground">
-                Per page
-                <Select
-                  value={String(navigation.pageSize)}
-                  onValueChange={(value) =>
-                    navigation.onPageSizeChange(Number(value))
-                  }
-                >
-                  <SelectTrigger size="sm" aria-label="Records per page">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent
-                    position="popper"
-                    align="start"
-                    sideOffset={6}
-                    className="portal-select-options min-w-24"
+              {navigation.onPageSizeChange && (
+                <label className="flex shrink-0 items-center gap-2 border-l border-border/75 pl-3 text-sm font-medium text-foreground">
+                  {tr('Per page', 'Per halaman')}
+                  <Select
+                    value={String(navigation.pageSize)}
+                    onValueChange={(value) =>
+                      navigation.onPageSizeChange?.(Number(value))
+                    }
                   >
-                    {[5, 10, 25, 50].map((size) => (
-                      <SelectItem key={size} value={String(size)}>
-                        {size}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </label>
+                    <SelectTrigger
+                      size="sm"
+                      aria-label={tr('Records per page', 'Data per halaman')}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent
+                      position="popper"
+                      align="start"
+                      sideOffset={6}
+                      className="portal-select-options min-w-24"
+                    >
+                      {[5, 10, 25, 50].map((size) => (
+                        <SelectItem key={size} value={String(size)}>
+                          {size}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </label>
+              )}
             </div>
             <div className="flex min-w-0 items-center justify-between gap-2 border-t border-border/75 pt-2.5 @min-[38rem]:justify-end @min-[38rem]:border-t-0 @min-[38rem]:pt-0">
               <p className="text-sm text-muted-foreground">
-                Page{' '}
+                {tr('Page', 'Halaman')}{' '}
                 <span className="font-medium tabular-nums text-foreground">
                   {navigation.page}
                 </span>{' '}
-                of{' '}
+                {tr('of', 'dari')}{' '}
                 <span className="font-medium tabular-nums text-foreground">
                   {pagination.totalPages}
                 </span>
@@ -563,7 +676,7 @@ export function DataTable<T>({
                 <Button
                   variant="outline"
                   size="icon-sm"
-                  aria-label="Previous page"
+                  aria-label={tr('Previous page', 'Halaman sebelumnya')}
                   disabled={navigation.page <= 1}
                   onClick={() => navigation.onPageChange(navigation.page - 1)}
                 >
@@ -572,7 +685,7 @@ export function DataTable<T>({
                 <Button
                   variant="outline"
                   size="icon-sm"
-                  aria-label="Next page"
+                  aria-label={tr('Next page', 'Halaman berikutnya')}
                   disabled={navigation.page >= pagination.totalPages}
                   onClick={() => navigation.onPageChange(navigation.page + 1)}
                 >
@@ -608,11 +721,13 @@ interface DataTableColumnVisibility<T> {
   onColumnsChange: (value: string[]) => void
 }
 
-function DataTableColumnsMenu<T>({
+export function DataTableColumnsMenu<T>({
   columns,
   hiddenColumns,
   onColumnsChange,
-}: DataTableColumnVisibility<T>) {
+  locale = 'en',
+}: DataTableColumnVisibility<T> & { locale?: 'en' | 'id' }) {
+  const tr = (en: string, id: string) => (locale === 'id' ? id : en)
   const [columnQuery, setColumnQuery] = useState('')
   return (
     <Popover
@@ -621,8 +736,8 @@ function DataTableColumnsMenu<T>({
       }}
     >
       <PopoverTrigger asChild>
-        <Button variant="outline" size="sm" className="w-full min-w-0">
-          <Columns3 /> Columns
+        <Button variant="outline" size="sm" className="w-full min-w-0 min-h-11">
+          <Columns3 /> {tr('Columns', 'Kolom')}
         </Button>
       </PopoverTrigger>
       <PopoverContent
@@ -630,7 +745,9 @@ function DataTableColumnsMenu<T>({
         className="w-[min(18rem,calc(100vw-2rem))] p-3"
       >
         <div className="flex items-center justify-between gap-2">
-          <p className="font-medium text-sm">Visible columns</p>
+          <p className="font-medium text-sm">
+            {tr('Visible columns', 'Kolom terlihat')}
+          </p>
           <p className="text-xs text-muted-foreground">
             {visibleTableColumns(columns, hiddenColumns).length} of{' '}
             {columns.length}
@@ -639,8 +756,8 @@ function DataTableColumnsMenu<T>({
         <Input
           className="mt-2"
           controlSize="sm"
-          aria-label="Find column"
-          placeholder="Find column…"
+          aria-label={tr('Find column', 'Cari kolom')}
+          placeholder={tr('Find column…', 'Cari kolom…')}
           value={columnQuery}
           onChange={(event) => setColumnQuery(event.target.value)}
         />
@@ -673,7 +790,7 @@ function DataTableColumnsMenu<T>({
                 <span className="flex-1">{column.label}</span>
                 {column.required && (
                   <span className="text-xs text-muted-foreground">
-                    Required
+                    {tr('Required', 'Wajib')}
                   </span>
                 )}
               </label>
@@ -683,7 +800,7 @@ function DataTableColumnsMenu<T>({
           column.label.toLowerCase().includes(columnQuery.toLowerCase()),
         ) && (
           <p className="px-1 py-3 text-sm text-muted-foreground">
-            No matching columns.
+            {tr('No matching columns.', 'Tidak ada kolom yang cocok.')}
           </p>
         )}
         {hiddenTableColumnIds(columns, hiddenColumns).length > 0 && (
@@ -693,7 +810,7 @@ function DataTableColumnsMenu<T>({
             size="sm"
             onClick={() => onColumnsChange([])}
           >
-            Reset columns
+            {tr('Reset columns', 'Reset kolom')}
           </Button>
         )}
       </PopoverContent>

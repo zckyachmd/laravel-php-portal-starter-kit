@@ -11,6 +11,8 @@ export interface AccessRegistrationSettings {
   forgot_password_enabled: boolean;
   /** Reset email issuance and redemption availability. Changing this flag invalidates previously issued reset tokens and stale queued jobs. */
   reset_email_enabled: boolean;
+  /** Configured invitation policy; does not imply an invitation operation is available. */
+  invitation_enabled: boolean;
   /**
      * @minimum 1
      * @maximum 9007199254740990

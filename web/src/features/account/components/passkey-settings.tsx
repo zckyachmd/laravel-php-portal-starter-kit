@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { KeyRound, Plus, Trash2 } from 'lucide-react'
 import {
   WorkingButton,
@@ -44,16 +44,10 @@ export function PasskeySettings({
   id,
   timezone,
   passwordEnabled,
-  inline,
-  onAdd,
-  onClose,
 }: {
   id: string
   timezone: string
   passwordEnabled: boolean
-  inline?: boolean
-  onAdd?: () => void
-  onClose?: () => void
 }) {
   const { t, language } = useAuthLanguage()
   const options = useAuthOptions()
@@ -61,9 +55,8 @@ export function PasskeySettings({
   const keys = useAccountPasskeys(id, enabled)
   const action = useAuthAction()
   const refresh = useSessionRefresh()
-  const [operation, setOperation] = useState<Operation | null>(
-    inline ? { kind: 'add' } : null,
-  )
+  const [operation, setOperation] = useState<Operation | null>(null)
+  const triggerRef = useRef<HTMLElement | null>(null)
   const [name, setName] = useState('')
   const [proof, setProof] = useState(false)
   const [password, setPassword] = useState('')
@@ -79,10 +72,10 @@ export function PasskeySettings({
   function close() {
     if (!action.busy) {
       reset()
-      onClose?.()
     }
   }
-  function open(next: Operation) {
+  function open(next: Operation, trigger: HTMLElement) {
+    triggerRef.current = trigger
     reset()
     setOperation(next)
   }
@@ -107,7 +100,6 @@ export function PasskeySettings({
           dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
         })
         reset()
-        onClose?.()
         await refresh()
         await keys.refetch()
       },
@@ -115,6 +107,7 @@ export function PasskeySettings({
         if (error instanceof ApiHttpError && error.status === 423) {
           setProof(true)
           setPassword('')
+          action.clear()
         }
       },
     )
@@ -129,19 +122,36 @@ export function PasskeySettings({
   const form = (
     <>
       {' '}
-      {operation?.kind === 'add' && (
-        <PasskeyVisual pending={action.busy}>
-          {action.busy
-            ? t(
-                'Follow your device prompt if it is shown.',
-                'Ikuti petunjuk perangkat jika ditampilkan.',
-              )
-            : t(
-                'Your device handles verification.',
-                'Perangkat Anda menangani verifikasi.',
-              )}
-        </PasskeyVisual>
-      )}
+      {operation?.kind === 'add' &&
+        (action.busy ? (
+          <PasskeyVisual pending guest>
+            {t(
+              'Follow your device prompt. If you cancel there, you can retry here without leaving Security.',
+              'Ikuti petunjuk perangkat. Jika dibatalkan, Anda dapat mencoba lagi tanpa meninggalkan Keamanan.',
+            )}
+          </PasskeyVisual>
+        ) : (
+          <div className="flex items-start gap-3 rounded-lg border bg-muted/30 p-3">
+            <KeyRound
+              className="mt-0.5 size-5 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <div className="min-w-0 space-y-1">
+              <p className="text-sm font-medium">
+                {t(
+                  'Your private key stays on your device',
+                  'Kunci privat tetap di perangkat Anda',
+                )}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  'The browser will request device unlock or a compatible security key.',
+                  'Browser akan meminta pembuka kunci perangkat atau kunci keamanan yang kompatibel.',
+                )}
+              </p>
+            </div>
+          </div>
+        ))}
       <PasskeyErrorNotice error={action.error} />
       {action.error instanceof ApiHttpError && action.error.status === 409 && (
         <p className="text-sm text-muted-foreground">
@@ -158,28 +168,43 @@ export function PasskeySettings({
           submit(proof ? 'password' : undefined)
         }}
       >
-        {operation?.kind === 'add' ? (
-          <div className="space-y-2">
-            <Label htmlFor="account-passkey-name">
-              {t('Passkey name', 'Nama passkey')}
-            </Label>
-            <Input
-              id="account-passkey-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-              maxLength={255}
-              disabled={action.busy}
-            />
-          </div>
-        ) : (
-          operation?.kind === 'remove' && (
-            <p className="text-sm font-medium break-all">
-              {operation.target.name}
-            </p>
-          )
+        {operation?.kind === 'add'
+          ? !action.busy && (
+              <div className="space-y-2">
+                <Label htmlFor="account-passkey-name">
+                  {t('Passkey name', 'Nama passkey')}
+                </Label>
+                <Input
+                  id="account-passkey-name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  required
+                  placeholder={t('e.g. My MacBook', 'mis. MacBook saya')}
+                  maxLength={255}
+                  disabled={action.busy}
+                />
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    'Choose a name that helps you recognize this device later.',
+                    'Pilih nama yang membantu mengenali perangkat ini nanti.',
+                  )}
+                </p>
+              </div>
+            )
+          : operation?.kind === 'remove' && (
+              <p className="text-sm font-medium break-all">
+                {operation.target.name}
+              </p>
+            )}
+        {proof && !action.busy && (
+          <p className="text-sm text-muted-foreground">
+            {t(
+              'Confirm your identity to continue.',
+              'Konfirmasi identitas Anda untuk melanjutkan.',
+            )}
+          </p>
         )}
-        {proof && passwordEnabled && (
+        {proof && passwordEnabled && !action.busy && (
           <PasswordField
             value={password}
             onChange={setPassword}
@@ -188,7 +213,7 @@ export function PasskeySettings({
             id="passkey-proof"
           />
         )}
-        {proof && browser && !!keys.data?.passkeys.length && (
+        {proof && browser && !!keys.data?.passkeys.length && !action.busy && (
           <WorkingButton
             type="button"
             variant="outline"
@@ -201,20 +226,16 @@ export function PasskeySettings({
             {t('Confirm with a passkey', 'Konfirmasi dengan passkey')}
           </WorkingButton>
         )}
-        <DialogFooter
-          className={
-            inline
-              ? 'account-action-row !mx-0 !mb-0 !bg-transparent !px-0 !pb-0'
-              : 'account-action-row'
-          }
-        >
+        <DialogFooter className="account-action-row">
           <Button
             type="button"
             variant="outline"
             disabled={action.busy}
             onClick={close}
           >
-            {t('Cancel', 'Batal')}
+            {action.busy && operation?.kind === 'add'
+              ? t('Cancel in device prompt', 'Batalkan di perangkat')
+              : t('Cancel', 'Batal')}
           </Button>
           {(!proof || passwordEnabled) && (
             <WorkingButton
@@ -227,7 +248,9 @@ export function PasskeySettings({
               }
             >
               {operation?.kind === 'add'
-                ? t('Register passkey', 'Daftarkan passkey')
+                ? action.busy
+                  ? t('Waiting…', 'Menunggu…')
+                  : t('Create passkey', 'Buat passkey')
                 : t('Remove passkey', 'Hapus passkey')}
             </WorkingButton>
           )}
@@ -235,49 +258,6 @@ export function PasskeySettings({
       </form>
     </>
   )
-  if (inline)
-    return (
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)]">
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              {t('Register your device', 'Daftarkan perangkat Anda')}
-            </CardTitle>
-            <CardDescription>
-              {t(
-                'Use your device unlock or security key to add a passkey.',
-                'Gunakan pembuka kunci perangkat atau kunci keamanan untuk menambah passkey.',
-              )}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">{form}</CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              {t(
-                'Your private key stays on your device',
-                'Kunci privat tetap di perangkat Anda',
-              )}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4 text-sm text-muted-foreground">
-            <p>
-              {t(
-                'Portal never asks for your device PIN or biometric data.',
-                'Portal tidak pernah meminta PIN perangkat atau data biometrik.',
-              )}
-            </p>
-            <p>
-              {t(
-                'Use a compatible built-in security method or hardware security key.',
-                'Gunakan metode keamanan bawaan atau kunci keamanan perangkat keras yang kompatibel.',
-              )}
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-    )
   return (
     <>
       <Card className="min-w-0">
@@ -294,7 +274,7 @@ export function PasskeySettings({
           {browser && keys.data && !keys.isError && (
             <Button
               className="account-action-control"
-              onClick={() => (onAdd ? onAdd() : open({ kind: 'add' }))}
+              onClick={(event) => open({ kind: 'add' }, event.currentTarget)}
             >
               <Plus aria-hidden="true" />
               {t('Add passkey', 'Tambah passkey')}
@@ -360,7 +340,9 @@ export function PasskeySettings({
                     variant="outline"
                     size="sm"
                     className="account-action-control"
-                    onClick={() => open({ kind: 'remove', target: key })}
+                    onClick={(event) =>
+                      open({ kind: 'remove', target: key }, event.currentTarget)
+                    }
                   >
                     <Trash2 aria-hidden="true" />
                     {t('Remove', 'Hapus')}
@@ -378,6 +360,12 @@ export function PasskeySettings({
         }}
       >
         <DialogContent
+          onCloseAutoFocus={(event) => {
+            if (triggerRef.current?.isConnected) {
+              event.preventDefault()
+              triggerRef.current.focus()
+            }
+          }}
           onEscapeKeyDown={(event) => {
             if (action.busy) event.preventDefault()
           }}

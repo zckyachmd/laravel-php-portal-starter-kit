@@ -1,0 +1,138 @@
+<?php
+
+namespace App\Access;
+
+use App\Auth\PortalSession;
+use App\Installation\InstallationProfile;
+use App\Installation\TeamsMode;
+use App\Models\User;
+use Illuminate\Validation\ValidationException;
+
+final class PermissionCatalog
+{
+    /** @return array<string,array{label_en:string,label_id:string,group:string,requires:list<string>}> */
+    public static function global(): array
+    {
+        $entries = [
+            'admin.console.enter' => ['Enter Admin Console', 'Masuk Konsol Admin', 'workspace', []],
+            'modules.view' => ['View modules', 'Lihat modul', 'modules', []],
+            'modules.manage' => ['Manage navigation', 'Kelola navigasi', 'modules', ['modules.view']],
+            'roles.view' => ['View roles', 'Lihat peran', 'roles', []],
+            'roles.manage' => ['Manage role definitions', 'Kelola definisi peran', 'roles', ['roles.view']],
+            'users.view' => ['View users', 'Lihat pengguna', 'users', []],
+            'users.export' => ['Export user directory', 'Ekspor direktori pengguna', 'users', ['users.view']],
+            'users.manage' => ['Manage user accounts', 'Kelola akun pengguna', 'users', ['users.view']],
+            'users.assign' => ['Manage role assignments', 'Kelola penetapan peran', 'users', ['users.view']],
+            'users.invitations.manage' => ['Manage account invitations', 'Kelola undangan akun', 'users', ['users.view']],
+            'users.requests.manage' => ['Review application access requests', 'Tinjau permintaan akses aplikasi', 'users', ['users.view', 'users.assign']],
+            'teams.view' => ['View teams', 'Lihat tim', 'teams', []],
+            'teams.manage' => ['Manage teams', 'Kelola tim', 'teams', ['teams.view']],
+            'teams.members.manage' => ['Manage team memberships', 'Kelola keanggotaan tim', 'teams', ['teams.view']],
+            'teams.members.reset_email' => ['Request member password reset email', 'Minta email pengaturan ulang kata sandi anggota', 'teams', ['teams.view']],
+            'teams.admins.manage' => ['Manage team administrators', 'Kelola administrator tim', 'teams', ['teams.view', 'teams.members.manage']],
+            'teams.roles.manage' => ['Manage team role definitions', 'Kelola definisi peran tim', 'teams', ['teams.view']],
+            'teams.invitations.manage' => ['Manage team invitations', 'Kelola undangan tim', 'teams', ['teams.view']],
+            'teams.requests.manage' => ['Review team access requests', 'Tinjau permintaan akses tim', 'teams', ['teams.view', 'teams.members.manage']],
+            'teams.activity.view' => ['View team activity', 'Lihat aktivitas tim', 'teams', ['teams.view']],
+            'teams.audit.view' => ['View team audit', 'Lihat audit tim', 'teams', ['teams.view']],
+            'settings.application.view' => ['View application settings', 'Lihat pengaturan aplikasi', 'settings', []],
+            'settings.application.manage' => ['Manage application settings', 'Kelola pengaturan aplikasi', 'settings', ['settings.application.view']],
+            'settings.authentication.view' => ['View authentication settings', 'Lihat pengaturan autentikasi', 'settings', []],
+            'settings.authentication.manage' => ['Manage authentication settings', 'Kelola pengaturan autentikasi', 'settings', ['settings.authentication.view']],
+            'settings.access.view' => ['View access settings', 'Lihat pengaturan akses', 'settings', []],
+            'settings.access.manage' => ['Manage access settings', 'Kelola pengaturan akses', 'settings', ['settings.access.view']],
+        ];
+        $result = [];
+        foreach ($entries as $key => [$en, $id, $group, $requires]) {
+            $result[$key] = ['label_en' => $en, 'label_id' => $id, 'group' => $group, 'requires' => $requires];
+        }
+
+        return $result;
+    }
+
+    /** @return array<string,array{label_en:string,label_id:string,group:string,requires:list<string>}> */
+    public static function availableGlobal(): array
+    {
+        $teams = app(InstallationProfile::class)->verifyMarker() === TeamsMode::TeamWorkspace;
+
+        return array_filter(self::global(), fn (string $key): bool => ! in_array($key, ['users.invitations.manage', 'teams.invitations.manage', 'teams.members.reset_email'], true) && ($teams ? $key !== 'users.requests.manage' : ! str_starts_with($key, 'teams.')), ARRAY_FILTER_USE_KEY);
+    }
+
+    /** @return array<string,array{label_en:string,label_id:string,requires:list<string>,delegate:string}> */
+    public static function team(): array
+    {
+        return [
+            'team.members.view' => ['label_en' => 'View team members', 'label_id' => 'Lihat anggota tim', 'requires' => [], 'delegate' => 'teams.view'],
+            'team.members.reset_email' => ['label_en' => 'Request member password reset email', 'label_id' => 'Minta email pengaturan ulang kata sandi anggota', 'requires' => ['team.members.view'], 'delegate' => 'teams.members.reset_email'],
+            'team.activity.view' => ['label_en' => 'View team activity', 'label_id' => 'Lihat aktivitas tim', 'requires' => [], 'delegate' => 'teams.activity.view'],
+            'team.audit.view' => ['label_en' => 'View team audit', 'label_id' => 'Lihat audit tim', 'requires' => [], 'delegate' => 'teams.audit.view'],
+        ];
+    }
+
+    /** @return array<string,array{label_en:string,label_id:string,requires:list<string>,delegate:string}> */
+    public static function availableTeam(): array
+    {
+        return array_diff_key(self::team(), ['team.members.reset_email' => true]);
+    }
+
+    /** @param list<string> $keys */
+    public static function assertDelegable(User $actor, array $keys, string $scope = 'global'): void
+    {
+        abort_unless($scope === 'global' && $actor->deactivated_at === null && $actor->hasVerifiedEmail(), 403);
+        $definitions = self::availableGlobal();
+        self::assertSelected($keys, $definitions);
+        $granted = app(PortalSession::class)->grantedCapabilities($actor);
+        abort_if(array_diff($keys, $granted) !== [], 403, 'You cannot delegate these permissions.');
+    }
+
+    /** @param list<string> $keys */
+    public static function assertTeamRolePermissions(User $actor, array $keys): void
+    {
+        abort_unless($actor->deactivated_at === null && $actor->hasVerifiedEmail() && app(InstallationProfile::class)->verifyMarker() === TeamsMode::TeamWorkspace, 403);
+        $definitions = self::availableTeam();
+        self::assertSelected($keys, $definitions);
+        $granted = app(PortalSession::class)->grantedCapabilities($actor);
+        abort_unless(in_array('teams.roles.manage', $granted, true) && in_array('teams.view', $granted, true), 403);
+        $delegation = array_map(fn (string $key): string => $definitions[$key]['delegate'], $keys);
+        abort_if(array_diff($delegation, $granted) !== [], 403, 'You cannot delegate these team permissions.');
+    }
+
+    /**
+     * @param  list<string>  $keys
+     * @param  array<string,array{requires:list<string>,...}>  $definitions
+     */
+    private static function assertSelected(array $keys, array $definitions): void
+    {
+        if (count($keys) > count($definitions) || count(array_unique($keys)) !== count($keys)) {
+            throw ValidationException::withMessages(['permissions' => ['The selected permissions are invalid.']]);
+        }
+        foreach ($keys as $key) {
+            $definition = $definitions[$key] ?? null;
+            if ($definition === null || array_diff($definition['requires'], $keys) !== []) {
+                throw ValidationException::withMessages(['permissions' => ['Select only registered permissions and their required dependencies.']]);
+            }
+        }
+    }
+
+    /** @return list<array{key:string,label_en:string,label_id:string,permissions:list<array{key:string,label_en:string,label_id:string,requires:list<string>,grantable:bool}>}> */
+    public static function groups(User $actor): array
+    {
+        $labels = [
+            'workspace' => ['Workspace', 'Ruang kerja'],
+            'modules' => ['Modules', 'Modul'],
+            'roles' => ['Roles', 'Peran'],
+            'users' => ['Users', 'Pengguna'],
+            'teams' => ['Teams', 'Tim'],
+            'settings' => ['Settings', 'Pengaturan'],
+        ];
+        $capabilities = app(PortalSession::class)->grantedCapabilities($actor);
+        $groups = [];
+        foreach (self::availableGlobal() as $key => $definition) {
+            $group = $definition['group'];
+            $groups[$group] ??= ['key' => $group, 'label_en' => $labels[$group][0], 'label_id' => $labels[$group][1], 'permissions' => []];
+            $groups[$group]['permissions'][] = ['key' => $key, 'label_en' => $definition['label_en'], 'label_id' => $definition['label_id'], 'requires' => $definition['requires'], 'grantable' => in_array($key, $capabilities, true) && array_diff($definition['requires'], $capabilities) === []];
+        }
+
+        return array_values($groups);
+    }
+}

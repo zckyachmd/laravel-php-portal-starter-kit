@@ -10,7 +10,9 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 final class AccountSessionController
 {
@@ -52,6 +54,39 @@ final class AccountSessionController
             }
             abort(404);
         });
+
+        return response()->noContent();
+    }
+
+    public function revokeAll(Request $request): Response
+    {
+        abort_unless($request->all() === [], 422, 'This action does not accept account or device identifiers.');
+        $user = $this->user();
+        DB::transaction(function () use ($request, $user): void {
+            $locked = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
+            $user->refresh();
+            abort_unless($this->portal->state($request) === 'authenticated'
+                && $this->portal->credentialFingerprint($locked) === $request->session()->get('portal.credential_proof'), 403);
+            $confirmed = $request->session()->get('auth.password_confirmed_at');
+            $now = now()->timestamp;
+            abort_unless(is_int($confirmed) && $confirmed <= $now && $now - $confirmed < 300, 423, 'Fresh identity verification is required.');
+            // Revoke all owned rows, including current and expired, but never another account.
+            $this->sessions->revoke($locked);
+            app(RecoveryCodeRotation::class)->forgetUser($locked);
+            $locked->forceFill(['remember_token' => Str::random(60)])->save();
+            // In-flight sessions cannot restore an older credential proof.
+            $locked->increment('auth_security_version');
+            DB::table('account_security_event_audit')->insert([
+                'id' => (string) Str::uuid7(),
+                'actor_user_id' => $locked->getKey(),
+                'event' => 'sessions_revoked_all',
+                'created_at' => now(),
+            ]);
+        });
+        // Do not regenerate an authenticated current session after ending all devices.
+        Auth::guard('web')->logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
 
         return response()->noContent();
     }

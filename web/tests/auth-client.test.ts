@@ -131,6 +131,7 @@ test('registration options are no-store and strict booleans, never inferred', as
         registration_enabled: false,
         forgot_password_enabled: true,
         reset_email_enabled: false,
+        invitation_enabled: true,
         passkeys_enabled: false,
       })
     },
@@ -139,6 +140,7 @@ test('registration options are no-store and strict booleans, never inferred', as
     registration_enabled: false,
     forgot_password_enabled: true,
     reset_email_enabled: false,
+    invitation_enabled: true,
     passkeys_enabled: false,
   })
 })

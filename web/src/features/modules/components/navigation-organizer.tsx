@@ -36,6 +36,13 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import {
@@ -526,22 +533,37 @@ export function NavigationOrganizer({
               <Label htmlFor="nav-move-destination">
                 {t('Move to', 'Pindahkan ke')}
               </Label>
-              <NativeSelect
-                size="lg"
-                id="nav-move-destination"
-                className="w-full"
-                value={destination ?? ''}
-                onChange={(e) => setDestination(e.target.value || null)}
+              <Select
+                value={
+                  destination === movingNode.parent_id
+                    ? ''
+                    : (destination ?? 'root')
+                }
+                onValueChange={(value) =>
+                  setDestination(value === 'root' ? null : value)
+                }
               >
-                <NativeSelectOption value={movingNode.parent_id ?? ''} disabled>
-                  {t('Choose destination', 'Pilih tujuan')}
-                </NativeSelectOption>
-                {destinations.map((p) => (
-                  <NativeSelectOption key={p ?? 'root'} value={p ?? ''}>
-                    {locationLabel(tree, p, locale)}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
+                <SelectTrigger
+                  size="lg"
+                  id="nav-move-destination"
+                  className="min-h-11 w-full"
+                >
+                  <SelectValue
+                    placeholder={t('Choose destination', 'Pilih tujuan')}
+                  />
+                </SelectTrigger>
+                <SelectContent position="popper" align="start">
+                  {destinations.map((p) => (
+                    <SelectItem
+                      key={p ?? 'root'}
+                      value={p ?? 'root'}
+                      className="min-h-11 whitespace-normal"
+                    >
+                      {locationLabel(tree, p, locale)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <p className="text-xs text-muted-foreground">
                 {t(
                   'Choose Ungrouped to leave a group or submenu.',

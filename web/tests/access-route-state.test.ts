@@ -1,0 +1,80 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  validTeamId,
+  validUserId,
+  validateUsersSearch,
+} from '../src/features/access-management/route-state.ts'
+import {
+  ownsAuthFlowPath,
+  permitsSessionPath,
+} from '../src/features/auth/api/session-state.ts'
+import {
+  decodeAuthorizedNavigation,
+  projectAuthorizedNavigation,
+  protectedNavigationFallback,
+} from '../src/features/account/api/authorized-navigation.ts'
+
+test('access routes are owned by the private session boundary and exact identifiers are validated', () => {
+  const id = '01957d3c-d955-7a2d-9a2e-9d782e123456'
+  assert.equal(validTeamId(id), true)
+  assert.equal(validTeamId('../teams'), false)
+  assert.equal(validUserId('9223372036854775807'), true)
+  assert.equal(validUserId('9223372036854775808'), false)
+  for (const path of [
+    '/teams',
+    '/teams/' + id,
+    '/teams/invalid',
+    '/roles',
+    '/users',
+    '/access-request',
+  ]) {
+    assert.equal(ownsAuthFlowPath(path), true)
+    assert.equal(permitsSessionPath('authenticated', path), true)
+    assert.equal(permitsSessionPath('guest', path), false)
+    assert.equal(permitsSessionPath('access_required', path), false)
+  }
+  assert.equal(ownsAuthFlowPath('/teams/' + id + '/unknown'), false)
+  assert.deepEqual(validateUsersSearch({ user: '9007199254740993' }), {
+    user: '9007199254740993',
+  })
+  assert.deepEqual(validateUsersSearch({ user: 42 }), { user: '42' })
+  assert.deepEqual(validateUsersSearch({ user: 9007199254740992 }), {})
+  assert.deepEqual(validateUsersSearch({ user: '01' }), {})
+  assert.deepEqual(validateUsersSearch({ user: 'https://untrusted.test' }), {})
+})
+
+test('approved access route keys require actual server projection and explicit matching capability; no unverified Teams fallback', () => {
+  const caps = ['admin.console.enter', 'teams.view', 'roles.view', 'users.view']
+  const en = (english: string) => english
+  const nodes = ['teams', 'roles', 'users'].map((key, position) => ({
+    id: key,
+    kind: 'link',
+    parent_id: null,
+    position,
+    label_en: key,
+    label_id: key,
+    icon: key,
+    route_key: key,
+    locked: true,
+  }))
+  const on = decodeAuthorizedNavigation({ version: 2, navigation: nodes })
+  const off = decodeAuthorizedNavigation({
+    version: 2,
+    navigation: nodes
+      .filter((n) => n.id !== 'teams')
+      .map((n, position) => ({ ...n, position })),
+  })
+  const paths = (input: typeof on, grants: readonly string[]) =>
+    projectAuthorizedNavigation(input, grants, en).flatMap((g) =>
+      g.items.map((i) => i.id),
+    )
+  assert.deepEqual(paths(on, caps), ['/teams', '/roles', '/users'])
+  assert.deepEqual(paths(off, caps), ['/roles', '/users'])
+  assert.deepEqual(paths(on, ['admin.console.enter', 'users.view']), ['/users'])
+  assert.ok(
+    !protectedNavigationFallback(caps, en)
+      .flatMap((g) => g.items.map((i) => i.id))
+      .includes('/teams'),
+  )
+})

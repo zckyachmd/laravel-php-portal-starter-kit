@@ -1,0 +1,383 @@
+import { useState, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import {
+  DataTable,
+  DataTableColumnsMenu,
+  type DataColumn,
+  type DataRowAction,
+} from '@/components/shared/data-table'
+import { Badge } from '@/components/ui/badge'
+import {
+  AccessIdentity,
+  AccessLoadState,
+  AccessPageHeader,
+  AccessStats,
+  AccessToolbar,
+  AccountState,
+} from '@/features/access-management/components/access-presentation'
+import { useDebouncedSearch } from '@/features/access-management/api/use-access-list'
+import { useAccessDate } from '@/features/access-management/components/access-date'
+import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
+import { SettingsError } from '@/features/settings/components/settings-error'
+import { getUsers, type UserSummary, type UserQuery } from '../api/users-client'
+import { UserDetailDrawer } from '../components/user-detail-drawer'
+import { UserDirectoryExportMenu } from '../components/user-directory-export-menu'
+import { AccessRequestsPanel } from '@/features/access-management/components/access-requests-panel'
+import { getRequestRoles } from '@/features/access-management/api/admission-client'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+export function UsersPage({
+  selectedUserId,
+  onSelectUser,
+  onOpenTeam,
+  renderInvitations,
+  renderRequests,
+}: {
+  selectedUserId?: string
+  onSelectUser?: (id: string | null) => void
+  onOpenTeam?: (id: string) => void
+  renderInvitations?: () => ReactNode
+  renderRequests?: () => ReactNode
+}) {
+  const { t, language } = useAuthLanguage(),
+    session = useSessionIdentity(),
+    accountId = session.user?.id ?? '',
+    format = useAccessDate()
+  const canView = session.capabilities.includes('users.view')
+  const [search, setSearch] = useState(''),
+    [status, setStatus] = useState<UserQuery['status']>('all'),
+    [roleFilter, setRoleFilter] = useState(''),
+    [sort, setSort] = useState<UserQuery['sort']>('name'),
+    [direction, setDirection] = useState<UserQuery['direction']>('asc'),
+    [page, setPage] = useState(1),
+    [size, setSize] = useState(20),
+    [selected, setSelected] = useState<string | null>(null),
+    [hiddenColumns, setHiddenColumns] = useState<string[]>([]),
+    [tab, setTab] = useState('users')
+  const debounced = useDebouncedSearch(search)
+  const input = {
+    q: debounced,
+    status,
+    sort,
+    direction,
+    page,
+    per_page: size,
+    role_id: roleFilter || undefined,
+  }
+  const query = useQuery({
+    queryKey: ['user-admin', accountId, 'directory', input],
+    queryFn: ({ signal }) => getUsers(input, signal),
+    enabled: canView,
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === accountId ? previous : undefined,
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
+  })
+  if (!canView) return <SettingsError code={403} />
+  const pick = (id: string | null) => {
+    if (onSelectUser) onSelectUser(id)
+    else setSelected(id)
+  }
+  const activeId = onSelectUser ? selectedUserId : selected
+  const columns: DataColumn<UserSummary>[] = [
+    {
+      id: 'name',
+      label: t('User', 'Pengguna'),
+      sortable: true,
+      required: true,
+      cell: (row) => (
+        <AccessIdentity
+          name={row.name}
+          secondary={row.email}
+          verified={row.email_verified}
+          presence={{ state: row.presence }}
+        />
+      ),
+    },
+    {
+      id: 'roles',
+      label: t('App roles', 'Peran aplikasi'),
+      cell: (row) => (
+        <div className="flex max-w-56 flex-wrap gap-1">
+          {row.app_roles.map((role) => (
+            <Badge key={role.id} variant="outline" className="font-normal">
+              {role.name}
+            </Badge>
+          ))}
+          {row.app_roles.length === 0 && '—'}
+        </div>
+      ),
+    },
+    ...(query.data?.teams_enabled === true
+      ? [
+          {
+            id: 'teams',
+            label: t('Teams', 'Tim'),
+            cell: (row: UserSummary) => row.team_count ?? '—',
+          },
+        ]
+      : []),
+    {
+      id: 'last_sign_in',
+      label: t('Last sign-in', 'Terakhir masuk'),
+      sortable: true,
+      cell: (row) => (
+        <time dateTime={row.last_sign_in_at ?? undefined}>
+          {format(row.last_sign_in_at)}
+        </time>
+      ),
+    },
+    {
+      id: 'status',
+      label: t('Status', 'Status'),
+      cell: (row) => <AccountState active={row.status === 'active'} />,
+    },
+  ]
+  const actions: DataRowAction<UserSummary>[] = [
+    { label: t('View account', 'Lihat akun'), onSelect: (row) => pick(row.id) },
+  ]
+  function sortBy(id: string, next: 'asc' | 'desc') {
+    if (id !== 'name' && id !== 'last_sign_in') return
+    setSort(id)
+    setDirection(next)
+    setPage(1)
+  }
+  const inviteAllowed =
+    session.capabilities.includes('users.invitations.manage') &&
+    renderInvitations
+  const requestAllowed =
+    session.capabilities.includes('users.requests.manage') &&
+    query.data?.teams_enabled === false
+  const activeTab =
+    (tab === 'invitations' && !inviteAllowed) ||
+    (tab === 'requests' && !requestAllowed)
+      ? 'users'
+      : tab
+  return (
+    <main className="min-w-0 space-y-5">
+      <AccessPageHeader
+        title={t('Users', 'Pengguna')}
+        description={t(
+          'Manage registered accounts and application access.',
+          'Kelola akun terdaftar dan akses aplikasi.',
+        )}
+        stats={
+          query.data &&
+          !query.isError && (
+            <AccessStats
+              items={[
+                {
+                  count: query.data.stats.total,
+                  label: t('users', 'pengguna'),
+                },
+                { count: query.data.stats.active, label: t('active', 'aktif') },
+                {
+                  count: query.data.stats.inactive,
+                  label: t('inactive', 'nonaktif'),
+                },
+              ]}
+            />
+          )
+        }
+      />
+      <Tabs value={activeTab} onValueChange={setTab}>
+        <div className="min-w-0 overflow-x-auto border-b">
+          <TabsList variant="line" className="min-h-11 justify-start">
+            <TabsTrigger value="users" className="min-h-11 px-3">
+              {t('Directory', 'Direktori')}
+            </TabsTrigger>
+            {inviteAllowed && (
+              <TabsTrigger value="invitations" className="min-h-11 px-3">
+                {t('Invitations', 'Undangan')}
+              </TabsTrigger>
+            )}
+            {requestAllowed && (
+              <TabsTrigger value="requests" className="min-h-11 px-3">
+                {t('Access requests', 'Permintaan akses')}
+              </TabsTrigger>
+            )}
+          </TabsList>
+        </div>
+        <TabsContent value="users" className="mt-3 min-w-0 space-y-3">
+          <AccessToolbar
+            search={search}
+            onSearch={(v) => {
+              setSearch(v)
+              setPage(1)
+            }}
+            placeholder={t('Search users…', 'Cari pengguna…')}
+            filters={[
+              {
+                label: t('Status', 'Status'),
+                value: status,
+                options: [
+                  { value: 'all', label: t('All statuses', 'Semua status') },
+                  { value: 'active', label: t('Active', 'Aktif') },
+                  { value: 'inactive', label: t('Inactive', 'Nonaktif') },
+                ],
+                onChange: (v) => {
+                  if (v === 'all' || v === 'active' || v === 'inactive') {
+                    setStatus(v)
+                    setPage(1)
+                  }
+                },
+              },
+              ...(query.data
+                ? [
+                    {
+                      label: t('Application role', 'Peran aplikasi'),
+                      value: roleFilter,
+                      options: [
+                        {
+                          value: '',
+                          label: t(
+                            'All application roles',
+                            'Semua peran aplikasi',
+                          ),
+                        },
+                        ...query.data.role_filters.map((role) => ({
+                          value: role.id,
+                          label: role.name,
+                        })),
+                      ],
+                      onChange: (value: string) => {
+                        setRoleFilter(value)
+                        setPage(1)
+                      },
+                    },
+                  ]
+                : []),
+            ]}
+            canClear={search !== '' || status !== 'all' || roleFilter !== ''}
+            onClear={() => {
+              setSearch('')
+              setStatus('all')
+              setRoleFilter('')
+              setPage(1)
+            }}
+            actions={
+              <div className="flex min-w-0 flex-wrap gap-2 sm:flex-initial">
+                <div className="flex-[1_1_7.25rem]">
+                  <DataTableColumnsMenu
+                    columns={columns}
+                    hiddenColumns={hiddenColumns}
+                    onColumnsChange={(value) => {
+                      setHiddenColumns(value)
+                      if (value.includes(sort)) {
+                        setSort('name')
+                        setDirection('asc')
+                        setPage(1)
+                      }
+                    }}
+                    locale={language}
+                  />
+                </div>
+                {session.capabilities.includes('users.export') && (
+                  <div className="flex-[1_1_7.25rem]">
+                    <UserDirectoryExportMenu
+                      key={accountId}
+                      query={input}
+                      hiddenColumns={hiddenColumns}
+                      teamsEnabled={query.data?.teams_enabled === true}
+                      rowCount={
+                        query.isSuccess &&
+                        !query.isPlaceholderData &&
+                        search === debounced
+                          ? query.data.total
+                          : null
+                      }
+                    />
+                  </div>
+                )}
+              </div>
+            }
+          />
+          {query.data?.role_filters_truncated && (
+            <p className="text-xs text-muted-foreground">
+              {t(
+                'The role filter lists the first 100 active roles.',
+                'Filter peran menampilkan 100 peran aktif pertama.',
+              )}
+            </p>
+          )}
+          <AccessLoadState
+            loading={
+              query.isPending || query.isPlaceholderData || search !== debounced
+            }
+            error={query.error}
+            onRetry={() => void query.refetch()}
+          >
+            {query.data && (
+              <DataTable
+                rows={query.data.items}
+                rowId={(row) => row.id}
+                rowLabel={(row) => row.name}
+                columns={columns}
+                hiddenColumns={hiddenColumns}
+                actions={actions}
+                locale={language}
+                compactMobile={{
+                  identity: (row) => (
+                    <AccessIdentity
+                      name={row.name}
+                      secondary={row.email}
+                      verified={row.email_verified}
+                      presence={{ state: row.presence }}
+                      compact
+                    />
+                  ),
+                  sortLabel: t('Sort users', 'Urutkan pengguna'),
+                  ascendingLabel: t('Ascending', 'Menaik'),
+                  descendingLabel: t('Descending', 'Menurun'),
+                }}
+                sort={{
+                  columnId: sort,
+                  direction,
+                  onChange: (id) =>
+                    sortBy(
+                      id,
+                      sort === id && direction === 'asc' ? 'desc' : 'asc',
+                    ),
+                  onSelect: sortBy,
+                }}
+                navigation={{
+                  mode: 'pagination',
+                  page: query.data.page,
+                  pageSize: query.data.per_page,
+                  total: query.data.total,
+                  onPageChange: setPage,
+                  onPageSizeChange: (value) => {
+                    setSize(value)
+                    setPage(1)
+                  },
+                }}
+              />
+            )}
+          </AccessLoadState>
+        </TabsContent>
+        {inviteAllowed && (
+          <TabsContent value="invitations" className="mt-3 min-w-0">
+            {renderInvitations()}
+          </TabsContent>
+        )}
+        {requestAllowed && (
+          <TabsContent value="requests" className="mt-3 min-w-0">
+            {renderRequests ? (
+              renderRequests()
+            ) : (
+              <AccessRequestsPanel loadRoles={getRequestRoles} />
+            )}
+          </TabsContent>
+        )}
+      </Tabs>
+      {activeId && (
+        <UserDetailDrawer
+          userId={activeId}
+          accountId={accountId}
+          onClose={() => pick(null)}
+          onOpenTeam={onOpenTeam}
+        />
+      )}
+    </main>
+  )
+}

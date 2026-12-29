@@ -1,3 +1,4 @@
+import { isTeamDetailPath } from '../../access-management/route-state.ts'
 import { ApiResponseError } from '../../../services/api/client.ts'
 
 import { AuthState } from '../../../services/api/generated/authState.ts'
@@ -98,6 +99,10 @@ const guestPaths = [
 const authenticatedPaths = [
   '/dashboard',
   '/modules',
+  '/access-request',
+  '/roles',
+  '/teams',
+  '/users',
   '/settings/application',
   '/settings/authentication',
   '/settings/access-registration',
@@ -122,6 +127,7 @@ export function ownsAuthFlowPath(path: string) {
     normalized === '/help' ||
     guestPaths.includes(normalized) ||
     authenticatedPaths.includes(normalized) ||
+    isTeamDetailPath(normalized) ||
     Object.values(sessionRoutes).some((route) => route === normalized)
   )
 }
@@ -130,7 +136,10 @@ export function permitsSessionPath(state: SessionState, path: string) {
   const normalized = normalizePath(path)
   if (normalized === '/help') return state !== 'authenticated'
   if (state === 'guest') return guestPaths.includes(normalized)
-  if (state === 'authenticated') return authenticatedPaths.includes(normalized)
+  if (state === 'authenticated')
+    return (
+      authenticatedPaths.includes(normalized) || isTeamDetailPath(normalized)
+    )
   return sessionRoutes[state] === normalized
 }
 

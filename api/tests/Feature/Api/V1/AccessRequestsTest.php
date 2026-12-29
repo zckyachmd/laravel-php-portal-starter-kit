@@ -1,0 +1,151 @@
+<?php
+
+use App\Access\AccessMutationLock;
+use App\Access\AccessRequestService;
+use App\Auth\PortalSession;
+use App\Installation\ProductProfile;
+use App\Installation\TeamsMode;
+use App\Models\Team;
+use App\Models\TeamRole;
+use App\Models\User;
+use App\Teams\TeamMembershipService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Spatie\Permission\Models\Role;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function (): void {
+    setForceMfaFixture(false);
+});
+
+function admissionUser(array $permissions = []): User
+{
+    $user = User::factory()->create();
+    if ($permissions !== []) {
+        $user->givePermissionTo($permissions);
+    }
+
+    return $user;
+}
+
+function admissionSession(User $user, bool $fresh = false): array
+{
+    return [
+        'portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user),
+        'auth.password_confirmed_at' => $fresh ? now()->timestamp : null,
+    ];
+}
+
+function admissionAppRole(string $name, array $permissions): Role
+{
+    $role = Role::create(['name' => $name, 'guard_name' => 'web']);
+    DB::table('app_role_definitions')->insert(['role_id' => $role->id, 'name_key' => Str::lower($name), 'version' => 1]);
+    $role->syncPermissions($permissions);
+
+    return $role;
+}
+
+function admissionTeamRole(Team $team): TeamRole
+{
+    $role = TeamRole::create(['team_id' => $team->getKey(), 'name' => 'Business reader', 'active' => true]);
+    DB::table('team_role_permissions')->insert(['team_id' => $team->getKey(), 'team_role_id' => $role->getKey(), 'permission_key' => 'team.members.view']);
+
+    return $role;
+}
+
+it('enforces one pending team request and exact role revision, grants only the requested team', function (): void {
+    if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
+        $this->markTestSkipped('Team-mode scenario.');
+    }
+    $team = Team::create(['name' => 'Operations', 'active' => true]);
+    $other = Team::create(['name' => 'Quality', 'active' => true]);
+    $role = admissionTeamRole($team);
+    $target = admissionUser([PortalSession::ENTRY_PERMISSION, 'teams.view']);
+    $manager = admissionUser([PortalSession::ENTRY_PERMISSION, 'teams.view', 'teams.members.manage', 'teams.requests.manage']);
+    $ordinary = admissionUser([PortalSession::ENTRY_PERMISSION]);
+    $this->withSession(admissionSession($ordinary))->actingAs($ordinary, 'web');
+    $this->getJson('/api/v1/access/request/targets')->assertForbidden();
+    $this->postJson('/api/v1/access/request', ['team_id' => $team->id])->assertForbidden();
+    $this->postJson('/api/v1/access/request', ['team_id' => (string) Str::uuid7()])->assertForbidden();
+    $this->withSession(admissionSession($target))->actingAs($target, 'web');
+    $this->getJson('/api/v1/access/request/targets')->assertOk()->assertJsonPath('scope', 'team');
+    $id = $this->postJson('/api/v1/access/request', ['team_id' => $team->id, 'reason' => 'Work scope'])->assertCreated()->assertJsonPath('request.state', 'pending')->json('request.id');
+    $this->postJson('/api/v1/access/request', ['team_id' => $other->id])->assertConflict();
+    $this->getJson('/api/v1/access/request')->assertOk()->assertJsonPath('request.id', $id)->assertJsonMissingPath('request.review_reason');
+
+    $this->withSession(admissionSession($manager))->actingAs($manager, 'web');
+    $this->getJson('/api/v1/users/access-requests')->assertNotFound();
+    $this->getJson('/api/v1/teams/'.$team->id.'/access-requests')->assertOk()->assertJsonPath('data.0.id', $id);
+    $this->getJson('/api/v1/teams/'.$team->id.'/access-requests/'.$id.'/roles')->assertOk()->assertJsonPath('items.0.id', $role->id)->assertJsonPath('items.0.version', 1);
+    $review = ['version' => 1, 'decision' => 'approve', 'role_id' => $role->id, 'role_version' => 1];
+    $this->postJson('/api/v1/teams/'.$team->id.'/access-requests/'.$id.'/review', $review)->assertStatus(423);
+    $this->withSession(admissionSession($manager, true));
+    $this->postJson('/api/v1/teams/'.$other->id.'/access-requests/'.$id.'/review', $review)->assertNotFound();
+    $this->postJson('/api/v1/teams/'.$team->id.'/access-requests/'.$id.'/review', [...$review, 'role_version' => 2])->assertConflict();
+    $this->assertDatabaseMissing('team_memberships', ['user_id' => $target->id]);
+    $this->postJson('/api/v1/teams/'.$team->id.'/access-requests/'.$id.'/review', $review)->assertOk()->assertJsonPath('request.state', 'approved')->assertJsonPath('request.role_id', $role->id);
+    $this->assertDatabaseHas('team_memberships', ['team_id' => $team->id, 'user_id' => $target->id, 'active' => true]);
+    $this->assertDatabaseMissing('team_memberships', ['team_id' => $other->id, 'user_id' => $target->id]);
+    $this->assertDatabaseHas('portal_access_requests', ['id' => $id, 'pending_user_id' => null]);
+    expect($target->fresh()->getAllPermissions()->pluck('name')->all())->toBe([PortalSession::ENTRY_PERMISSION, 'teams.view']);
+    expect($target->fresh()->access_revision)->toBe(2);
+    $this->withSession(admissionSession($manager, true));
+    $this->postJson('/api/v1/teams/'.$team->id.'/access-requests/'.$id.'/review', $review)->assertConflict();
+});
+
+it('rejects without grant and supersedes only a matching direct assignment', function (): void {
+    if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
+        $this->markTestSkipped('Team-mode scenario.');
+    }
+    $team = Team::create(['name' => 'Operations', 'active' => true]);
+    $other = Team::create(['name' => 'Quality', 'active' => true]);
+    $role = admissionTeamRole($team);
+    $otherRole = admissionTeamRole($other);
+    $target = admissionUser([PortalSession::ENTRY_PERMISSION, 'teams.view']);
+    $manager = admissionUser([PortalSession::ENTRY_PERMISSION, 'teams.view', 'teams.members.manage', 'teams.requests.manage']);
+    $this->withSession(admissionSession($target))->actingAs($target, 'web');
+    $id = $this->postJson('/api/v1/access/request', ['team_id' => $team->id])->assertCreated()->json('request.id');
+    $this->withSession(admissionSession($manager, true))->actingAs($manager, 'web');
+    $this->postJson('/api/v1/teams/'.$team->id.'/access-requests/'.$id.'/review', ['version' => 1, 'decision' => 'reject', 'reason' => 'Not eligible', 'role_id' => $role->id])->assertUnprocessable();
+    $this->postJson('/api/v1/teams/'.$team->id.'/access-requests/'.$id.'/review', ['version' => 1, 'decision' => 'reject', 'reason' => 'Not eligible'])->assertOk()->assertJsonPath('request.state', 'rejected')->assertJsonPath('request.role_id', null);
+    $this->assertDatabaseMissing('team_memberships', ['user_id' => $target->id]);
+    $this->withSession(admissionSession($target))->actingAs($target, 'web');
+    $this->getJson('/api/v1/access/request')->assertOk()->assertJsonMissingPath('request.review_reason');
+    $pending = $this->postJson('/api/v1/access/request', ['team_id' => $other->id])->assertCreated()->json('request.id');
+    DB::transaction(function () use ($manager, $target, $team, $role): void {
+        AccessMutationLock::acquire();
+        $membership = app(TeamMembershipService::class);
+        $locked = $membership->lockTeam($team->id);
+        $membership->grantLocked($locked, $target, [$role->id]);
+        app(AccessRequestService::class)->supersedeByDirectAssignmentLocked($manager, $target, $locked);
+    });
+    $this->assertDatabaseHas('portal_access_requests', ['id' => $pending, 'state' => 'pending']);
+    DB::transaction(function () use ($manager, $target, $other, $otherRole): void {
+        AccessMutationLock::acquire();
+        $membership = app(TeamMembershipService::class);
+        $locked = $membership->lockTeam($other->id);
+        $membership->grantLocked($locked, $target, [$otherRole->id]);
+        app(AccessRequestService::class)->supersedeByDirectAssignmentLocked($manager, $target, $locked);
+    });
+    $this->assertDatabaseHas('portal_access_requests', ['id' => $pending, 'state' => 'superseded', 'reviewed_by_user_id' => null, 'team_role_id' => null, 'pending_user_id' => null]);
+});
+
+it('requires verified gated application account and exact entry-capable role in app-only mode', function (): void {
+    if (ProductProfile::TEAMS_MODE === TeamsMode::TeamWorkspace) {
+        $this->markTestSkipped('App-only scenario.');
+    }
+    $target = admissionUser();
+    $manager = admissionUser([PortalSession::ENTRY_PERMISSION, 'users.view', 'users.assign', 'users.requests.manage']);
+    $role = admissionAppRole('Entry', [PortalSession::ENTRY_PERMISSION]);
+    $this->withSession(admissionSession($target))->actingAs($target, 'web');
+    $this->getJson('/api/v1/access/request/targets')->assertOk()->assertJsonPath('scope', 'app');
+    $id = $this->postJson('/api/v1/access/request', ['reason' => 'Work'])->assertCreated()->json('request.id');
+    $this->postJson('/api/v1/access/request', [])->assertConflict();
+    $this->withSession(admissionSession($manager, true))->actingAs($manager, 'web');
+    $this->getJson('/api/v1/users/access-requests/'.$id.'/roles')->assertOk()->assertJsonPath('items.0.id', (string) $role->id);
+    $this->postJson('/api/v1/users/access-requests/'.$id.'/review', ['version' => 1, 'decision' => 'approve', 'role_id' => (string) $role->id, 'role_version' => 1])->assertOk()->assertJsonPath('request.state', 'approved');
+    expect($target->fresh()->hasPermissionTo(PortalSession::ENTRY_PERMISSION))->toBeTrue();
+    $this->assertDatabaseHas('portal_access_requests', ['id' => $id, 'pending_user_id' => null, 'app_role_id' => $role->id]);
+});

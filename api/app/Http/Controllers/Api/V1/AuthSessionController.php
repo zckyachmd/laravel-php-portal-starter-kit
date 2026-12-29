@@ -19,6 +19,7 @@ final class AuthSessionController
             'registration_enabled' => $policy['registration_enabled'],
             'forgot_password_enabled' => $policy['forgot_password_enabled'],
             'reset_email_enabled' => $policy['reset_email_enabled'],
+            'invitation_enabled' => $policy['invitation_enabled'],
             'passkeys_enabled' => config('portal.passkeys_enabled') === true,
         ]);
     }

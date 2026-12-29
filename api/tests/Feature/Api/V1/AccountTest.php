@@ -19,7 +19,7 @@ function accountFixture(): User
 {
     setForceMfaFixture(false);
     $user = User::factory()->create(['password' => Hash::make('account-test-secret')]);
-    $user->givePermissionTo(Permission::create(['name' => 'admin.console.enter', 'guard_name' => 'web']));
+    $user->givePermissionTo(Permission::findOrCreate('admin.console.enter', 'web'));
 
     return $user;
 }
@@ -126,4 +126,38 @@ it('round trips legacy preference metadata during migration without altering ide
     $migration->up();
     $this->assertDatabaseHas('users', ['id' => $user->id, 'username' => 'user-'.$user->id, 'email' => $user->email]);
     $this->assertDatabaseHas('user_preferences', ['user_id' => $user->id, 'locale' => 'id', 'timezone' => 'UTC', 'appearance' => 'dark']);
+});
+
+it('ends every own session including current with fresh proof and keeps other accounts and credentials intact', function (): void {
+    config(['session.driver' => 'database']);
+    $user = accountFixture();
+    $other = User::factory()->create();
+    $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'account-test-secret'])->assertOk();
+    $current = session()->getId();
+    $this->withCookie((string) config('session.cookie'), $current);
+    foreach ([
+        ['all-owned-session', $user->id, now()->timestamp],
+        ['all-expired-owned', $user->id, now()->subDays(2)->timestamp],
+        ['all-foreign-session', $other->id, now()->timestamp],
+    ] as [$id, $owner, $time]) {
+        DB::table('sessions')->insert(['id' => $id, 'user_id' => $owner, 'payload' => base64_encode(serialize([])), 'last_activity' => $time]);
+    }
+    $original = $user->fresh();
+    $fingerprint = app(PortalSession::class)->credentialFingerprint($original);
+    $this->postJson('/api/v1/account/sessions/revoke-all')->assertStatus(423);
+    $this->assertDatabaseHas('sessions', ['id' => 'all-owned-session']);
+    $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'account-test-secret'])->assertCreated();
+    $this->postJson('/api/v1/account/sessions/revoke-all', ['user_id' => $other->id])->assertUnprocessable();
+    $this->assertDatabaseHas('sessions', ['id' => 'all-foreign-session']);
+    $this->postJson('/api/v1/account/sessions/revoke-all')->assertNoContent();
+    $this->assertDatabaseMissing('sessions', ['user_id' => $user->id]);
+    $this->assertDatabaseHas('sessions', ['id' => 'all-foreign-session']);
+    $this->assertDatabaseHas('account_security_event_audit', ['actor_user_id' => $user->id, 'event' => 'sessions_revoked_all']);
+    $updated = $user->fresh();
+    expect($updated->getAuthPassword())->toBe($original->getAuthPassword());
+    expect($updated->getRememberToken())->not->toBe($original->getRememberToken());
+    expect(app(PortalSession::class)->credentialFingerprint($updated))->not->toBe($fingerprint);
+    $this->getJson('/api/v1/auth/session')->assertOk()->assertJsonPath('state', 'guest');
+    $this->getJson('/api/v1/account/sessions')->assertUnauthorized();
+    $this->postJson('/api/v1/account/sessions/revoke-all')->assertUnauthorized();
 });

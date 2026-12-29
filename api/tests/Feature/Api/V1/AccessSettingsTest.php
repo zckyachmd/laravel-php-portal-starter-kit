@@ -29,11 +29,12 @@ function accessPolicyActor(bool $manage = true, bool $view = true): User
     return $user;
 }
 
-it('seeds the approved access bootstrap defaults without granting privileges or exposing future invitations', function (): void {
+it('seeds the approved access bootstrap defaults without granting privileges', function (): void {
     $this->getJson('/api/v1/auth/options')->assertExactJson([
         'registration_enabled' => true,
         'forgot_password_enabled' => true,
         'reset_email_enabled' => true,
+        'invitation_enabled' => true,
         'passkeys_enabled' => false,
     ]);
     $this->assertDatabaseHas('portal_authentication_settings', ['id' => 1, 'invitation_enabled' => true, 'version' => 1]);
@@ -46,7 +47,7 @@ it('seeds the approved access bootstrap defaults without granting privileges or 
     $user->refresh();
     auth()->forgetGuards();
     $this->getJson('/api/v1/settings/access-registration')->assertOk()->assertExactJson([
-        'registration_enabled' => true, 'forgot_password_enabled' => true, 'reset_email_enabled' => true, 'version' => 1,
+        'registration_enabled' => true, 'forgot_password_enabled' => true, 'reset_email_enabled' => true, 'invitation_enabled' => true, 'version' => 1,
     ]);
     $this->patchJson('/api/v1/settings/access-registration', ['registration_enabled' => false, 'forgot_password_enabled' => false, 'reset_email_enabled' => false, 'version' => 1])->assertForbidden();
 });
@@ -114,4 +115,17 @@ it('does not issue or redeem password reset for provider-only accounts and keeps
     $unknown = $this->postJson('/api/v1/auth/reset-password', [...$body, 'email' => 'unknown@example.test'])->assertUnprocessable();
     expect($provider->json())->toBe($unknown->json());
     expect($user->fresh()->getAuthPassword())->toBe('');
+});
+
+it('versions invitation policy independently without reviving prior eligibility', function (): void {
+    $actor = accessPolicyActor();
+    $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor), 'auth.password_confirmed_at' => now()->timestamp])->actingAs($actor, 'web');
+    $flags = ['registration_enabled' => true, 'forgot_password_enabled' => true, 'reset_email_enabled' => true];
+    $path = '/api/v1/settings/access-registration';
+    $this->patchJson($path, [...$flags, 'invitation_enabled' => false, 'version' => 1])->assertOk()->assertJsonPath('invitation_enabled', false)->assertJsonPath('version', 2);
+    $this->assertDatabaseHas('portal_authentication_settings', ['id' => 1, 'invitation_epoch' => 2, 'recovery_epoch' => 1]);
+    $this->withSession(['auth.password_confirmed_at' => now()->timestamp]);
+    $this->patchJson($path, [...$flags, 'invitation_enabled' => true, 'version' => 2])->assertOk()->assertJsonPath('invitation_enabled', true)->assertJsonPath('version', 3);
+    $this->assertDatabaseHas('portal_authentication_settings', ['id' => 1, 'invitation_epoch' => 3, 'recovery_epoch' => 1]);
+    $this->assertDatabaseHas('portal_access_setting_changes', ['version' => 2, 'previous_invitation_enabled' => true, 'invitation_enabled' => false]);
 });

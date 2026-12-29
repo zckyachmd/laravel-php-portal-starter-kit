@@ -27,6 +27,18 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     /** @use HasFactory<UserFactory> */
     use HasFactory, HasRoles, Notifiable, PasskeyAuthenticatable, TwoFactorAuthenticatable;
 
+    public function isActive(): bool
+    {
+        return $this->deactivated_at === null;
+    }
+
+    public function recordSignIn(): bool
+    {
+        // Last sign-in records completed credential authentication, not presence.
+        return self::query()->whereKey($this->getKey())->whereNull('deactivated_at')
+            ->toBase()->update(['last_sign_in_at' => now()]) === 1;
+    }
+
     public const USERNAME_PATTERN = '/\A[a-z0-9][a-z0-9._-]{2,31}\z/';
 
     /** @return HasOne<UserPreference, $this> */
@@ -125,6 +137,9 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             'password_change_required' => 'boolean',
             'password_changed_at' => 'datetime',
             'auth_security_version' => 'integer',
+            'deactivated_at' => 'datetime',
+            'last_sign_in_at' => 'datetime',
+            'access_revision' => 'integer',
         ];
     }
 }

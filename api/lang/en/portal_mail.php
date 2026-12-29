@@ -15,6 +15,13 @@ return [
         'action' => 'Reset password',
         'guidance' => 'If you did not request a password reset, ignore this email. Your password will not change.',
     ],
+    'assisted_reset' => [
+        'subject' => 'Password reset assistance',
+        'title' => 'Reset your password',
+        'body' => 'A permitted account-support request was made for your account. If you expected this, use the link below to choose a new password.',
+        'action' => 'Reset password',
+        'guidance' => 'If you did not expect this request, ignore this email or contact your administrator. Your password will not change.',
+    ],
     'pending' => [
         'subject' => 'Confirm your new email address',
         'title' => 'Confirm your new email',

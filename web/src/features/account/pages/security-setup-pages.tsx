@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from '@tanstack/react-router'
+import { Navigate, useNavigate } from '@tanstack/react-router'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import {
   useAuthLanguage,
@@ -10,18 +10,12 @@ import {
 } from '@/features/auth'
 import { AccountLayout, AccountPending } from '../components/account-layout'
 import { TotpSettings } from '../components/totp-settings'
-import { PasskeySettings } from '../components/passkey-settings'
-import {
-  useAccountSecurity,
-  useAccountPreferences,
-  useAccountPasskeys,
-} from '../api/account-queries'
+import { useAccountSecurity, useAccountPasskeys } from '../api/account-queries'
 
 function useSecurityContext() {
   const session = useSessionIdentity()
   const id = session.user?.id ?? ''
   const security = useAccountSecurity(id)
-  const prefs = useAccountPreferences(id)
   const options = useAuthOptions()
   const passkeys = useAccountPasskeys(
     id,
@@ -30,7 +24,6 @@ function useSecurityContext() {
   return {
     id,
     security,
-    prefs,
     options,
     passkeyEligible:
       !passkeys.isError &&
@@ -123,47 +116,7 @@ export function AuthenticatorSetupPage() {
   )
 }
 export function AddPasskeyPage() {
-  const { t } = useAuthLanguage()
-  const navigate = useNavigate()
-  const ctx = useSecurityContext()
-  return (
-    <AccountLayout
-      back={{
-        to: '/account/security',
-        label: t('Back to security', 'Kembali ke keamanan'),
-      }}
-      title={t('Add a passkey', 'Tambah passkey')}
-      description={t(
-        'Manage passkeys for your signed-in account.',
-        'Kelola passkey untuk akun Anda.',
-      )}
-    >
-      {!ctx.security.data || ctx.security.isError || ctx.options.isPending ? (
-        <AccountPending
-          variant="passkey"
-          error={ctx.security.error}
-          retry={() => void ctx.security.refetch()}
-        />
-      ) : ctx.options.isError ||
-        !ctx.options.data?.passkeys_enabled ||
-        !browserPasskeysAvailable() ? (
-        <Alert>
-          <AlertDescription>
-            {t(
-              'Passkeys are not available on this device or account.',
-              'Passkey tidak tersedia pada perangkat atau akun ini.',
-            )}
-          </AlertDescription>
-        </Alert>
-      ) : (
-        <PasskeySettings
-          id={ctx.id}
-          timezone={ctx.prefs.data?.timezone ?? 'Asia/Jakarta'}
-          passwordEnabled={ctx.security.data.password_enabled}
-          inline
-          onClose={() => void navigate({ to: '/account/security' })}
-        />
-      )}
-    </AccountLayout>
-  )
+  // Legacy bookmarks return to the canonical Security page, where Add passkey
+  // now opens the same accessible dialog rather than a separate workflow.
+  return <Navigate to="/account/security" replace />
 }

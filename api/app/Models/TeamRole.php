@@ -6,13 +6,21 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 
-#[Fillable(['team_id', 'name', 'active'])]
+/**
+ * @property string $id
+ * @property string $team_id
+ * @property string $name
+ * @property string $description
+ * @property bool $active
+ * @property int $version
+ */
+#[Fillable(['team_id', 'name', 'description', 'active'])]
 final class TeamRole extends Model
 {
     use HasUuids;
 
     protected function casts(): array
     {
-        return ['active' => 'boolean'];
+        return ['active' => 'boolean', 'version' => 'integer'];
     }
 }

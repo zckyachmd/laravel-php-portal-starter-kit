@@ -1190,7 +1190,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/AccessRegistrationSettings"
+              $ref: "#/components/schemas/AccessRegistrationSettingsInput"
       responses:
         "200":
           description: Current persisted access settings.
@@ -1350,6 +1350,33 @@ paths:
           $ref: "#/components/responses/Conflict"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/account/sessions/revoke-all:
+    post:
+      operationId: revokeAllOwnAccountSessions
+      summary: Sign out of every device including the current session
+      description: Requires full current-account access and fresh identity confirmation. No account or device identifiers or body accepted. Ends only the current account's sessions; refresh authentication as guest after success.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      responses:
+        "204":
+          description: Own sessions revoked and current authentication ended.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "423":
+          description: Fresh identity confirmation required.
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/account/sessions/{id}:
     delete:
       operationId: revokeAccountSession
@@ -1742,6 +1769,1190 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/roles:
+    get:
+      operationId: listAppRoles
+      summary: List application roles and available code-owned permission groups
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [active, archived]
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [name, assigned_users]
+        - name: direction
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+        - name: search
+          in: query
+          schema:
+            type: string
+            maxLength: 120
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000000
+      responses:
+        "200":
+          description: Role operation result.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppRolesPage"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Invalid"
+    post:
+      operationId: createAppRole
+      summary: Create a role definition without assigning access
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AppRoleInput"
+      responses:
+        "201":
+          description: Role operation result.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppRole"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "423":
+          description: Fresh identity confirmation required.
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/roles/{role}:
+    get:
+      operationId: getAppRole
+      summary: View an application role definition
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: role
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[1-9][0-9]{0,18}$"
+      responses:
+        "200":
+          description: Role operation result.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppRole"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Invalid"
+    patch:
+      operationId: updateAppRole
+      summary: Update an authorized application role definition
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: role
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[1-9][0-9]{0,18}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AppRoleUpdateInput"
+      responses:
+        "200":
+          description: Role operation result.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppRole"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "423":
+          description: Fresh identity confirmation required.
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/roles/{role}/assignments:
+    get:
+      operationId: getAppRoleAssignments
+      summary: View assigned users with roles.view and users.view capabilities
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: role
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[1-9][0-9]{0,18}$"
+        - name: search
+          in: query
+          schema:
+            type: string
+            maxLength: 120
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000000
+      responses:
+        "200":
+          description: Role operation result.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppRoleAssignmentsPage"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Invalid"
+  /api/v1/roles/{role}/archive:
+    post:
+      operationId: archiveAppRole
+      summary: Archive an application role definition
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: role
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[1-9][0-9]{0,18}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AppRoleVersionInput"
+      responses:
+        "200":
+          description: Role operation result.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppRole"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "423":
+          description: Fresh identity confirmation required.
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/roles/{role}/restore:
+    post:
+      operationId: restoreAppRole
+      summary: Restore an application role definition
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: role
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[1-9][0-9]{0,18}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AppRoleVersionInput"
+      responses:
+        "200":
+          description: Role operation result.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppRole"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "423":
+          description: Fresh identity confirmation required.
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/users:
+    get:
+      operationId: "listUsers"
+      summary: "List authorized application user identities"
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "q", "in": "query", "schema": {"type": "string", "maxLength": 100}}, {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["all", "active", "inactive"]}}, {"name": "role_id", "in": "query", "schema": {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}}, {"name": "sort", "in": "query", "schema": {"type": "string", "enum": ["name", "last_sign_in"]}}, {"name": "direction", "in": "query", "schema": {"type": "string", "enum": ["asc", "desc"]}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 1000000}}, {"name": "per_page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100}}, {"name": "role_q", "in": "query", "schema": {"type": "string", "maxLength": 100}}]
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/UsersPage"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+  /api/v1/users/{user}:
+    get:
+      operationId: "getUser"
+      summary: "View authorized user details"
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "user", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}}]
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/UserDetailResult"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+  /api/v1/users/{user}/app-roles:
+    patch:
+      operationId: "updateUserAppRoles"
+      summary: "Set exact authorized application role assignments"
+      security: [{"sessionCookie": []}]
+      parameters: [{"$ref": "#/components/parameters/CsrfHeader"}, {"name": "user", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/UserAppRolesInput"}
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/UserDetailResult"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "419": {"$ref": "#/components/responses/CsrfExpired"}
+        "429": {"$ref": "#/components/responses/RateLimited"}
+        "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        "423":
+          description: "Fresh identity confirmation required."
+  /api/v1/users/{user}/status:
+    patch:
+      operationId: "updateUserStatus"
+      summary: "Update authorized account lifecycle status"
+      security: [{"sessionCookie": []}]
+      parameters: [{"$ref": "#/components/parameters/CsrfHeader"}, {"name": "user", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/UserStatusInput"}
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/UserDetailResult"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "419": {"$ref": "#/components/responses/CsrfExpired"}
+        "429": {"$ref": "#/components/responses/RateLimited"}
+        "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        "423":
+          description: "Fresh identity confirmation required."
+  /api/v1/users/{user}/revoke-sessions:
+    post:
+      operationId: "revokeUserSessions"
+      summary: "Revoke sessions for an explicitly authorized account"
+      security: [{"sessionCookie": []}]
+      parameters: [{"$ref": "#/components/parameters/CsrfHeader"}, {"name": "user", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/UserRevokeSessionsInput"}
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/UserDetailResult"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "419": {"$ref": "#/components/responses/CsrfExpired"}
+        "429": {"$ref": "#/components/responses/RateLimited"}
+        "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        "423":
+          description: "Fresh identity confirmation required."
+  /api/v1/teams:
+    get:
+      operationId: "listTeams"
+      summary: "List authorized teams"
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "search", "in": "query", "schema": {"type": "string", "maxLength": 100}}, {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["active", "archived", "all"]}}, {"name": "sort", "in": "query", "schema": {"type": "string", "enum": ["name", "members", "effective_admins", "created"]}}, {"name": "direction", "in": "query", "schema": {"type": "string", "enum": ["asc", "desc"]}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamsPage"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+    post:
+      operationId: "createTeam"
+      summary: "Create a team with an eligible initial administrator"
+      security: [{"sessionCookie": []}]
+      parameters: [{"$ref": "#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/TeamCreateInput"}
+      responses:
+        "201":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamDetail"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "419": {"$ref": "#/components/responses/CsrfExpired"}
+        "429": {"$ref": "#/components/responses/RateLimited"}
+        "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        "423":
+          description: "Fresh identity confirmation required."
+  /api/v1/teams/candidates:
+    get:
+      operationId: "getTeamCreateCandidates"
+      summary: "List eligible initial team administrators"
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "search", "in": "query", "schema": {"type": "string", "maxLength": 100}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamCandidatesPage"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+  /api/v1/teams/{team}:
+    get:
+      operationId: "getTeam"
+      summary: "Read exact authorized team"
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamDetail"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+    patch:
+      operationId: "updateTeam"
+      summary: "Update authorized team metadata"
+      security: [{"sessionCookie": []}]
+      parameters: [{"$ref": "#/components/parameters/CsrfHeader"}, {"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/TeamUpdateInput"}
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamMutationResult"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "419": {"$ref": "#/components/responses/CsrfExpired"}
+        "429": {"$ref": "#/components/responses/RateLimited"}
+        "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        "423":
+          description: "Fresh identity confirmation required."
+  /api/v1/teams/{team}/candidates:
+    get:
+      operationId: "getTeamMemberCandidates"
+      summary: "List eligible membership candidates"
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "search", "in": "query", "schema": {"type": "string", "maxLength": 100}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamCandidatesPage"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+  /api/v1/teams/{team}/members:
+    get:
+      operationId: "listTeamMembers"
+      summary: "Read exact authorized team members"
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "search", "in": "query", "schema": {"type": "string", "maxLength": 100}}, {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["active", "inactive", "all"]}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamMembersPage"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+    post:
+      operationId: "assignTeamMember"
+      summary: "Assign eligible team membership and roles"
+      security: [{"sessionCookie": []}]
+      parameters: [{"$ref": "#/components/parameters/CsrfHeader"}, {"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/TeamAssignMemberInput"}
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamMutationResult"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "419": {"$ref": "#/components/responses/CsrfExpired"}
+        "429": {"$ref": "#/components/responses/RateLimited"}
+        "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        "423":
+          description: "Fresh identity confirmation required."
+  /api/v1/teams/{team}/members/{membership}:
+    patch:
+      operationId: "updateTeamMember"
+      summary: "Update exact team membership grants"
+      security: [{"sessionCookie": []}]
+      parameters: [{"$ref": "#/components/parameters/CsrfHeader"}, {"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "membership", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/TeamUpdateMemberInput"}
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamMutationResult"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "419": {"$ref": "#/components/responses/CsrfExpired"}
+        "429": {"$ref": "#/components/responses/RateLimited"}
+        "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        "423":
+          description: "Fresh identity confirmation required."
+  /api/v1/teams/{team}/members/{membership}/remove:
+    post:
+      operationId: "removeTeamMember"
+      summary: "Remove exact authorized membership"
+      security: [{"sessionCookie": []}]
+      parameters: [{"$ref": "#/components/parameters/CsrfHeader"}, {"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "membership", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/TeamReasonInput"}
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamMutationResult"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "419": {"$ref": "#/components/responses/CsrfExpired"}
+        "429": {"$ref": "#/components/responses/RateLimited"}
+        "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        "423":
+          description: "Fresh identity confirmation required."
+  /api/v1/teams/{team}/roles:
+    get:
+      operationId: "listTeamRoles"
+      summary: "Read authorized team role definitions and permission catalogue"
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamRolesPage"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+    post:
+      operationId: "createTeamRole"
+      summary: "Create a definition scoped to the exact team"
+      security: [{"sessionCookie": []}]
+      parameters: [{"$ref": "#/components/parameters/CsrfHeader"}, {"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/TeamRoleInput"}
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamMutationResult"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "419": {"$ref": "#/components/responses/CsrfExpired"}
+        "429": {"$ref": "#/components/responses/RateLimited"}
+        "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        "423":
+          description: "Fresh identity confirmation required."
+  /api/v1/teams/{team}/roles/{role}:
+    patch:
+      operationId: "updateTeamRole"
+      summary: "Update an authorized same-team role definition"
+      security: [{"sessionCookie": []}]
+      parameters: [{"$ref": "#/components/parameters/CsrfHeader"}, {"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "role", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/TeamRoleInput"}
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamMutationResult"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "419": {"$ref": "#/components/responses/CsrfExpired"}
+        "429": {"$ref": "#/components/responses/RateLimited"}
+        "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        "423":
+          description: "Fresh identity confirmation required."
+  /api/v1/teams/{team}/activity:
+    get:
+      operationId: "getTeamActivity"
+      summary: "Read scoped safe activity"
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamActivityPage"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+  /api/v1/teams/{team}/audit:
+    get:
+      operationId: "getTeamAudit"
+      summary: "Read independently authorized team audit metadata"
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamAuditPage"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+  /api/v1/teams/{team}/archive:
+    post:
+      operationId: "archiveTeam"
+      summary: "Archive the exact team"
+      security: [{"sessionCookie": []}]
+      parameters: [{"$ref": "#/components/parameters/CsrfHeader"}, {"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/TeamReasonInput"}
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamMutationResult"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "419": {"$ref": "#/components/responses/CsrfExpired"}
+        "429": {"$ref": "#/components/responses/RateLimited"}
+        "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        "423":
+          description: "Fresh identity confirmation required."
+  /api/v1/teams/{team}/roles/{role}/archive:
+    post:
+      operationId: "archiveTeamRole"
+      summary: "Archive an authorized same-team role"
+      security: [{"sessionCookie": []}]
+      parameters: [{"$ref": "#/components/parameters/CsrfHeader"}, {"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "role", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/TeamReasonInput"}
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamMutationResult"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "419": {"$ref": "#/components/responses/CsrfExpired"}
+        "429": {"$ref": "#/components/responses/RateLimited"}
+        "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        "423":
+          description: "Fresh identity confirmation required."
+  /api/v1/teams/{team}/restore:
+    post:
+      operationId: "restoreTeam"
+      summary: "Restore the exact team"
+      security: [{"sessionCookie": []}]
+      parameters: [{"$ref": "#/components/parameters/CsrfHeader"}, {"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/TeamReasonInput"}
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamMutationResult"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "419": {"$ref": "#/components/responses/CsrfExpired"}
+        "429": {"$ref": "#/components/responses/RateLimited"}
+        "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        "423":
+          description: "Fresh identity confirmation required."
+  /api/v1/teams/{team}/roles/{role}/restore:
+    post:
+      operationId: "restoreTeamRole"
+      summary: "Restore an authorized same-team role"
+      security: [{"sessionCookie": []}]
+      parameters: [{"$ref": "#/components/parameters/CsrfHeader"}, {"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "role", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/TeamReasonInput"}
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamMutationResult"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "419": {"$ref": "#/components/responses/CsrfExpired"}
+        "429": {"$ref": "#/components/responses/RateLimited"}
+        "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        "423":
+          description: "Fresh identity confirmation required."
+  /api/v1/access/request:
+    get:
+      operationId: "getOwnAccessRequest"
+      summary: "Read only the current account's access request"
+      security: [{"sessionCookie": []}]
+      parameters: []
+      responses:
+        "200":
+          description: "Authorized access-request result."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/AccessRequestResult"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+    post:
+      operationId: "createAccessRequest"
+      summary: "Request eligible application or team access"
+      security: [{"sessionCookie": []}]
+      parameters: [{"$ref": "#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/AccessRequestCreateInput"}
+      responses:
+        "201":
+          description: "Authorized access-request result."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/AccessRequestResult"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "419": {"$ref": "#/components/responses/CsrfExpired"}
+        "429": {"$ref": "#/components/responses/RateLimited"}
+        "423":
+          description: "Fresh identity confirmation required where applicable."
+  /api/v1/access/request/targets:
+    get:
+      operationId: "getAccessRequestTargets"
+      summary: "Read eligible request destinations"
+      security: [{"sessionCookie": []}]
+      parameters: []
+      responses:
+        "200":
+          description: "Authorized access-request result."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/AccessRequestTargets"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+  /api/v1/access/request/{id}:
+    delete:
+      operationId: "cancelAccessRequest"
+      summary: "Cancel the current account's own pending request"
+      security: [{"sessionCookie": []}]
+      parameters: [{"$ref": "#/components/parameters/CsrfHeader"}, {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/AccessRequestCancelInput"}
+      responses:
+        "200":
+          description: "Authorized access-request result."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/AccessRequestResult"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "419": {"$ref": "#/components/responses/CsrfExpired"}
+        "429": {"$ref": "#/components/responses/RateLimited"}
+        "423":
+          description: "Fresh identity confirmation required where applicable."
+  /api/v1/users/access-requests:
+    get:
+      operationId: "listAppAccessRequests"
+      summary: "List requests in the exact authorized scope"
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100000}}]
+      responses:
+        "200":
+          description: "Authorized access-request result."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/AccessRequestPage"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+  /api/v1/users/access-requests/{id}/roles:
+    get:
+      operationId: "getAppAccessRequestRoles"
+      summary: "List eligible delegable choices for the exact pending request"
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "search", "in": "query", "schema": {"type": "string", "maxLength": 100}}]
+      responses:
+        "200":
+          description: "Authorized access-request result."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/AccessRequestRoleChoices"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+  /api/v1/users/access-requests/{id}/review:
+    post:
+      operationId: "reviewAppAccessRequest"
+      summary: "Approve with one exact role or reject without granting access"
+      security: [{"sessionCookie": []}]
+      parameters: [{"$ref": "#/components/parameters/CsrfHeader"}, {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/AccessRequestReviewInput"}
+      responses:
+        "200":
+          description: "Authorized access-request result."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/AccessRequestResult"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "419": {"$ref": "#/components/responses/CsrfExpired"}
+        "429": {"$ref": "#/components/responses/RateLimited"}
+        "423":
+          description: "Fresh identity confirmation required where applicable."
+  /api/v1/teams/{team}/access-requests:
+    get:
+      operationId: "listTeamAccessRequests"
+      summary: "List requests in the exact authorized scope"
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100000}}]
+      responses:
+        "200":
+          description: "Authorized access-request result."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/AccessRequestPage"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+  /api/v1/teams/{team}/access-requests/{id}/roles:
+    get:
+      operationId: "getTeamAccessRequestRoles"
+      summary: "List eligible delegable choices for the exact pending request"
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "search", "in": "query", "schema": {"type": "string", "maxLength": 100}}]
+      responses:
+        "200":
+          description: "Authorized access-request result."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/AccessRequestRoleChoices"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+  /api/v1/teams/{team}/access-requests/{id}/review:
+    post:
+      operationId: "reviewTeamAccessRequest"
+      summary: "Approve with one exact role or reject without granting access"
+      security: [{"sessionCookie": []}]
+      parameters: [{"$ref": "#/components/parameters/CsrfHeader"}, {"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/AccessRequestReviewInput"}
+      responses:
+        "200":
+          description: "Authorized access-request result."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/AccessRequestResult"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "419": {"$ref": "#/components/responses/CsrfExpired"}
+        "429": {"$ref": "#/components/responses/RateLimited"}
+        "423":
+          description: "Fresh identity confirmation required where applicable."
+  /api/v1/users/export:
+    post:
+      operationId: exportUserDirectory
+      summary: Download the authorized filtered user directory as CSV
+      description: Requires users.view and users.export. Exports exact filters and selected allowed columns, not pagination; rejects more than 2000 matching users or oversized output, stores no export file.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserDirectoryExportInput"
+      responses:
+        "200":
+          description: Private CSV download.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/teams/{team}/members/{user}/reset-email:
+    post:
+      operationId: requestTeamMemberResetEmail
+      summary: Request a password reset email for an eligible member of the exact team
+      description: Available only when the scoped capability is enabled and the current verified Team Admin has its explicit team role permission, current application entry, fresh proof, and both recovery policies enabled. No body or credential visibility. Queued does not imply delivered.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: team
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: user
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[1-9][0-9]{0,18}$"
+      responses:
+        "202":
+          description: Eligible request queued; delivery is not yet verified.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "423":
+          description: Fresh identity confirmation required.
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 components:
   securitySchemes:
     sessionCookie:
@@ -1830,6 +3041,623 @@ components:
           schema:
             $ref: "#/components/schemas/AuthError"
   schemas:
+    UserDirectoryExportFilters:
+      type: object
+      additionalProperties: false
+      properties:
+        q: {"type": ["string", "null"], "maxLength": 100}
+        status: {"type": "string", "enum": ["all", "active", "inactive"]}
+        role_id: {"type": ["string", "null"], "pattern": "^[1-9][0-9]{0,18}$"}
+        sort: {"type": "string", "enum": ["name", "last_sign_in"]}
+        direction: {"type": "string", "enum": ["asc", "desc"]}
+    UserDirectoryExportInput:
+      type: object
+      additionalProperties: false
+      required: [filters, columns]
+      properties:
+        filters:
+          $ref: "#/components/schemas/UserDirectoryExportFilters"
+        columns:
+          type: array
+          minItems: 1
+          maxItems: 8
+          uniqueItems: true
+          items:
+            type: string
+            enum: [name, username, email, email_verified, status, app_roles, team_count, last_sign_in_at]
+    AccessRequestRecord:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "user_id", "scope", "team_id", "team_name", "state", "role_id", "role_name", "request_reason", "version", "created_at"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        user_id: {"type": "string"}
+        scope: {"type": "string", "enum": ["app", "team"]}
+        team_id: {"type": ["string", "null"]}
+        team_name: {"type": ["string", "null"]}
+        state: {"type": "string", "enum": ["pending", "approved", "rejected", "cancelled", "superseded"]}
+        role_id: {"type": ["string", "null"]}
+        role_name: {"type": ["string", "null"]}
+        request_reason: {"type": ["string", "null"]}
+        version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
+        created_at: {"type": "string", "format": "date-time"}
+        user_name: {"type": "string"}
+        user_email: {"type": "string", "format": "email"}
+        review_reason: {"type": ["string", "null"]}
+    AccessRequestResult:
+      type: "object"
+      additionalProperties: false
+      required: ["request"]
+      properties:
+        request: {"oneOf": [{"$ref": "#/components/schemas/AccessRequestRecord"}, {"type": "null"}]}
+    AccessRequestPage:
+      type: "object"
+      additionalProperties: false
+      required: ["data", "current_page", "last_page", "per_page", "total"]
+      properties:
+        data: {"type": "array", "items": {"$ref": "#/components/schemas/AccessRequestRecord"}}
+        current_page: {"type": "integer", "minimum": 1}
+        last_page: {"type": "integer", "minimum": 1}
+        per_page: {"type": "integer", "minimum": 1}
+        total: {"type": "integer", "minimum": 0}
+    AccessRequestTarget:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "name"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        name: {"type": "string"}
+    AccessRequestTargets:
+      type: "object"
+      additionalProperties: false
+      required: ["scope", "teams"]
+      properties:
+        scope: {"type": "string", "enum": ["app", "team"]}
+        teams: {"type": "array", "items": {"$ref": "#/components/schemas/AccessRequestTarget"}}
+    AccessRequestRoleChoice:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "name", "version"]
+      properties:
+        id: {"type": "string"}
+        name: {"type": "string"}
+        version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
+    AccessRequestRoleChoices:
+      type: "object"
+      additionalProperties: false
+      required: ["items"]
+      properties:
+        items: {"type": "array", "items": {"$ref": "#/components/schemas/AccessRequestRoleChoice"}}
+    AccessRequestCreateInput:
+      type: "object"
+      additionalProperties: false
+      required: []
+      properties:
+        team_id: {"type": ["string", "null"]}
+        reason: {"type": ["string", "null"], "maxLength": 500}
+    AccessRequestCancelInput:
+      type: "object"
+      additionalProperties: false
+      required: ["version"]
+      properties:
+        version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
+    AccessRequestReviewInput:
+      type: "object"
+      additionalProperties: false
+      required: ["version", "decision"]
+      properties:
+        version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
+        decision: {"type": "string", "enum": ["approve", "reject"]}
+        role_id: {"type": ["string", "null"]}
+        role_version: {"type": ["integer", "null"], "minimum": 1, "maximum": 9007199254740990}
+        reason: {"type": ["string", "null"], "maxLength": 500}
+    UserRoleSummary:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "name", "protected"]
+      properties:
+        id: {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}
+        name: {"type": "string"}
+        protected: {"type": "boolean"}
+    UserMembershipSummary:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "name", "team_admin"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        name: {"type": "string"}
+        team_admin: {"type": "boolean"}
+    UserSecuritySummary:
+      type: "object"
+      additionalProperties: false
+      required: ["mfa_enrolled", "passkey_count"]
+      properties:
+        mfa_enrolled: {"type": "boolean"}
+        passkey_count: {"type": "integer", "minimum": 0}
+    UserSummary:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "name", "username", "email", "email_verified", "status", "last_sign_in_at", "presence", "access_revision", "app_roles", "team_count"]
+      properties:
+        id: {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}
+        name: {"type": "string"}
+        username: {"type": "string"}
+        email: {"type": "string", "format": "email"}
+        email_verified: {"type": "boolean"}
+        status: {"type": "string", "enum": ["active", "inactive"]}
+        last_sign_in_at: {"type": ["string", "null"], "format": "date-time"}
+        presence: {"type": "string", "enum": ["unknown"]}
+        access_revision: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
+        app_roles: {"type": "array", "items": {"$ref": "#/components/schemas/UserRoleSummary"}}
+        team_count: {"type": ["integer", "null"], "minimum": 0}
+    UserDetail:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "name", "username", "email", "email_verified", "status", "last_sign_in_at", "presence", "access_revision", "app_roles", "team_count", "created_at", "memberships", "security"]
+      properties:
+        id: {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}
+        name: {"type": "string"}
+        username: {"type": "string"}
+        email: {"type": "string", "format": "email"}
+        email_verified: {"type": "boolean"}
+        status: {"type": "string", "enum": ["active", "inactive"]}
+        last_sign_in_at: {"type": ["string", "null"], "format": "date-time"}
+        presence: {"type": "string", "enum": ["unknown"]}
+        access_revision: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
+        app_roles: {"type": "array", "items": {"$ref": "#/components/schemas/UserRoleSummary"}}
+        team_count: {"type": ["integer", "null"], "minimum": 0}
+        created_at: {"type": ["string", "null"], "format": "date-time"}
+        memberships: {"type": "array", "items": {"$ref": "#/components/schemas/UserMembershipSummary"}}
+        security: {"$ref": "#/components/schemas/UserSecuritySummary"}
+    AssignableAppRole:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "name"]
+      properties:
+        id: {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}
+        name: {"type": "string"}
+    UsersPage:
+      type: "object"
+      additionalProperties: false
+      required: ["data", "meta", "stats", "can_manage", "can_assign", "teams_enabled", "role_filters", "role_filters_truncated"]
+      properties:
+        data: {"type": "array", "items": {"$ref": "#/components/schemas/UserSummary"}}
+        meta: {"type": "object", "additionalProperties": false, "required": ["current_page", "per_page", "total", "last_page"], "properties": {"current_page": {"type": "integer", "minimum": 1}, "per_page": {"type": "integer", "minimum": 1}, "total": {"type": "integer", "minimum": 0}, "last_page": {"type": "integer", "minimum": 1}}}
+        stats: {"type": "object", "additionalProperties": false, "required": ["total", "active", "inactive"], "properties": {"total": {"type": "integer", "minimum": 0}, "active": {"type": "integer", "minimum": 0}, "inactive": {"type": "integer", "minimum": 0}}}
+        can_manage: {"type": "boolean"}
+        can_assign: {"type": "boolean"}
+        teams_enabled: {"type": "boolean"}
+        role_filters: {"type": "array", "items": {"$ref": "#/components/schemas/AssignableAppRole"}, "maxItems": 100}
+        role_filters_truncated: {"type": "boolean"}
+    UserDetailResult:
+      type: "object"
+      additionalProperties: false
+      required: ["user", "can_manage", "can_assign", "assignable_app_roles"]
+      properties:
+        user: {"$ref": "#/components/schemas/UserDetail"}
+        can_manage: {"type": "boolean"}
+        can_assign: {"type": "boolean"}
+        assignable_app_roles: {"type": "array", "items": {"$ref": "#/components/schemas/AssignableAppRole"}}
+    UserAppRolesInput:
+      type: "object"
+      additionalProperties: false
+      required: ["version", "role_ids"]
+      properties:
+        version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
+        role_ids: {"type": "array", "items": {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}, "maxItems": 100}
+    UserStatusInput:
+      type: "object"
+      additionalProperties: false
+      required: ["version", "active", "reason"]
+      properties:
+        version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
+        active: {"type": "boolean"}
+        reason: {"type": "string", "maxLength": 500}
+    UserRevokeSessionsInput:
+      type: "object"
+      additionalProperties: false
+      required: ["version", "reason"]
+      properties:
+        version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
+        reason: {"type": "string", "maxLength": 500}
+    TeamSummary:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "name", "description", "active", "version", "members", "effective_admins", "created_at", "updated_at"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        name: {"type": "string"}
+        description: {"type": ["string", "null"]}
+        active: {"type": "boolean"}
+        version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
+        members: {"type": ["integer", "null"], "minimum": 0}
+        effective_admins: {"type": ["integer", "null"], "minimum": 0}
+        created_at: {"type": ["string", "null"], "format": "date-time"}
+        updated_at: {"type": ["string", "null"], "format": "date-time"}
+    TeamCapabilities:
+      type: "object"
+      additionalProperties: false
+      required: ["view", "manage", "view_members", "manage_members", "manage_admins", "view_roles", "manage_roles", "manage_invitations", "manage_requests", "view_activity", "view_audit", "request_reset_email"]
+      properties:
+        view: {"type": "boolean"}
+        manage: {"type": "boolean"}
+        view_members: {"type": "boolean"}
+        manage_members: {"type": "boolean"}
+        manage_admins: {"type": "boolean"}
+        view_roles: {"type": "boolean"}
+        manage_roles: {"type": "boolean"}
+        manage_invitations: {"type": "boolean"}
+        manage_requests: {"type": "boolean"}
+        view_activity: {"type": "boolean"}
+        view_audit: {"type": "boolean"}
+        request_reset_email: {"type": "boolean"}
+    TeamDetail:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "name", "description", "active", "version", "members", "effective_admins", "created_at", "updated_at", "capabilities"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        name: {"type": "string"}
+        description: {"type": ["string", "null"]}
+        active: {"type": "boolean"}
+        version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
+        members: {"type": ["integer", "null"], "minimum": 0}
+        effective_admins: {"type": ["integer", "null"], "minimum": 0}
+        created_at: {"type": ["string", "null"], "format": "date-time"}
+        updated_at: {"type": ["string", "null"], "format": "date-time"}
+        capabilities: {"$ref": "#/components/schemas/TeamCapabilities"}
+    TeamMutationReceipt:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "version"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
+    TeamMutationResult:
+      oneOf: [{"$ref": "#/components/schemas/TeamDetail"}, {"$ref": "#/components/schemas/TeamMutationReceipt"}]
+    TeamsPage:
+      type: "object"
+      additionalProperties: false
+      required: ["items", "total", "page", "per_page", "counts"]
+      properties:
+        items: {"type": "array", "items": {"$ref": "#/components/schemas/TeamSummary"}}
+        total: {"type": "integer", "minimum": 0}
+        page: {"type": "integer", "minimum": 1}
+        per_page: {"type": "integer", "minimum": 1}
+        counts: {"type": "object", "additionalProperties": false, "required": ["total", "active", "archived"], "properties": {"total": {"type": "integer", "minimum": 0}, "active": {"type": "integer", "minimum": 0}, "archived": {"type": "integer", "minimum": 0}}}
+    TeamMemberRoleSummary:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "name", "active"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        name: {"type": "string"}
+        active: {"type": "boolean"}
+    TeamMember:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "user_id", "name", "username", "active", "team_admin", "effective", "roles", "created_at", "updated_at", "console_access", "can_reset_email"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        user_id: {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}
+        name: {"type": "string"}
+        username: {"type": "string"}
+        active: {"type": "boolean"}
+        team_admin: {"type": "boolean"}
+        effective: {"type": "boolean"}
+        roles: {"type": "array", "items": {"$ref": "#/components/schemas/TeamMemberRoleSummary"}}
+        created_at: {"type": ["string", "null"], "format": "date-time"}
+        updated_at: {"type": ["string", "null"], "format": "date-time"}
+        console_access: {"type": "boolean"}
+        can_reset_email: {"type": "boolean"}
+    TeamMembersPage:
+      type: "object"
+      additionalProperties: false
+      required: ["items", "total", "page", "per_page"]
+      properties:
+        items: {"type": "array", "items": {"$ref": "#/components/schemas/TeamMember"}}
+        total: {"type": "integer", "minimum": 0}
+        page: {"type": "integer", "minimum": 1}
+        per_page: {"type": "integer", "minimum": 1}
+    TeamRole:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "version", "name", "description", "active", "permissions", "members", "created_at", "updated_at", "can_assign", "can_invite", "can_approve"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
+        name: {"type": "string"}
+        description: {"type": ["string", "null"]}
+        active: {"type": "boolean"}
+        permissions: {"type": "array", "items": {"type": "string"}}
+        members: {"type": ["integer", "null"], "minimum": 0}
+        created_at: {"type": ["string", "null"], "format": "date-time"}
+        updated_at: {"type": ["string", "null"], "format": "date-time"}
+        can_assign: {"type": "boolean"}
+        can_invite: {"type": "boolean"}
+        can_approve: {"type": "boolean"}
+    TeamRolesPage:
+      type: "object"
+      additionalProperties: false
+      required: ["items", "total", "page", "per_page", "permission_catalog"]
+      properties:
+        items: {"type": "array", "items": {"$ref": "#/components/schemas/TeamRole"}}
+        total: {"type": "integer", "minimum": 0}
+        page: {"type": "integer", "minimum": 1}
+        per_page: {"type": "integer", "minimum": 1}
+        permission_catalog: {"type": "array", "items": {"$ref": "#/components/schemas/RolePermissionItem"}}
+    TeamCandidate:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "name", "username", "console_access"]
+      properties:
+        id: {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}
+        name: {"type": "string"}
+        username: {"type": "string"}
+        console_access: {"type": "boolean"}
+    TeamCandidatesPage:
+      type: "object"
+      additionalProperties: false
+      required: ["items", "total", "page", "per_page"]
+      properties:
+        items: {"type": "array", "items": {"$ref": "#/components/schemas/TeamCandidate"}}
+        total: {"type": "integer", "minimum": 0}
+        page: {"type": "integer", "minimum": 1}
+        per_page: {"type": "integer", "minimum": 1}
+    TeamActivityEvent:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "action", "version", "created_at"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        action: {"type": "string"}
+        version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
+        created_at: {"type": ["string", "null"], "format": "date-time"}
+    TeamAuditEvent:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "action", "version", "created_at", "actor_user_id", "target_id", "details"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        action: {"type": "string"}
+        version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
+        created_at: {"type": ["string", "null"], "format": "date-time"}
+        actor_user_id: {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}
+        target_id: {"type": ["string", "null"]}
+        details: {"type": ["object", "array"], "additionalProperties": true}
+    TeamActivityPage:
+      type: "object"
+      additionalProperties: false
+      required: ["items", "total", "page", "per_page"]
+      properties:
+        items: {"type": "array", "items": {"$ref": "#/components/schemas/TeamActivityEvent"}}
+        total: {"type": "integer", "minimum": 0}
+        page: {"type": "integer", "minimum": 1}
+        per_page: {"type": "integer", "minimum": 1}
+    TeamAuditPage:
+      type: "object"
+      additionalProperties: false
+      required: ["items", "total", "page", "per_page"]
+      properties:
+        items: {"type": "array", "items": {"$ref": "#/components/schemas/TeamAuditEvent"}}
+        total: {"type": "integer", "minimum": 0}
+        page: {"type": "integer", "minimum": 1}
+        per_page: {"type": "integer", "minimum": 1}
+    TeamCreateInput:
+      type: "object"
+      additionalProperties: false
+      required: ["name", "description", "initial_admin_user_id"]
+      properties:
+        name: {"type": "string", "maxLength": 120}
+        description: {"type": ["string", "null"], "maxLength": 500}
+        initial_admin_user_id: {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}
+    TeamUpdateInput:
+      type: "object"
+      additionalProperties: false
+      required: ["version", "name", "description"]
+      properties:
+        version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
+        name: {"type": "string", "maxLength": 120}
+        description: {"type": ["string", "null"], "maxLength": 500}
+    TeamReasonInput:
+      type: "object"
+      additionalProperties: false
+      required: ["version", "reason"]
+      properties:
+        version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
+        reason: {"type": "string", "maxLength": 500}
+    TeamAssignMemberInput:
+      type: "object"
+      additionalProperties: false
+      required: ["version", "user_id", "role_ids"]
+      properties:
+        version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
+        user_id: {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}
+        role_ids: {"type": "array", "items": {"type": "string", "format": "uuid"}, "maxItems": 20}
+        team_admin: {"type": "boolean"}
+    TeamUpdateMemberInput:
+      type: "object"
+      additionalProperties: false
+      required: ["version", "role_ids"]
+      properties:
+        version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
+        role_ids: {"type": "array", "items": {"type": "string", "format": "uuid"}, "maxItems": 20}
+        team_admin: {"type": "boolean"}
+    TeamRoleInput:
+      type: "object"
+      additionalProperties: false
+      required: ["version", "name", "description", "permissions"]
+      properties:
+        version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
+        name: {"type": "string", "maxLength": 120}
+        description: {"type": ["string", "null"], "maxLength": 500}
+        permissions: {"type": "array", "items": {"type": "string"}, "maxItems": 20}
+    AppRole:
+      type: object
+      additionalProperties: false
+      required: [id, name, description, protected, archived, version, assigned_users, permissions]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: [string, "null"]
+        protected:
+          type: boolean
+        archived:
+          type: boolean
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+        assigned_users:
+          type: integer
+          minimum: 0
+        permissions:
+          type: array
+          items:
+            type: string
+    RolePermissionItem:
+      type: object
+      additionalProperties: false
+      required: [key, label_en, label_id, requires, grantable]
+      properties:
+        key:
+          type: string
+        label_en:
+          type: string
+        label_id:
+          type: string
+        requires:
+          type: array
+          items:
+            type: string
+        grantable:
+          type: boolean
+    RolePermissionGroup:
+      type: object
+      additionalProperties: false
+      required: [key, label_en, label_id, permissions]
+      properties:
+        key:
+          type: string
+        label_en:
+          type: string
+        label_id:
+          type: string
+        permissions:
+          type: array
+          items:
+            $ref: "#/components/schemas/RolePermissionItem"
+    AppRolesPage:
+      type: object
+      additionalProperties: false
+      required: [items, page, per_page, total, permission_groups, can_manage, can_view_assignments]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AppRole"
+        page:
+          type: integer
+          minimum: 1
+        per_page:
+          type: integer
+        total:
+          type: integer
+          minimum: 0
+        permission_groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/RolePermissionGroup"
+        can_manage:
+          type: boolean
+        can_view_assignments:
+          type: boolean
+    AppRoleAssignment:
+      type: object
+      additionalProperties: false
+      required: [id, name, email, status]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        status:
+          type: string
+          enum: [active, inactive]
+    AppRoleAssignmentsPage:
+      type: object
+      additionalProperties: false
+      required: [role_id, items, page, per_page, total]
+      properties:
+        role_id:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AppRoleAssignment"
+        page:
+          type: integer
+        per_page:
+          type: integer
+        total:
+          type: integer
+    AppRoleInput:
+      type: object
+      additionalProperties: false
+      required: [name, description, permissions]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        description:
+          type: [string, "null"]
+          maxLength: 400
+        permissions:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: string
+    AppRoleUpdateInput:
+      type: object
+      additionalProperties: false
+      required: [version, name, description, permissions]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        description:
+          type: [string, "null"]
+          maxLength: 400
+        permissions:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: string
+    AppRoleVersionInput:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
     ModuleRegistryItem:
       type: object
       additionalProperties: false
@@ -2032,7 +3860,7 @@ components:
     AuthOptions:
       type: object
       additionalProperties: false
-      required: [registration_enabled, forgot_password_enabled, reset_email_enabled, passkeys_enabled]
+      required: [registration_enabled, forgot_password_enabled, reset_email_enabled, invitation_enabled, passkeys_enabled]
       properties:
         registration_enabled:
           type: boolean
@@ -2040,6 +3868,9 @@ components:
           type: boolean
         reset_email_enabled:
           type: boolean
+        invitation_enabled:
+          type: boolean
+          description: Configured invitation policy; availability also depends on implemented admission features.
         passkeys_enabled:
           type: boolean
     RegisterInput:
@@ -2330,6 +4161,26 @@ components:
     AccessRegistrationSettings:
       type: object
       additionalProperties: false
+      required: [registration_enabled, forgot_password_enabled, reset_email_enabled, invitation_enabled, version]
+      properties:
+        registration_enabled:
+          type: boolean
+        forgot_password_enabled:
+          type: boolean
+          description: Self-service recovery initiation, independently from reset-email and existing valid links.
+        reset_email_enabled:
+          type: boolean
+          description: Reset email issuance and redemption availability. Changing this flag invalidates previously issued reset tokens and stale queued jobs.
+        invitation_enabled:
+          type: boolean
+          description: Configured invitation policy; does not imply an invitation operation is available.
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+    AccessRegistrationSettingsInput:
+      type: object
+      additionalProperties: false
       required: [registration_enabled, forgot_password_enabled, reset_email_enabled, version]
       properties:
         registration_enabled:
@@ -2340,6 +4191,9 @@ components:
         reset_email_enabled:
           type: boolean
           description: Reset email issuance and redemption availability. Changing this flag invalidates previously issued reset tokens and stale queued jobs.
+        invitation_enabled:
+          type: boolean
+          description: Configured invitation policy; does not imply an invitation operation is available.
         version:
           type: integer
           minimum: 1

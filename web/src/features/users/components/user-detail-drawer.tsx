@@ -1,0 +1,351 @@
+import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetDescription,
+} from '@/components/ui/sheet'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+  AccessIdentity,
+  AccessLoadState,
+  AccountState,
+} from '@/features/access-management/components/access-presentation'
+import { useAccessDate } from '@/features/access-management/components/access-date'
+import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
+import {
+  getUser,
+  revokeUserSessions,
+  updateUserStatus,
+  type UserDetail,
+} from '../api/users-client'
+import { UserAccessAssignFlow } from './user-access-assign-flow'
+import { TeamStateFlow } from '@/features/teams/components/team-state-flow'
+export function UserDetailDrawer({
+  userId,
+  accountId,
+  onClose,
+  onOpenTeam,
+}: {
+  userId: string
+  accountId: string
+  onClose: () => void
+  onOpenTeam?: (id: string) => void
+}) {
+  const { t } = useAuthLanguage(),
+    client = useQueryClient()
+  const query = useQuery({
+    queryKey: ['user-admin', accountId, 'detail', userId],
+    queryFn: ({ signal }) => getUser(userId, signal),
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
+  })
+  return (
+    <Sheet
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+    >
+      <SheetContent
+        presentation="inspector"
+        size="xl"
+        className="min-w-0 gap-0"
+      >
+        <SheetHeader className="border-b pr-14">
+          <SheetTitle>
+            {query.data?.user.name ?? t('Account details', 'Detail akun')}
+          </SheetTitle>
+          <SheetDescription>
+            {query.data?.user.email ??
+              t('Account information and access', 'Informasi dan akses akun')}
+          </SheetDescription>
+        </SheetHeader>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+          <AccessLoadState
+            loading={query.isPending}
+            error={query.error}
+            onRetry={() => void query.refetch()}
+          >
+            {query.data && (
+              <UserDetailContent
+                key={userId}
+                detail={query.data}
+                accountId={accountId}
+                onOpenTeam={onOpenTeam}
+                onSaved={async () => {
+                  await client.invalidateQueries({
+                    queryKey: ['user-admin', accountId],
+                  })
+                  await client.invalidateQueries({
+                    queryKey: ['team-admin', accountId],
+                  })
+                }}
+              />
+            )}
+          </AccessLoadState>
+        </div>
+      </SheetContent>
+    </Sheet>
+  )
+}
+function UserDetailContent({
+  detail,
+  accountId,
+  onOpenTeam,
+  onSaved,
+}: {
+  detail: UserDetail
+  accountId: string
+  onOpenTeam?: (id: string) => void
+  onSaved: () => Promise<void>
+}) {
+  const { t } = useAuthLanguage(),
+    session = useSessionIdentity(),
+    format = useAccessDate(),
+    user = detail.user
+  const [action, setAction] = useState<
+    'roles' | 'activate' | 'deactivate' | 'revoke' | null
+  >(null)
+  const close = () => setAction(null)
+  const saved = async () => {
+    close()
+    await onSaved()
+  }
+  const manage =
+      detail.can_manage && session.capabilities.includes('users.manage'),
+    assign =
+      (detail.can_assign && session.capabilities.includes('users.assign')) ||
+      (detail.user.id !== accountId &&
+        detail.user.team_count !== null &&
+        detail.user.email_verified &&
+        detail.user.status === 'active' &&
+        session.capabilities.includes('teams.view') &&
+        session.capabilities.includes('teams.members.manage') &&
+        session.capabilities.includes('admin.console.enter'))
+  return (
+    <div className="min-w-0 space-y-4">
+      <AccessIdentity
+        name={user.name}
+        secondary={'@' + user.username}
+        verified={user.email_verified}
+        presence={{ state: user.presence }}
+      />
+      <Tabs defaultValue="overview">
+        <div className="min-w-0 overflow-x-auto border-b">
+          <TabsList variant="line" className="min-h-11 justify-start">
+            <TabsTrigger value="overview" className="min-h-11 px-3">
+              {t('Overview', 'Ringkasan')}
+            </TabsTrigger>
+            <TabsTrigger value="access" className="min-h-11 px-3">
+              {t('Access', 'Akses')}
+            </TabsTrigger>
+            <TabsTrigger value="security" className="min-h-11 px-3">
+              {t('Security', 'Keamanan')}
+            </TabsTrigger>
+          </TabsList>
+        </div>
+        <TabsContent value="overview" className="mt-3 space-y-4">
+          <dl className="divide-y rounded-xl border bg-card text-sm">
+            {[
+              {
+                label: t('Account status', 'Status akun'),
+                value: <AccountState active={user.status === 'active'} />,
+              },
+              {
+                label: t('Email verification', 'Verifikasi email'),
+                value: user.email_verified
+                  ? t('Verified', 'Terverifikasi')
+                  : t('Not verified', 'Belum terverifikasi'),
+              },
+              {
+                label: t('Last sign-in', 'Terakhir masuk'),
+                value: format(user.last_sign_in_at),
+              },
+              {
+                label: t('Member since', 'Anggota sejak'),
+                value: format(user.created_at),
+              },
+            ].map((item) => (
+              <div
+                key={item.label}
+                className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] gap-3 p-3"
+              >
+                <dt className="text-muted-foreground">{item.label}</dt>
+                <dd className="min-w-0 break-words font-medium">
+                  {item.value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {manage && (
+            <Button
+              variant={user.status === 'active' ? 'outline' : 'default'}
+              className="min-h-11 whitespace-nowrap"
+              onClick={() =>
+                setAction(user.status === 'active' ? 'deactivate' : 'activate')
+              }
+            >
+              {user.status === 'active'
+                ? t('Deactivate account', 'Nonaktifkan akun')
+                : t('Activate account', 'Aktifkan akun')}
+            </Button>
+          )}
+        </TabsContent>
+        <TabsContent value="access" className="mt-3 space-y-4">
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-medium">
+                {t('Application roles', 'Peran aplikasi')}
+              </h3>
+              {assign && (
+                <Button
+                  variant="outline"
+                  className="min-h-11 whitespace-nowrap"
+                  onClick={() => setAction('roles')}
+                >
+                  {t('Assign access', 'Tetapkan akses')}
+                </Button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {user.app_roles.map((role) => (
+                <Badge key={role.id} variant="outline">
+                  {role.name}
+                </Badge>
+              ))}
+              {!user.app_roles.length && (
+                <p className="text-sm text-muted-foreground">
+                  {t('No application roles', 'Tidak ada peran aplikasi')}
+                </p>
+              )}
+            </div>
+          </section>
+          {user.team_count !== null && (
+            <section className="space-y-2 border-t pt-4">
+              <h3 className="font-medium">
+                {t('Team memberships', 'Keanggotaan tim')}
+              </h3>
+              {user.memberships.map((team) => (
+                <div
+                  key={team.id}
+                  className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-md border p-3"
+                >
+                  <div className="min-w-0 break-words">
+                    <span className="font-medium">{team.name}</span>
+                    {team.team_admin && (
+                      <span className="block text-xs text-muted-foreground">
+                        {t('Team Admin', 'Admin Tim')}
+                      </span>
+                    )}
+                  </div>
+                  {onOpenTeam &&
+                    session.capabilities.includes('teams.view') && (
+                      <Button
+                        variant="outline"
+                        className="min-h-11"
+                        onClick={() => onOpenTeam(team.id)}
+                      >
+                        {t('Open team', 'Buka tim')}
+                      </Button>
+                    )}
+                </div>
+              ))}
+              {!user.memberships.length && (
+                <p className="text-sm text-muted-foreground">
+                  {t('No team memberships', 'Tidak ada keanggotaan tim')}
+                </p>
+              )}
+            </section>
+          )}
+        </TabsContent>
+        <TabsContent value="security" className="mt-3 space-y-3">
+          <dl className="divide-y rounded-xl border bg-card text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3">
+              <dt className="text-muted-foreground">
+                {t('Authenticator', 'Autentikator')}
+              </dt>
+              <dd className="font-medium">
+                {user.security.mfa_enrolled
+                  ? t('Enrolled', 'Terdaftar')
+                  : t('Not enrolled', 'Belum terdaftar')}
+              </dd>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 p-3">
+              <dt className="text-muted-foreground">
+                {t('Passkeys', 'Passkey')}
+              </dt>
+              <dd className="font-medium">{user.security.passkey_count}</dd>
+            </div>
+          </dl>
+          {manage && (
+            <Button
+              variant="outline"
+              className="min-h-11 whitespace-nowrap"
+              onClick={() => setAction('revoke')}
+            >
+              {t('Revoke sessions', 'Cabut sesi')}
+            </Button>
+          )}
+        </TabsContent>
+      </Tabs>
+      {action === 'roles' && assign && (
+        <UserAccessAssignFlow
+          accountId={accountId}
+          detail={detail}
+          onClose={close}
+          onSaved={saved}
+        />
+      )}
+      {action && action !== 'roles' && manage && (
+        <TeamStateFlow
+          accountId={accountId}
+          title={
+            action === 'revoke'
+              ? t('Revoke sessions', 'Cabut sesi')
+              : action === 'activate'
+                ? t('Activate account', 'Aktifkan akun')
+                : t('Deactivate account', 'Nonaktifkan akun')
+          }
+          description={
+            action === 'revoke'
+              ? t(
+                  'Sign this account out of its current sessions.',
+                  'Keluarkan akun ini dari sesinya saat ini.',
+                )
+              : action === 'activate'
+                ? t(
+                    'Restore access eligibility. Existing roles still determine permissions.',
+                    'Pulihkan kelayakan akses. Peran yang ada tetap menentukan izin.',
+                  )
+                : t(
+                    'Prevent sign-in and revoke current sessions.',
+                    'Cegah proses masuk dan cabut sesi saat ini.',
+                  )
+          }
+          target={user.name}
+          destructive={action !== 'activate'}
+          onClose={close}
+          onCommit={(reason) =>
+            action === 'revoke'
+              ? revokeUserSessions(user.id, {
+                  version: user.access_revision,
+                  reason,
+                })
+              : updateUserStatus(user.id, {
+                  version: user.access_revision,
+                  active: action === 'activate',
+                  reason,
+                })
+          }
+          onSaved={saved}
+        />
+      )}
+    </div>
+  )
+}

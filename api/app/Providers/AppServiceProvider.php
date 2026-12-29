@@ -56,7 +56,7 @@ class AppServiceProvider extends ServiceProvider
             }
             $credentials = ['password' => $request->input('password')];
             $user = $provider->retrieveByCredentials([...$credentials, LoginIdentifier::column($identifier) => $identifier]);
-            if (! $user instanceof User || ! $provider->validateCredentials($user, $credentials)) {
+            if (! $user instanceof User || ! $provider->validateCredentials($user, $credentials) || ! $user->isActive()) {
                 return null;
             }
             if (config('hashing.rehash_on_login', true)) {

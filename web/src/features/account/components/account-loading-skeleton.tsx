@@ -131,31 +131,19 @@ function ProfileEdit() {
 function Preferences() {
   return (
     <div className="space-y-5 min-w-0">
-      <div className="grid gap-5 items-stretch lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-        <Panel>
-          <Bar className="h-3.5 w-20" />
-          <div className="grid grid-cols-2 gap-2">
-            {[0, 1].map((i) => (
-              <Bar key={i} className="h-11 rounded-lg" />
-            ))}
+      <Panel>
+        <div className="grid min-w-0 gap-5 md:grid-cols-2">
+          <div className="space-y-2 min-w-0">
+            <Bar className="h-3.5 w-20" />
+            <div className="grid grid-cols-2 gap-2">
+              {[0, 1].map((i) => (
+                <Bar key={i} className="h-11 rounded-lg" />
+              ))}
+            </div>
           </div>
           <FormField />
-        </Panel>
-        <Panel>
-          <div className="rounded-lg border bg-muted px-4 py-5 sm:px-5 sm:py-6 space-y-2">
-            <Bar className="h-8 w-24" />
-            <Bar className="h-3 w-4/5" />
-          </div>
-          <div className="border-t pt-4 space-y-3">
-            {[0, 1].map((i) => (
-              <div key={i} className="flex gap-4 justify-between">
-                <Bar className="h-3 w-24" />
-                <Bar className="h-3 w-24" />
-              </div>
-            ))}
-          </div>
-        </Panel>
-      </div>
+        </div>
+      </Panel>
       <Panel>
         <div className="grid grid-cols-3 gap-2 sm:gap-3">
           {[0, 1, 2].map((i) => (

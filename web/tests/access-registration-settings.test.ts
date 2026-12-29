@@ -11,9 +11,10 @@ const baseline = {
   registration_enabled: true,
   forgot_password_enabled: true,
   reset_email_enabled: true,
+  invitation_enabled: false,
   version: 1,
 }
-test('decodes typed access policy without inventing invitation or role state', () => {
+test('decodes configured invitation policy without inventing operation availability or role state', () => {
   assert.deepEqual(decodeAccessRegistrationSettings(baseline), baseline)
   assert.throws(() =>
     decodeAccessRegistrationSettings({
@@ -23,6 +24,17 @@ test('decodes typed access policy without inventing invitation or role state', (
   )
   assert.throws(() =>
     decodeAccessRegistrationSettings({ ...baseline, version: 0 }),
+  )
+  assert.throws(() =>
+    decodeAccessRegistrationSettings({
+      ...baseline,
+      invitation_enabled: 'true',
+    }),
+  )
+  assert.equal(
+    updateAccessDraft(null, baseline, 'registration_enabled', false)
+      ?.invitation_enabled,
+    false,
   )
 })
 test('preserves one revision for all changes and only discards an identical draft', () => {

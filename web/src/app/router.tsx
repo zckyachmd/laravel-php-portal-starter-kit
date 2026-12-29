@@ -12,6 +12,7 @@ import {
   validatePreviewPageState,
 } from '@/features/preview/pages/preview-route-state'
 
+import { validateUsersSearch } from '@/features/access-management/route-state'
 import {
   validateHelpSearch,
   validateResetSearch,
@@ -148,12 +149,54 @@ const accessRequiredRoute = createRoute({
     'AccessRequiredPage',
   ),
 })
+const accessRequestRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/access-request',
+  component: lazyRouteComponent(
+    () => import('@/features/access/pages/access-request-page'),
+    'AccessRequestPage',
+  ),
+})
 const modulesRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/modules',
   component: lazyRouteComponent(
     () => import('@/features/modules/pages/modules-page'),
     'ModulesPage',
+  ),
+})
+
+const rolesRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/roles',
+  component: lazyRouteComponent(
+    () => import('@/features/roles/pages/roles-page'),
+    'RolesPage',
+  ),
+})
+const teamsRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/teams',
+  component: lazyRouteComponent(
+    () => import('@/features/teams/pages/teams-route'),
+    'TeamsRoutePage',
+  ),
+})
+const teamDetailRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/teams/$teamId',
+  component: lazyRouteComponent(
+    () => import('@/features/teams/pages/team-detail-route'),
+    'TeamDetailRoutePage',
+  ),
+})
+const usersRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/users',
+  validateSearch: validateUsersSearch,
+  component: lazyRouteComponent(
+    () => import('@/features/users/pages/users-route'),
+    'UsersRoutePage',
   ),
 })
 
@@ -282,8 +325,13 @@ const authTree = authFlowRoute.addChildren([
   passkeyChallengeRoute,
   recoveryRoute,
   accessRequiredRoute,
+  accessRequestRoute,
   dashboardRoute,
   modulesRoute,
+  rolesRoute,
+  teamsRoute,
+  teamDetailRoute,
+  usersRoute,
   applicationSettingsRoute,
   authenticationSettingsRoute,
   accessRegistrationSettingsRoute,

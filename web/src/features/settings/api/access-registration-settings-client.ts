@@ -26,6 +26,8 @@ export function decodeAccessRegistrationSettings(
     typeof value.forgot_password_enabled !== 'boolean' ||
     !('reset_email_enabled' in value) ||
     typeof value.reset_email_enabled !== 'boolean' ||
+    !('invitation_enabled' in value) ||
+    typeof value.invitation_enabled !== 'boolean' ||
     !('version' in value) ||
     typeof value.version !== 'number' ||
     !Number.isSafeInteger(value.version) ||
@@ -38,6 +40,7 @@ export function decodeAccessRegistrationSettings(
     registration_enabled: value.registration_enabled,
     forgot_password_enabled: value.forgot_password_enabled,
     reset_email_enabled: value.reset_email_enabled,
+    invitation_enabled: value.invitation_enabled,
     version: value.version,
   }
 }

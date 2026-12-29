@@ -75,7 +75,7 @@ it('fails closed by default and exposes single use UV-required options only when
 it('verifies genuine synthetic EC registration and assertions, not credential existence', function (): void {
     enablePasskeyTestOrigin();
     $user = User::factory()->create(['password' => Hash::make('passkey-test-password')]);
-    $user->givePermissionTo(Permission::create(['name' => 'admin.console.enter', 'guard_name' => 'web']));
+    $user->givePermissionTo(Permission::findOrCreate('admin.console.enter', 'web'));
     $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
     expect($key)->toBeInstanceOf(OpenSSLAsymmetricKey::class);
     $id = random_bytes(24);
@@ -141,7 +141,7 @@ it('verifies genuine synthetic EC registration and assertions, not credential ex
 it('keeps a passkey-authenticated account shell during TOTP enrollment and safely disables TOTP with the proved passkey retained', function (): void {
     enablePasskeyTestOrigin();
     $user = User::factory()->create(['password' => Hash::make('passkey-account-password')]);
-    $user->givePermissionTo(Permission::create(['name' => 'admin.console.enter', 'guard_name' => 'web']));
+    $user->givePermissionTo(Permission::findOrCreate('admin.console.enter', 'web'));
     $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
     $id = random_bytes(24);
     $password = ['password' => 'passkey-account-password'];

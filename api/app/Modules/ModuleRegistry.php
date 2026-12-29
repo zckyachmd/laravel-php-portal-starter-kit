@@ -6,6 +6,8 @@ use App\Auth\AccessSettings;
 use App\Auth\ApplicationSettings;
 use App\Auth\AuthenticationSettings;
 use App\Auth\PortalSession;
+use App\Installation\InstallationProfile;
+use App\Installation\TeamsMode;
 
 class ModuleRegistry
 {
@@ -22,9 +24,11 @@ class ModuleRegistry
     {
         return [
             $this->module('dashboard', 'Dashboard', 'Dasbor', 'Application home and status.', 'Beranda dan status aplikasi.', 'dashboard', PortalSession::ENTRY_PERMISSION, 'dashboard'),
-            $this->module('teams', 'Teams', 'Tim', 'Team administration is planned, not available yet.', 'Pengelolaan tim belum tersedia.', null, null, 'teams'),
-            $this->module('roles', 'Roles', 'Peran', 'Role management is planned, not available yet.', 'Pengelolaan peran belum tersedia.', null, null, 'roles'),
-            $this->module('users', 'Users', 'Pengguna', 'User administration is planned, not available yet.', 'Pengelolaan pengguna belum tersedia.', null, null, 'users'),
+            app(InstallationProfile::class)->verifyMarker() === TeamsMode::TeamWorkspace
+                ? $this->module('teams', 'Teams', 'Tim', 'Manage team workspaces and scoped memberships.', 'Kelola ruang kerja tim dan keanggotaan sesuai lingkup.', 'teams', 'teams.view', 'teams')
+                : $this->module('teams', 'Teams', 'Tim', 'Team workspaces are not installed in this product.', 'Ruang kerja tim tidak dipasang pada produk ini.', null, null, 'teams'),
+            $this->module('roles', 'Roles', 'Peran', 'Manage application role definitions and grants.', 'Kelola definisi peran dan izin aplikasi.', 'roles', 'roles.view', 'roles'),
+            $this->module('users', 'Users', 'Pengguna', 'Manage registered application accounts.', 'Kelola akun aplikasi yang terdaftar.', 'users', 'users.view', 'users'),
             $this->module('modules', 'Modules', 'Modul', 'Inspect registered modules and navigation.', 'Lihat modul terdaftar dan navigasi.', 'modules', self::VIEW, 'modules'),
             $this->module('settings-application', 'Application', 'Aplikasi', 'Application identity and defaults.', 'Identitas dan pengaturan bawaan aplikasi.', 'settings-application', ApplicationSettings::VIEW, 'cog'),
             $this->module('settings-authentication', 'Authentication', 'Autentikasi', 'Authentication policy.', 'Kebijakan autentikasi.', 'settings-authentication', AuthenticationSettings::VIEW, 'shield'),

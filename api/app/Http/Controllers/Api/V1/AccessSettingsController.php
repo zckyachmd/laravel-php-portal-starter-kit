@@ -27,6 +27,7 @@ final class AccessSettingsController
             'registration_enabled' => ['required', 'boolean:strict'],
             'forgot_password_enabled' => ['required', 'boolean:strict'],
             'reset_email_enabled' => ['required', 'boolean:strict'],
+            'invitation_enabled' => ['sometimes', 'required', 'boolean:strict'],
             'version' => ['required', 'integer:strict', 'min:1', 'max:9007199254740990'],
         ]);
         $current = DB::transaction(function () use ($request, $actor, $validated): array {
@@ -39,7 +40,7 @@ final class AccessSettingsController
             $now = now()->timestamp;
             abort_unless(is_int($confirmed) && $confirmed <= $now && $now - $confirmed < 300, 423, 'Fresh identity verification is required.');
 
-            return $this->settings->change($locked, $validated['registration_enabled'], $validated['forgot_password_enabled'], $validated['reset_email_enabled'], $validated['version']);
+            return $this->settings->change($locked, $validated['registration_enabled'], $validated['forgot_password_enabled'], $validated['reset_email_enabled'], $validated['version'], $validated['invitation_enabled'] ?? null);
         });
         $request->session()->forget('auth.password_confirmed_at');
 

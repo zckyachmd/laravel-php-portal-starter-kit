@@ -47,7 +47,7 @@ final class PasskeyController
     {
         $passkey = $verify($request->credential(), $request->verificationOptions());
         $user = $passkey->user;
-        if (! $user instanceof User || ! Passkeys::allowsLogin($request, $passkey)) {
+        if (! $user instanceof User || ! $user->isActive() || ! Passkeys::allowsLogin($request, $passkey) || ! $user->recordSignIn()) {
             throw InvalidPasskeyException::make(__('Unable to sign in with this account.'));
         }
         $request->session()->invalidate();

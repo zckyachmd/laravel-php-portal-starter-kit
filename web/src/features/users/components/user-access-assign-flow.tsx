@@ -1,0 +1,168 @@
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { AccessActionDialog } from '@/features/access-management/components/access-action-dialog'
+import { AccessSelect } from '@/features/access-management/components/access-presentation'
+import { useDebouncedSearch } from '@/features/access-management/api/use-access-list'
+import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
+import { getTeam, getTeams } from '@/features/teams/api/teams-client'
+import { TeamMemberFlow } from '@/features/teams/components/team-member-flow'
+import { UserAppRoleFlow } from './user-app-role-flow'
+import type { UserDetail } from '../api/users-client'
+export function UserAccessAssignFlow({
+  accountId,
+  detail,
+  onClose,
+  onSaved,
+}: {
+  accountId: string
+  detail: UserDetail
+  onClose: () => void
+  onSaved: () => void | Promise<void>
+}) {
+  const { t } = useAuthLanguage(),
+    session = useSessionIdentity()
+  const canApp =
+    detail.can_assign && session.capabilities.includes('users.assign')
+  const canTeam =
+    detail.user.id !== accountId &&
+    detail.user.team_count !== null &&
+    detail.user.email_verified &&
+    detail.user.status === 'active' &&
+    session.capabilities.includes('teams.view') &&
+    session.capabilities.includes('teams.members.manage') &&
+    session.capabilities.includes('admin.console.enter')
+  const [scope, setScope] = useState<'app' | 'team'>(canApp ? 'app' : 'team'),
+    [teamSearch, setTeamSearch] = useState(''),
+    [teamId, setTeamId] = useState(''),
+    [stage, setStage] = useState(false)
+  const search = useDebouncedSearch(teamSearch)
+  const teams = useQuery({
+    queryKey: ['team-admin', accountId, 'user-assignment-choices', search],
+    queryFn: ({ signal }) =>
+      getTeams(
+        { search, status: 'active', sort: 'name', direction: 'asc', page: 1 },
+        signal,
+      ),
+    enabled: canTeam && scope === 'team' && !stage,
+    retry: false,
+    staleTime: 0,
+  })
+  const team = useQuery({
+    queryKey: ['team-admin', accountId, teamId, 'user-assignment-target'],
+    queryFn: ({ signal }) => getTeam(teamId, signal),
+    enabled: canTeam && scope === 'team' && !!teamId,
+    retry: false,
+    staleTime: 0,
+  })
+  const eligible =
+    scope === 'app'
+      ? canApp
+      : canTeam &&
+        team.isSuccess &&
+        team.data.active &&
+        team.data.capabilities.manage_members &&
+        teams.data?.items.some((item) => item.id === teamId) &&
+        teamSearch === search
+  if (stage && scope === 'app' && canApp)
+    return (
+      <UserAppRoleFlow
+        accountId={accountId}
+        detail={detail}
+        onClose={onClose}
+        onSaved={onSaved}
+      />
+    )
+  if (
+    stage &&
+    scope === 'team' &&
+    canTeam &&
+    team.isSuccess &&
+    team.data.capabilities.manage_members
+  )
+    return (
+      <TeamMemberFlow
+        accountId={accountId}
+        team={team.data}
+        recipient={{
+          id: detail.user.id,
+          name: detail.user.name,
+          username: detail.user.username,
+        }}
+        globalDirectory
+        onClose={onClose}
+        onSaved={onSaved}
+      />
+    )
+  return (
+    <AccessActionDialog
+      title={t('Assign access', 'Tetapkan akses')}
+      description={t(
+        'Choose application access or membership in one exact team.',
+        'Pilih akses aplikasi atau keanggotaan pada satu tim tertentu.',
+      )}
+      submitLabel={t('Continue', 'Lanjutkan')}
+      busy={false}
+      error={teams.error ?? team.error}
+      disabled={!eligible}
+      onClose={onClose}
+      onSubmit={() => setStage(true)}
+    >
+      <AccessSelect
+        id="assignment-scope"
+        label={t('Scope', 'Cakupan')}
+        value={scope}
+        choices={[
+          ...(canApp
+            ? [{ id: 'app', label: t('Application roles', 'Peran aplikasi') }]
+            : []),
+          ...(canTeam
+            ? [{ id: 'team', label: t('Team role', 'Peran tim') }]
+            : []),
+        ]}
+        onChange={(v) => {
+          if (v === 'app' || v === 'team') {
+            setScope(v)
+            setTeamSearch('')
+            setTeamId('')
+          }
+        }}
+      />
+      {scope === 'team' && (
+        <div className="space-y-2">
+          <Label htmlFor="assignment-team-search">
+            {t('Find team', 'Cari tim')}
+          </Label>
+          <Input
+            className="min-h-11"
+            id="assignment-team-search"
+            value={teamSearch}
+            onChange={(e) => {
+              setTeamSearch(e.target.value)
+              setTeamId('')
+            }}
+          />
+          <AccessSelect
+            id="assignment-team"
+            label={t('Team', 'Tim')}
+            value={teamId}
+            choices={(teams.data?.items ?? []).map((item) => ({
+              id: item.id,
+              label: item.name,
+            }))}
+            onChange={setTeamId}
+            disabled={!teams.isSuccess || search !== teamSearch}
+          />
+        </div>
+      )}
+      <div className="rounded-lg border bg-muted/25 p-3 text-sm">
+        <p className="text-xs text-muted-foreground">
+          {t('Recipient', 'Penerima')}
+        </p>
+        <p className="font-medium break-words">{detail.user.name}</p>
+        <p className="text-muted-foreground break-all">{detail.user.email}</p>
+      </div>
+    </AccessActionDialog>
+  )
+}

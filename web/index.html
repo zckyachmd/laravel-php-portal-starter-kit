@@ -29,7 +29,7 @@
           }
         }
         const accountPath =
-          /\/(?:dashboard|modules|guide|account\/(?:profile(?:\/edit)?|preferences|security(?:\/totp|\/passkeys\/add)?)|settings\/(?:application|authentication|access-registration))\/?$/.test(
+          /\/(?:dashboard|modules|roles|users|access-request|teams(?:\/[^/]+)?|guide|account\/(?:profile(?:\/edit)?|preferences|security(?:\/totp|\/passkeys\/add)?)|settings\/(?:application|authentication|access-registration))\/?$/.test(
             location.pathname,
           )
         const account = accountPath

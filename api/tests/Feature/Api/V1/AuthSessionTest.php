@@ -29,7 +29,7 @@ it('returns a guest session and denies privileged access', function (): void {
 
 it('requires verification then enrollment before explicit app access', function (): void {
     $user = User::factory()->unverified()->create(['password' => Hash::make('test-secret-123')]);
-    Permission::create(['name' => 'admin.console.enter', 'guard_name' => 'web']);
+    Permission::findOrCreate('admin.console.enter', 'web');
     $role = Role::create(['name' => 'test-admin', 'guard_name' => 'web']);
     $role->givePermissionTo('admin.console.enter');
     $user->assignRole($role);
@@ -54,7 +54,7 @@ it('does not infer a grant from a verified account when optional MFA is off', fu
 it('enrolls with fresh proof, protects secrets and requires recovery acknowledgement', function (): void {
     $user = User::factory()->create(['password' => Hash::make('test-secret-123')]);
     $role = Role::create(['name' => 'test-admin', 'guard_name' => 'web']);
-    $role->givePermissionTo(Permission::create(['name' => 'admin.console.enter', 'guard_name' => 'web']));
+    $role->givePermissionTo(Permission::findOrCreate('admin.console.enter', 'web'));
     $user->assignRole($role);
 
     $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user)])->actingAs($user, 'web');
@@ -139,7 +139,7 @@ it('preserves a signed verification boundary and no-store csrf cookie', function
 it('never treats a factor enrolled in a different session as proof for the current browser', function (): void {
     $user = User::factory()->create();
     $role = Role::create(['name' => 'test-admin', 'guard_name' => 'web']);
-    $role->givePermissionTo(Permission::create(['name' => 'admin.console.enter', 'guard_name' => 'web']));
+    $role->givePermissionTo(Permission::findOrCreate('admin.console.enter', 'web'));
     $user->assignRole($role);
     $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user)])->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user)])->actingAs($user, 'web')->getJson('/api/v1/auth/session')->assertJsonPath('state', 'mfa_enrollment_required');
 
@@ -179,7 +179,7 @@ it('accepts one valid TOTP challenge with an explicit capability and no recovery
         'two_factor_confirmed_at' => now(),
     ])->save();
     $role = Role::create(['name' => 'test-admin', 'guard_name' => 'web']);
-    $role->givePermissionTo(Permission::create(['name' => 'admin.console.enter', 'guard_name' => 'web']));
+    $role->givePermissionTo(Permission::findOrCreate('admin.console.enter', 'web'));
     $user->assignRole($role);
 
     $login = ['identifier' => $user->email, 'password' => 'test-secret-123'];
@@ -209,8 +209,8 @@ it('redirects browser verification failures safely but keeps JSON errors', funct
 it('keeps versioned API paths unique and separates stateless from cookie routes', function (): void {
     $routes = collect(app('router')->getRoutes()->getRoutes());
     $api = $routes->filter(fn ($route) => str_starts_with($route->uri(), 'api/'));
-    expect($api->count())->toBe(61);
-    expect($api->pluck('uri')->unique()->count())->toBe(54);
+    expect($api->count())->toBe(105);
+    expect($api->pluck('uri')->unique()->count())->toBe(91);
     expect($api->every(fn ($route) => str_starts_with($route->uri(), 'api/v1/')))->toBeTrue();
     $health = $api->first(fn ($route) => $route->uri() === 'api/v1/health');
     expect($health->middleware())->toContain('api')->not->toContain('web', 'api.session');
@@ -336,7 +336,7 @@ it('never reuses a consumed code from an independently pending sign-in and reach
 it('keeps verified enrollment inactive until activation and cancels only its owned draft', function (): void {
     setForceMfaFixture(true);
     $user = User::factory()->create(['password' => Hash::make('test-secret-123')]);
-    $user->givePermissionTo(Permission::create(['name' => 'admin.console.enter', 'guard_name' => 'web']));
+    $user->givePermissionTo(Permission::findOrCreate('admin.console.enter', 'web'));
     $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'test-secret-123'])->assertOk();
     $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'test-secret-123'])->assertCreated();
     $this->postJson('/api/v1/auth/user/two-factor-authentication')->assertOk();
@@ -392,7 +392,7 @@ it('supersedes only an unactivated stale draft after fresh proof and preserves o
     setForceMfaFixture(false);
     config(['portal.passkeys_enabled' => false]);
     $user = User::factory()->create(['password' => Hash::make('test-secret-123')]);
-    $user->givePermissionTo(Permission::create(['name' => 'admin.console.enter', 'guard_name' => 'web']));
+    $user->givePermissionTo(Permission::findOrCreate('admin.console.enter', 'web'));
     $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'test-secret-123'])->assertOk();
     $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'test-secret-123'])->assertCreated();
     $this->postJson('/api/v1/auth/user/two-factor-authentication')->assertOk();

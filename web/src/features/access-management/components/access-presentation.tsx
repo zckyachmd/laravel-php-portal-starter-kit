@@ -1,0 +1,385 @@
+import type { ReactNode } from 'react'
+import { BadgeCheck, UsersRound } from 'lucide-react'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import {
+  TooltipProvider,
+  Tooltip,
+  TooltipTrigger,
+  TooltipContent,
+} from '@/components/ui/tooltip'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { Label } from '@/components/ui/label'
+import { Search, X } from 'lucide-react'
+import { useAuthLanguage } from '@/features/auth'
+import { Skeleton } from '@/components/ui/skeleton'
+import { AuthError } from '@/features/auth'
+import { cn } from '@/lib/utils'
+import { ApiHttpError } from '@/services/api/client'
+import { SettingsError } from '@/features/settings/components/settings-error'
+
+export function AccessPageHeader({
+  title,
+  description,
+  stats,
+  actions,
+  back,
+}: {
+  title: string
+  description?: string
+  stats?: ReactNode
+  actions?: ReactNode
+  back?: ReactNode
+}) {
+  return (
+    <header className="min-w-0 space-y-3 border-b pb-4">
+      {back}
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-5 gap-y-3">
+        <div className="min-w-0 flex-1 basis-56">
+          <h1 className="break-words text-2xl font-semibold tracking-tight sm:text-3xl">
+            {title}
+          </h1>
+          {description && (
+            <p className="mt-1.5 text-sm text-muted-foreground">
+              {description}
+            </p>
+          )}
+          {stats && (
+            <p
+              className="mt-2 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground"
+              aria-live="polite"
+            >
+              {stats}
+            </p>
+          )}
+        </div>
+        {actions && (
+          <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
+            {actions}
+          </div>
+        )}
+      </div>
+    </header>
+  )
+}
+export function AccessStats({
+  items,
+}: {
+  items: readonly { count: number; label: string }[]
+}) {
+  return items.map((item, i) => (
+    <span key={item.label} className="inline-flex items-center gap-1.5">
+      <span>{i > 0 && '·'}</span>
+      <span>
+        <span className="font-medium tabular-nums text-foreground">
+          {item.count}
+        </span>{' '}
+        {item.label}
+      </span>
+    </span>
+  ))
+}
+export function AccountState({ active }: { active: boolean }) {
+  const { t } = useAuthLanguage()
+  return (
+    <Badge
+      variant="outline"
+      className={cn(
+        'max-w-full gap-1 font-normal',
+        active
+          ? 'border-emerald-600/35 text-emerald-700 dark:text-emerald-300'
+          : 'text-muted-foreground',
+      )}
+    >
+      {active ? t('Active', 'Aktif') : t('Inactive', 'Nonaktif')}
+    </Badge>
+  )
+}
+export function AccessIdentity({
+  name,
+  secondary,
+  verified,
+  presence,
+  compact = false,
+}: {
+  name: string
+  secondary?: string | null
+  verified?: boolean
+  presence?: { state: 'online' | 'offline' | 'unknown'; description?: string }
+  compact?: boolean
+}) {
+  const { t } = useAuthLanguage()
+  const initials = name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((x) => x[0])
+    .join('')
+    .toUpperCase()
+  const status =
+    presence?.state === 'online'
+      ? t('Online', 'Daring')
+      : presence?.state === 'offline'
+        ? t('Offline', 'Luring')
+        : t('Presence unknown', 'Status kehadiran tidak diketahui')
+  const statusLabel = presence?.description
+    ? status + ' · ' + presence.description
+    : status
+  const avatar = (
+    <span
+      className="relative grid size-11 shrink-0 place-items-center rounded-full focus-visible:outline focus-visible:outline-ring"
+      tabIndex={presence && !compact ? 0 : undefined}
+      role={presence ? 'img' : undefined}
+      aria-label={presence ? statusLabel : undefined}
+    >
+      <Avatar className="size-9">
+        <AvatarFallback>{initials || '?'}</AvatarFallback>
+      </Avatar>
+      {presence && (
+        <span
+          className={cn(
+            'absolute right-0.5 bottom-0.5 size-3 rounded-full border-2 border-background',
+            presence.state === 'online'
+              ? 'bg-emerald-500'
+              : presence.state === 'offline'
+                ? 'bg-slate-400'
+                : 'bg-muted-foreground/50',
+          )}
+          aria-hidden="true"
+        />
+      )}
+    </span>
+  )
+  const verifiedLabel = t('Email verified', 'Email terverifikasi')
+  return (
+    <div className="flex min-w-0 items-center gap-2.5">
+      {presence ? (
+        <TooltipProvider delayDuration={150}>
+          <Tooltip>
+            <TooltipTrigger asChild>{avatar}</TooltipTrigger>
+            <TooltipContent>{statusLabel}</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      ) : (
+        avatar
+      )}
+      <div className="min-w-0 text-left">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span
+            className="min-w-0 truncate text-sm font-medium text-foreground"
+            title={name}
+          >
+            {name}
+          </span>
+          {verified && (
+            <span
+              className="inline-flex shrink-0 items-center"
+              role="img"
+              aria-label={verifiedLabel}
+              title={verifiedLabel}
+            >
+              <BadgeCheck className="size-4 text-primary" aria-hidden="true" />
+            </span>
+          )}
+        </div>
+        {secondary && (
+          <p
+            className="truncate text-xs text-muted-foreground"
+            title={secondary}
+          >
+            {secondary}
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
+export function TeamIdentity({
+  name,
+  secondary,
+}: {
+  name: string
+  secondary?: string | null
+}) {
+  return (
+    <div className="flex min-w-0 items-center gap-2.5">
+      <span className="grid size-9 shrink-0 place-items-center rounded-lg border bg-muted/50 text-foreground">
+        <UsersRound className="size-4" />
+      </span>
+      <div className="min-w-0 text-left">
+        <p
+          className="truncate text-sm font-medium text-foreground"
+          title={name}
+        >
+          {name}
+        </p>
+        {secondary && (
+          <p
+            className="truncate text-xs text-muted-foreground"
+            title={secondary}
+          >
+            {secondary}
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
+export type AccessFilter = {
+  label: string
+  value: string
+  options: readonly { value: string; label: string }[]
+  onChange: (value: string) => void
+}
+export function AccessToolbar({
+  search,
+  onSearch,
+  placeholder,
+  filters,
+  canClear,
+  onClear,
+  actions,
+}: {
+  search: string
+  onSearch: (value: string) => void
+  placeholder: string
+  filters?: readonly AccessFilter[]
+  canClear?: boolean
+  onClear?: () => void
+  actions?: ReactNode
+}) {
+  const { t } = useAuthLanguage()
+  return (
+    <div
+      className="flex min-w-0 flex-wrap items-center gap-2"
+      aria-label={t('Table toolbar', 'Bilah alat tabel')}
+    >
+      <div className="relative min-w-0 basis-full sm:min-w-52 sm:flex-[1_1_16rem]">
+        <Search
+          className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+          aria-hidden
+        />
+        <Input
+          aria-label={placeholder}
+          placeholder={placeholder}
+          value={search}
+          onChange={(e) => onSearch(e.target.value)}
+          className="min-h-11 pl-9"
+        />
+      </div>
+      {filters?.map((f) => (
+        <NativeSelect
+          key={f.label}
+          className="min-w-0 flex-[1_1_10.5rem] sm:flex-initial"
+          size="lg"
+          aria-label={f.label}
+          value={f.value}
+          onChange={(e) => f.onChange(e.target.value)}
+        >
+          {f.options.map((o) => (
+            <NativeSelectOption key={o.value} value={o.value}>
+              {o.label}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+      ))}
+      {canClear && onClear && (
+        <Button
+          variant="ghost"
+          className="min-h-11 whitespace-nowrap"
+          onClick={onClear}
+        >
+          <X aria-hidden />
+          {t('Clear', 'Hapus filter')}
+        </Button>
+      )}
+      {actions}
+    </div>
+  )
+}
+export function AccessLoadState({
+  loading,
+  error,
+  onRetry,
+  children,
+}: {
+  loading: boolean
+  error: unknown
+  onRetry: () => void
+  children: ReactNode
+}) {
+  const { t } = useAuthLanguage()
+  if (error instanceof ApiHttpError && [401, 403, 404].includes(error.status))
+    return <SettingsError code={403} />
+  if (error)
+    return (
+      <section className="space-y-3 rounded-xl border bg-card p-4">
+        <AuthError error={error} />
+        <Button variant="outline" className="min-h-11" onClick={onRetry}>
+          {t('Try again', 'Coba lagi')}
+        </Button>
+      </section>
+    )
+  if (loading)
+    return (
+      <section
+        role="status"
+        aria-label={t('Loading records', 'Memuat data')}
+        className="space-y-3 rounded-xl border bg-card p-4"
+      >
+        <Skeleton className="h-11 w-full" />
+        {Array.from({ length: 5 }, (_, i) => (
+          <div className="flex items-center gap-3" key={i}>
+            <Skeleton className="size-9 rounded-full" />
+            <Skeleton className="h-4 min-w-0 flex-1" />
+            <Skeleton className="h-4 w-16" />
+          </div>
+        ))}
+      </section>
+    )
+  return children
+}
+export type AccessChoice = { id: string; label: string }
+export function AccessSelect({
+  id,
+  label,
+  value,
+  choices,
+  onChange,
+  disabled,
+  placeholder,
+}: {
+  id: string
+  label: string
+  value: string
+  choices: readonly AccessChoice[]
+  onChange: (value: string) => void
+  disabled?: boolean
+  placeholder?: string
+}) {
+  const { t } = useAuthLanguage()
+  return (
+    <div className="min-w-0 space-y-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <NativeSelect
+        id={id}
+        className="w-full"
+        size="lg"
+        disabled={disabled}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        <NativeSelectOption value="">
+          {placeholder ?? t('Select…', 'Pilih…')}
+        </NativeSelectOption>
+        {choices.map((c) => (
+          <NativeSelectOption key={c.id} value={c.id}>
+            {c.label}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+    </div>
+  )
+}

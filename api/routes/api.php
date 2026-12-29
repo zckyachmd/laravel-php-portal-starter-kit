@@ -14,5 +14,9 @@ Route::prefix('v1')->group(function (): void {
         __DIR__.'/api/v1/account.php',
         __DIR__.'/api/v1/settings.php',
         __DIR__.'/api/v1/modules.php',
+        __DIR__.'/api/v1/roles.php',
+        __DIR__.'/api/v1/teams.php',
+        __DIR__.'/api/v1/users.php',
+        __DIR__.'/api/v1/admission.php',
     ]);
 });

@@ -1,0 +1,132 @@
+<?php
+
+namespace App\Teams;
+
+use App\Access\PermissionCatalog;
+use App\Auth\PortalSession;
+use App\Installation\InstallationProfile;
+use App\Installation\TeamsMode;
+use App\Models\Team;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+
+final class TeamAccess
+{
+    public const VIEW = 'teams.view';
+
+    public const MANAGE = 'teams.manage';
+
+    public const MEMBERS = 'teams.members.manage';
+
+    public const ADMINS = 'teams.admins.manage';
+
+    public const ROLES = 'teams.roles.manage';
+
+    public const INVITATIONS = 'teams.invitations.manage';
+
+    public const REQUESTS = 'teams.requests.manage';
+
+    public const ACTIVITY = 'teams.activity.view';
+
+    public const AUDIT = 'teams.audit.view';
+
+    public function __construct(private readonly InstallationProfile $profile, private readonly PortalSession $portal) {}
+
+    public function requireMode(): void
+    {
+        abort_unless($this->profile->verifyMarker() === TeamsMode::TeamWorkspace, 404);
+    }
+
+    public function global(User $actor, string $permission = self::VIEW): bool
+    {
+        $grants = $this->portal->grantedCapabilities($actor);
+
+        return $actor->hasVerifiedEmail() && $actor->getAttribute('deactivated_at') === null
+            && in_array(PortalSession::ENTRY_PERMISSION, $grants, true)
+            && in_array(self::VIEW, $grants, true)
+            && in_array($permission, $grants, true);
+    }
+
+    /** @return array{member:bool,admin:bool,permissions:list<string>} */
+    public function scoped(User $actor, Team $team): array
+    {
+        if (! $team->active || ! $actor->hasVerifiedEmail() || $actor->getAttribute('deactivated_at') !== null) {
+            return ['member' => false, 'admin' => false, 'permissions' => []];
+        }
+        $membership = DB::table('team_memberships')->useWritePdo()
+            ->where('team_id', $team->getKey())->where('user_id', $actor->getKey())->where('active', true)->first();
+        if ($membership === null) {
+            return ['member' => false, 'admin' => false, 'permissions' => []];
+        }
+        $keys = DB::table('team_role_assignments as assignment')->useWritePdo()
+            ->join('team_roles as role', function ($join): void {
+                $join->on('role.team_id', '=', 'assignment.team_id')->on('role.id', '=', 'assignment.team_role_id');
+            })
+            ->join('team_role_permissions as permission', function ($join): void {
+                $join->on('permission.team_id', '=', 'role.team_id')->on('permission.team_role_id', '=', 'role.id');
+            })
+            ->where('assignment.team_id', $team->getKey())->where('assignment.membership_id', $membership->id)
+            ->where('role.active', true)->distinct()->orderBy('permission.permission_key')->pluck('permission.permission_key')->all();
+
+        return ['member' => true, 'admin' => (bool) $membership->team_admin, 'permissions' => array_values(array_intersect($keys, array_keys(PermissionCatalog::availableTeam())))];
+    }
+
+    /** @return array<string,bool> */
+    public function capabilities(User $actor, Team $team): array
+    {
+        $own = $this->scoped($actor, $team);
+        $active = $team->active;
+        $global = $this->global($actor);
+        $view = $global || $own['member'];
+
+        return [
+            'view' => $view,
+            'manage' => $global && $this->global($actor, self::MANAGE),
+            'view_members' => $global || $own['admin'] || in_array('team.members.view', $own['permissions'], true),
+            'manage_members' => $active && ($this->global($actor, self::MEMBERS) || $own['admin']),
+            'manage_admins' => $active && $this->global($actor, self::MEMBERS) && $this->global($actor, self::ADMINS),
+            'view_roles' => $global || $own['admin'],
+            'manage_roles' => $active && $this->global($actor, self::ROLES),
+            'manage_invitations' => $active && isset(PermissionCatalog::availableGlobal()[self::INVITATIONS]) && ($this->global($actor, self::INVITATIONS) || $own['admin']),
+            'manage_requests' => $active && (($this->global($actor, self::REQUESTS) && $this->global($actor, self::MEMBERS)) || $own['admin']),
+            'view_activity' => $this->global($actor, self::ACTIVITY) || in_array('team.activity.view', $own['permissions'], true),
+            'view_audit' => $this->global($actor, self::AUDIT) || in_array('team.audit.view', $own['permissions'], true),
+            'request_reset_email' => $active && $own['admin'] && in_array('team.members.reset_email', $own['permissions'], true),
+        ];
+    }
+
+    public function authorize(User $actor, Team $team, string $capability): void
+    {
+        $caps = $this->capabilities($actor, $team);
+        abort_unless($caps['view'], 404);
+        abort_unless($caps[$capability] ?? false, 403);
+    }
+
+    /** @param list<string> $keys */
+    public function assertRoleGrant(User $actor, Team $team, array $keys, string $action = self::MEMBERS): void
+    {
+        abort_unless($this->canGrantRoles($actor, $team, $keys, $action), 403, 'The selected role exceeds your delegation scope.');
+    }
+
+    /** @param list<string> $keys */
+    public function canGrantRoles(User $actor, Team $team, array $keys, string $action = self::MEMBERS): bool
+    {
+        $grantable = $this->grantableRoleKeys($actor, $team, $action);
+
+        return $grantable !== null && array_diff($keys, $grantable) === [];
+    }
+
+    /** @return list<string>|null */
+    public function grantableRoleKeys(User $actor, Team $team, string $action): ?array
+    {
+        if (! in_array($action, [self::MEMBERS, self::INVITATIONS, self::REQUESTS], true) || ! $team->active || ! isset(PermissionCatalog::availableGlobal()[$action])) {
+            return null;
+        }
+        if ($this->global($actor, $action)) {
+            return array_keys(array_filter(PermissionCatalog::availableTeam(), fn (array $definition) => $this->global($actor, $definition['delegate'])));
+        }
+        $scope = $this->scoped($actor, $team);
+
+        return $scope['admin'] ? array_values(array_unique(array_merge(['team.members.view'], $scope['permissions']))) : null;
+    }
+}

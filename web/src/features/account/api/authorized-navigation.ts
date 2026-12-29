@@ -1,3 +1,4 @@
+import { isTeamDetailPath } from '../../access-management/route-state.ts'
 import { useQuery } from '@tanstack/react-query'
 import type { LucideIcon } from 'lucide-react'
 import {
@@ -27,6 +28,27 @@ const routes = {
     en: 'Modules',
     id: 'Modul',
     icon: iconChoice('modules')!.Icon,
+  },
+  teams: {
+    path: '/teams',
+    capability: 'teams.view',
+    en: 'Teams',
+    id: 'Tim',
+    icon: iconChoice('teams')!.Icon,
+  },
+  roles: {
+    path: '/roles',
+    capability: 'roles.view',
+    en: 'Roles',
+    id: 'Peran',
+    icon: iconChoice('roles')!.Icon,
+  },
+  users: {
+    path: '/users',
+    capability: 'users.view',
+    en: 'Users',
+    id: 'Pengguna',
+    icon: iconChoice('users')!.Icon,
   },
   'settings-application': {
     path: '/settings/application',
@@ -321,6 +343,8 @@ export function registeredNavigationLabel(
   path: string,
   t: Translate,
 ): string | undefined {
+  if (isTeamDetailPath(path))
+    return t('Teams / Team details', 'Tim / Detail tim')
   const entry = Object.entries(routes).find(([, route]) => route.path === path)
   if (!entry) return undefined
   const [key, route] = entry

@@ -1,0 +1,105 @@
+<?php
+
+use App\Auth\PortalSession;
+use App\Installation\InstallationProfile;
+use App\Installation\TeamsMode;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function (): void {
+    setForceMfaFixture(false);
+});
+
+function directoryExporter(array $permissions): User
+{
+    $actor = User::factory()->create();
+    foreach ([PortalSession::ENTRY_PERMISSION, ...$permissions] as $permission) {
+        $actor->givePermissionTo(Permission::findOrCreate($permission, 'web'));
+    }
+
+    return $actor;
+}
+
+function directoryExportSession(User $actor): array
+{
+    return ['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor)];
+}
+
+it('requires both the current directory view and explicit export grants', function (): void {
+    $input = ['filters' => [], 'columns' => ['name']];
+    $this->postJson('/api/v1/users/export', $input)->assertUnauthorized();
+    $reader = directoryExporter(['users.view']);
+    $this->withSession(directoryExportSession($reader))->actingAs($reader, 'web')->postJson('/api/v1/users/export', $input)->assertForbidden();
+    $exportOnly = directoryExporter(['users.export']);
+    $this->withSession(directoryExportSession($exportOnly))->actingAs($exportOnly, 'web')->postJson('/api/v1/users/export', $input)->assertForbidden();
+    $this->assertDatabaseCount('user_directory_export_events', 0);
+});
+
+it('exports the whole filtered and chronologically sorted set using selected safe columns and the effective timezone', function (): void {
+    $actor = directoryExporter(['users.view', 'users.export']);
+    $actor->preferences()->updateOrCreate([], ['timezone' => 'Asia/Jakarta']);
+    $role = Role::findOrCreate('QA Directory Role', 'web');
+    DB::table('app_role_definitions')->insert(['role_id' => $role->id, 'name_key' => 'qa directory role', 'version' => 1]);
+    $first = User::factory()->create(['name' => '=Export QA newer', 'email' => 'private-newer@example.test']);
+    $first->forceFill(['last_sign_in_at' => '2026-12-28 08:30:00'])->save();
+    $first->assignRole($role);
+    $second = User::factory()->create(['name' => 'Export QA older', 'email' => 'private-older@example.test']);
+    $second->forceFill(['last_sign_in_at' => '2026-12-28 06:30:00'])->save();
+    $second->assignRole($role);
+    $null = User::factory()->create(['name' => 'Export QA undated']);
+    $null->assignRole($role);
+    $inactive = User::factory()->create(['name' => 'Export QA inactive']);
+    $inactive->forceFill(['deactivated_at' => now()])->save();
+    $inactive->assignRole($role);
+    User::factory()->create(['name' => 'Export QA different role']);
+    $filters = ['q' => 'Export QA', 'status' => 'active', 'role_id' => (string) $role->id, 'sort' => 'last_sign_in', 'direction' => 'desc'];
+    $this->withSession(directoryExportSession($actor))->actingAs($actor, 'web');
+    $this->getJson('/api/v1/users?'.http_build_query([...$filters, 'per_page' => 1]))->assertOk()->assertJsonPath('meta.total', 3)->assertJsonPath('data.0.id', (string) $first->id);
+
+    $response = $this->postJson('/api/v1/users/export', ['filters' => $filters, 'columns' => ['name', 'status', 'last_sign_in_at', 'app_roles']]);
+    $response->assertOk()->assertHeader('Content-Type', 'text/csv; charset=UTF-8')->assertHeader('Content-Disposition', 'attachment; filename="users.csv"')->assertHeader('Cache-Control', 'no-store, private');
+    $stream = fopen('php://memory', 'w+b');
+    fwrite($stream, $response->getContent());
+    rewind($stream);
+    $records = [];
+    while (($row = fgetcsv($stream, null, ',', '"', '')) !== false) {
+        $records[] = $row;
+    }
+    fclose($stream);
+
+    expect($records)->toBe([
+        ['name', 'status', 'last_sign_in_at', 'app_roles'],
+        ["'=Export QA newer", 'active', '2026-12-28T15:30:00+07:00', 'QA Directory Role'],
+        ['Export QA older', 'active', '2026-12-28T13:30:00+07:00', 'QA Directory Role'],
+        ['Export QA undated', 'active', '', 'QA Directory Role'],
+    ]);
+    expect($response->getContent())->not->toContain('private-newer@example.test', 'private-older@example.test', 'access_revision', 'password');
+    $this->assertDatabaseHas('user_directory_export_events', ['actor_user_id' => $actor->id, 'event' => 'users.exported', 'row_count' => 3]);
+    $this->assertDatabaseCount('user_directory_export_events', 1);
+});
+
+it('rejects unexpected columns or pagination and team fields when Teams is off', function (): void {
+    $actor = directoryExporter(['users.view', 'users.export']);
+    $this->withSession(directoryExportSession($actor))->actingAs($actor, 'web');
+    $this->postJson('/api/v1/users/export', ['filters' => [], 'columns' => ['password']])->assertUnprocessable();
+    $this->postJson('/api/v1/users/export', ['filters' => ['page' => 1], 'columns' => ['name']])->assertUnprocessable();
+    $this->postJson('/api/v1/users/export', ['filters' => [], 'columns' => ['name', 'name']])->assertUnprocessable();
+    if (app(InstallationProfile::class)->verifyMarker() === TeamsMode::SingleWorkspace) {
+        $this->postJson('/api/v1/users/export', ['filters' => [], 'columns' => ['team_count']])->assertUnprocessable();
+    }
+    $this->assertDatabaseCount('user_directory_export_events', 0);
+});
+
+it('fails closed on more than two thousand matching rows without recording partial export', function (): void {
+    $actor = directoryExporter(['users.view', 'users.export']);
+    User::factory()->count(2001)->create(['name' => 'Export QA overflow']);
+    $this->withSession(directoryExportSession($actor))->actingAs($actor, 'web')
+        ->postJson('/api/v1/users/export', ['filters' => ['q' => 'Export QA overflow'], 'columns' => ['name']])
+        ->assertUnprocessable()->assertJsonValidationErrors('filters');
+    $this->assertDatabaseCount('user_directory_export_events', 0);
+});

@@ -2,8 +2,12 @@
 
 use App\Auth\ApplicationSettings;
 use App\Auth\PortalSession;
+use App\Installation\ProductProfile;
+use App\Installation\TeamsMode;
 use App\Models\User;
+use App\Modules\LegacyAccessNavigationRegistry;
 use App\Modules\ModuleRegistry;
+use App\Modules\NavigationCatalogActivation;
 use App\Modules\NavigationSettings;
 use App\Modules\NavigationTree;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -55,16 +59,17 @@ it('keeps catalogue and projection separate and grants no new privileges by migr
 it('shows real registered modules and unavailable planned entries only to catalogue readers', function (): void {
     $user = moduleActor([ModuleRegistry::VIEW, ApplicationSettings::VIEW]);
     $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user)])->actingAs($user, 'web');
-    $body = $this->getJson('/api/v1/modules')->assertOk()->assertJsonPath('version', 1)->assertJsonPath('can_manage', false)->json();
+    $body = $this->getJson('/api/v1/modules')->assertOk()->assertJsonPath('version', app(NavigationSettings::class)->current()['version'])->assertJsonPath('can_manage', false)->json();
     $modules = array_column($body['modules'], null, 'key');
-    expect($modules['teams']['availability'])->toBe('unavailable');
-    expect($modules['teams']['route_key'])->toBeNull();
-    expect($modules['roles']['shown'])->toBeFalse();
-    expect($modules['users']['permission'])->toBeNull();
-    expect(array_column(array_filter($body['modules'], fn ($m) => $m['availability'] === 'available'), 'key'))->toBe(['dashboard', 'modules', 'settings-application', 'settings-authentication', 'settings-access-registration']);
+    $teams = ProductProfile::TEAMS_MODE === TeamsMode::TeamWorkspace;
+    expect($modules['teams']['availability'])->toBe($teams ? 'available' : 'unavailable');
+    expect($modules['teams']['route_key'])->toBe($teams ? 'teams' : null);
+    expect($modules['roles']['shown'])->toBeTrue();
+    expect($modules['users']['permission'])->toBe('users.view');
+    expect(array_column(array_filter($body['modules'], fn ($m) => $m['availability'] === 'available'), 'key'))->toBe(['dashboard', ...($teams ? ['teams'] : []), 'roles', 'users', 'modules', 'settings-application', 'settings-authentication', 'settings-access-registration']);
     $projected = $this->getJson('/api/v1/navigation')->assertOk()->json('navigation');
     expect(array_column($projected, 'id'))->toBe(['workspace', 'dashboard', 'administration', 'modules', 'settings', 'settings-application']);
-    $this->patchJson('/api/v1/modules/navigation', ['version' => 1, 'navigation' => $body['navigation']])->assertForbidden();
+    $this->patchJson('/api/v1/modules/navigation', ['version' => $body['version'], 'navigation' => $body['navigation']])->assertForbidden();
 });
 
 it('saves versioned group and folder presentation atomically with idempotent unchanged saves', function (): void {
@@ -73,12 +78,13 @@ it('saves versioned group and folder presentation atomically with idempotent unc
     $body = $this->getJson('/api/v1/modules')->assertOk()->assertJsonPath('can_manage', true)->json();
     $group = navigationContainer('group', null, 2);
     $folder = navigationContainer('folder', $group['id'], 0);
+    $version = $body['version'];
     $first = [...$body['navigation'], $group, $folder];
-    $saved = $this->patchJson('/api/v1/modules/navigation', ['version' => 1, 'navigation' => $first])->assertOk()->assertJsonPath('version', 2)->json('navigation');
+    $saved = $this->patchJson('/api/v1/modules/navigation', ['version' => $version, 'navigation' => $first])->assertOk()->assertJsonPath('version', $version + 1)->json('navigation');
     expect(array_column($saved, 'id'))->toContain($group['id'], $folder['id']);
     $this->assertDatabaseCount('portal_navigation_changes', 1);
-    $this->patchJson('/api/v1/modules/navigation', ['version' => 1, 'navigation' => $first])->assertConflict();
-    $this->patchJson('/api/v1/modules/navigation', ['version' => 2, 'navigation' => array_reverse($saved)])->assertOk()->assertJsonPath('version', 2);
+    $this->patchJson('/api/v1/modules/navigation', ['version' => $version, 'navigation' => $first])->assertConflict();
+    $this->patchJson('/api/v1/modules/navigation', ['version' => $version + 1, 'navigation' => array_reverse($saved)])->assertOk()->assertJsonPath('version', $version + 1);
     $this->assertDatabaseCount('portal_navigation_changes', 1);
     $moved = array_map(function (array $node) use ($group, $folder): array {
         if ($node['id'] === $folder['id']) {
@@ -96,7 +102,7 @@ it('saves versioned group and folder presentation atomically with idempotent unc
 
         return $node;
     }, $saved);
-    $changed = $this->patchJson('/api/v1/modules/navigation', ['version' => 2, 'navigation' => $moved])->assertOk()->assertJsonPath('version', 3)->json('navigation');
+    $changed = $this->patchJson('/api/v1/modules/navigation', ['version' => $version + 1, 'navigation' => $moved])->assertOk()->assertJsonPath('version', $version + 2)->json('navigation');
     expect(array_column($changed, null, 'id')[$folder['id']]['parent_id'])->toBe('workspace');
     // Empty layout metadata never becomes an unauthorized route or empty projected group.
     expect(array_column($this->getJson('/api/v1/navigation')->assertOk()->json('navigation'), 'id'))->toBe(['workspace', 'dashboard', 'administration', 'modules']);
@@ -107,7 +113,9 @@ it('saves versioned group and folder presentation atomically with idempotent unc
 it('rejects malformed or protected changes without modifying version or audit', function (): void {
     $user = moduleActor([ModuleRegistry::VIEW, ModuleRegistry::MANAGE]);
     $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user)])->actingAs($user, 'web');
-    $baseline = $this->getJson('/api/v1/modules')->assertOk()->json('navigation');
+    $body = $this->getJson('/api/v1/modules')->assertOk()->json();
+    $baseline = $body['navigation'];
+    $version = $body['version'];
     $index = array_search('dashboard', array_column($baseline, 'id'), true);
     $invalid = [];
     foreach (['shown' => false, 'locked' => false, 'label_en' => 'Changed', 'module_key' => 'users', 'parent_id' => null, 'icon' => 'invalid', 'route_key' => 'not-a-route'] as $key => $value) {
@@ -128,9 +136,9 @@ it('rejects malformed or protected changes without modifying version or audit', 
         if ($attempt === 10) {
             $this->travel(61)->seconds();
         }
-        $this->patchJson('/api/v1/modules/navigation', ['version' => 1, 'navigation' => $tree])->assertUnprocessable()->assertJsonStructure(['errors']);
+        $this->patchJson('/api/v1/modules/navigation', ['version' => $version, 'navigation' => $tree])->assertUnprocessable()->assertJsonStructure(['errors']);
     }
-    $this->getJson('/api/v1/modules')->assertOk()->assertJsonPath('version', 1);
+    $this->getJson('/api/v1/modules')->assertOk()->assertJsonPath('version', $version);
     $this->assertDatabaseCount('portal_navigation_changes', 0);
 });
 
@@ -138,11 +146,11 @@ it('rolls back navigation and revision if the metadata audit cannot commit', fun
     $user = moduleActor([ModuleRegistry::VIEW, ModuleRegistry::MANAGE]);
     $old = app(NavigationSettings::class)->current();
     DB::table('portal_navigation_changes')->insert([
-        'id' => (string) Str::uuid7(), 'actor_user_id' => $user->id, 'version' => 2,
+        'id' => (string) Str::uuid7(), 'actor_user_id' => $user->id, 'version' => $old['version'] + 1,
         'previous_navigation' => json_encode($old['navigation'], JSON_THROW_ON_ERROR),
         'navigation' => json_encode($old['navigation'], JSON_THROW_ON_ERROR), 'created_at' => now(),
     ]);
-    expect(fn () => DB::transaction(fn () => app(NavigationSettings::class)->change($user, 1, [...$old['navigation'], navigationContainer('group', null, 2)])))->toThrow(UniqueConstraintViolationException::class);
+    expect(fn () => DB::transaction(fn () => app(NavigationSettings::class)->change($user, $old['version'], [...$old['navigation'], navigationContainer('group', null, 2)])))->toThrow(UniqueConstraintViolationException::class);
     expect(app(NavigationSettings::class)->current())->toBe($old);
     $this->assertDatabaseCount('portal_navigation_changes', 1);
 });
@@ -211,22 +219,93 @@ it('accepts the installed canonical Lucide catalogue without rewriting legacy ke
     $folder = navigationContainer('folder', $group['id'], 0);
     $folder['icon'] = 'lucide:folder-open';
     $saved = $this->patchJson('/api/v1/modules/navigation', [
-        'version' => 1, 'navigation' => [...$body['navigation'], $group, $folder],
-    ])->assertOk()->assertJsonPath('version', 2)->json('navigation');
+        'version' => $body['version'], 'navigation' => [...$body['navigation'], $group, $folder],
+    ])->assertOk()->assertJsonPath('version', $body['version'] + 1)->json('navigation');
     $icons = array_column($saved, 'icon', 'id');
     expect($icons[$group['id']])->toBe('lucide:person-wheelchair-mobility');
     expect($icons[$folder['id']])->toBe('lucide:folder-open');
     expect($icons['dashboard'])->toBe('dashboard');
     expect($icons['settings'])->toBe('settings');
-    $this->getJson('/api/v1/modules')->assertOk()->assertJsonPath('version', 2)->assertJsonPath('navigation', $saved);
+    $this->getJson('/api/v1/modules')->assertOk()->assertJsonPath('version', $body['version'] + 1)->assertJsonPath('navigation', $saved);
 
     $index = array_search($group['id'], array_column($saved, 'id'), true);
     foreach (['lucide:unknown-icon', 'lucide:alarm-check', 'lucide:Book', 'unknown', str_repeat('a', 65)] as $invalid) {
         $candidate = $saved;
         $candidate[$index]['icon'] = $invalid;
-        $this->patchJson('/api/v1/modules/navigation', ['version' => 2, 'navigation' => $candidate])
+        $this->patchJson('/api/v1/modules/navigation', ['version' => $body['version'] + 1, 'navigation' => $candidate])
             ->assertUnprocessable()->assertJsonValidationErrors(['navigation.'.$index.'.icon']);
     }
     $this->assertDatabaseCount('portal_navigation_changes', 1);
-    $this->getJson('/api/v1/modules')->assertOk()->assertJsonPath('version', 2);
+    $this->getJson('/api/v1/modules')->assertOk()->assertJsonPath('version', $body['version'] + 1);
+});
+
+it('records the fresh exact system catalogue revision even with null default tree and no grants', function (): void {
+    $row = DB::table('portal_navigation_settings')->where('id', 1)->first();
+    expect($row->navigation)->toBeNull();
+    expect((int) $row->version)->toBe(2);
+    $audit = DB::table('portal_navigation_catalog_changes')->first();
+    expect($audit->actor_kind)->toBe('system');
+    expect((int) $audit->previous_version)->toBe(1);
+    expect((int) $audit->version)->toBe(2);
+    expect($audit->teams_mode)->toBe(ProductProfile::TEAMS_MODE->value);
+    expect(json_decode($audit->navigation, true))->toBe(app(NavigationSettings::class)->current()['navigation']);
+    $this->assertDatabaseCount('portal_navigation_changes', 0);
+    $this->assertDatabaseCount('portal_navigation_catalog_changes', 1);
+});
+
+it('reconciles only exact historical protected placeholders and preserves custom nodes, ordering and user audit', function (): void {
+    $legacy = new LegacyAccessNavigationRegistry;
+    $group = navigationContainer('group', null, 0);
+    $folder = navigationContainer('folder', $group['id'], 0);
+    $folder['icon'] = 'lucide:folder-open';
+    $previous = array_map(function (array $node): array {
+        if ($node['id'] === 'workspace' || $node['id'] === 'administration') {
+            $node['position']++;
+        }
+
+        return $node;
+    }, $legacy->defaults());
+    $before = (new NavigationTree($legacy))->validate([...$previous, $group, $folder]);
+    $actor = moduleActor([ModuleRegistry::VIEW, ModuleRegistry::MANAGE, 'roles.view', 'users.view', 'teams.view']);
+    // Simulate the exact previous installation state in this RefreshDatabase fixture.
+    DB::table('portal_navigation_catalog_changes')->delete();
+    DB::table('portal_navigation_settings')->where('id', 1)->update(['version' => 5, 'navigation' => json_encode($before, JSON_THROW_ON_ERROR)]);
+    DB::table('portal_navigation_changes')->insert(['id' => (string) Str::uuid7(), 'actor_user_id' => $actor->getKey(),
+        'version' => 5, 'previous_navigation' => json_encode($legacy->defaults(), JSON_THROW_ON_ERROR), 'navigation' => json_encode($before, JSON_THROW_ON_ERROR), 'created_at' => now()]);
+    DB::transaction(fn () => app(NavigationCatalogActivation::class)->apply());
+    $after = app(NavigationSettings::class)->current();
+    expect($after['version'])->toBe(6);
+    $expected = array_map(function (array $node): array {
+        if (in_array($node['id'], ['roles', 'users'], true)) {
+            $node['shown'] = true;
+        }
+        if ($node['id'] === 'teams' && ProductProfile::TEAMS_MODE === TeamsMode::TeamWorkspace) {
+            $node['shown'] = true;
+        }
+
+        return $node;
+    }, $before);
+    expect($after['navigation'])->toBe($expected);
+    $this->assertDatabaseCount('portal_navigation_changes', 1);
+    $this->assertDatabaseHas('portal_navigation_changes', ['version' => 5, 'actor_user_id' => $actor->getKey()]);
+    $this->assertDatabaseHas('portal_navigation_catalog_changes', ['version' => 6, 'previous_version' => 5, 'actor_kind' => 'system']);
+    $this->actingAs($actor, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor)]);
+    $this->patchJson('/api/v1/modules/navigation', ['version' => 5, 'navigation' => $before])->assertConflict();
+    $projection = $this->getJson('/api/v1/navigation')->assertOk()->json('navigation');
+    expect(array_column($projection, 'route_key'))->toContain('roles', 'users');
+    expect(in_array('teams', array_column($projection, 'route_key'), true))->toBe(ProductProfile::TEAMS_MODE === TeamsMode::TeamWorkspace);
+});
+
+it('refuses to rewrite an invalid historical protected tree with no partial system audit or version change', function (): void {
+    $legacy = new LegacyAccessNavigationRegistry;
+    $before = $legacy->defaults();
+    $index = array_search('roles', array_column($before, 'id'), true);
+    $before[$index]['label_en'] = 'Unexpected protected alteration';
+    DB::table('portal_navigation_catalog_changes')->delete();
+    $encoded = json_encode($before, JSON_THROW_ON_ERROR);
+    DB::table('portal_navigation_settings')->where('id', 1)->update(['version' => 7, 'navigation' => $encoded]);
+    expect(fn () => DB::transaction(fn () => app(NavigationCatalogActivation::class)->apply()))->toThrow(ValidationException::class);
+    expect((int) DB::table('portal_navigation_settings')->where('id', 1)->value('version'))->toBe(7);
+    expect(json_decode(DB::table('portal_navigation_settings')->where('id', 1)->value('navigation'), true))->toBe($before);
+    $this->assertDatabaseCount('portal_navigation_catalog_changes', 0);
 });

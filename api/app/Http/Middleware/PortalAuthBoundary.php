@@ -8,6 +8,7 @@ use App\Auth\PortalSession;
 use App\Models\User;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -35,6 +36,7 @@ final class PortalAuthBoundary
             if ($request->session()->has('login.id')) {
                 $this->portal->beginChallenge($request);
             } elseif ($authenticated = $this->portal->user()) {
+                $this->recordSignIn($request, $authenticated);
                 $this->portal->recordCredentialProof($request, $authenticated);
             }
 
@@ -95,10 +97,11 @@ final class PortalAuthBoundary
             // Serialize factor use for this account to prevent concurrent recovery-code reuse.
             return DB::transaction(function () use ($user, $request, $next): Response {
                 $locked = User::query()->whereKey($user->getKey())->lockForUpdate()->first();
-                abort_unless($locked && $this->portal->hasConfirmedFactor($locked)
+                abort_unless($locked && $locked->isActive() && $this->portal->hasConfirmedFactor($locked)
                     && $request->session()->get('portal.challenge_credential') === $this->portal->credentialFingerprint($locked), 401);
                 $response = $next($request);
                 if ($response->isSuccessful() && ($authenticated = $this->portal->user())) {
+                    $this->recordSignIn($request, $authenticated);
                     $this->portal->recordCredentialProof($request, $authenticated);
                     $this->portal->recordFactorProof($request, $authenticated);
                     $this->portal->clearChallenge($request);
@@ -120,5 +123,15 @@ final class PortalAuthBoundary
         }
 
         return $next($request);
+    }
+
+    private function recordSignIn(Request $request, User $user): void
+    {
+        if (! $user->recordSignIn()) {
+            Auth::guard('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+            abort(403, 'Unable to sign in with this account.');
+        }
     }
 }

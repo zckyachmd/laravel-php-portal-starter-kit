@@ -100,7 +100,6 @@ function PreferenceForm({
     })
     setBaseline(current)
   }
-  const [previewDate] = useState(() => new Date())
   const action = useAuthAction()
   const dirty = JSON.stringify(draft) !== JSON.stringify(current)
   const blocker = useBlocker({
@@ -141,100 +140,86 @@ function PreferenceForm({
   const options = Array.from(
     new Set([current.timezone, ...timezoneChoices]),
   ).map((value) => ({ value, label: value.replaceAll('_', ' ') }))
-  const formatLocale = draft.locale === 'id' ? 'id-ID' : 'en-US'
-  const localTime = new Intl.DateTimeFormat(formatLocale, {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    timeZone: draft.timezone,
-  }).format(previewDate)
-  const localDate = new Intl.DateTimeFormat(formatLocale, {
-    dateStyle: 'medium',
-    timeZone: draft.timezone,
-  }).format(previewDate)
   return (
     <>
       <form className="space-y-5 min-w-0" onSubmit={submit}>
-        <div className="grid gap-5 items-stretch lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-          <Card className="account-form-panel account-preferences-pair min-w-0">
-            <CardHeader>
-              <CardTitle>
-                {t('Language & timezone', 'Bahasa & zona waktu')}
-              </CardTitle>
-              <CardDescription>
-                {t(
-                  'Choose the interface language and time format.',
-                  'Mengatur bahasa antarmuka dan format waktu.',
-                )}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-5">
-              <div className="space-y-2">
-                <Label id="preference-language-label">
-                  {t('Language', 'Bahasa')}
-                  {current.locale_locked && (
-                    <Lock className="size-4" aria-hidden="true" />
-                  )}
-                </Label>
+        <Card className="account-form-panel min-w-0">
+          <CardHeader>
+            <CardTitle>
+              {t('Language & timezone', 'Bahasa & zona waktu')}
+            </CardTitle>
+            <CardDescription>
+              {t(
+                'Choose the interface language and time format.',
+                'Mengatur bahasa antarmuka dan format waktu.',
+              )}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid min-w-0 gap-5 md:grid-cols-2 md:items-start">
+            <div className="space-y-2">
+              <Label id="preference-language-label">
+                {t('Language', 'Bahasa')}
                 {current.locale_locked && (
-                  <p className="text-xs text-muted-foreground">
-                    {t(
-                      'Managed by the application.',
-                      'Dikelola oleh aplikasi.',
-                    )}
-                  </p>
+                  <Lock className="size-4" aria-hidden="true" />
                 )}
-                <RadioGroup
-                  aria-labelledby="preference-language-label"
-                  orientation="horizontal"
-                  value={draft.locale}
-                  onValueChange={(value) =>
-                    setDraft({ ...draft, locale: value === 'id' ? 'id' : 'en' })
-                  }
-                  disabled={action.busy || current.locale_locked}
-                  className="grid grid-cols-2 gap-2"
-                >
-                  <TooltipProvider delayDuration={150}>
-                    {(
-                      [
-                        { value: 'en', title: 'English (EN)' },
-                        { value: 'id', title: 'Bahasa Indonesia (ID)' },
-                      ] as const
-                    ).map((option) => (
-                      <Tooltip key={option.value}>
-                        <TooltipTrigger asChild>
-                          <RadioGroupPrimitive.Item
-                            id={'preference-language-' + option.value}
-                            value={option.value}
-                            aria-label={option.title}
-                            className={
-                              'relative flex min-w-0 min-h-11 justify-center gap-2.5 whitespace-nowrap items-center rounded-lg border px-3 py-2 focus-visible:ring-2 focus-visible:ring-ring transition-colors [&>svg]:h-5 [&>svg]:w-[30px] max-[359px]:gap-2 max-[359px]:[&>svg]:h-[18px] max-[359px]:[&>svg]:w-[27px] ' +
-                              (draft.locale === option.value
-                                ? 'border-sidebar-primary bg-accent text-accent-foreground ring-1 ring-sidebar-primary/20 '
-                                : 'hover:bg-muted/40 ') +
-                              (action.busy || current.locale_locked
-                                ? 'cursor-default ' +
-                                  (draft.locale === option.value
-                                    ? ''
-                                    : 'opacity-65')
-                                : 'cursor-pointer')
-                            }
+              </Label>
+              {current.locale_locked && (
+                <p className="text-xs text-muted-foreground">
+                  {t('Managed by the application.', 'Dikelola oleh aplikasi.')}
+                </p>
+              )}
+              <RadioGroup
+                aria-labelledby="preference-language-label"
+                orientation="horizontal"
+                value={draft.locale}
+                onValueChange={(value) =>
+                  setDraft({ ...draft, locale: value === 'id' ? 'id' : 'en' })
+                }
+                disabled={action.busy || current.locale_locked}
+                className="grid grid-cols-2 gap-2"
+              >
+                <TooltipProvider delayDuration={150}>
+                  {(
+                    [
+                      { value: 'en', title: 'English (EN)' },
+                      { value: 'id', title: 'Bahasa Indonesia (ID)' },
+                    ] as const
+                  ).map((option) => (
+                    <Tooltip key={option.value}>
+                      <TooltipTrigger asChild>
+                        <RadioGroupPrimitive.Item
+                          id={'preference-language-' + option.value}
+                          value={option.value}
+                          aria-label={option.title}
+                          className={
+                            'relative flex min-w-0 min-h-11 justify-center gap-2.5 whitespace-nowrap items-center rounded-lg border px-3 py-2 focus-visible:ring-2 focus-visible:ring-ring transition-colors [&>svg]:h-5 [&>svg]:w-[30px] max-[359px]:gap-2 max-[359px]:[&>svg]:h-[18px] max-[359px]:[&>svg]:w-[27px] ' +
+                            (draft.locale === option.value
+                              ? 'border-sidebar-primary bg-accent text-accent-foreground ring-1 ring-sidebar-primary/20 '
+                              : 'hover:bg-muted/40 ') +
+                            (action.busy || current.locale_locked
+                              ? 'cursor-default ' +
+                                (draft.locale === option.value
+                                  ? ''
+                                  : 'opacity-65')
+                              : 'cursor-pointer')
+                          }
+                        >
+                          <LanguageFlag locale={option.value} />
+                          <span
+                            className="font-semibold text-sm"
+                            aria-hidden="true"
                           >
-                            <LanguageFlag locale={option.value} />
-                            <span
-                              className="font-semibold text-sm"
-                              aria-hidden="true"
-                            >
-                              {option.value.toUpperCase()}
-                            </span>
-                          </RadioGroupPrimitive.Item>
-                        </TooltipTrigger>
-                        <TooltipContent>{option.title}</TooltipContent>
-                      </Tooltip>
-                    ))}
-                  </TooltipProvider>
-                </RadioGroup>
-              </div>
+                            {option.value.toUpperCase()}
+                          </span>
+                        </RadioGroupPrimitive.Item>
+                      </TooltipTrigger>
+                      <TooltipContent>{option.title}</TooltipContent>
+                    </Tooltip>
+                  ))}
+                </TooltipProvider>
+              </RadioGroup>
+            </div>
+            <div className="min-w-0 space-y-2">
               <SearchableOptionSelect
                 label={t('Timezone', 'Zona waktu')}
                 responsiveSheet
@@ -269,49 +254,9 @@ function PreferenceForm({
                   )}
                 </p>
               )}
-            </CardContent>
-          </Card>
-          <Card className="account-form-panel account-preferences-pair min-w-0">
-            <CardHeader>
-              <CardTitle>{t('Local preview', 'Pratinjau lokal')}</CardTitle>
-              <CardDescription>
-                {t(
-                  'See how your preferences affect displayed dates.',
-                  'Lihat bagaimana preferensi memengaruhi tampilan tanggal.',
-                )}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="rounded-lg border bg-muted px-4 py-5 sm:px-5 sm:py-6">
-                <p className="text-3xl font-semibold tabular-nums tracking-tight">
-                  {localTime}
-                </p>
-                <p className="mt-1 text-xs text-muted-foreground break-words">
-                  {localDate} · {draft.timezone}
-                </p>
-              </div>
-              <dl className="space-y-3 border-t pt-4">
-                <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm">
-                  <dt className="text-muted-foreground">
-                    {t('Interface language', 'Bahasa antarmuka')}
-                  </dt>
-                  <dd className="font-medium">
-                    {draft.locale === 'id' ? 'Indonesia (ID)' : 'English (EN)'}
-                  </dd>
-                </div>
-                <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm">
-                  <dt className="text-muted-foreground">
-                    {t('Application defaults', 'Bawaan aplikasi')}
-                  </dt>
-                  <dd className="font-medium">
-                    {current.default_locale.toUpperCase()} ·{' '}
-                    {current.default_timezone}
-                  </dd>
-                </div>
-              </dl>
-            </CardContent>
-          </Card>
-        </div>
+            </div>
+          </CardContent>
+        </Card>
         <Card className="account-form-panel min-w-0">
           <CardHeader>
             <CardTitle id="preference-theme-label">

@@ -27,6 +27,11 @@ final class PortalMail
         return $this->message('reset', (string) $user->getKey(), $url, (int) config('auth.passwords.'.config('auth.defaults.passwords').'.expire'));
     }
 
+    public function assistedReset(User $user, string $url): MailMessage
+    {
+        return $this->message('assisted_reset', (string) $user->getKey(), $url, (int) config('auth.passwords.'.config('auth.defaults.passwords').'.expire'));
+    }
+
     public function pending(string $url, ?string $accountId, ?int $minutes): MailMessage
     {
         return $this->message('pending', $accountId, $url, $minutes);

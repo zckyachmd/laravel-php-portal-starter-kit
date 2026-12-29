@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {
+  accessPath,
+  accessSegment,
+  page,
+} from '../src/features/access-management/api/access-client.ts'
+import { makeRequestDecision } from '../src/features/access-management/api/admission-client.ts'
+import {
+  decodeTeamDetail,
+  decodeTeamMutation,
+} from '../src/features/teams/api/teams-client.ts'
+import {
+  decodeUserSummary,
+  decodeUsers,
+} from '../src/features/users/api/users-client.ts'
+test('review rejection never carries stale role id or role revision', () => {
+  assert.deepEqual(
+    makeRequestDecision(
+      3,
+      'reject',
+      { id: '22', name: 'Role', version: 2 },
+      '  Not eligible ',
+    ),
+    { version: 3, decision: 'reject', reason: 'Not eligible' },
+  )
+  assert.throws(() => makeRequestDecision(3, 'reject', null, ' '))
+  assert.throws(() => makeRequestDecision(3, 'approve', null, ''))
+  assert.deepEqual(
+    makeRequestDecision(
+      3,
+      'approve',
+      { id: '22', name: 'Role', version: 2 },
+      '',
+    ),
+    { version: 3, decision: 'approve', role_id: '22', role_version: 2 },
+  )
+})
+test('access query preserves literal search delimiters and does not accept malformed path segment', () => {
+  assert.equal(
+    accessPath('/api/v1/users', { q: 'A & B', page: 1 }),
+    '/api/v1/users?q=A+%26+B&page=1',
+  )
+  assert.equal(accessSegment('123'), '123')
+  assert.throws(() => accessSegment('invalid/name'))
+  assert.throws(() =>
+    page({ items: [1, 2], page: 1, per_page: 1, total: 2 }, (x) => x),
+  )
+})
+const team = {
+  id: 'team',
+  name: 'Example',
+  description: null,
+  active: true,
+  version: 1,
+  members: 2,
+  effective_admins: 1,
+  created_at: null,
+  updated_at: null,
+}
+test('mutations may return minimal authoritative receipt after scope removal', () => {
+  assert.deepEqual(decodeTeamMutation({ id: 'team', version: 2 }), {
+    id: 'team',
+    version: 2,
+  })
+  assert.throws(() =>
+    decodeTeamDetail({ ...team, capabilities: { view: true } }),
+  )
+  assert.throws(() =>
+    decodeTeamMutation({ id: 'team', version: 2, other: 'unexpected' }),
+  )
+})
+const user = {
+  id: '1',
+  name: 'Example',
+  username: 'example',
+  email: 'example@example.test',
+  email_verified: true,
+  status: 'active',
+  last_sign_in_at: null,
+  presence: 'unknown',
+  access_revision: 1,
+  app_roles: [],
+  team_count: null,
+}
+test('unknown presence stays unknown and invalid user stats do not display', () => {
+  assert.equal(decodeUserSummary(user).presence, 'unknown')
+  const result = decodeUsers({
+    data: [user],
+    meta: { current_page: 1, last_page: 1, per_page: 20, total: 1 },
+    stats: { total: 1, active: 1, inactive: 0 },
+    can_manage: false,
+    can_assign: false,
+    teams_enabled: false,
+    role_filters: [{ id: '3', name: 'Viewer' }],
+    role_filters_truncated: false,
+  })
+  assert.equal(result.teams_enabled, false)
+  assert.deepEqual(result.role_filters, [{ id: '3', name: 'Viewer' }])
+
+  assert.throws(() => decodeUserSummary({ ...user, presence: 'online' }))
+  assert.throws(() =>
+    decodeUsers({
+      data: [user],
+      meta: { current_page: 1, last_page: 1, per_page: 20, total: 1 },
+      stats: { total: 1, active: 1, inactive: 1 },
+      can_manage: false,
+      can_assign: false,
+    }),
+  )
+})
+
+test('directory export snapshots applied filters and visible columns, never pagination or unavailable team count', async () => {
+  const { directoryExportInput } =
+    await import('../src/features/users/api/user-directory-export.ts')
+  const result = directoryExportInput(
+    {
+      q: ' QA ',
+      status: 'active',
+      role_id: '3',
+      sort: 'last_sign_in',
+      direction: 'desc',
+      page: 5,
+      per_page: 20,
+    },
+    ['roles', 'status'],
+    false,
+  )
+  assert.deepEqual(result, {
+    filters: {
+      q: 'QA',
+      status: 'active',
+      role_id: '3',
+      sort: 'last_sign_in',
+      direction: 'desc',
+    },
+    columns: ['name', 'email', 'email_verified', 'last_sign_in_at'],
+  })
+})

@@ -1,0 +1,186 @@
+<?php
+
+namespace App\Teams;
+
+use App\Access\AppAdminInvariant;
+use App\Models\Team;
+use App\Models\User;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+
+final class TeamReadModel
+{
+    public function __construct(private readonly TeamAccess $access, private readonly TeamMembershipService $memberships) {}
+
+    /** @return array<string,mixed> */
+    public function directory(string $search, string $status, string $sort, string $direction, int $page): array
+    {
+        $count = $this->eligibleMembers()->whereColumn('membership.team_id', 'teams.id');
+        $query = DB::table('teams')->useWritePdo()->select('teams.*')
+            ->selectSub((clone $count)->selectRaw('COUNT(*)'), 'member_count')
+            ->selectSub($this->memberships->eligibleAdmins()->whereColumn('membership.team_id', 'teams.id')->selectRaw('COUNT(*)'), 'admin_count');
+        if ($status !== 'all') {
+            $query->where('active', $status === 'active');
+        }
+        if ($search !== '') {
+            $pattern = $this->pattern($search);
+            $query->where(function ($q) use ($pattern): void {
+                $q->whereRaw("LOWER(teams.name) LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("LOWER(teams.description) LIKE ? ESCAPE '!'", [$pattern]);
+            });
+        }
+        if ($sort === 'members' || $sort === 'effective_admins') {
+            $query->orderByRaw('CASE WHEN teams.active THEN 0 ELSE 1 END')
+                ->orderBy($sort === 'members' ? 'member_count' : 'admin_count', $direction);
+        } elseif ($sort === 'created') {
+            $query->orderByRaw('CASE WHEN teams.created_at IS NULL THEN 1 ELSE 0 END')->orderBy('teams.created_at', $direction);
+        } else {
+            $query->orderByRaw('LOWER(teams.name) '.($direction === 'desc' ? 'DESC' : 'ASC'));
+        }
+        $query->orderBy('teams.id');
+        $result = $query->paginate(20, page: $page);
+
+        return ['items' => array_map(fn ($row) => $this->summary($row, (int) $row->member_count, (int) $row->admin_count), $result->items()),
+            'counts' => ['total' => DB::table('teams')->useWritePdo()->count(), 'active' => DB::table('teams')->useWritePdo()->where('active', true)->count(), 'archived' => DB::table('teams')->useWritePdo()->where('active', false)->count()],
+            'total' => $result->total(), 'page' => $result->currentPage(), 'per_page' => $result->perPage()];
+    }
+
+    /** @return array<string,mixed> */
+    public function detail(User $actor, Team $team): array
+    {
+        $caps = $this->access->capabilities($actor, $team);
+        abort_unless($caps['view'], 404);
+        $count = $this->eligibleMembers()->where('membership.team_id', $team->getKey())->count();
+
+        return [...$this->summary($team, $count, $this->memberships->effectiveAdminCount($team)),
+            'capabilities' => $caps];
+    }
+
+    /** @return array<string,mixed> */
+    public function memberPage(Team $team, string $search, string $status, int $page, int $actorId, bool $resetAssistanceAllowed): array
+    {
+        $query = DB::table('team_memberships as membership')->useWritePdo()
+            ->join('users as account', 'account.id', '=', 'membership.user_id')
+            ->where('membership.team_id', $team->getKey())
+            ->select('membership.id', 'membership.user_id', 'membership.active', 'membership.team_admin',
+                'membership.created_at', 'membership.updated_at', 'account.name', 'account.username', 'account.deactivated_at', 'account.email_verified_at')
+            ->selectRaw("CASE WHEN account.password IS NOT NULL AND TRIM(account.password) <> '' THEN 1 ELSE 0 END AS has_local_password");
+        if ($status !== 'all') {
+            $status === 'active' ? $query->where('membership.active', true) : $query->where('membership.active', false);
+        }
+        if ($search !== '') {
+            $pattern = $this->pattern($search);
+            $query->where(function ($q) use ($pattern): void {
+                $q->whereRaw("LOWER(account.name) LIKE ? ESCAPE '!'", [$pattern])->orWhereRaw("LOWER(account.username) LIKE ? ESCAPE '!'", [$pattern]);
+            });
+        }
+        $result = $query->orderByRaw('LOWER(account.name)')->orderBy('membership.id')->paginate(20, page: $page);
+        $ids = array_column($result->items(), 'id');
+        $console = AppAdminInvariant::eligibleConsoleAccounts()->whereIn('users.id', array_column($result->items(), 'user_id'))->pluck('users.id')->map(fn ($id) => (string) $id)->all();
+        $roles = DB::table('team_role_assignments as assignment')->useWritePdo()
+            ->join('team_roles as role', function ($join): void {
+                $join->on('role.id', '=', 'assignment.team_role_id')->on('role.team_id', '=', 'assignment.team_id');
+            })->where('assignment.team_id', $team->getKey())->whereIn('assignment.membership_id', $ids)
+            ->orderBy('role.name')->get(['assignment.membership_id', 'role.id', 'role.name', 'role.active'])->groupBy('membership_id');
+        $items = array_map(fn ($row) => [
+            'id' => (string) $row->id, 'user_id' => (string) $row->user_id, 'name' => $row->name, 'username' => $row->username,
+            'active' => (bool) $row->active, 'team_admin' => (bool) $row->team_admin,
+            'effective' => $team->active && (bool) $row->active && in_array((string) $row->user_id, $console, true),
+            'console_access' => in_array((string) $row->user_id, $console, true),
+            'can_reset_email' => $resetAssistanceAllowed && $team->active && (bool) $row->active && (int) $row->user_id !== $actorId
+                && $row->deactivated_at === null && $row->email_verified_at !== null && (int) $row->has_local_password === 1,
+            'roles' => $roles->get($row->id, collect())->map(fn ($role) => ['id' => (string) $role->id, 'name' => $role->name, 'active' => (bool) $role->active])->values()->all(),
+            'created_at' => $this->timestamp($row->created_at), 'updated_at' => $this->timestamp($row->updated_at),
+        ], $result->items());
+
+        return ['items' => $items, 'total' => $result->total(), 'page' => $result->currentPage(), 'per_page' => $result->perPage()];
+    }
+
+    /** @return array<string,mixed> */
+    public function roles(Team $team, int $page): array
+    {
+        $count = DB::table('team_role_assignments as assignment')->whereColumn('assignment.team_role_id', 'role.id')
+            ->whereColumn('assignment.team_id', 'role.team_id')->join('team_memberships as membership', function ($join): void {
+                $join->on('membership.team_id', '=', 'assignment.team_id')->on('membership.id', '=', 'assignment.membership_id');
+            })->join('users as account', 'account.id', '=', 'membership.user_id')
+            ->where('membership.active', true)->whereNull('account.deactivated_at')->whereNotNull('account.email_verified_at')->selectRaw('COUNT(*)');
+        $result = DB::table('team_roles as role')->useWritePdo()->where('team_id', $team->getKey())->select('role.*')
+            ->selectSub($count, 'member_count')->orderByRaw('LOWER(role.name)')->orderBy('role.id')->paginate(20, page: $page);
+        $ids = array_column($result->items(), 'id');
+        $permissions = DB::table('team_role_permissions')->useWritePdo()->where('team_id', $team->getKey())->whereIn('team_role_id', $ids)
+            ->orderBy('permission_key')->get(['team_role_id', 'permission_key'])->groupBy('team_role_id');
+        $items = array_map(fn ($role) => [
+            'id' => (string) $role->id, 'version' => (int) $role->version, 'name' => $role->name, 'description' => $role->description, 'active' => (bool) $role->active,
+            'permissions' => $permissions->get($role->id, collect())->pluck('permission_key')->all(),
+            'members' => $team->active && $role->active ? (int) $role->member_count : null,
+            'created_at' => $this->timestamp($role->created_at), 'updated_at' => $this->timestamp($role->updated_at),
+        ], $result->items());
+
+        return ['items' => $items, 'total' => $result->total(), 'page' => $result->currentPage(), 'per_page' => $result->perPage()];
+    }
+
+    /** @return array<string,mixed> */
+    public function history(Team $team, bool $audit, int $page): array
+    {
+        $query = DB::table('team_events')->useWritePdo()->where('team_id', $team->getKey())->orderByDesc('version');
+        $result = $query->paginate(20, page: $page);
+        $items = array_map(fn ($row) => [
+            'id' => (string) $row->id, 'action' => $row->action, 'version' => (int) $row->version, 'created_at' => $this->timestamp($row->created_at),
+            ...($audit ? ['actor_user_id' => (string) $row->actor_user_id, 'target_id' => $row->target_id,
+                'details' => json_decode($row->details, true, 16, JSON_THROW_ON_ERROR)] : []),
+        ], $result->items());
+
+        return ['items' => $items, 'total' => $result->total(), 'page' => $result->currentPage(), 'per_page' => $result->perPage()];
+    }
+
+    /** @return array<string,mixed> */
+    public function candidates(?Team $team, string $search, int $page, bool $exact = false): array
+    {
+        $query = DB::table('users')->useWritePdo()->whereNull('deactivated_at')->whereNotNull('email_verified_at');
+        if ($team === null) {
+            $query->whereIn('id', AppAdminInvariant::eligibleConsoleAccounts()->select('users.id'));
+        } else {
+            $query->whereNotExists(fn ($q) => $q->selectRaw('1')->from('team_memberships')->where('team_id', $team->getKey())
+                ->whereColumn('user_id', 'users.id')->where('active', true));
+        }
+        if ($exact) {
+            $query->whereRaw('LOWER(username) = ?', [mb_strtolower($search)]);
+        } elseif ($search !== '') {
+            $pattern = $this->pattern($search);
+            $query->where(fn ($q) => $q->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$pattern])->orWhereRaw("LOWER(username) LIKE ? ESCAPE '!'", [$pattern]));
+        }
+        $result = $query->orderByRaw('LOWER(name)')->orderBy('id')->paginate(20, ['id', 'name', 'username'], page: $page);
+        $eligibleAdmins = AppAdminInvariant::eligibleConsoleAccounts()->whereIn('users.id', array_column($result->items(), 'id'))->pluck('users.id')->map(fn ($id) => (string) $id)->all();
+
+        return ['items' => array_map(fn ($row) => ['id' => (string) $row->id, 'name' => $row->name, 'username' => $row->username, 'console_access' => in_array((string) $row->id, $eligibleAdmins, true)], $result->items()),
+            'total' => $result->total(), 'page' => $result->currentPage(), 'per_page' => $result->perPage()];
+    }
+
+    /** @return array<string,mixed> */
+    private function summary(object $team, int $members, int $admins): array
+    {
+        return [
+            'id' => (string) $team->id, 'name' => $team->name, 'description' => $team->description, 'active' => (bool) $team->active,
+            'version' => (int) $team->version, 'members' => $team->active ? $members : null, 'effective_admins' => $team->active ? $admins : null,
+            'created_at' => $this->timestamp($team->created_at), 'updated_at' => $this->timestamp($team->updated_at),
+        ];
+    }
+
+    private function eligibleMembers(): Builder
+    {
+        return DB::table('team_memberships as membership')->useWritePdo()
+            ->join('users as account', 'account.id', '=', 'membership.user_id')->where('membership.active', true)
+            ->whereNull('account.deactivated_at')->whereNotNull('account.email_verified_at');
+    }
+
+    private function pattern(string $search): string
+    {
+        return '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search)).'%';
+    }
+
+    private function timestamp(mixed $value): ?string
+    {
+        return $value === null ? null : Carbon::parse($value)->utc()->toIso8601String();
+    }
+}

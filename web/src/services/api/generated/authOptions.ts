@@ -9,5 +9,7 @@ export interface AuthOptions {
   registration_enabled: boolean;
   forgot_password_enabled: boolean;
   reset_email_enabled: boolean;
+  /** Configured invitation policy; availability also depends on implemented admission features. */
+  invitation_enabled: boolean;
   passkeys_enabled: boolean;
 }

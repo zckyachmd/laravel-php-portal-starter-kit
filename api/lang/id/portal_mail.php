@@ -15,6 +15,13 @@ return [
         'action' => 'Atur ulang kata sandi',
         'guidance' => 'Jika Anda tidak meminta atur ulang kata sandi, abaikan email ini. Kata sandi Anda tidak berubah.',
     ],
+    'assisted_reset' => [
+        'subject' => 'Bantuan atur ulang kata sandi',
+        'title' => 'Atur ulang kata sandi Anda',
+        'body' => 'Permintaan bantuan pengaturan ulang kata sandi yang berwenang dibuat untuk akun Anda. Jika Anda mengharapkannya, gunakan tautan berikut untuk memilih kata sandi baru.',
+        'action' => 'Atur ulang kata sandi',
+        'guidance' => 'Jika Anda tidak mengharapkan permintaan ini, abaikan email ini atau hubungi administrator. Kata sandi Anda tidak berubah.',
+    ],
     'pending' => [
         'subject' => 'Konfirmasi alamat email baru Anda',
         'title' => 'Konfirmasi email baru Anda',

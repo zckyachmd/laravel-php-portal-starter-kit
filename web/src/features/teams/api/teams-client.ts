@@ -1,0 +1,348 @@
+import {
+  accessGet,
+  accessMutate,
+  accessPath,
+  accessSegment,
+  bool,
+  int,
+  list,
+  nullableString,
+  page,
+  record,
+  string,
+} from '../../access-management/api/access-client.ts'
+import { sessionMutation } from '../../../services/api/session-mutation.ts'
+import { assertPortalPrefix } from '../../../services/api/client.ts'
+import type { TeamSummary } from '@/services/api/generated/teamSummary'
+import type { TeamDetail } from '@/services/api/generated/teamDetail'
+import type { TeamMember as GeneratedTeamMember } from '@/services/api/generated/teamMember'
+import type { TeamRole } from '@/services/api/generated/teamRole'
+import type { TeamMutationResult } from '@/services/api/generated/teamMutationResult'
+import type { TeamsPage } from '@/services/api/generated/teamsPage'
+import type { TeamRolesPage } from '@/services/api/generated/teamRolesPage'
+import type { TeamCandidate as GeneratedTeamCandidate } from '@/services/api/generated/teamCandidate'
+export type { TeamSummary, TeamDetail, TeamRole }
+export type TeamMember = GeneratedTeamMember & {
+  console_access: boolean
+  can_reset_email: boolean
+}
+export type TeamCandidate = GeneratedTeamCandidate & { console_access: boolean }
+export type TeamQuery = {
+  search: string
+  status: 'active' | 'archived' | 'all'
+  sort: 'name' | 'members' | 'effective_admins' | 'created'
+  direction: 'asc' | 'desc'
+  page: number
+}
+export function decodeTeam(value: unknown): TeamSummary {
+  const r = record(value)
+  return {
+    id: string(r.id),
+    name: string(r.name),
+    description: nullableString(r.description),
+    active: bool(r.active),
+    version: int(r.version),
+    members: r.members === null ? null : int(r.members),
+    effective_admins:
+      r.effective_admins === null ? null : int(r.effective_admins),
+    created_at: nullableString(r.created_at),
+    updated_at: nullableString(r.updated_at),
+  }
+}
+export function decodeTeamDetail(value: unknown): TeamDetail {
+  const r = record(value),
+    caps = record(r.capabilities)
+  const capabilities = {
+    view: bool(caps.view),
+    manage: bool(caps.manage),
+    view_members: bool(caps.view_members),
+    manage_members: bool(caps.manage_members),
+    manage_admins: bool(caps.manage_admins),
+    view_roles: bool(caps.view_roles),
+    manage_roles: bool(caps.manage_roles),
+    manage_invitations: bool(caps.manage_invitations),
+    manage_requests: bool(caps.manage_requests),
+    view_activity: bool(caps.view_activity),
+    view_audit: bool(caps.view_audit),
+    request_reset_email: bool(caps.request_reset_email),
+  }
+  return { ...decodeTeam(r), capabilities }
+}
+export function decodeTeamMutation(value: unknown): TeamMutationResult {
+  const r = record(value)
+  if (Object.keys(r).length === 2 && 'id' in r && 'version' in r)
+    return { id: string(r.id), version: int(r.version) }
+  return decodeTeamDetail(value)
+}
+export function decodeMember(value: unknown): TeamMember {
+  const r = record(value)
+  return {
+    id: string(r.id),
+    user_id: string(r.user_id),
+    name: string(r.name),
+    username: string(r.username),
+    active: bool(r.active),
+    team_admin: bool(r.team_admin),
+    effective: bool(r.effective),
+    console_access: bool(r.console_access),
+    can_reset_email: bool(r.can_reset_email),
+    roles: list(r.roles, (x) => {
+      const role = record(x)
+      return {
+        id: string(role.id),
+        name: string(role.name),
+        active: bool(role.active),
+      }
+    }),
+    created_at: nullableString(r.created_at),
+    updated_at: nullableString(r.updated_at),
+  }
+}
+const teamPath = (id: string): `/api/v1/teams/${string}` =>
+  `/api/v1/teams/${accessSegment(id)}`
+export function getTeams(query: TeamQuery, signal?: AbortSignal) {
+  return accessGet(
+    accessPath('/api/v1/teams', query),
+    (v): TeamsPage => {
+      const r = record(v),
+        c = record(r.counts)
+      return {
+        ...page(v, decodeTeam),
+        counts: {
+          total: int(c.total),
+          active: int(c.active),
+          archived: int(c.archived),
+        },
+      }
+    },
+    signal,
+  )
+}
+
+export function getTeam(id: string, signal?: AbortSignal) {
+  return accessGet(teamPath(id), decodeTeamDetail, signal)
+}
+export function getTeamMembers(
+  id: string,
+  query: { search: string; status: string; page: number },
+  signal?: AbortSignal,
+) {
+  return accessGet(
+    accessPath(`${teamPath(id)}/members`, query),
+    (v) => page(v, decodeMember),
+    signal,
+  )
+}
+export function createTeam(input: {
+  name: string
+  description: string
+  initial_admin_user_id: string
+}) {
+  return accessMutate('/api/v1/teams', 'POST', input, decodeTeamDetail, [201])
+}
+export function updateTeam(
+  id: string,
+  input: { version: number; name: string; description: string },
+) {
+  return accessMutate(teamPath(id), 'PATCH', input, decodeTeamDetail, [200])
+}
+export function setTeamState(
+  id: string,
+  action: 'archive' | 'restore',
+  input: { version: number; reason: string },
+) {
+  return accessMutate(
+    `${teamPath(id)}/${action}`,
+    'POST',
+    input,
+    decodeTeamDetail,
+    [200],
+  )
+}
+export function assignTeamMember(
+  id: string,
+  input: {
+    version: number
+    user_id: string
+    role_ids: string[]
+    team_admin?: boolean
+  },
+) {
+  return accessMutate(
+    `${teamPath(id)}/members`,
+    'POST',
+    input,
+    decodeTeamMutation,
+    [200, 201],
+  )
+}
+export function updateTeamMember(
+  id: string,
+  membership: string,
+  input: { version: number; role_ids: string[]; team_admin?: boolean },
+) {
+  return accessMutate(
+    `${teamPath(id)}/members/${accessSegment(membership)}`,
+    'PATCH',
+    input,
+    decodeTeamMutation,
+    [200],
+  )
+}
+export function removeTeamMember(
+  id: string,
+  membership: string,
+  input: { version: number; reason: string },
+) {
+  return accessMutate(
+    `${teamPath(id)}/members/${accessSegment(membership)}/remove`,
+    'POST',
+    input,
+    decodeTeamMutation,
+    [200],
+  )
+}
+
+export type TeamEvent = {
+  id: string
+  action: string
+  version: number
+  created_at: string | null
+  actor_user_id?: string
+}
+export function decodeCandidate(value: unknown): TeamCandidate {
+  const r = record(value)
+  return {
+    id: string(r.id),
+    name: string(r.name),
+    username: string(r.username),
+    console_access: bool(r.console_access),
+  }
+}
+export function decodeTeamRole(value: unknown): TeamRole {
+  const r = record(value)
+  return {
+    id: string(r.id),
+    name: string(r.name),
+    description: nullableString(r.description),
+    active: bool(r.active),
+    permissions: list(r.permissions, string),
+    members: r.members === null ? null : int(r.members),
+    created_at: nullableString(r.created_at),
+    updated_at: nullableString(r.updated_at),
+    can_assign: bool(r.can_assign),
+    can_invite: bool(r.can_invite),
+    can_approve: bool(r.can_approve),
+    version: int(r.version),
+  }
+}
+export function decodeTeamEvent(value: unknown): TeamEvent {
+  const r = record(value)
+  return {
+    id: string(r.id),
+    action: string(r.action),
+    version: int(r.version),
+    created_at: nullableString(r.created_at),
+    ...(typeof r.actor_user_id === 'string'
+      ? { actor_user_id: r.actor_user_id }
+      : {}),
+  }
+}
+export function getTeamCandidates(
+  team: string | null,
+  query: { search: string; page: number },
+  signal?: AbortSignal,
+) {
+  return accessGet(
+    accessPath(
+      team ? `${teamPath(team)}/candidates` : '/api/v1/teams/candidates',
+      query,
+    ),
+    (v) => page(v, decodeCandidate),
+    signal,
+  )
+}
+export function getTeamRoles(
+  team: string,
+  pageNumber: number,
+  signal?: AbortSignal,
+) {
+  return accessGet(
+    accessPath(`${teamPath(team)}/roles`, { page: pageNumber }),
+    (v): TeamRolesPage => {
+      const r = record(v)
+      return {
+        ...page(v, decodeTeamRole),
+        permission_catalog: list(r.permission_catalog, (x) => {
+          const p = record(x)
+          return {
+            key: string(p.key),
+            label_en: string(p.label_en),
+            label_id: string(p.label_id),
+            requires: list(p.requires, string),
+            grantable: bool(p.grantable),
+          }
+        }),
+      }
+    },
+    signal,
+  )
+}
+export function getTeamHistory(
+  team: string,
+  kind: 'activity' | 'audit',
+  pageNumber: number,
+  signal?: AbortSignal,
+) {
+  return accessGet(
+    accessPath(`${teamPath(team)}/${kind}`, { page: pageNumber }),
+    (v) => page(v, decodeTeamEvent),
+    signal,
+  )
+}
+
+export function saveTeamRole(
+  team: string,
+  role: string | null,
+  input: {
+    version: number
+    name: string
+    description: string
+    permissions: string[]
+  },
+) {
+  return accessMutate(
+    role
+      ? `${teamPath(team)}/roles/${accessSegment(role)}`
+      : `${teamPath(team)}/roles`,
+    role ? 'PATCH' : 'POST',
+    input,
+    decodeTeamMutation,
+  )
+}
+export function changeTeamRoleState(
+  team: string,
+  role: string,
+  action: 'archive' | 'restore',
+  input: { version: number; reason: string },
+) {
+  return accessMutate(
+    `${teamPath(team)}/roles/${accessSegment(role)}/${action}`,
+    'POST',
+    input,
+    decodeTeamMutation,
+  )
+}
+
+export async function requestTeamMemberResetEmail(
+  teamId: string,
+  userId: string,
+): Promise<void> {
+  const response = await sessionMutation(
+    `${teamPath(teamId)}/members/${accessSegment(userId)}/reset-email`,
+    'POST',
+    undefined,
+    [202],
+  )
+  assertPortalPrefix(response)
+}

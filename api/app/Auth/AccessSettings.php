@@ -11,7 +11,7 @@ final class AccessSettings
 
     public const MANAGE = 'settings.access.manage';
 
-    /** @return array{registration_enabled: bool, forgot_password_enabled: bool, reset_email_enabled: bool, version: int, recovery_epoch: int} */
+    /** @return array{registration_enabled: bool, forgot_password_enabled: bool, reset_email_enabled: bool, invitation_enabled: bool, version: int, recovery_epoch: int, invitation_epoch: int} */
     public function current(bool $lock = false): array
     {
         $query = DB::table('portal_authentication_settings')->useWritePdo()->where('id', 1);
@@ -19,22 +19,25 @@ final class AccessSettings
         abort_unless($row !== null, 503, 'Access policy is unavailable.');
         $version = (int) $row->version;
         $epoch = (int) $row->recovery_epoch;
-        abort_unless($version >= 1 && $version <= 9007199254740990 && $epoch >= 1 && $epoch <= 9007199254740990, 503, 'Access policy is unavailable.');
+        $invitationEpoch = (int) $row->invitation_epoch;
+        abort_unless($version >= 1 && $version <= 9007199254740990 && $epoch >= 1 && $epoch <= 9007199254740990 && $invitationEpoch >= 1 && $invitationEpoch <= 9007199254740990, 503, 'Access policy is unavailable.');
 
         return [
             'registration_enabled' => $this->boolean($row->registration_enabled),
             'forgot_password_enabled' => $this->boolean($row->forgot_password_enabled),
             'reset_email_enabled' => $this->boolean($row->reset_email_enabled),
+            'invitation_enabled' => $this->boolean($row->invitation_enabled),
             'version' => $version,
             'recovery_epoch' => $epoch,
+            'invitation_epoch' => $invitationEpoch,
         ];
     }
 
-    /** @return array{registration_enabled: bool, forgot_password_enabled: bool, reset_email_enabled: bool, version: int} */
+    /** @return array{registration_enabled: bool, forgot_password_enabled: bool, reset_email_enabled: bool, invitation_enabled: bool, version: int} */
     public function presentation(): array
     {
         $settings = $this->current();
-        unset($settings['recovery_epoch']);
+        unset($settings['recovery_epoch'], $settings['invitation_epoch']);
 
         return $settings;
     }
@@ -48,23 +51,26 @@ final class AccessSettings
         };
     }
 
-    /** @return array{registration_enabled: bool, forgot_password_enabled: bool, reset_email_enabled: bool, version: int} */
-    public function change(User $actor, bool $registration, bool $forgot, bool $reset, int $expectedVersion): array
+    /** @return array{registration_enabled: bool, forgot_password_enabled: bool, reset_email_enabled: bool, invitation_enabled: bool, version: int} */
+    public function change(User $actor, bool $registration, bool $forgot, bool $reset, int $expectedVersion, ?bool $invitation = null): array
     {
         throw_unless(DB::transactionLevel() > 0, \LogicException::class, 'Access policy update requires a transaction.');
         $old = $this->current(lock: true);
+        $invitation ??= $old['invitation_enabled'];
         abort_unless($old['version'] === $expectedVersion, 409, 'Access policy changed. Reload the current settings.');
-        if ($old['registration_enabled'] === $registration && $old['forgot_password_enabled'] === $forgot && $old['reset_email_enabled'] === $reset) {
+        if ($old['registration_enabled'] === $registration && $old['forgot_password_enabled'] === $forgot && $old['reset_email_enabled'] === $reset && $old['invitation_enabled'] === $invitation) {
             return $this->presentation();
         }
-        abort_if($old['version'] >= 9007199254740990 || $old['recovery_epoch'] >= 9007199254740990, 503, 'Access policy is unavailable.');
+        abort_if($old['version'] >= 9007199254740990 || $old['recovery_epoch'] >= 9007199254740990 || $old['invitation_epoch'] >= 9007199254740990, 503, 'Access policy is unavailable.');
         $version = $old['version'] + 1;
         $epoch = $old['recovery_epoch'] + (int) ($old['forgot_password_enabled'] !== $forgot || $old['reset_email_enabled'] !== $reset);
+        $invitationEpoch = $old['invitation_epoch'] + (int) ($old['invitation_enabled'] !== $invitation);
         $timestamp = now();
-        $values = ['registration_enabled' => $registration, 'forgot_password_enabled' => $forgot, 'reset_email_enabled' => $reset, 'version' => $version];
+        $values = ['registration_enabled' => $registration, 'forgot_password_enabled' => $forgot, 'reset_email_enabled' => $reset, 'invitation_enabled' => $invitation, 'version' => $version];
 
         $changed = DB::table('portal_authentication_settings')->where('id', 1)->where('version', $expectedVersion)
-            ->update([...$values, 'recovery_epoch' => $epoch, 'updated_at' => $timestamp]);
+            ->update([...$values, 'recovery_epoch' => $epoch,
+                'invitation_epoch' => $invitationEpoch, 'updated_at' => $timestamp]);
         abort_unless($changed === 1, 409, 'Access policy changed. Reload the current settings.');
 
         if ($old['reset_email_enabled'] !== $reset) {
@@ -78,6 +84,7 @@ final class AccessSettings
             'previous_registration_enabled' => $old['registration_enabled'],
             'previous_forgot_password_enabled' => $old['forgot_password_enabled'],
             'previous_reset_email_enabled' => $old['reset_email_enabled'],
+            'previous_invitation_enabled' => $old['invitation_enabled'],
             ...$values,
             'created_at' => $timestamp,
         ]);

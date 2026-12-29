@@ -227,6 +227,15 @@ export async function revokeSession(id: string) {
   )
 }
 
+export async function revokeAllSessions() {
+  await sessionMutation(
+    '/api/v1/account/sessions/revoke-all',
+    'POST',
+    undefined,
+    [204],
+  )
+}
+
 export function decodePasskeys(value: unknown): AccountPasskeys {
   if (
     !record(value) ||

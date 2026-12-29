@@ -1,0 +1,341 @@
+import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Badge } from '@/components/ui/badge'
+import {
+  DataTable,
+  type DataColumn,
+  type DataRowAction,
+} from '@/components/shared/data-table'
+import { Textarea } from '@/components/ui/textarea'
+import { Label } from '@/components/ui/label'
+import {
+  AccessIdentity,
+  AccessSelect,
+  AccessLoadState,
+} from './access-presentation'
+import { AccessActionDialog } from './access-action-dialog'
+import { AccessProofDialog } from './access-proof-dialog'
+import { useAccessDate } from './access-date'
+import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
+import {
+  getAccessRequests,
+  makeRequestDecision,
+  reviewAccessRequest,
+  type AccessRequest,
+  type AdmissionRole,
+} from '../api/admission-client'
+export type RequestRoleLoader = (
+  team: string | null,
+  request: AccessRequest,
+  signal?: AbortSignal,
+) => Promise<AdmissionRole[]>
+export function AccessRequestsPanel({
+  teamId = null,
+  loadRoles,
+}: {
+  teamId?: string | null
+  loadRoles?: RequestRoleLoader
+}) {
+  const { t, language } = useAuthLanguage(),
+    session = useSessionIdentity(),
+    accountId = session.user?.id ?? '',
+    format = useAccessDate(),
+    client = useQueryClient(),
+    [page, setPage] = useState(1),
+    [action, setAction] = useState<{
+      kind: 'view' | 'review'
+      request: AccessRequest
+    } | null>(null)
+  const query = useQuery({
+    queryKey: ['access-admission', accountId, teamId, 'requests', page],
+    queryFn: ({ signal }) => getAccessRequests(teamId, page, signal),
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
+  })
+  const label = (r: AccessRequest) => r.user_name ?? r.user_email ?? r.user_id
+  const status = (r: AccessRequest) => {
+    const names: Record<AccessRequest['state'], [string, string]> = {
+      pending: ['Pending', 'Menunggu'],
+      approved: ['Approved', 'Disetujui'],
+      rejected: ['Rejected', 'Ditolak'],
+      cancelled: ['Cancelled', 'Dibatalkan'],
+      superseded: [
+        'Resolved by another grant',
+        'Diselesaikan melalui pemberian lain',
+      ],
+    }
+    return t(...names[r.state])
+  }
+  const columns: DataColumn<AccessRequest>[] = [
+    {
+      id: 'recipient',
+      label: t('Requester', 'Pemohon'),
+      required: true,
+      cell: (r) => <AccessIdentity name={label(r)} secondary={r.user_email} />,
+    },
+    {
+      id: 'state',
+      label: t('Status', 'Status'),
+      cell: (r) => <Badge variant="outline">{status(r)}</Badge>,
+    },
+    { id: 'role', label: t('Role', 'Peran'), cell: (r) => r.role_name ?? '—' },
+    {
+      id: 'date',
+      label: t('Requested', 'Diajukan'),
+      cell: (r) => <time dateTime={r.created_at}>{format(r.created_at)}</time>,
+    },
+  ]
+  const actions: DataRowAction<AccessRequest>[] = [
+    {
+      label: t('View request', 'Lihat permintaan'),
+      onSelect: (request) => setAction({ kind: 'view', request }),
+    },
+    {
+      label: t('Review request', 'Tinjau permintaan'),
+      available: (r) => r.state === 'pending' && r.user_id !== accountId,
+      onSelect: (request) => setAction({ kind: 'review', request }),
+    },
+  ]
+  const close = () => setAction(null)
+  const saved = async () => {
+    close()
+    await client.invalidateQueries({
+      queryKey: ['access-admission', accountId],
+    })
+    await client.invalidateQueries({ queryKey: ['team-admin', accountId] })
+    await client.invalidateQueries({ queryKey: ['user-admin', accountId] })
+  }
+  return (
+    <section className="space-y-3 min-w-0">
+      <AccessLoadState
+        loading={query.isPending}
+        error={query.error}
+        onRetry={() => void query.refetch()}
+      >
+        {query.data && (
+          <DataTable
+            rows={query.data.items}
+            emptyTitle={t('No access requests', 'Tidak ada permintaan akses')}
+            emptyDescription={t(
+              'Requests will appear here when submitted.',
+              'Permintaan akan muncul di sini setelah diajukan.',
+            )}
+            rowId={(r) => r.id}
+            rowLabel={label}
+            columns={columns}
+            hiddenColumns={[]}
+            actions={actions}
+            locale={language}
+            navigation={{
+              mode: 'pagination',
+              page: query.data.page,
+              pageSize: query.data.per_page,
+              total: query.data.total,
+              onPageChange: setPage,
+            }}
+          />
+        )}
+      </AccessLoadState>
+      {action?.kind === 'view' && (
+        <AccessActionDialog
+          title={t('Access request', 'Permintaan akses')}
+          description={label(action.request)}
+          submitLabel={t('Close', 'Tutup')}
+          busy={false}
+          error={null}
+          onClose={close}
+          onSubmit={close}
+        >
+          <p className="break-words text-sm font-medium">
+            {status(action.request)}
+          </p>
+          <p className="whitespace-pre-wrap break-words text-sm">
+            {action.request.request_reason ?? '—'}
+          </p>
+          {action.request.review_reason && (
+            <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">
+              {action.request.review_reason}
+            </p>
+          )}
+        </AccessActionDialog>
+      )}
+      {action?.kind === 'review' && (
+        <RequestReview
+          accountId={accountId}
+          request={action.request}
+          teamId={teamId}
+          loadRoles={loadRoles}
+          onClose={close}
+          onSaved={saved}
+        />
+      )}
+    </section>
+  )
+}
+function RequestReview({
+  accountId,
+  request,
+  teamId,
+  loadRoles,
+  onClose,
+  onSaved,
+}: {
+  accountId: string
+  request: AccessRequest
+  teamId: string | null
+  loadRoles?: RequestRoleLoader
+  onClose: () => void
+  onSaved: () => void | Promise<void>
+}) {
+  const { t } = useAuthLanguage(),
+    [decision, setDecision] = useState<'approve' | 'reject'>(
+      loadRoles ? 'approve' : 'reject',
+    ),
+    [role, setRole] = useState<AdmissionRole | null>(null),
+    [reason, setReason] = useState(''),
+    [proof, setProof] = useState(false),
+    [error, setError] = useState<unknown>(null)
+  const roles = useQuery({
+    queryKey: [
+      'access-admission',
+      accountId,
+      teamId,
+      'request-roles',
+      request.id,
+      request.version,
+    ],
+    queryFn: ({ signal }) => loadRoles!(teamId, request, signal),
+    enabled: !!loadRoles && decision === 'approve',
+    retry: false,
+    staleTime: 0,
+  })
+  const valid =
+    decision === 'reject'
+      ? !!reason.trim()
+      : !!(
+          roles.isSuccess &&
+          role &&
+          roles.data.some((r) => r.id === role.id && r.version === role.version)
+        )
+  const title =
+    decision === 'approve'
+      ? t('Approve request', 'Setujui permintaan')
+      : t('Reject request', 'Tolak permintaan')
+  const target = request.user_name ?? request.user_email ?? request.user_id
+  if (proof)
+    return (
+      <AccessProofDialog
+        accountId={accountId}
+        title={title}
+        description={
+          decision === 'reject'
+            ? t(
+                'No role or access is granted.',
+                'Tidak ada peran atau akses yang diberikan.',
+              )
+            : t(
+                'Confirm the selected role and recipient.',
+                'Konfirmasi peran dan penerima yang dipilih.',
+              )
+        }
+        summary={
+          <div className="space-y-1 break-words">
+            <p className="font-medium">{target}</p>
+            <p>{decision === 'approve' ? role?.name : reason}</p>
+          </div>
+        }
+        actionLabel={title}
+        destructive={decision === 'reject'}
+        onClose={() => setProof(false)}
+        onCommit={async () => {
+          await reviewAccessRequest(
+            teamId,
+            request.id,
+            makeRequestDecision(request.version, decision, role, reason),
+          )
+          await onSaved()
+        }}
+        onError={setError}
+      />
+    )
+  return (
+    <AccessActionDialog
+      title={t('Review access request', 'Tinjau permintaan akses')}
+      description={target}
+      submitLabel={t('Continue', 'Lanjutkan')}
+      busy={false}
+      error={error ?? (decision === 'approve' ? roles.error : null)}
+      disabled={!valid}
+      onClose={onClose}
+      onSubmit={() => {
+        setError(null)
+        setProof(true)
+      }}
+    >
+      {request.team_name && (
+        <div className="rounded-md border bg-muted/25 p-3 text-sm">
+          <p className="text-xs text-muted-foreground">{t('Team', 'Tim')}</p>
+          <p className="break-words font-medium">{request.team_name}</p>
+        </div>
+      )}
+      {request.request_reason && (
+        <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">
+          {request.request_reason}
+        </p>
+      )}
+      <AccessSelect
+        id="request-decision"
+        label={t('Decision', 'Keputusan')}
+        value={decision}
+        choices={[
+          ...(loadRoles
+            ? [{ id: 'approve', label: t('Approve', 'Setujui') }]
+            : []),
+          { id: 'reject', label: t('Reject', 'Tolak') },
+        ]}
+        onChange={(value) => {
+          if (value === 'approve' || value === 'reject') {
+            setDecision(value)
+            setRole(null)
+          }
+        }}
+      />
+      {decision === 'approve' && (
+        <AccessSelect
+          id="request-role"
+          label={t('Eligible role', 'Peran yang memenuhi syarat')}
+          value={role?.id ?? ''}
+          choices={(roles.data ?? []).map((r) => ({ id: r.id, label: r.name }))}
+          onChange={(value) =>
+            setRole(roles.data?.find((r) => r.id === value) ?? null)
+          }
+          disabled={!roles.isSuccess}
+        />
+      )}
+      <div className="space-y-1.5">
+        <Label htmlFor="request-reason">
+          {decision === 'reject'
+            ? t('Reason required', 'Alasan wajib')
+            : t('Reason (optional)', 'Alasan (opsional)')}
+        </Label>
+        <Textarea
+          id="request-reason"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          maxLength={500}
+          required={decision === 'reject'}
+          rows={3}
+        />
+      </div>
+      {decision === 'reject' && (
+        <p className="text-sm text-muted-foreground">
+          {t(
+            'Rejecting does not grant any role or access.',
+            'Penolakan tidak memberikan peran atau akses apa pun.',
+          )}
+        </p>
+      )}
+    </AccessActionDialog>
+  )
+}

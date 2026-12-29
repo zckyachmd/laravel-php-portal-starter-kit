@@ -105,7 +105,7 @@ final class MfaPolicyRules
     public function targets(): array
     {
         $mode = $this->profile->verify();
-        $roles = Role::query()->useWritePdo()->where('guard_name', 'web')->orderBy('name')->orderBy('id')->limit(501)->get(['id', 'name']);
+        $roles = Role::query()->useWritePdo()->where('guard_name', 'web')->whereNotExists(fn ($query) => $query->selectRaw('1')->from('app_role_definitions')->whereColumn('app_role_definitions.role_id', 'roles.id')->whereNotNull('app_role_definitions.archived_at'))->orderBy('name')->orderBy('id')->limit(501)->get(['id', 'name']);
         abort_if($roles->count() > 500, 503, 'MFA target catalog requires scoped search.');
         $targets = [];
         foreach ($roles as $role) {

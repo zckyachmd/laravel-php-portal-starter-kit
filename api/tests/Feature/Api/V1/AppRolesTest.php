@@ -1,0 +1,237 @@
+<?php
+
+use App\Access\AccessMutationLock;
+use App\Access\AppRoleDirectory;
+use App\Access\PermissionCatalog;
+use App\Auth\MfaPolicyRules;
+use App\Auth\PortalSession;
+use App\Installation\InstallationProfile;
+use App\Installation\TeamsMode;
+use App\Models\Team;
+use App\Models\TeamMembership;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Spatie\Permission\Models\Role;
+use Symfony\Component\HttpKernel\Exception\HttpException;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function (): void {
+    setForceMfaFixture(false);
+});
+
+function appRoleFixture(string $name, array $permissions = [], ?string $systemKind = null): Role
+{
+    $role = Role::create(['name' => $name, 'guard_name' => 'web']);
+    DB::table('app_role_definitions')->insert(['role_id' => $role->id, 'name_key' => Str::lower($name), 'version' => 1, 'system_kind' => $systemKind]);
+    $role->syncPermissions($permissions);
+
+    return $role;
+}
+
+function appRoleActor(array $permissions = []): User
+{
+    $actor = User::factory()->create();
+    $actor->givePermissionTo([PortalSession::ENTRY_PERMISSION, ...$permissions]);
+
+    return $actor;
+}
+
+it('reads the code-owned role catalogue without inferring protection from a name or exposing assignments without user read', function (): void {
+    $role = appRoleFixture('Super Admin', ['modules.view']);
+    $target = User::factory()->create();
+    $target->assignRole($role);
+    $this->getJson('/api/v1/roles')->assertUnauthorized()->assertHeader('Cache-Control', 'no-store, private');
+    $actor = appRoleActor(['roles.view']);
+    $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor)])->actingAs($actor, 'web');
+    $page = $this->getJson('/api/v1/roles')->assertOk()->assertJsonPath('can_manage', false)->assertJsonPath('can_view_assignments', false)->json();
+    expect($page['items'][0])->toMatchArray(['id' => (string) $role->id, 'protected' => false, 'assigned_users' => 1]);
+    expect($page['items'][0])->not->toHaveKey('scope');
+    $this->getJson('/api/v1/roles/'.$role->id.'/assignments')->assertForbidden();
+    $actor->givePermissionTo('users.view');
+    $this->getJson('/api/v1/roles/'.$role->id.'/assignments')->assertOk()->assertJsonPath('items.0.id', (string) $target->id);
+    $this->postJson('/api/v1/roles', ['name' => 'Example', 'description' => null, 'permissions' => ['roles.view']])->assertForbidden();
+});
+
+it('requires fresh proof and exact grantable dependency-closed permissions and never assigns a new definition', function (): void {
+    $actor = appRoleActor(['roles.view', 'roles.manage', 'modules.view', 'modules.manage']);
+    $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor)])->actingAs($actor, 'web');
+    $payload = ['name' => 'Navigation Editor', 'description' => 'Example role', 'permissions' => ['modules.view', 'modules.manage']];
+    $this->postJson('/api/v1/roles', $payload)->assertStatus(423);
+    $this->withSession(['auth.password_confirmed_at' => now()->timestamp]);
+    $this->postJson('/api/v1/roles', [...$payload, 'permissions' => ['modules.manage']])->assertUnprocessable()->assertJsonValidationErrors('permissions');
+    $this->postJson('/api/v1/roles', [...$payload, 'permissions' => ['users.view']])->assertForbidden();
+    $this->postJson('/api/v1/roles', [...$payload, 'scope' => 'team'])->assertUnprocessable();
+    $response = $this->postJson('/api/v1/roles', $payload)->assertCreated()->assertJsonPath('version', 1)->assertJsonPath('assigned_users', 0)->json();
+    expect($response['permissions'])->toBe(['modules.manage', 'modules.view']);
+    $this->assertDatabaseCount('model_has_roles', 0);
+    $this->assertDatabaseCount('app_role_events', 1);
+    $this->postJson('/api/v1/roles', [...$payload, 'name' => 'Second role'])->assertStatus(423);
+    $this->withSession(['auth.password_confirmed_at' => now()->timestamp]);
+    $this->postJson('/api/v1/roles', [...$payload, 'name' => 'NAVIGATION EDITOR'])->assertUnprocessable()->assertJsonValidationErrors('name');
+    $this->postJson('/api/v1/roles', [...$payload, 'name' => 'Super Admin'])->assertUnprocessable()->assertJsonValidationErrors('name');
+});
+
+it('updates only eligible definitions with CAS, rejects protected and non-delegable existing permissions', function (): void {
+    $actor = appRoleActor(['roles.view', 'roles.manage', 'modules.view', 'modules.manage']);
+    $target = appRoleFixture('Navigation Reader', ['modules.view']);
+    $protected = appRoleFixture('Built in', ['modules.view'], 'super_admin');
+    $outside = appRoleFixture('User Reader', ['users.view']);
+    $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor), 'auth.password_confirmed_at' => now()->timestamp])->actingAs($actor, 'web');
+    $payload = ['name' => 'Navigation Maintainer', 'description' => null, 'permissions' => ['modules.view', 'modules.manage'], 'version' => 1];
+    $this->patchJson('/api/v1/roles/'.$protected->id, $payload)->assertForbidden();
+    $this->patchJson('/api/v1/roles/'.$outside->id, $payload)->assertForbidden();
+    $this->patchJson('/api/v1/roles/'.$target->id, $payload)->assertOk()->assertJsonPath('version', 2);
+    $this->withSession(['auth.password_confirmed_at' => now()->timestamp]);
+    $this->patchJson('/api/v1/roles/'.$target->id, $payload)->assertConflict();
+    $this->assertDatabaseCount('app_role_events', 1);
+});
+
+it('archives and restores a role without restoring its former assignments or altering historical MFA rules', function (): void {
+    $actor = appRoleActor(['roles.view', 'roles.manage', 'modules.view']);
+    $target = User::factory()->create();
+    $role = appRoleFixture('Navigation Reader', ['modules.view']);
+    $target->assignRole($role);
+    DB::table('portal_mfa_rules')->insert(['id' => (string) Str::uuid7(), 'target_key' => 'app_role:'.$role->id, 'kind' => 'app_role', 'app_role_id' => (string) $role->id, 'created_at' => now(), 'updated_at' => now()]);
+    $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor), 'auth.password_confirmed_at' => now()->timestamp])->actingAs($actor, 'web');
+    expect(app(MfaPolicyRules::class)->requires($target))->toBeTrue();
+    $this->postJson('/api/v1/roles/'.$role->id.'/archive', ['version' => 1])->assertOk()->assertJsonPath('archived', true)->assertJsonPath('assigned_users', 0)->assertJsonPath('version', 2);
+    expect($target->fresh()->roles()->count())->toBe(0);
+    expect((int) $target->fresh()->access_revision)->toBe(2);
+    expect(app(MfaPolicyRules::class)->requires($target->fresh()))->toBeFalse();
+    expect(array_column(app(MfaPolicyRules::class)->targets(), 'app_role_id'))->not->toContain((string) $role->id);
+    $this->assertDatabaseHas('portal_mfa_rules', ['target_key' => 'app_role:'.$role->id]);
+    $this->withSession(['auth.password_confirmed_at' => now()->timestamp]);
+    $this->postJson('/api/v1/roles/'.$role->id.'/restore', ['version' => 2])->assertOk()->assertJsonPath('archived', false)->assertJsonPath('assigned_users', 0)->assertJsonPath('version', 3);
+    expect($target->fresh()->roles()->count())->toBe(0);
+    expect(app(MfaPolicyRules::class)->requires($target->fresh()))->toBeFalse();
+    $this->assertDatabaseCount('app_role_events', 2);
+});
+
+it('rolls back role archive that would remove the final eligible administrator', function (): void {
+    $role = appRoleFixture('Existing administrator', [PortalSession::ENTRY_PERMISSION, 'roles.view', 'roles.manage', 'users.view', 'users.manage', 'users.assign']);
+    $actor = User::factory()->create();
+    $actor->assignRole($role);
+    $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor), 'auth.password_confirmed_at' => now()->timestamp])->actingAs($actor, 'web');
+    $this->postJson('/api/v1/roles/'.$role->id.'/archive', ['version' => 1])->assertConflict();
+    expect($actor->fresh()->roles()->whereKey($role->id)->exists())->toBeTrue();
+    $this->assertDatabaseHas('app_role_definitions', ['role_id' => $role->id, 'version' => 1, 'archived_at' => null]);
+    $this->assertDatabaseCount('app_role_events', 0);
+});
+
+it('explicitly provisions only the exact approved single-member role and never infers protection from its name', function (): void {
+    $role = appRoleFixture('Existing operator', [PortalSession::ENTRY_PERMISSION]);
+    $other = appRoleFixture('Super Admin', ['modules.view']);
+    $user = User::factory()->create();
+    $user->assignRole($role);
+    $this->artisan('app:roles:bootstrap-super-admin', ['role' => (string) $role->id, 'user' => (string) $user->id, '--no-interaction' => true])->assertExitCode(1);
+    $this->assertDatabaseHas('app_role_definitions', ['role_id' => $role->id, 'system_kind' => null]);
+    $this->artisan('app:roles:bootstrap-super-admin', ['role' => (string) $role->id, 'user' => (string) $user->id])
+        ->expectsConfirmation('Designate or reconcile ONLY the specified existing verified account and its single-member web role with the code-owned administrator capabilities?', 'yes')->assertExitCode(0);
+    $this->assertDatabaseHas('app_role_definitions', ['role_id' => $role->id, 'system_kind' => 'super_admin']);
+    $this->assertDatabaseHas('app_role_definitions', ['role_id' => $other->id, 'system_kind' => null]);
+    $this->assertDatabaseHas('app_role_events', ['role_id' => $role->id, 'actor_kind' => 'installer', 'actor_user_id' => null, 'event' => 'system_role_designated']);
+    expect($role->fresh()->permissions()->pluck('name')->sort()->values()->all())->toBe(collect(array_keys(PermissionCatalog::availableGlobal()))->sort()->values()->all());
+    expect($other->fresh()->permissions()->pluck('name')->all())->toBe(['modules.view']);
+});
+
+it('shares exact grant and removal with a locked audit, without granting a protected role or self-assignment', function (): void {
+    $actor = appRoleActor(['users.view', 'users.assign', 'modules.view']);
+    $target = User::factory()->create();
+    $role = appRoleFixture('Navigation Reader', ['modules.view']);
+    $protected = appRoleFixture('Built in', ['modules.view'], 'super_admin');
+    DB::transaction(function () use ($actor, $target, $role): void {
+        AccessMutationLock::acquire();
+        $directory = app(AppRoleDirectory::class);
+        expect($directory->grantLocked($actor, $target, (string) $role->id))->toBeTrue();
+        expect($directory->grantLocked($actor, $target, (string) $role->id))->toBeFalse();
+        expect($directory->removeLocked($actor, $target, (string) $role->id))->toBeTrue();
+    });
+    expect($target->fresh()->roles()->count())->toBe(0);
+    $this->assertDatabaseCount('app_role_events', 2);
+    foreach ([[$actor, $role], [$target, $protected]] as [$recipient, $definition]) {
+        expect(fn () => DB::transaction(function () use ($actor, $recipient, $definition): void {
+            AccessMutationLock::acquire();
+            app(AppRoleDirectory::class)->grantLocked($actor, $recipient, (string) $definition->id);
+        }))->toThrow(HttpException::class);
+    }
+    $this->assertDatabaseCount('app_role_events', 2);
+});
+
+it('keeps permission catalogue and delegation consistent with the installed Teams mode', function (): void {
+    $actor = appRoleActor(['roles.view', 'roles.manage']);
+    $teamMode = app(InstallationProfile::class)->verifyMarker() === TeamsMode::TeamWorkspace;
+    $keys = array_keys(PermissionCatalog::availableGlobal());
+    expect(in_array('teams.view', $keys, true))->toBe($teamMode);
+    expect(in_array('users.requests.manage', $keys, true))->toBe(! $teamMode);
+    expect($keys)->not->toContain('users.invitations.manage', 'teams.invitations.manage', 'teams.members.reset_email');
+    expect(array_keys(PermissionCatalog::availableTeam()))->not->toContain('team.members.reset_email');
+    expect(DB::table('permissions')->where('name', 'teams.view')->exists())->toBe($teamMode);
+    $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor), 'auth.password_confirmed_at' => now()->timestamp])->actingAs($actor, 'web');
+    $unavailable = $teamMode ? 'users.requests.manage' : 'teams.view';
+    $this->postJson('/api/v1/roles', ['name' => 'Unavailable feature', 'description' => null, 'permissions' => [$unavailable]])->assertUnprocessable();
+});
+
+it('does not remove the last effective Team administrator by changing an App Role', function (): void {
+    if (app(InstallationProfile::class)->verifyMarker() !== TeamsMode::TeamWorkspace) {
+        $this->markTestSkipped('Teams-enabled installation only.');
+    }
+    $actor = appRoleActor(['roles.view', 'roles.manage', 'modules.view', 'users.view', 'users.assign']);
+    $target = User::factory()->create();
+    $role = appRoleFixture('Team console entrant', [PortalSession::ENTRY_PERMISSION, 'modules.view']);
+    $target->assignRole($role);
+    $team = Team::create(['name' => 'Synthetic Team', 'description' => '', 'active' => true]);
+    TeamMembership::create(['team_id' => $team->getKey(), 'user_id' => $target->getKey(), 'active' => true, 'team_admin' => true]);
+    $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor), 'auth.password_confirmed_at' => now()->timestamp])->actingAs($actor, 'web');
+    $this->patchJson('/api/v1/roles/'.$role->id, ['version' => 1, 'name' => 'Team console entrant', 'description' => null, 'permissions' => ['modules.view']])->assertConflict();
+    $this->postJson('/api/v1/roles/'.$role->id.'/archive', ['version' => 1])->assertConflict();
+    expect(fn () => DB::transaction(function () use ($actor, $target, $role): void {
+        AccessMutationLock::acquire();
+        app(AppRoleDirectory::class)->removeLocked($actor, $target, (string) $role->id);
+    }))->toThrow(HttpException::class);
+    $this->assertDatabaseHas('app_role_definitions', ['role_id' => $role->id, 'version' => 1, 'archived_at' => null]);
+    $this->assertDatabaseHas('team_memberships', ['team_id' => $team->getKey(), 'user_id' => $target->getKey(), 'active' => true, 'team_admin' => true]);
+    expect($target->fresh()->roles()->whereKey($role->id)->exists())->toBeTrue();
+    $this->assertDatabaseCount('app_role_events', 0);
+});
+
+it('rejects indirect self-lockout even when another administrator remains', function (): void {
+    $keys = [PortalSession::ENTRY_PERMISSION, 'roles.view', 'roles.manage', 'users.view', 'users.manage', 'users.assign'];
+    $role = appRoleFixture('Acting administrator', $keys);
+    $actor = User::factory()->create();
+    $actor->assignRole($role);
+    appRoleActor(array_values(array_diff($keys, [PortalSession::ENTRY_PERMISSION])));
+    $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor), 'auth.password_confirmed_at' => now()->timestamp])->actingAs($actor, 'web');
+    $this->patchJson('/api/v1/roles/'.$role->id, ['version' => 1, 'name' => 'Acting administrator', 'description' => null, 'permissions' => [PortalSession::ENTRY_PERMISSION, 'roles.view']])->assertConflict();
+    $this->postJson('/api/v1/roles/'.$role->id.'/archive', ['version' => 1])->assertConflict();
+    $this->assertDatabaseHas('app_role_definitions', ['role_id' => $role->id, 'version' => 1, 'archived_at' => null]);
+    expect($actor->fresh()->roles()->whereKey($role->id)->exists())->toBeTrue();
+    $this->assertDatabaseCount('app_role_events', 0);
+});
+
+it('invalidates a previously reviewed archive count when a role receives or loses an assignment', function (): void {
+    $actor = appRoleActor(['roles.view', 'roles.manage', 'users.view', 'users.assign', 'modules.view']);
+    $target = User::factory()->create();
+    $role = appRoleFixture('Test assigned role', ['modules.view']);
+    $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor), 'auth.password_confirmed_at' => now()->timestamp])->actingAs($actor, 'web');
+    $this->getJson('/api/v1/roles/'.$role->id)->assertOk()->assertJsonPath('version', 1)->assertJsonPath('assigned_users', 0);
+    DB::transaction(function () use ($actor, $target, $role): void {
+        AccessMutationLock::acquire();
+        $directory = app(AppRoleDirectory::class);
+        expect($directory->grantLocked($actor, $target, (string) $role->id))->toBeTrue();
+        expect($directory->grantLocked($actor, $target, (string) $role->id))->toBeFalse();
+    });
+    $this->postJson('/api/v1/roles/'.$role->id.'/archive', ['version' => 1])->assertConflict();
+    $this->getJson('/api/v1/roles/'.$role->id)->assertOk()->assertJsonPath('version', 2)->assertJsonPath('assigned_users', 1);
+    DB::transaction(function () use ($actor, $target, $role): void {
+        AccessMutationLock::acquire();
+        $directory = app(AppRoleDirectory::class);
+        expect($directory->removeLocked($actor, $target, (string) $role->id))->toBeTrue();
+        expect($directory->removeLocked($actor, $target, (string) $role->id))->toBeFalse();
+    });
+    $this->postJson('/api/v1/roles/'.$role->id.'/archive', ['version' => 2])->assertConflict();
+    $this->getJson('/api/v1/roles/'.$role->id)->assertOk()->assertJsonPath('version', 3)->assertJsonPath('assigned_users', 0);
+    $this->assertDatabaseCount('app_role_events', 2);
+});

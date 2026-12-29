@@ -116,7 +116,7 @@ final class PortalSession
 
         $credential = $request->session()->get('portal.credential_proof');
         $proof = $request->session()->get('portal.factor_proof');
-        if (! is_string($credential) || ! hash_equals($this->credentialFingerprint($user), $credential)
+        if (! $user->isActive() || ! is_string($credential) || ! hash_equals($this->credentialFingerprint($user), $credential)
             || ($request->session()->has('portal.passkey_proof') && ! $this->validPasskeyProof($request, $user))
             || ($this->hasConfirmedFactor($user) && ! $this->validPasskeyProof($request, $user)
                 && (! is_string($proof) || ! hash_equals($this->factorFingerprint($user), $proof)))) {
@@ -156,7 +156,7 @@ final class PortalSession
         }
 
         $user = User::find($id);
-        if (! $user || ! $this->hasConfirmedFactor($user)
+        if (! $user || ! $user->isActive() || ! $this->hasConfirmedFactor($user)
             || ! is_string($request->session()->get('portal.challenge_credential'))
             || ! hash_equals($this->credentialFingerprint($user), $request->session()->get('portal.challenge_credential'))) {
             $this->clearChallenge($request);

@@ -27,7 +27,7 @@ function securityFixture(): User
         'two_factor_confirmed_at' => now(),
         'two_factor_recovery_codes' => encrypt(json_encode(['original-code-a', 'original-code-b'], JSON_THROW_ON_ERROR)),
     ])->save();
-    $user->givePermissionTo(Permission::create(['name' => 'admin.console.enter', 'guard_name' => 'web']));
+    $user->givePermissionTo(Permission::findOrCreate('admin.console.enter', 'web'));
 
     return $user;
 }
