@@ -11,10 +11,14 @@ import {
   record,
   string,
 } from '../../access-management/api/access-client.ts'
-import { validTeamId } from '../../access-management/route-state.ts'
+import {
+  validTeamId,
+  validUserId,
+} from '../../access-management/route-state.ts'
 
 import type { OperationsLogRecord } from '../../../services/api/generated/operationsLogRecord.ts'
 import type { OperationsLogPage } from '../../../services/api/generated/operationsLogPage.ts'
+import type { OperationsEntityDestination } from '../../../services/api/generated/operationsEntityDestination.ts'
 import type { OperationsLogDetail } from '../../../services/api/generated/operationsLogDetail.ts'
 import type { OperationsAnalytics } from '../../../services/api/generated/operationsAnalytics.ts'
 import type { OperationsScopeDescriptor } from '../../../services/api/generated/operationsScopeDescriptor.ts'
@@ -47,6 +51,7 @@ export type AnalyticsFilters = Pick<
 export type LogRow = OperationsLogRecord
 export type LogPage = OperationsLogPage
 export type LogDetail = OperationsLogDetail
+export type EntityDestination = OperationsEntityDestination
 export type Analytics = OperationsAnalytics
 function invalid(): never {
   throw new ApiResponseError('Invalid operations response')
@@ -169,6 +174,34 @@ export function decodeLogs(
     },
   }
 }
+export function decodeEntityDestination(
+  value: unknown,
+  scope: OperationsScope,
+  eventScope: LogRow['scope'],
+): EntityDestination | null {
+  if (value === null) return null
+  const v = record(value)
+  if (v.kind === 'user') {
+    if (scope || !validUserId(v.user_id) || Object.keys(v).length !== 2)
+      invalid()
+    return { kind: 'user', user_id: v.user_id }
+  }
+  if (v.kind === 'team') {
+    if (
+      !validTeamId(v.team_id) ||
+      Object.keys(v).length !== 3 ||
+      (v.context !== 'app' && v.context !== 'workspace') ||
+      (scope && (v.context !== 'workspace' || scope.teamId !== v.team_id)) ||
+      (!scope && v.context !== 'app') ||
+      eventScope.kind !== 'team' ||
+      eventScope.id !== v.team_id
+    )
+      invalid()
+    return { kind: 'team', team_id: v.team_id, context: v.context }
+  }
+  return invalid()
+}
+
 export function decodeLogDetail(
   value: unknown,
   kind: Projection,
@@ -194,15 +227,28 @@ export function decodeLogDetail(
         })
       : []
   let references: LogDetail['references'] = null
-  if (kind === 'audit' && available && v.references !== null) {
+  if (kind === 'audit' && v.references !== null) {
     const r = record(v.references)
     references = { event_id: string(r.event_id), version: count(r.version) }
+    if (references.event_id !== row.id) invalid()
   }
+  const actorDestination = decodeEntityDestination(
+    v.actor_destination,
+    scope,
+    row.scope,
+  )
+  if (actorDestination?.kind === 'team') invalid()
   return {
     ...row,
     changes,
     references,
     details_available: available && kind === 'audit',
+    actor_destination: actorDestination,
+    target_destination: decodeEntityDestination(
+      v.target_destination,
+      scope,
+      row.scope,
+    ),
   }
 }
 export function decodeAnalytics(

@@ -38,6 +38,16 @@ import {
   type SelectOption,
 } from './option-value'
 import { cn } from '@/lib/utils'
+import {
+  Drawer,
+  DrawerTrigger,
+  DrawerTitle,
+  DrawerDescription,
+  DrawerClose,
+  DrawerBody,
+} from '@/components/ui/drawer'
+import { ExpandableDrawerContent } from './expandable-drawer'
+import { useExpandableDrawer } from './use-expandable-drawer'
 export type { SelectOption } from './option-value'
 
 function CategoryFilter({
@@ -111,6 +121,9 @@ export function SearchableOptionSelect({
   filterCategories = false,
   allowClear = true,
   responsiveSheet = false,
+  compact = false,
+  hideLabel = false,
+  className,
   remoteSearch,
   messages = {
     select: 'Select an option',
@@ -120,6 +133,9 @@ export function SearchableOptionSelect({
     current: 'Current selection',
     empty: 'No matching options.',
     count: (count) => count + (count === 1 ? ' option' : ' options'),
+    close: 'Close',
+    expand: 'Expand options',
+    collapse: 'Collapse options',
   },
 }: {
   label: string
@@ -130,6 +146,9 @@ export function SearchableOptionSelect({
   filterCategories?: boolean
   allowClear?: boolean
   responsiveSheet?: boolean
+  compact?: boolean
+  hideLabel?: boolean
+  className?: string
   remoteSearch?: {
     onQueryChange: (query: string) => void
     pending: boolean
@@ -144,6 +163,9 @@ export function SearchableOptionSelect({
     current: string
     empty: string
     count: (count: number) => string
+    close?: string
+    expand?: string
+    collapse?: string
   }
 }) {
   const small = useSyncExternalStore(
@@ -152,6 +174,7 @@ export function SearchableOptionSelect({
     () => false,
   )
   const mobile = responsiveSheet && small
+  const drawer = useExpandableDrawer()
   const id = useId()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -178,6 +201,7 @@ export function SearchableOptionSelect({
   }
 
   function changeOpen(next: boolean) {
+    if (next && mobile && compact) drawer.reset()
     setOpen(next)
     if (!next) {
       updateQuery('')
@@ -200,12 +224,19 @@ export function SearchableOptionSelect({
       }
       disabled={disabled}
       variant="ghost"
-      className="min-w-0 flex-1 justify-between rounded-lg px-3 hover:bg-transparent"
+      size={compact ? 'sm' : 'default'}
+      className={cn(
+        'min-w-0 flex-1 justify-between rounded-lg px-3 hover:bg-transparent',
+        compact && 'gap-2 px-2.5 max-sm:min-h-11',
+      )}
     >
       <span className={cn('truncate', !selected && 'text-muted-foreground')}>
         {selected?.label ?? messages.select}
       </span>
-      <ChevronsUpDown className="size-4 text-muted-foreground" />
+      <ChevronsUpDown
+        aria-hidden
+        className="size-4 shrink-0 text-muted-foreground"
+      />
     </Button>
   )
   const clearButton = (
@@ -229,8 +260,8 @@ export function SearchableOptionSelect({
   )
   const picker = (
     <>
-      <Command label={messages.search} shouldFilter={false}>
-        <div className="flex min-w-0 items-center gap-1 rounded-md border border-input px-2">
+      <Command label={messages.search} shouldFilter={false} className="gap-2">
+        <div className="portal-search-select-input flex min-w-0 items-center gap-2 rounded-md border border-input px-2.5">
           <CommandInput
             ref={search}
             value={query}
@@ -260,15 +291,16 @@ export function SearchableOptionSelect({
           category={effectiveCategory}
           onChange={setCategory}
         />
-        <CommandList
-          className={mobile ? 'max-h-[48dvh] mt-1' : 'max-h-56 mt-1'}
-        >
+        <CommandList className={mobile ? 'max-h-[48dvh]' : 'max-h-56'}>
           {visible.map((option) => (
             <CommandItem
               key={option.value}
               value={option.value}
               disabled={option.disabled}
-              className="portal-option-row gap-2 px-2"
+              className={cn(
+                'portal-option-row gap-2 px-2.5',
+                option.value === value && 'bg-accent text-accent-foreground',
+              )}
               onSelect={() => {
                 onChange(option.value)
                 changeOpen(false)
@@ -277,7 +309,7 @@ export function SearchableOptionSelect({
               <OptionText option={option} />
               {option.value === value && (
                 <>
-                  <Check className="text-primary" />
+                  <Check aria-hidden className="size-4 shrink-0 text-primary" />
                   <span className="sr-only">{messages.current}</span>
                 </>
               )}
@@ -296,7 +328,7 @@ export function SearchableOptionSelect({
         </CommandList>
       </Command>
       <span
-        className="border-t pt-2 mt-1 text-xs text-muted-foreground"
+        className="mt-2 border-t pt-2 text-xs text-muted-foreground"
         aria-live="polite"
       >
         {remoteSearch?.pending
@@ -306,9 +338,49 @@ export function SearchableOptionSelect({
     </>
   )
   return (
-    <div className="space-y-2 min-w-0">
-      <Label htmlFor={id}>{label}</Label>
-      {mobile ? (
+    <div className={cn('min-w-0', !hideLabel && 'space-y-2', className)}>
+      <Label htmlFor={id} className={hideLabel ? 'sr-only' : undefined}>
+        {label}
+      </Label>
+      {mobile && compact ? (
+        <Drawer
+          open={open && !disabled}
+          onOpenChange={changeOpen}
+          {...drawer.rootProps}
+        >
+          <div className="flex min-w-0 items-center rounded-lg border border-input bg-card">
+            <DrawerTrigger asChild>{triggerButton}</DrawerTrigger>
+            {clearButton}
+          </div>
+          <ExpandableDrawerContent
+            size="md"
+            state={drawer}
+            expandLabel={messages.expand ?? 'Expand options'}
+            collapseLabel={messages.collapse ?? 'Collapse options'}
+          >
+            <div className="flex shrink-0 items-center justify-between gap-3 px-4 pb-3">
+              <div>
+                <DrawerTitle>{label}</DrawerTitle>
+                <DrawerDescription className="sr-only">
+                  {messages.select}
+                </DrawerDescription>
+              </div>
+              <DrawerClose asChild>
+                <Button
+                  variant="ghost"
+                  className="size-11"
+                  aria-label={messages.close ?? 'Close'}
+                >
+                  <X aria-hidden />
+                </Button>
+              </DrawerClose>
+            </div>
+            <DrawerBody className="space-y-2 pt-0 pb-[max(1rem,env(safe-area-inset-bottom))]">
+              {picker}
+            </DrawerBody>
+          </ExpandableDrawerContent>
+        </Drawer>
+      ) : mobile ? (
         <Sheet open={open && !disabled} onOpenChange={changeOpen}>
           <div className="flex min-w-0 items-center rounded-lg border border-input bg-card">
             <SheetTrigger asChild>{triggerButton}</SheetTrigger>
@@ -340,7 +412,12 @@ export function SearchableOptionSelect({
             align="start"
             sideOffset={6}
             collisionPadding={12}
-            className="portal-select-options portal-option-search-popover w-[var(--radix-popover-trigger-width)] min-w-0 max-w-[calc(100vw-24px)] gap-0 p-2"
+            className={cn(
+              'portal-select-options portal-option-search-popover max-w-[calc(100vw-24px)] min-w-0 gap-2 p-3',
+              compact
+                ? 'w-[max(14rem,var(--radix-popover-trigger-width))]'
+                : 'w-[var(--radix-popover-trigger-width)]',
+            )}
             onOpenAutoFocus={(event) => {
               if (
                 (remoteSearch && pointerOpen.current) ||

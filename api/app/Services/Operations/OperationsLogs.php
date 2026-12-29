@@ -3,9 +3,13 @@
 namespace App\Services\Operations;
 
 use App\Access\PermissionCatalog;
+use App\Auth\PortalSession;
+use App\Models\Team;
 use App\Models\User;
 use App\Services\Settings\RuntimeSettings;
 use App\Settings\OperationsSettings;
+use App\Teams\TeamAccess;
+use App\Teams\TeamWorkspaceAccess;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -72,7 +76,7 @@ final class OperationsLogs
         abort_unless($this->access->can($actor, $projection, $workspace), 403);
         $days = self::visibilityDays($projection);
         $scope = $this->access->scope($actor, $workspace, 'all');
-        $row = $this->query($projection, $scope, CarbonImmutable::now()->subDays($days), CarbonImmutable::now()->addSecond(), 'all')->where('id', $id)->first();
+        $row = $this->query($projection, $scope, CarbonImmutable::now()->subDays($days), CarbonImmutable::now()->addSecond(), 'all', detail: true)->where('id', $id)->first();
         abort_unless($row !== null, 404);
         $audit = $projection === 'audit';
         $changes = $audit ? $this->changes($row) : [];
@@ -80,13 +84,14 @@ final class OperationsLogs
         return [...$this->present($row, $projection), 'changes' => $changes,
             'references' => $audit ? ['event_id' => $row->id, 'version' => $row->version === null ? null : (int) $row->version] : null,
             'details_available' => $audit && $changes !== [],
+            ...$this->destinations($actor, $workspace, $row),
         ];
     }
 
-    private function query(string $projection, string $scope, CarbonImmutable $start, CarbonImmutable $end, string $outcome): Builder
+    private function query(string $projection, string $scope, CarbonImmutable $start, CarbonImmutable $end, string $outcome, bool $detail = false): Builder
     {
         $queries = [];
-        $add = function (Builder $query, string $source, string $code, string $module, string $targetType, string $targetLabel, string $scopeId = 'NULL', string $scopeLabel = "'Application'", string $version = 'NULL', bool $actor = true) use (&$queries, $projection, $scope, $start, $end, $outcome): void {
+        $add = function (Builder $query, string $source, string $code, string $module, string $targetType, string $targetLabel, string $scopeId = 'NULL', string $scopeLabel = "'Application'", string $version = 'NULL', bool $actor = true, string $targetUserId = 'NULL', string $targetTeamId = 'NULL') use (&$queries, $projection, $scope, $start, $end, $outcome, $detail): void {
             $codes = OperationEvents::codes($source, $projection);
             if ($outcome !== 'all') {
                 $codes = array_values(array_filter($codes, fn (string $key): bool => OperationEvents::EVENTS[$source][$key][1] === $outcome));
@@ -126,11 +131,15 @@ final class OperationsLogs
                 $query->whereRaw("CAST($scopeId AS TEXT) = ?", [$scope]);
             }
             $query->selectRaw("'$source' || ':' || CAST(e.id AS TEXT) AS id, '$source' AS source, CAST(e.id AS TEXT) AS event_id, e.created_at AS event_time, $module AS module, '$source' || '.' || $code AS action, $labelSql AS action_label, $outcomeSql AS outcome, $targetType AS target_type, COALESCE($targetLabel, 'Unavailable target') AS target_label, $actorKind AS actor_kind, $actorLabel AS actor_label, CAST($scopeId AS TEXT) AS scope_id, $scopeLabel AS scope_label, CAST($version AS BIGINT) AS version", $bindings);
+            if ($detail) {
+                $actorId = $actor ? 'actor.id' : 'NULL';
+                $query->selectRaw("CAST($actorId AS TEXT) AS linked_actor_id, CAST($targetUserId AS TEXT) AS linked_target_user_id, CAST($targetTeamId AS TEXT) AS linked_target_team_id");
+            }
             $queries[] = $query;
         };
         if ($scope === 'all' || $scope === 'app') {
             $add(DB::table('app_role_events as e')->leftJoin('roles as target', 'target.id', '=', 'e.role_id'), 'role', 'e.event', "'roles'", "'role'", 'target.name', version: 'e.version');
-            $add(DB::table('user_admin_events as e')->leftJoin('users as target', 'target.id', '=', 'e.target_user_id'), 'user', 'e.event', "'users'", "'account'", 'target.name');
+            $add(DB::table('user_admin_events as e')->leftJoin('users as target', 'target.id', '=', 'e.target_user_id'), 'user', 'e.event', "'users'", "'account'", 'target.name', targetUserId: 'target.id');
             $add(DB::table('account_security_event_audit as e'), 'account', 'e.event', "'account'", "'account'", "'Own account'");
             $add(DB::table('portal_authentication_setting_changes as e')->whereNotExists(fn ($q) => $q->selectRaw('1')->from('portal_runtime_setting_changes as runtime')->where('runtime.domain', 'authentication')->whereColumn('runtime.version', 'e.version')), 'settings_auth', "'updated'", "'settings'", "'policy'", "'Authentication policy'", version: 'e.version');
             $add(DB::table('portal_access_setting_changes as e'), 'settings_access', "'updated'", "'settings'", "'policy'", "'Access policy'", version: 'e.version');
@@ -150,7 +159,7 @@ final class OperationsLogs
                     $join->on('target_role.team_id', '=', 'e.team_id')->on(DB::raw('CAST(target_role.id AS TEXT)'), '=', 'e.target_id');
                 });
             $add($team, 'team', 'e.action', "'teams'", "CASE WHEN e.action LIKE 'member.%' THEN 'member' WHEN e.action LIKE 'role.%' THEN 'role' ELSE 'team' END",
-                "CASE WHEN e.action LIKE 'member.%' THEN COALESCE(member.name, 'Member') WHEN e.action LIKE 'role.%' THEN COALESCE(target_role.name, 'Team role') ELSE scope_team.name END", 'e.team_id', 'scope_team.name', 'e.version');
+                "CASE WHEN e.action LIKE 'member.%' THEN COALESCE(member.name, 'Member') WHEN e.action LIKE 'role.%' THEN COALESCE(target_role.name, 'Team role') ELSE scope_team.name END", 'e.team_id', 'scope_team.name', 'e.version', targetUserId: "CASE WHEN e.action LIKE 'member.%' THEN member.id ELSE NULL END", targetTeamId: "CASE WHEN e.action LIKE 'team.%' AND e.target_id = CAST(scope_team.id AS TEXT) THEN scope_team.id ELSE NULL END");
         }
         foreach (['invitation' => 'portal_invitations', 'request' => 'portal_access_requests'] as $source => $table) {
             $query = DB::table('portal_admission_events as e')->join($table.' as target', 'target.id', '=', 'e.resource_id')
@@ -166,7 +175,7 @@ final class OperationsLogs
             } else {
                 $query->where('target.scope', 'app');
             }
-            $add($query, $source, 'e.action', "CASE WHEN target.scope = 'team' THEN 'teams' ELSE 'users' END", "'$source'", "COALESCE(recipient.name, 'Intended recipient')", $scopeId, $scopeLabel, 'e.version');
+            $add($query, $source, 'e.action', "CASE WHEN target.scope = 'team' THEN 'teams' ELSE 'users' END", "'$source'", "COALESCE(recipient.name, 'Intended recipient')", $scopeId, $scopeLabel, 'e.version', targetUserId: 'recipient.id');
         }
         $export = DB::table('portal_operations_export_events as e');
         $exportScope = $this->access->teamsInstalled() ? 'e.team_id' : 'NULL';
@@ -182,6 +191,31 @@ final class OperationsLogs
         }
 
         return DB::query()->useWritePdo()->fromSub($union, 'events');
+    }
+
+    /** @return array{actor_destination:?array<string,string>,target_destination:?array<string,string>} */
+    private function destinations(User $actor, ?string $workspace, stdClass $event): array
+    {
+        // A workspace log never becomes a gateway to the application-wide directory.
+        $canViewUsers = $workspace === null && in_array('users.view', app(PortalSession::class)->grantedCapabilities($actor), true);
+        $userDestination = static function (?string $id) use ($canViewUsers): ?array {
+            if (! $canViewUsers || $id === null || preg_match('/\A[1-9][0-9]{0,18}\z/', $id) !== 1 || (string) (int) $id !== $id) {
+                return null;
+            }
+
+            return ['kind' => 'user', 'user_id' => $id];
+        };
+        $actorDestination = $userDestination($event->linked_actor_id);
+        $targetDestination = $userDestination($event->linked_target_user_id);
+        if ($event->linked_target_team_id !== null && $event->linked_target_team_id === $event->scope_id && $this->access->teamsInstalled()) {
+            $teamId = $event->linked_target_team_id;
+            $team = Team::query()->useWritePdo()->whereKey($teamId)->first();
+            if ($team !== null && ($workspace === null ? $this->access->canSeeApplicationTeams($actor) : ($workspace === $teamId && app(TeamWorkspaceAccess::class)->eligible($actor, $teamId))) && app(TeamAccess::class)->capabilities($actor, $team, $workspace !== null)['view']) {
+                $targetDestination = ['kind' => 'team', 'team_id' => $teamId, 'context' => $workspace === null ? 'app' : 'workspace'];
+            }
+        }
+
+        return ['actor_destination' => $actorDestination, 'target_destination' => $targetDestination];
     }
 
     /** @return array<string,mixed> */

@@ -128,6 +128,76 @@ it('keeps exact Team workspace Operations independent from global application gr
     $this->actingAs($reviewer, 'web')->withSession(operationsSession($reviewer))->getJson('/api/v1/operations/logs/audit?scope='.$other->id)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.scope.id', (string) $other->id);
 });
 
+it('adds exact directory destinations only to authorized detail and never guesses role or deleted identities', function (): void {
+    $viewer = operationsActor(['activity.view', 'audit.view']);
+    $directoryViewer = operationsActor(['activity.view', 'audit.view', 'users.view', 'roles.view']);
+    $operator = User::factory()->create(['name' => 'Same name']);
+    $target = User::factory()->create(['name' => 'Same name']);
+    $event = (string) Str::uuid7();
+    DB::table('user_admin_events')->insert(['id' => $event, 'actor_user_id' => $operator->id, 'target_user_id' => $target->id, 'event' => 'account_deactivated', 'reason' => 'PRIVATE_REASON', 'created_at' => now()]);
+    $roleEvent = operationsRoleEvent($operator);
+    $base = '/api/v1/operations/logs';
+    $this->actingAs($viewer, 'web')->withSession(operationsSession($viewer));
+    $this->getJson($base.'/audit/event/user:'.$event)->assertOk()->assertJsonPath('actor.label', 'Same name')->assertJsonPath('target.label', 'Same name')->assertJsonPath('actor_destination', null)->assertJsonPath('target_destination', null)->assertJsonPath('references.event_id', 'user:'.$event);
+    $this->actingAs($directoryViewer, 'web')->withSession(operationsSession($directoryViewer));
+    $detail = $this->getJson($base.'/activity/event/user:'.$event)->assertOk()->assertJsonPath('actor_destination', ['kind' => 'user', 'user_id' => (string) $operator->id])->assertJsonPath('target_destination', ['kind' => 'user', 'user_id' => (string) $target->id])->assertJsonPath('references', null)->json();
+    expect($detail)->not->toHaveKeys(['linked_actor_id', 'linked_target_user_id', 'linked_target_team_id']);
+    expect(json_encode($detail))->not->toContain('PRIVATE_REASON');
+    $this->getJson('/api/v1/users/'.$operator->id)->assertOk();
+    $this->getJson('/api/v1/users/'.$target->id)->assertOk();
+    $listing = $this->getJson($base.'/activity?module=users')->assertOk()->json('data');
+    foreach ($listing as $row) {
+        expect($row)->not->toHaveKeys(['actor_destination', 'target_destination', 'linked_actor_id', 'linked_target_user_id', 'linked_target_team_id']);
+    }
+    // No exact read-only role navigation exists; do not direct to its write editor.
+    $this->getJson($base.'/audit/event/'.$roleEvent)->assertOk()->assertJsonPath('actor_destination.user_id', (string) $operator->id)->assertJsonPath('target_destination', null);
+    $target->delete();
+    $this->getJson($base.'/audit/event/user:'.$event)->assertOk()->assertJsonPath('target.label', 'Unavailable target')->assertJsonPath('target_destination', null)->assertJsonPath('actor_destination.user_id', (string) $operator->id);
+    $operator->delete();
+    $this->getJson($base.'/audit/event/user:'.$event)->assertOk()->assertJsonPath('actor_destination', null)->assertJsonPath('target_destination', null);
+    $another = User::factory()->create();
+    $anotherEvent = operationsRoleEvent($another, 'Second role');
+    $directoryViewer->revokePermissionTo('users.view');
+    $fresh = $directoryViewer->fresh();
+    $this->actingAs($fresh, 'web')->withSession(operationsSession($fresh));
+    $this->getJson($base.'/audit/event/'.$anotherEvent)->assertOk()->assertJsonPath('actor_destination', null)->assertJsonPath('target_destination', null);
+    $this->getJson('/api/v1/users/'.$another->id)->assertForbidden();
+});
+
+it('limits Team destination to its exact eligible context without leaking global user links from workspace', function (): void {
+    if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
+        $this->markTestSkipped('Team workspaces not installed.');
+    }
+    $member = operationsActor(['users.view', 'activity.view', 'teams.view']);
+    $reviewer = operationsActor(['activity.view', 'audit.view', 'teams.view', 'users.view']);
+    $team = Team::create(['name' => 'Link team', 'active' => true]);
+    $other = Team::create(['name' => 'Other team', 'active' => true]);
+    $actor = User::factory()->create();
+    operationsTeamMember($member, $team, ['team.activity.view', 'team.audit.view']);
+    $event = (string) Str::uuid7();
+    $otherEvent = (string) Str::uuid7();
+    $malformed = (string) Str::uuid7();
+    foreach ([[$event, $team->id, $team->id], [$otherEvent, $other->id, $other->id], [$malformed, $team->id, $other->id]] as $index => [$id, $scope, $target]) {
+        DB::table('team_events')->insert(['id' => $id, 'team_id' => $scope, 'actor_user_id' => $actor->id, 'version' => $index + 1, 'action' => 'team.updated', 'target_id' => $target, 'details' => '{}', 'created_at' => now()]);
+    }
+    $workspace = '/api/v1/workspace/'.$team->id.'/operations/logs';
+    $this->actingAs($member, 'web')->withSession(operationsSession($member));
+    $this->getJson($workspace.'/activity/event/team:'.$event)->assertOk()->assertJsonPath('actor_destination', null)->assertJsonPath('target_destination', ['kind' => 'team', 'team_id' => (string) $team->id, 'context' => 'workspace']);
+    $this->getJson($workspace.'/activity/event/team:'.$otherEvent)->assertNotFound();
+    $this->getJson($workspace.'/audit/event/team:'.$malformed)->assertOk()->assertJsonPath('target_destination', null);
+    $this->actingAs($reviewer, 'web')->withSession(operationsSession($reviewer));
+    $base = '/api/v1/operations/logs';
+    $this->getJson($base.'/activity/event/team:'.$event)->assertOk()->assertJsonPath('actor_destination.user_id', (string) $actor->id)->assertJsonPath('target_destination', ['kind' => 'team', 'team_id' => (string) $team->id, 'context' => 'app']);
+    $this->getJson('/api/v1/teams/'.$team->id)->assertOk();
+    $reviewer->revokePermissionTo('teams.view');
+    $fresh = $reviewer->fresh();
+    $this->actingAs($fresh, 'web')->withSession(operationsSession($fresh));
+    $this->getJson($base.'/activity/event/team:'.$event)->assertNotFound();
+    DB::table('team_memberships')->where('user_id', $member->id)->where('team_id', $team->id)->update(['active' => false]);
+    $this->actingAs($member->fresh(), 'web')->withSession(operationsSession($member));
+    $this->getJson($workspace.'/activity/event/team:'.$event)->assertNotFound();
+});
+
 it('generates a private limited encrypted export, reauthorizes retrieval and prunes expired artifacts', function (): void {
     Queue::fake();
     $actor = operationsActor(['activity.view', 'activity.export']);

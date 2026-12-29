@@ -32,6 +32,7 @@ import {
 } from '@/components/ui/drawer'
 import { ExpandableDrawerContent } from '@/components/shared/expandable-drawer'
 import { useExpandableDrawer } from '@/components/shared/use-expandable-drawer'
+import { SearchableOptionSelect } from '@/components/shared/option-select'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { Search, X } from 'lucide-react'
 import { useAuthLanguage } from '@/features/auth'
@@ -344,6 +345,7 @@ export function AccessToolbar({
   canClear,
   onClear,
   actions,
+  facets,
   order,
   groupMobileFilters = false,
 }: {
@@ -354,6 +356,7 @@ export function AccessToolbar({
   canClear?: boolean
   onClear?: () => void
   actions?: ReactNode
+  facets?: ReactNode
   order?: ReactNode
   groupMobileFilters?: boolean
 }) {
@@ -377,14 +380,18 @@ export function AccessToolbar({
           placeholder={placeholder}
           value={search}
           onChange={(e) => onSearch(e.target.value)}
-          className={cn('min-h-11 pl-9', onClear && 'pr-12')}
+          controlSize="sm"
+          className={cn(
+            'min-h-(--portal-control-height-sm) rounded-lg pl-9',
+            onClear && 'pr-12',
+          )}
         />
         {canClear && onClear && (
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            className="absolute right-0 top-0 size-11"
+            className="absolute right-0 top-0 size-(--portal-control-height-sm)"
             aria-label={t('Clear', 'Hapus filter')}
             onClick={() => {
               onClear()
@@ -442,7 +449,7 @@ export function AccessToolbar({
               {filters?.map((f) => (
                 <div key={f.label} className="space-y-1.5">
                   <p className="text-sm font-medium">{f.label}</p>
-                  <AccessFilterControl f={f} full />
+                  <AccessFilterControl f={f} full nested />
                 </div>
               ))}
             </DrawerBody>
@@ -464,6 +471,7 @@ export function AccessToolbar({
       ) : (
         filters?.map((f) => <AccessFilterControl key={f.label} f={f} />)
       )}
+      {facets}
       {order && (
         <div className="min-w-0 flex-[1_1_8rem] md:hidden">{order}</div>
       )}
@@ -475,44 +483,55 @@ export function AccessToolbar({
     </div>
   )
 }
-function AccessFilterControl({
+export function AccessFilterControl({
   f,
   full = false,
+  nested = false,
 }: {
   f: AccessFilter
   full?: boolean
+  nested?: boolean
 }) {
+  const { t } = useAuthLanguage()
   return (
-    <Select
+    <SearchableOptionSelect
+      label={f.label}
       value={
         f.options.some((option) => option.value === f.value)
           ? 'v:' + f.value
           : ''
       }
-      onValueChange={(value) => {
+      options={f.options.map((option) => ({
+        value: 'v:' + option.value,
+        label: option.label,
+      }))}
+      onChange={(value) => {
         const option = f.options.find((option) => 'v:' + option.value === value)
         if (option) f.onChange(option.value)
       }}
       disabled={f.options.length === 0}
-    >
-      <SelectTrigger
-        className={cn(
-          'min-w-0 max-w-full flex-[1_1_8rem] sm:flex-initial',
-          full && 'w-full flex-none',
-        )}
-        size="lg"
-        aria-label={f.label}
-      >
-        <SelectValue placeholder={f.label} />
-      </SelectTrigger>
-      <SelectContent>
-        {f.options.map((o) => (
-          <SelectItem key={o.value} value={'v:' + o.value}>
-            {o.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+      compact
+      hideLabel
+      allowClear={false}
+      responsiveSheet={!nested}
+      className={cn(
+        'min-w-0 max-w-full flex-[1_1_8rem] max-[359px]:basis-full sm:flex-initial',
+        full && 'w-full flex-none',
+      )}
+      messages={{
+        select: f.label,
+        search: t('Search options…', 'Cari pilihan…'),
+        clear: t('Clear', 'Hapus'),
+        clearSearch: t('Clear search', 'Hapus pencarian'),
+        current: t('Current selection', 'Pilihan saat ini'),
+        empty: t('No matching options.', 'Tidak ada pilihan sesuai.'),
+        count: (count) =>
+          t(count + (count === 1 ? ' option' : ' options'), count + ' pilihan'),
+        close: t('Close', 'Tutup'),
+        expand: t('Expand options', 'Perluas pilihan'),
+        collapse: t('Collapse options', 'Ciutkan pilihan'),
+      }}
+    />
   )
 }
 

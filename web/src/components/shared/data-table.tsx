@@ -959,7 +959,11 @@ export function DataTableColumnsMenu<T>({
       }}
     >
       <PopoverTrigger asChild>
-        <Button variant="outline" size="sm" className="w-full min-w-0 min-h-11">
+        <Button
+          variant="outline"
+          size="sm"
+          className="w-full min-w-0 min-h-(--portal-control-height-sm)"
+        >
           <Columns3 /> {tr('Columns', 'Kolom')}
         </Button>
       </PopoverTrigger>

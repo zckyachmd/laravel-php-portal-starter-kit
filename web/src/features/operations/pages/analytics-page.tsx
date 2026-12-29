@@ -3,13 +3,9 @@ import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { AccessPageHeader } from '@/features/access-management/components/access-presentation'
+  AccessPageHeader,
+  AccessFilterControl,
+} from '@/features/access-management/components/access-presentation'
 import { useAuthLanguage, useSessionIdentity, AuthError } from '@/features/auth'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { SettingsError } from '@/features/settings/components/settings-error'
@@ -177,67 +173,48 @@ function AnalyticsWorkspace({
         }
       />
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <div className="min-w-0 flex-[1_1_9rem] sm:flex-initial">
+        {!selected && (
+          <AccessFilterControl
+            f={{
+              label: t('Module filter', 'Filter modul'),
+              value: filters.module ?? 'all',
+              options: [
+                { value: 'all', label: t('All modules', 'Semua modul') },
+                ...(current?.filters.modules.map((m) => ({
+                  value: m.key,
+                  label: m.label,
+                })) ?? []),
+              ],
+              onChange: (v) => update({ module: v === 'all' ? undefined : v }),
+            }}
+          />
+        )}
+        {!scope && scopes.some((s) => s.id !== 'app' && s.id !== 'all') && (
+          <AccessFilterControl
+            f={{
+              label: t('Scope filter', 'Filter cakupan'),
+              value: filters.scope ?? 'all',
+              options: [
+                {
+                  value: 'all',
+                  label: t('Authorized scopes', 'Cakupan berizin'),
+                },
+                ...scopes
+                  .filter((s) => s.id !== 'all')
+                  .map((s) => ({ value: s.id, label: s.label })),
+              ],
+              onChange: (scope) => update({ scope }),
+            }}
+          />
+        )}
+        <div className="min-w-0 flex-[1_1_9rem] max-[359px]:basis-full sm:flex-initial">
           <OperationsDate
             value={filters}
             today={today}
+            timezone={timezone}
             onChange={(range) => update(range)}
           />
         </div>
-        {!selected && (
-          <Select
-            value={filters.module ?? 'all'}
-            onValueChange={(v) =>
-              update({ module: v === 'all' ? undefined : v })
-            }
-          >
-            <SelectTrigger
-              size="lg"
-              aria-label={t('Module filter', 'Filter modul')}
-              className="min-w-0 flex-[1_1_9rem] sm:flex-initial"
-            >
-              <SelectValue placeholder={t('All modules', 'Semua modul')} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">
-                {t('All modules', 'Semua modul')}
-              </SelectItem>
-              {current?.filters.modules.map((m) => (
-                <SelectItem key={m.key} value={m.key}>
-                  {m.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-        {!scope && scopes.some((s) => s.id !== 'app' && s.id !== 'all') && (
-          <Select
-            value={filters.scope ?? 'all'}
-            onValueChange={(scope) => update({ scope })}
-          >
-            <SelectTrigger
-              size="lg"
-              aria-label={t('Scope filter', 'Filter cakupan')}
-              className="min-w-0 flex-[1_1_10rem] sm:flex-initial"
-            >
-              <SelectValue
-                placeholder={t('Authorized scopes', 'Cakupan berizin')}
-              />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">
-                {t('Authorized scopes', 'Cakupan berizin')}
-              </SelectItem>
-              {scopes
-                .filter((s) => s.id !== 'all')
-                .map((s) => (
-                  <SelectItem key={s.id} value={s.id}>
-                    {s.label}
-                  </SelectItem>
-                ))}
-            </SelectContent>
-          </Select>
-        )}
         {scope && (
           <span className="rounded-lg border bg-card px-3 py-2.5 text-sm">
             {scope.teamName}

@@ -1,84 +1,70 @@
-import { useState } from 'react'
-import { CalendarDays, ChevronDown } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover'
 import { DateRange } from '@/components/shared/date-field'
 import { useAuthLanguage } from '@/features/auth'
 import {
   dateLabel,
+  dateOffset,
   dateWindowValid,
   type DateWindow,
 } from '../operations-format'
+
 export function OperationsDate({
   value,
   onChange,
   historyDays = 90,
   today,
+  timezone,
 }: {
   value: DateWindow
   onChange: (range: DateWindow) => void
   historyDays?: number
   today?: string
+  timezone?: string
 }) {
-  const { t, language } = useAuthLanguage(),
-    [open, setOpen] = useState(false),
-    [draft, setDraft] = useState(value)
+  const { t, language } = useAuthLanguage()
+  const max = today ?? value.to
+  const min = dateOffset(max, -(historyDays - 1))
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        if (next) setDraft(value)
-        setOpen(next)
+    <DateRange
+      label={t('Date range', 'Rentang tanggal')}
+      start={value.from}
+      end={value.to}
+      min={min}
+      max={max}
+      toolbarText={
+        dateLabel(value.from, language) + ' – ' + dateLabel(value.to, language)
+      }
+      help={
+        t(
+          'Choose within the last ' + historyDays + ' days.',
+          'Pilih dalam ' + historyDays + ' hari terakhir.',
+        ) + (timezone ? ' · ' + timezone : '')
+      }
+      validate={({ start, end }) =>
+        dateWindowValid({ from: start, to: end }, historyDays, max)
+      }
+      dateMessages={{
+        from: t('From', 'Dari'),
+        to: t('To', 'Sampai'),
+        cancel: t('Cancel', 'Batal'),
+        done: t('Done', 'Selesai'),
+        invalid: t('Enter valid dates.', 'Masukkan tanggal yang valid.'),
+        reversed: t(
+          'End must not precede start.',
+          'Tanggal akhir tidak boleh mendahului awal.',
+        ),
+        outside: t(
+          'Choose dates within the allowed period.',
+          'Pilih tanggal dalam periode yang diizinkan.',
+        ),
+        selectStart: t('Select start date.', 'Pilih tanggal awal.'),
+        selectEnd: t('Select end date.', 'Pilih tanggal akhir.'),
+        selected: (days) =>
+          t(
+            days + (days === 1 ? ' day selected' : ' days selected'),
+            days + ' hari dipilih',
+          ),
       }}
-    >
-      <PopoverTrigger asChild>
-        <Button
-          variant="outline"
-          aria-label={t('Date range', 'Rentang tanggal')}
-          className="min-h-11 w-full min-w-0 justify-between px-3"
-        >
-          <CalendarDays aria-hidden className="size-4 shrink-0" />
-          <span className="min-w-0 whitespace-normal text-xs">
-            {dateLabel(value.from, language)} – {dateLabel(value.to, language)}
-          </span>
-          <ChevronDown aria-hidden className="size-4 shrink-0" />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="end"
-        className="w-[min(22rem,calc(100vw-2rem))] space-y-3 p-3"
-      >
-        <DateRange
-          label={t('Period', 'Periode')}
-          start={draft.from}
-          end={draft.to}
-          onChange={({ start, end }) => setDraft({ from: start, to: end })}
-        />
-        <p className="text-xs text-muted-foreground">
-          {t(
-            'Choose within the last ' + historyDays + ' days.',
-            'Pilih dalam ' + historyDays + ' hari terakhir.',
-          )}
-        </p>
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={() => setOpen(false)}>
-            {t('Cancel', 'Batal')}
-          </Button>
-          <Button
-            disabled={!dateWindowValid(draft, historyDays, today)}
-            onClick={() => {
-              onChange(draft)
-              setOpen(false)
-            }}
-          >
-            {t('Apply', 'Terapkan')}
-          </Button>
-        </div>
-      </PopoverContent>
-    </Popover>
+      onChange={({ start, end }) => onChange({ from: start, to: end })}
+    />
   )
 }

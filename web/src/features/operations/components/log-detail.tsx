@@ -1,4 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
+import { Badge } from '@/components/ui/badge'
 import { ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -15,20 +17,23 @@ import {
   SheetDescription,
   SheetFooter,
 } from '@/components/ui/sheet'
-import { useAuthLanguage, AuthError } from '@/features/auth'
+import { useAuthLanguage, useSessionIdentity, AuthError } from '@/features/auth'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, type ReactNode, type MouseEvent } from 'react'
 import {
   getLogDetail,
   operationsKey,
   type OperationsScope,
   type Projection,
   type LogRow,
+  type EntityDestination,
 } from '../api/operations-client'
 import {
   operationDateTime,
   outcomeLabel,
   displayActor,
+  operationModuleLabel,
+  operationEventSummary,
 } from '../operations-format'
 function Disclosure({
   title,
@@ -58,6 +63,73 @@ function Disclosure({
     </Collapsible>
   )
 }
+function EntityName({
+  label,
+  destination,
+  onClose,
+}: {
+  label: string
+  destination: EntityDestination | null
+  onClose: () => void
+}) {
+  const session = useSessionIdentity()
+  const className =
+    'inline-flex min-h-11 items-start break-words text-primary underline underline-offset-3 sm:min-h-0'
+  const click = (event: MouseEvent) => {
+    if (
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.shiftKey &&
+      !event.altKey &&
+      event.button === 0
+    )
+      onClose()
+  }
+  if (!destination) return <span>{label}</span>
+  if (
+    destination.kind === 'user' &&
+    session.capabilities.includes('users.view')
+  )
+    return (
+      <Link
+        className={className}
+        to="/users"
+        search={{ user: destination.user_id }}
+        onClick={click}
+      >
+        {label}
+      </Link>
+    )
+  if (destination.kind === 'team') {
+    if (
+      destination.context === 'app' &&
+      session.capabilities.includes('teams.view')
+    )
+      return (
+        <Link
+          className={className}
+          to="/teams/$teamId"
+          params={{ teamId: destination.team_id }}
+          onClick={click}
+        >
+          {label}
+        </Link>
+      )
+    if (destination.context === 'workspace')
+      return (
+        <Link
+          className={className}
+          to="/workspace/$teamId"
+          params={{ teamId: destination.team_id }}
+          onClick={click}
+        >
+          {label}
+        </Link>
+      )
+  }
+  return <span>{label}</span>
+}
+
 export function LogDetail({
   accountId,
   scope,
@@ -87,7 +159,8 @@ export function LogDetail({
     if (denied) onClose()
   }, [denied, onClose])
   if (denied) return null
-  const event = q.isSuccess && !q.isFetching ? q.data : null
+  const event = q.isSuccess ? q.data : null
+  const fresh = !q.isFetching
   return (
     <Sheet
       open
@@ -109,10 +182,10 @@ export function LogDetail({
             {kind === 'audit'
               ? t('Audit event', 'Peristiwa audit')
               : t('Activity event', 'Peristiwa aktivitas')}
-            {event && ' · ' + event.module}
+            {event && ' · ' + operationModuleLabel(event.module, t)}
           </SheetDescription>
         </SheetHeader>
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
+        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4 sm:p-5">
           {q.isError ? (
             <div className="space-y-3">
               <AuthError error={q.error} />
@@ -132,31 +205,94 @@ export function LogDetail({
             </div>
           ) : (
             <>
-              <dl className="grid grid-cols-2 gap-3 text-sm">
-                {[
-                  [t('Actor', 'Pelaku'), displayActor(event, t)],
-                  [
-                    t('Occurred at', 'Terjadi pada') + ' (' + timezone + ')',
-                    operationDateTime(event.time, timezone, language),
-                  ],
-                  [t('Target', 'Target'), event.target.label ?? '—'],
-                  [t('Scope', 'Cakupan'), event.scope.label],
-                  ...(kind === 'activity'
-                    ? [[t('Outcome', 'Hasil'), outcomeLabel(event.outcome, t)]]
-                    : []),
-                ].map(([label, value]) => (
-                  <div key={label} className="min-w-0">
-                    <dt className="break-words text-xs text-muted-foreground">
-                      {label}
+              <section className="space-y-3 rounded-lg border bg-muted/25 p-3 sm:p-4">
+                {kind === 'activity' && event.outcome && (
+                  <Badge
+                    variant="outline"
+                    className={
+                      event.outcome === 'succeeded'
+                        ? 'border-success/30 bg-success-surface text-success'
+                        : event.outcome === 'failed'
+                          ? 'border-destructive/30 bg-destructive/10 text-destructive'
+                          : event.outcome === 'queued'
+                            ? 'border-warning/30 bg-warning-surface text-warning'
+                            : ''
+                    }
+                  >
+                    {outcomeLabel(event.outcome, t)}
+                  </Badge>
+                )}
+                <h3 className="text-sm font-semibold">
+                  {operationModuleLabel(event.module, t)} · {event.scope.label}
+                </h3>
+                <p className="break-words text-sm text-foreground">
+                  {operationEventSummary(event, t)}
+                </p>
+                {q.isFetching && (
+                  <p role="status" className="text-xs text-muted-foreground">
+                    {t('Checking event…', 'Memeriksa peristiwa…')}
+                  </p>
+                )}
+              </section>
+              <section className="space-y-3">
+                <h3 className="text-sm font-semibold">
+                  {t('Event details', 'Detail peristiwa')}
+                </h3>
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+                  <div className="min-w-0">
+                    <dt className="text-xs text-muted-foreground">
+                      {t('Actor', 'Pelaku')}
                     </dt>
-                    <dd className="mt-1 break-words font-medium">{value}</dd>
+                    <dd className="mt-1 break-words font-medium">
+                      <EntityName
+                        label={displayActor(event, t)}
+                        destination={fresh ? event.actor_destination : null}
+                        onClose={onClose}
+                      />
+                    </dd>
                   </div>
-                ))}
-              </dl>
-              {kind === 'audit' && event.details_available && (
-                <>
+                  <div className="min-w-0">
+                    <dt className="text-xs text-muted-foreground">
+                      {t('Target', 'Target')}
+                    </dt>
+                    <dd className="mt-1 break-words font-medium">
+                      <EntityName
+                        label={event.target.label || '—'}
+                        destination={fresh ? event.target_destination : null}
+                        onClose={onClose}
+                      />
+                    </dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-xs text-muted-foreground">
+                      {t('Module', 'Modul')}
+                    </dt>
+                    <dd className="mt-1 break-words font-medium">
+                      {operationModuleLabel(event.module, t)}
+                    </dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-xs text-muted-foreground">
+                      {t('Scope', 'Cakupan')}
+                    </dt>
+                    <dd className="mt-1 break-words font-medium">
+                      {event.scope.label}
+                    </dd>
+                  </div>
+                  <div className="col-span-2 min-w-0">
+                    <dt className="text-xs text-muted-foreground">
+                      {t('Occurred at', 'Terjadi pada')} · {timezone}
+                    </dt>
+                    <dd className="mt-1 break-words font-medium">
+                      {operationDateTime(event.time, timezone, language)}
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+              {kind === 'audit' && (
+                <div className="space-y-2">
                   <Disclosure title={t('Changes', 'Perubahan')}>
-                    {event.changes.length ? (
+                    {event.details_available && event.changes.length ? (
                       <div className="space-y-2">
                         {event.changes.map((change, index) => (
                           <section
@@ -225,15 +361,7 @@ export function LogDetail({
                       )}
                     </p>
                   </Disclosure>
-                </>
-              )}
-              {kind === 'audit' && !event.details_available && (
-                <p className="text-sm text-muted-foreground">
-                  {t(
-                    'Detailed changes are not available for this event.',
-                    'Detail perubahan tidak tersedia untuk peristiwa ini.',
-                  )}
-                </p>
+                </div>
               )}
             </>
           )}

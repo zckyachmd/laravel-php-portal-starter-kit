@@ -53,6 +53,13 @@ export function parseDateOnly(value: string): Date | undefined {
     ? result
     : undefined
 }
+/** Date-only bounds are calendar values, never UTC conversions. */
+export function rangeDateInBounds(value: string, min?: string, max?: string) {
+  return (
+    !!parseDateOnly(value) && (!min || value >= min) && (!max || value <= max)
+  )
+}
+
 export function formatDateOnly(date: Date) {
   return [
     String(date.getFullYear()).padStart(4, '0'),

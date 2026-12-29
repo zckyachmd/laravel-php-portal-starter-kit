@@ -120,3 +120,64 @@ export function displayActor(
       : t('Unavailable', 'Tidak tersedia'))
   )
 }
+
+export function operationModuleLabel(
+  module: string,
+  t: (en: string, id: string) => string,
+) {
+  const labels: Record<string, [string, string]> = {
+    users: ['Users', 'Pengguna'],
+    teams: ['Teams', 'Tim'],
+    roles: ['Roles', 'Peran'],
+    modules: ['Modules', 'Modul'],
+    settings: ['Settings', 'Pengaturan'],
+    account: ['Account', 'Akun'],
+    authentication: ['Authentication', 'Autentikasi'],
+    logs: ['Logs', 'Log'],
+    analytics: ['Analytics', 'Analitik'],
+  }
+  const label = labels[module]
+  return label ? t(...label) : module
+}
+
+/** Only known, recorded action taxonomy gets an action-specific sentence.
+ * Other events retain their explicit actor, action and target labels. */
+export function operationEventSummary(
+  event: LogRow,
+  t: (en: string, id: string) => string,
+) {
+  const actor = displayActor(event, t)
+  const target =
+    event.target.label || t('Unavailable target', 'Target tidak tersedia')
+  const labels: Record<string, [string, string]> = {
+    'user.account_deactivated': ['deactivated', 'menonaktifkan'],
+    'user.account_activated': ['activated', 'mengaktifkan'],
+    'role.role_created': ['created', 'membuat'],
+    'role.role_updated': ['updated', 'memperbarui'],
+    'role.role_archived': ['archived', 'mengarsipkan'],
+    'role.role_restored': ['restored', 'memulihkan'],
+    'team.team.created': ['created', 'membuat'],
+    'team.team.updated': ['updated', 'memperbarui'],
+    'team.team.archived': ['archived', 'mengarsipkan'],
+    'team.team.restored': ['restored', 'memulihkan'],
+    'team.role.created': ['created', 'membuat'],
+    'team.role.updated': ['updated', 'memperbarui'],
+    'team.role.archived': ['archived', 'mengarsipkan'],
+    'team.role.restored': ['restored', 'memulihkan'],
+    'settings_runtime.updated': ['updated', 'memperbarui'],
+    'settings_auth.updated': ['updated', 'memperbarui'],
+    'settings_access.updated': ['updated', 'memperbarui'],
+    'settings_mfa.updated': ['updated', 'memperbarui'],
+    'settings_app.updated': ['updated', 'memperbarui'],
+    'navigation.updated': ['updated', 'memperbarui'],
+    'catalog.updated': ['updated', 'memperbarui'],
+  }
+  const verb = labels[event.action]
+  if (verb && (event.outcome === 'succeeded' || event.outcome === null)) {
+    return actor + ' ' + t(...verb) + ' ' + target + '.'
+  }
+  return t(
+    actor + ' · ' + event.action_label + ' · ' + target,
+    actor + ' · ' + event.action_label + ' · ' + target,
+  )
+}

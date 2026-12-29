@@ -2036,3 +2036,19 @@ button.portal-toast-content:hover {
   width: 100%;
   height: 44px;
 }
+
+/* Shared searchable selectors: header/search/options use the same spacing
+   tokens and centered glyphs, never per-feature overrides. */
+.portal-search-select-input [data-slot='command-input-wrapper'] {
+  gap: 8px;
+}
+.portal-search-select-input [data-slot='command-input-wrapper'] > svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .portal-option-row {
+    min-height: 44px;
+  }
+}

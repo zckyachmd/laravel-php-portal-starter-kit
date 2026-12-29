@@ -41,7 +41,7 @@ export function ExportMenu({
         <Button
           variant="outline"
           size="sm"
-          className="w-full min-w-0 min-h-11"
+          className="w-full min-w-0 min-h-(--portal-control-height-sm)"
           disabled={pending}
         >
           <Download />

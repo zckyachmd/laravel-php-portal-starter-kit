@@ -9,6 +9,7 @@ import {
   normalizeTypedDateValue,
   normalizeDateSelection,
   parseDateOnly,
+  rangeDateInBounds,
   resolveDateTimeRangeDraft,
 } from '../src/components/shared/date-value.ts'
 test('date-only remains same calendar day; invalid dates rejected', () => {
@@ -252,4 +253,15 @@ test('calendar month/year jumps retain future months and preserve explicit date 
     ),
     '9999-12-01',
   )
+})
+
+test('date range day bounds preserve inclusive endpoints and reject invalid calendar dates', () => {
+  const min = '2026-11-28',
+    max = '2026-12-29'
+  assert.equal(rangeDateInBounds(min, min, max), true)
+  assert.equal(rangeDateInBounds(max, min, max), true)
+  assert.equal(rangeDateInBounds('2026-12-01', min, max), true)
+  assert.equal(rangeDateInBounds('2026-11-27', min, max), false)
+  assert.equal(rangeDateInBounds('2026-12-30', min, max), false)
+  assert.equal(rangeDateInBounds('2026-11-31', min, max), false)
 })

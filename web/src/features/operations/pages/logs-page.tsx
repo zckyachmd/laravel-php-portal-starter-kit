@@ -469,49 +469,50 @@ function LogsTable({
             compact
           />
         }
-        actions={
-          <div className="flex min-w-0 basis-full flex-wrap items-center gap-2 sm:basis-auto">
+        facets={
+          <>
             {scope && (
-              <span className="min-w-0 flex-[1_1_8rem] rounded-lg border bg-card px-3 py-2.5 text-sm break-words">
+              <span className="min-w-0 flex-[1_1_8rem] rounded-lg border bg-card px-3 py-1.5 text-sm break-words sm:flex-initial">
                 {scope.teamName}
               </span>
             )}
-            <div className="flex min-w-0 flex-[1_1_9rem] sm:flex-initial">
+            <div className="min-w-0 flex-[1_1_9rem] max-[359px]:basis-full sm:flex-initial">
               <OperationsDate
                 value={filters}
                 historyDays={kind === 'audit' ? 365 : 90}
                 today={today}
+                timezone={timezone}
                 onChange={(range) => filter(range)}
               />
             </div>
-            <div className="flex min-w-0 basis-full gap-2 sm:basis-auto">
+          </>
+        }
+        actions={
+          <div className="flex min-w-0 basis-full gap-2 sm:basis-auto">
+            <div className="flex-1">
+              <DataTableColumnsMenu
+                columns={columns}
+                hiddenColumns={hidden}
+                onColumnsChange={setHidden}
+                locale={language}
+              />
+            </div>
+            {canExport && (
               <div className="flex-1">
-                <DataTableColumnsMenu
-                  columns={columns}
-                  hiddenColumns={hidden}
-                  onColumnsChange={setHidden}
-                  locale={language}
+                <LogExport
+                  key={JSON.stringify([queryFilters, hidden])}
+                  columns={columns
+                    .filter((c) => c.id !== 'inspect' && !hidden.includes(c.id))
+                    .map((c) => c.id as ExportColumn)}
+                  accountId={accountId}
+                  scope={scope}
+                  kind={kind}
+                  filters={queryFilters}
+                  disabled={busy}
+                  total={busy ? null : (data?.total ?? null)}
                 />
               </div>
-              {canExport && (
-                <div className="flex-1">
-                  <LogExport
-                    key={JSON.stringify([queryFilters, hidden])}
-                    columns={columns
-                      .filter(
-                        (c) => c.id !== 'inspect' && !hidden.includes(c.id),
-                      )
-                      .map((c) => c.id as ExportColumn)}
-                    accountId={accountId}
-                    scope={scope}
-                    kind={kind}
-                    filters={queryFilters}
-                    disabled={busy}
-                    total={busy ? null : (data?.total ?? null)}
-                  />
-                </div>
-              )}
-            </div>
+            )}
           </div>
         }
       />

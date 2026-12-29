@@ -9,7 +9,7 @@ import {
   type ReactNode,
   type KeyboardEvent,
 } from 'react'
-import { CalendarDays, Clock, X } from 'lucide-react'
+import { CalendarDays, ChevronDown, Clock, X } from 'lucide-react'
 import { Calendar } from '@/components/ui/calendar'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -44,6 +44,7 @@ import {
   normalizeDateSelection,
   normalizeTypedDateValue,
   parseDateOnly,
+  rangeDateInBounds,
   resolveDateTimeRangeDraft,
   splitDateTime,
   type DateKind,
@@ -73,19 +74,6 @@ function useDesktopCalendar() {
   )
 }
 
-function subscribeWideCalendar(callback: () => void) {
-  const mq = window.matchMedia('(min-width: 1024px)')
-  mq.addEventListener('change', callback)
-  return () => mq.removeEventListener('change', callback)
-}
-function useWideCalendar() {
-  return useSyncExternalStore(
-    subscribeWideCalendar,
-    () => window.matchMedia('(min-width: 1024px)').matches,
-    () => false,
-  )
-}
-
 function PickerSurface({
   label,
   open,
@@ -94,6 +82,7 @@ function PickerSurface({
   anchor,
   children,
   desktop,
+  rangeSurface = false,
 }: {
   label: string
   open: boolean
@@ -102,6 +91,7 @@ function PickerSurface({
   anchor: (trigger: ReactNode) => ReactElement
   children: ReactNode
   desktop: boolean
+  rangeSurface?: boolean
 }) {
   const surface = useRef<HTMLDivElement>(null)
   const focusSurface = (event: Event) => {
@@ -141,7 +131,12 @@ function PickerSurface({
             Choose a value below.
           </SheetDescription>
         </SheetHeader>
-        <div className="min-h-0 overflow-y-auto p-4 pb-[max(16px,env(safe-area-inset-bottom))]">
+        <div
+          className={cn(
+            'min-h-0 overflow-y-auto p-4 pb-[max(16px,env(safe-area-inset-bottom))]',
+            rangeSurface && 'portal-range-sheet-body',
+          )}
+        >
           {children}
         </div>
       </SheetContent>
@@ -794,6 +789,31 @@ export function DateField({
     </div>
   )
 }
+type DateRangeMessages = {
+  from: string
+  to: string
+  cancel: string
+  done: string
+  reversed: string
+  invalid: string
+  outside: string
+  selectStart: string
+  selectEnd: string
+  selected: (days: number) => string
+}
+const defaultDateRangeMessages: DateRangeMessages = {
+  from: 'From',
+  to: 'To',
+  cancel: 'Cancel',
+  done: 'Done',
+  reversed: 'End must not precede start.',
+  invalid: 'Enter valid dates.',
+  outside: 'Choose dates within the allowed period.',
+  selectStart: 'Select start date.',
+  selectEnd: 'Select end date.',
+  selected: (days) => days + (days === 1 ? ' day selected' : ' days selected'),
+}
+
 function RangeDateEditor({
   label,
   start,
@@ -801,8 +821,10 @@ function RangeDateEditor({
   onChange,
   month,
   onMonthChange,
-  numberOfMonths,
   fixedWeeks,
+  min,
+  max,
+  messages = defaultDateRangeMessages,
 }: {
   label: string
   start: string
@@ -810,20 +832,36 @@ function RangeDateEditor({
   onChange: (range: { start: string; end: string }) => void
   month: Date
   onMonthChange: (month: Date) => void
-  numberOfMonths: number
   fixedWeeks: boolean
+  min?: string
+  max?: string
+  messages?: DateRangeMessages
 }) {
   const range = compareRange(start, end, 'date')
-  const from = parseDateOnly(start),
-    to = parseDateOnly(end)
+  const from = rangeDateInBounds(start, min, max)
+    ? parseDateOnly(start)
+    : undefined
+  const to = rangeDateInBounds(end, min, max) ? parseDateOnly(end) : undefined
+  const first = min ? parseDateOnly(min) : undefined
+  const last = max ? parseDateOnly(max) : undefined
+  const disabledDays = [
+    ...(first ? [{ before: first }] : []),
+    ...(last ? [{ after: last }] : []),
+  ]
+  function navigateTyped(next: string) {
+    const date = rangeDateInBounds(next, min, max)
+      ? parseDateOnly(next)
+      : undefined
+    if (date) onMonthChange(date)
+  }
   return (
     <div className="portal-range-date-editor">
       <div className="portal-range-fields grid grid-cols-2 gap-2">
         <label className="space-y-1 text-xs font-medium">
-          From
+          {messages.from}
           <Input
-            aria-label={label + ' from'}
-            aria-invalid={!!start && !isDateValue(start, 'date')}
+            aria-label={label + ' ' + messages.from.toLowerCase()}
+            aria-invalid={!!start && !rangeDateInBounds(start, min, max)}
             placeholder="YYYY-MM-DD"
             controlSize="sm"
             className="portal-range-edit"
@@ -831,17 +869,17 @@ function RangeDateEditor({
             onChange={(event) => {
               const next = event.target.value
               onChange({ start: next, end })
-              const nextDate = parseDateOnly(next)
-              if (nextDate) onMonthChange(nextDate)
+              navigateTyped(next)
             }}
           />
         </label>
         <label className="space-y-1 text-xs font-medium">
-          To
+          {messages.to}
           <Input
-            aria-label={label + ' to'}
+            aria-label={label + ' ' + messages.to.toLowerCase()}
             aria-invalid={
-              !!end && (!isDateValue(end, 'date') || range === 'reversed')
+              !!end &&
+              (!rangeDateInBounds(end, min, max) || range === 'reversed')
             }
             placeholder="YYYY-MM-DD"
             controlSize="sm"
@@ -850,8 +888,7 @@ function RangeDateEditor({
             onChange={(event) => {
               const next = event.target.value
               onChange({ start, end: next })
-              const nextDate = parseDateOnly(next)
-              if (nextDate && !parseDateOnly(start)) onMonthChange(nextDate)
+              if (next) navigateTyped(next)
             }}
           />
         </label>
@@ -860,11 +897,13 @@ function RangeDateEditor({
         mode="range"
         captionLayout="dropdown"
         navLayout="around"
-        {...calendarNavigationBounds(month)}
+        {...calendarNavigationBounds(month, first, last)}
         className="portal-range-calendar"
         weekStartsOn={1}
-        numberOfMonths={numberOfMonths}
+        numberOfMonths={1}
         showOutsideDays={false}
+        disabled={disabledDays}
+        excludeDisabled
         selected={
           from ? { from, to: range === 'valid' ? to : undefined } : undefined
         }
@@ -883,30 +922,48 @@ function RangeDateEditor({
 }
 function DateRangePanel({
   label,
-  desktop,
   initial,
   onApply,
   onClose,
+  min,
+  max,
+  help,
+  validate,
+  messages = defaultDateRangeMessages,
 }: {
   label: string
-  desktop: boolean
   initial: { start: string; end: string }
   onApply: (range: { start: string; end: string }) => void
   onClose: () => void
+  min?: string
+  max?: string
+  help?: string
+  validate?: (range: { start: string; end: string }) => boolean
+  messages?: DateRangeMessages
 }) {
   const [{ start, end }, onChange] = useState(initial)
   const [month, setMonth] = useState(
-    () => parseDateOnly(initial.start) ?? new Date(),
+    () =>
+      (rangeDateInBounds(initial.start, min, max)
+        ? parseDateOnly(initial.start)
+        : undefined) ??
+      (max ? parseDateOnly(max) : undefined) ??
+      (min ? parseDateOnly(min) : undefined) ??
+      new Date(),
   )
   const range = compareRange(start, end, 'date')
   const from = parseDateOnly(start),
     to = parseDateOnly(end)
+  const inBounds =
+    rangeDateInBounds(start, min, max) && rangeDateInBounds(end, min, max)
+  const valid =
+    range === 'valid' && inBounds && (validate?.({ start, end }) ?? true)
   const dayCount =
-    range === 'valid' && from && to
+    valid && from && to
       ? Math.round((to.getTime() - from.getTime()) / 86400000) + 1
       : 0
   return (
-    <div className="portal-range-panel">
+    <div className="portal-range-panel portal-date-range-panel">
       <RangeDateEditor
         label={label}
         start={start}
@@ -914,47 +971,53 @@ function DateRangePanel({
         onChange={onChange}
         month={month}
         onMonthChange={setMonth}
-        numberOfMonths={desktop ? 2 : 1}
-        fixedWeeks={desktop}
+        min={min}
+        max={max}
+        messages={messages}
+        fixedWeeks
       />
+      {help && <p className="px-1 text-xs text-muted-foreground">{help}</p>}
       <div className="portal-picker-actions portal-range-footer flex flex-wrap justify-between items-center gap-2 border-t pt-2">
         <span
           className={cn(
             'portal-range-summary min-w-0 text-xs text-muted-foreground',
-            range === 'valid' && 'portal-range-summary-selected',
+            valid && 'portal-range-summary-selected',
           )}
           aria-live="polite"
         >
           {range === 'reversed'
-            ? 'End must not precede start.'
+            ? messages.reversed
             : range === 'invalid'
-              ? 'Enter valid dates.'
-              : dayCount > 0
-                ? dayCount +
-                  (dayCount === 1 ? ' day selected' : ' days selected')
-                : start
-                  ? 'Select end date.'
-                  : 'Select start date.'}
+              ? messages.invalid
+              : range === 'valid' && !valid
+                ? messages.outside
+                : dayCount > 0
+                  ? messages.selected(dayCount)
+                  : start
+                    ? messages.selectEnd
+                    : messages.selectStart}
         </span>
         <div className="flex items-center gap-2 ml-auto">
           <Button size="sm" variant="outline" onClick={onClose}>
-            Cancel
+            {messages.cancel}
           </Button>
           <Button
             size="sm"
-            disabled={range !== 'valid'}
+            disabled={!valid}
             onClick={() => {
+              if (!valid) return
               onApply({ start, end })
               onClose()
             }}
           >
-            Done
+            {messages.done}
           </Button>
         </div>
       </div>
     </div>
   )
 }
+
 type RangeEndpoint = 'start' | 'end'
 
 function DateTimeRangePanel({
@@ -972,7 +1035,6 @@ function DateTimeRangePanel({
   onApply: (range: { start: string; end: string }) => void
   onClose: () => void
 }) {
-  const wide = useWideCalendar()
   const initialStart = splitDateTime(initial.start)
   const initialEnd = splitDateTime(initial.end)
   const [dates, setDates] = useState({
@@ -1117,7 +1179,6 @@ function DateTimeRangePanel({
       onChange={setDates}
       month={month}
       onMonthChange={setMonth}
-      numberOfMonths={desktop && wide ? 2 : 1}
       fixedWeeks
     />
   )
@@ -1586,6 +1647,12 @@ export function DateRange({
   timezone,
   allowOvernight = false,
   precision = 'minute',
+  toolbarText,
+  min,
+  max,
+  help,
+  validate,
+  dateMessages,
 }: {
   label: string
   kind?: DateKind
@@ -1595,14 +1662,20 @@ export function DateRange({
   timezone?: string
   allowOvernight?: boolean
   precision?: TimePrecision
+  toolbarText?: string
+  min?: string
+  max?: string
+  help?: string
+  validate?: (range: { start: string; end: string }) => boolean
+  dateMessages?: DateRangeMessages
 }) {
   const desktop = useDesktopCalendar()
   const [open, setOpen] = useState(false)
   const [panelRevision, setPanelRevision] = useState(0)
   const range = compareRange(start, end, kind, allowOvernight, precision)
   return (
-    <fieldset className="min-w-0 space-y-2">
-      <legend className="text-sm font-medium">
+    <fieldset className={cn('min-w-0', !toolbarText && 'space-y-2')}>
+      <legend className={toolbarText ? 'sr-only' : 'text-sm font-medium'}>
         {label}
         {kind === 'datetime-local' && timezone && (
           <span className="ml-2 text-xs font-normal text-muted-foreground">
@@ -1613,6 +1686,7 @@ export function DateRange({
       {kind !== 'time' ? (
         <PickerSurface
           desktop={desktop}
+          rangeSurface
           label={label}
           open={open}
           onOpenChange={(next) => {
@@ -1620,69 +1694,91 @@ export function DateRange({
             setOpen(next)
           }}
           trigger={
-            <button
-              type="button"
-              className={cn(
-                'portal-range-trigger',
-                kind === 'datetime-local' && 'portal-datetime-range-trigger',
-              )}
-              aria-label={
-                'Choose ' +
-                label +
-                (start || end
-                  ? ': ' + (start || 'not set') + ' to ' + (end || 'not set')
-                  : '')
-              }
-            >
-              <span
-                className={cn(
-                  'portal-range-value',
-                  kind === 'datetime-local' && 'portal-datetime-range-value',
-                  !start && !end && 'text-muted-foreground',
-                )}
+            toolbarText ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-label={label + ': ' + toolbarText}
+                className="w-full min-w-0 justify-between gap-2 px-2.5 max-sm:min-h-11"
               >
-                {kind === 'datetime-local' && !start && !end ? (
-                  <span className="portal-range-placeholder">
-                    Select date and time range
-                  </span>
-                ) : (
-                  <>
-                    <span>
-                      {start || (kind === 'date' ? 'YYYY-MM-DD' : 'Start')}
-                    </span>
-                    <span aria-hidden="true">→</span>
-                    <span>
-                      {end || (kind === 'date' ? 'YYYY-MM-DD' : 'End')}
-                    </span>
-                  </>
+                <CalendarDays aria-hidden className="size-4 shrink-0" />
+                <span className="min-w-0 whitespace-nowrap">{toolbarText}</span>
+                <ChevronDown aria-hidden className="size-4 shrink-0" />
+              </Button>
+            ) : (
+              <button
+                type="button"
+                className={cn(
+                  'portal-range-trigger',
+                  kind === 'datetime-local' && 'portal-datetime-range-trigger',
                 )}
-              </span>
-              <CalendarDays className="size-4 shrink-0 text-muted-foreground" />
-            </button>
-          }
-          anchor={(trigger) => (
-            <div className="relative flex min-w-0 items-center rounded-lg border border-input bg-card">
-              {trigger}
-              {(start || end) && (
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={'Clear ' + label}
-                  className="portal-input-affordance mr-1"
-                  onClick={() => onChange({ start: '', end: '' })}
+                aria-label={
+                  'Choose ' +
+                  label +
+                  (start || end
+                    ? ': ' + (start || 'not set') + ' to ' + (end || 'not set')
+                    : '')
+                }
+              >
+                <span
+                  className={cn(
+                    'portal-range-value',
+                    kind === 'datetime-local' && 'portal-datetime-range-value',
+                    !start && !end && 'text-muted-foreground',
+                  )}
                 >
-                  <X />
-                </Button>
-              )}
-            </div>
-          )}
+                  {kind === 'datetime-local' && !start && !end ? (
+                    <span className="portal-range-placeholder">
+                      Select date and time range
+                    </span>
+                  ) : (
+                    <>
+                      <span>
+                        {start || (kind === 'date' ? 'YYYY-MM-DD' : 'Start')}
+                      </span>
+                      <span aria-hidden="true">→</span>
+                      <span>
+                        {end || (kind === 'date' ? 'YYYY-MM-DD' : 'End')}
+                      </span>
+                    </>
+                  )}
+                </span>
+                <CalendarDays className="size-4 shrink-0 text-muted-foreground" />
+              </button>
+            )
+          }
+          anchor={(trigger) =>
+            toolbarText ? (
+              <div className="min-w-0">{trigger}</div>
+            ) : (
+              <div className="relative flex min-w-0 items-center rounded-lg border border-input bg-card">
+                {trigger}
+                {(start || end) && (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={'Clear ' + label}
+                    className="portal-input-affordance mr-1"
+                    onClick={() => onChange({ start: '', end: '' })}
+                  >
+                    <X />
+                  </Button>
+                )}
+              </div>
+            )
+          }
         >
           {kind === 'date' ? (
             <DateRangePanel
               key={panelRevision}
               label={label}
-              desktop={desktop}
               initial={{ start, end }}
+              min={min}
+              max={max}
+              help={help}
+              validate={validate}
+              messages={dateMessages}
               onApply={onChange}
               onClose={() => setOpen(false)}
             />

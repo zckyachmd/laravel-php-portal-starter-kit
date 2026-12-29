@@ -4,6 +4,7 @@
  * Portal API
  * OpenAPI spec version: 1.0.0
  */
+import type { OperationsEntityDestination } from './operationsEntityDestination';
 import type { OperationsLogDetailActor } from './operationsLogDetailActor';
 import type { OperationsLogDetailChangesItem } from './operationsLogDetailChangesItem';
 import type { OperationsLogDetailOutcome } from './operationsLogDetailOutcome';
@@ -26,4 +27,6 @@ export interface OperationsLogDetail {
   /** @nullable */
   references: OperationsLogDetailReferences;
   details_available: boolean;
+  actor_destination: OperationsEntityDestination | null;
+  target_destination: OperationsEntityDestination | null;
 }

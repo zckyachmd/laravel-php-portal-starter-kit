@@ -13,6 +13,7 @@ import {
   dateWindowValid,
   initialDateWindow,
   operationDateTime,
+  operationEventSummary,
 } from '../src/features/operations/operations-format.ts'
 import {
   canNavigateRegisteredPath,
@@ -127,6 +128,8 @@ test('exact scoped Logs reject application/cross-team events, duplicate IDs, and
 test('activity details cannot render audit-only fields, event ID and scope checked', () => {
   const v = {
     ...row,
+    actor_destination: null,
+    target_destination: null,
     details_available: true,
     changes: [{ field: 'Description', before: 'Before', after: 'After' }],
     references: { event_id: 'role:1', version: 2 },
@@ -257,4 +260,96 @@ test('daily trend preserves effective calendar domain, missing sample is unknown
     ),
   )
   assert.deepEqual(dailyTrend({ from: '2026-01-01', to: '2027-01-02' }, []), [])
+})
+
+test('typed detail destinations are validated independently of audit changes', () => {
+  const v = {
+    ...row,
+    details_available: false,
+    changes: [],
+    references: { event_id: row.id, version: 2 },
+    actor_destination: null,
+    target_destination: null,
+  }
+  assert.equal(
+    decodeLogDetail(v, 'audit', null, row.id).references?.event_id,
+    row.id,
+  )
+  assert.equal(decodeLogDetail(v, 'activity', null, row.id).references, null)
+  assert.throws(() =>
+    decodeLogDetail(
+      { ...v, references: { event_id: 'unrelated', version: null } },
+      'audit',
+      null,
+      row.id,
+    ),
+  )
+  const user = { kind: 'user', user_id: '42' }
+  assert.deepEqual(
+    decodeLogDetail({ ...v, actor_destination: user }, 'audit', null, row.id)
+      .actor_destination,
+    user,
+  )
+  assert.throws(() =>
+    decodeLogDetail(
+      { ...v, actor_destination: { ...user, href: '/users' } },
+      'audit',
+      null,
+      row.id,
+    ),
+  )
+  const team = {
+    ...v,
+    scope: { kind: 'team', id: scope.teamId, label: scope.teamName },
+  }
+  const target = { kind: 'team', team_id: scope.teamId, context: 'workspace' }
+  assert.deepEqual(
+    decodeLogDetail(
+      { ...team, target_destination: target },
+      'activity',
+      scope,
+      row.id,
+    ).target_destination,
+    target,
+  )
+  assert.throws(() =>
+    decodeLogDetail(
+      { ...team, actor_destination: user },
+      'activity',
+      scope,
+      row.id,
+    ),
+  )
+  assert.throws(() =>
+    decodeLogDetail(
+      { ...team, target_destination: { ...target, context: 'app' } },
+      'activity',
+      scope,
+      row.id,
+    ),
+  )
+  assert.throws(() =>
+    decodeLogDetail(
+      { ...v, target_destination: target },
+      'activity',
+      null,
+      row.id,
+    ),
+  )
+})
+test('event summary does not describe a failed or queued action as completed', () => {
+  const action = {
+    ...row,
+    action: 'user.account_deactivated',
+    target: { type: 'account', label: 'Fixture target' },
+    action_label: 'Account deactivated',
+  }
+  assert.equal(
+    operationEventSummary({ ...action, outcome: 'succeeded' }, (en) => en),
+    'Fixture reviewer deactivated Fixture target.',
+  )
+  assert.equal(
+    operationEventSummary({ ...action, outcome: 'failed' }, (en) => en),
+    'Fixture reviewer · Account deactivated · Fixture target',
+  )
 })

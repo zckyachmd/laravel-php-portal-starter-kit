@@ -733,3 +733,81 @@
     min-height: 44px;
   }
 }
+
+/* One range calendar, one shared full-width seven-column grid.
+   36px compact desktop cells, 44px touch targets; no duplicate month surface. */
+.portal-date-range-panel,
+.portal-datetime-range-panel .portal-range-date-editor {
+  width: 252px;
+  max-width: 100%;
+  margin-inline: auto;
+}
+.portal-range-panel .portal-range-calendar[data-slot='calendar'] {
+  --cell-size: 36px;
+  width: 100%;
+  padding: 0;
+}
+.portal-range-panel .portal-range-calendar .rdp-months,
+.portal-range-panel .portal-range-calendar .rdp-month,
+.portal-range-panel .portal-range-calendar .rdp-month_grid,
+.portal-range-panel .portal-range-calendar .rdp-weekdays,
+.portal-range-panel .portal-range-calendar .rdp-week {
+  width: 100%;
+  gap: 0;
+}
+.portal-range-panel .portal-range-calendar .rdp-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  margin-top: 0;
+}
+.portal-range-panel .portal-range-calendar .rdp-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  padding-block: 6px;
+}
+.portal-range-panel .portal-range-calendar .rdp-day {
+  width: 100%;
+  min-width: 0;
+  aspect-ratio: 1;
+}
+.portal-range-panel .portal-range-calendar .rdp-month_caption {
+  width: 100%;
+  padding-inline: calc(var(--cell-size) + 8px);
+}
+.portal-range-panel .portal-range-calendar .rdp-dropdowns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+.portal-range-panel .portal-range-calendar .rdp-dropdown_root {
+  min-width: 0;
+  height: var(--cell-size);
+}
+.portal-range-panel .portal-range-calendar .rdp-caption_label {
+  justify-content: space-between;
+}
+.portal-range-panel
+  .portal-range-calendar
+  .rdp-day:is(.rdp-range_start, .rdp-range_middle, .rdp-range_end):not(
+    .rdp-hidden
+  )::before {
+  inset-block: 3px;
+}
+@media (max-width: 767px) {
+  .portal-range-sheet-body {
+    padding-inline: max(6px, calc((100vw - 308px) / 2));
+  }
+  .portal-date-range-panel,
+  .portal-datetime-range-panel .portal-range-date-editor {
+    width: 308px;
+  }
+  .portal-range-panel .portal-range-calendar[data-slot='calendar'] {
+    --cell-size: 44px;
+  }
+  .portal-range-panel .portal-range-calendar .rdp-month_caption {
+    padding-inline: 52px;
+  }
+  .portal-range-panel .portal-range-calendar .rdp-day button[data-day] {
+    min-height: 44px;
+  }
+}
