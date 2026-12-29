@@ -432,10 +432,10 @@ export function RegisterPage() {
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm text-muted-foreground">
           <span>{t('Have an invitation?', 'Punya undangan?')}</span>
           <Button
-            variant="ghost"
+            variant="text"
             size="sm"
             asChild
-            className="min-h-11 shrink-0 px-2 text-foreground"
+            className="min-h-11 shrink-0 px-2 text-foreground hover:text-primary"
           >
             <Link to="/invitation">
               {t('Use invitation', 'Gunakan undangan')}{' '}
@@ -447,7 +447,7 @@ export function RegisterPage() {
       {invited && (
         <div className="space-y-2 border-t pt-3">
           <WorkingButton
-            variant="ghost"
+            variant="text"
             busy={cancelInvite.busy}
             disabled={action.busy}
             className="w-full min-h-11"
@@ -851,7 +851,7 @@ export function ResetPasswordPage() {
         />
       </form>
       {canRequest && (
-        <Button asChild variant="ghost" className="w-full">
+        <Button asChild variant="text" className="w-full">
           <Link to="/forgot-password">
             {t('Request new link', 'Minta tautan baru')}
           </Link>

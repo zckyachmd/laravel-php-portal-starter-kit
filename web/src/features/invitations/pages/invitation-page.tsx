@@ -881,7 +881,7 @@ function InvitationFlow({
             {t('Do not want to continue?', 'Tidak ingin melanjutkan?')}
           </span>
           <WorkingButton
-            variant="ghost"
+            variant="text"
             busy={cancelAction.busy}
             disabled={busy}
             className="min-h-11 shrink-0"
@@ -1147,8 +1147,8 @@ function InvitationFlow({
         <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm text-muted-foreground">
           <span>{t('Already have an account?', 'Sudah punya akun?')}</span>
           <WorkingButton
-            variant="ghost"
-            className="min-h-11 shrink-0"
+            variant="text"
+            className="min-h-11 shrink-0 text-foreground hover:text-primary"
             busy={cancelAction.busy}
             disabled={busy}
             onClick={cancel}

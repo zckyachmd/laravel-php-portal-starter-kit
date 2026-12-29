@@ -709,7 +709,7 @@ export function DateField({
         trigger={
           <Button
             type="button"
-            variant="ghost"
+            variant="text"
             size="icon"
             aria-label={'Choose ' + label}
             disabled={disabled}
@@ -751,7 +751,7 @@ export function DateField({
               <Button
                 type="button"
                 size="icon-sm"
-                variant="ghost"
+                variant="text"
                 aria-label={'Clear ' + label}
                 disabled={disabled}
                 className="portal-input-affordance portal-date-clear absolute"
@@ -1222,7 +1222,7 @@ function DateTimeRangePanel({
                     {unsupportedPrecision && (
                       <Button
                         type="button"
-                        variant="ghost"
+                        variant="text"
                         size="sm"
                         onClick={() =>
                           setTimes((current) => ({
@@ -1477,7 +1477,7 @@ function MultipleDatePanel({
           {!!draft.length && (
             <Button
               type="button"
-              variant="ghost"
+              variant="text"
               size="sm"
               onClick={() => setDraft([])}
             >
@@ -1499,7 +1499,7 @@ function MultipleDatePanel({
                 {value}
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="text"
                   size="icon-sm"
                   className="portal-input-affordance"
                   aria-label={'Remove ' + value}
@@ -1602,7 +1602,7 @@ export function MultipleDateField({
               <Button
                 type="button"
                 size="icon-sm"
-                variant="ghost"
+                variant="text"
                 className="portal-input-affordance mr-1"
                 aria-label={'Clear ' + label}
                 onClick={() => {
@@ -1767,7 +1767,7 @@ export function DateRange({
                 {trigger}
                 {(start || end) && (
                   <Button
-                    variant="ghost"
+                    variant="text"
                     size="icon-sm"
                     aria-label={'Clear ' + label}
                     className="portal-input-affordance mr-1"

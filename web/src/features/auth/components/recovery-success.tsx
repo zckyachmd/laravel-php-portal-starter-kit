@@ -195,7 +195,7 @@ export function RecoverySuccess({
           </span>
           {remainingMs > 0 && (
             <Button
-              variant="ghost"
+              variant="text"
               size="sm"
               className="min-h-11"
               onClick={() => setPaused((value) => !value)}

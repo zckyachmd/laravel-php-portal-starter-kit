@@ -564,9 +564,15 @@ button.portal-toast-content:hover {
 .portal-input-affordance:active,
 .portal-input-affordance[aria-expanded='true'] {
   background: transparent !important;
-  box-shadow: none;
   translate: none;
   color: var(--foreground);
+}
+.portal-input-affordance:not(:focus-visible):is(
+    :hover,
+    :active,
+    [aria-expanded='true']
+  ) {
+  box-shadow: none;
 }
 .portal-picker-popover {
   max-height: min(36rem, var(--radix-popover-content-available-height));
@@ -1544,6 +1550,9 @@ button.portal-toast-content:hover {
   color: var(--sidebar-primary);
   padding-inline: 4px;
   min-height: 30px;
+}
+.portal-inbox-mark:hover {
+  color: var(--foreground);
 }
 .portal-inbox-row {
   display: grid;

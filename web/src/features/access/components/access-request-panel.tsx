@@ -459,7 +459,7 @@ export function AccessRequestPanel({
           {reapply && visibleRequest && (
             <Button
               type="button"
-              variant="ghost"
+              variant="text"
               className="w-full"
               disabled={action.busy}
               onClick={() => setReapply(false)}

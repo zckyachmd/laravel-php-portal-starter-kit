@@ -37,7 +37,7 @@ export function SecretInput({
       <Button
         type="button"
         size="icon"
-        variant="ghost"
+        variant="text"
         className="portal-input-affordance absolute right-0 top-0"
         aria-label={visible ? hideLabel : showLabel}
         aria-pressed={visible}

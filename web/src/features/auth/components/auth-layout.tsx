@@ -142,7 +142,7 @@ export function AuthFooter({ end }: { end?: ReactNode }) {
       {end ?? (
         <Button
           asChild
-          variant="ghost"
+          variant="text"
           size="sm"
           className="min-h-11 min-w-0 px-2"
         >

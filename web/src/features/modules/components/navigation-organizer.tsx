@@ -333,7 +333,7 @@ export function NavigationOrganizer({
         <Popover>
           <PopoverTrigger asChild>
             <Button
-              variant="ghost"
+              variant="text"
               size="icon"
               className="size-11 shrink-0 text-muted-foreground"
               aria-label={t(

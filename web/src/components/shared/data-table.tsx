@@ -1014,7 +1014,7 @@ export function DataTable<T>({
           {navigation.loadingMore ? (
             'Loading more…'
           ) : navigation.hasMore ? (
-            <Button variant="ghost" size="sm" onClick={navigation.onLoadMore}>
+            <Button variant="text" size="sm" onClick={navigation.onLoadMore}>
               Load more
             </Button>
           ) : (
@@ -1120,7 +1120,7 @@ export function DataTableColumnsMenu<T>({
         )}
         {hiddenTableColumnIds(columns, hiddenColumns).length > 0 && (
           <Button
-            variant="ghost"
+            variant="text"
             className="mt-2 w-full"
             size="sm"
             onClick={() => onColumnsChange([])}
@@ -1272,7 +1272,7 @@ export function DataTableToolbar({
         </Popover>
       ))}
       {canClear && (
-        <Button variant="ghost" size="sm" className="min-w-0" onClick={onClear}>
+        <Button variant="text" size="sm" className="min-w-0" onClick={onClear}>
           <X /> Clear
         </Button>
       )}
@@ -1332,7 +1332,7 @@ export function DataTableToolbar({
             )}
             <Button
               type="button"
-              variant="ghost"
+              variant="text"
               size="sm"
               className="min-w-0"
               aria-label="Clear selection"

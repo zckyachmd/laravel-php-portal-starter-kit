@@ -264,10 +264,10 @@ export function LoginPage() {
           <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm text-muted-foreground">
             <span>{t('New here?', 'Baru di sini?')}</span>
             <Button
-              variant="ghost"
+              variant="text"
               size="sm"
               asChild
-              className="min-h-11 min-w-0 px-2 text-foreground"
+              className="min-h-11 min-w-0 px-2 text-foreground hover:text-primary"
             >
               <Link to={publicRegistration ? '/register' : '/invitation'}>
                 {t('Get started', 'Mulai')}
@@ -409,7 +409,7 @@ export function ChallengePage() {
       <div className="border-t pt-3">
         <Button
           type="button"
-          variant="ghost"
+          variant="text"
           disabled={action.busy}
           className="w-full min-h-11"
           onClick={() => {

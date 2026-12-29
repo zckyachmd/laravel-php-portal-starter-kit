@@ -696,7 +696,7 @@ function NotificationMenu({
         {inbox && showMarkAll && (
           <Button
             size="sm"
-            variant="ghost"
+            variant="text"
             className="portal-inbox-mark"
             disabled={inbox.busy}
             onFocus={() => {
@@ -843,7 +843,7 @@ function NotificationMenu({
         <div className="border-t p-2 text-center">
           <Button
             size="sm"
-            variant="ghost"
+            variant="text"
             disabled={inbox.busy}
             onClick={inbox.onLoadMore}
           >

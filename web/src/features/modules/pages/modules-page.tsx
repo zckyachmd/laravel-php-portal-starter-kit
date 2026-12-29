@@ -232,7 +232,7 @@ function ModuleInfo({
   const mobile = useIsMobile()
   const trigger = (
     <Button
-      variant="ghost"
+      variant="text"
       size="icon"
       className="size-11 shrink-0 -my-2.5 -mr-2.5 text-muted-foreground sm:size-7 sm:my-0 sm:mr-0"
       aria-label={label}

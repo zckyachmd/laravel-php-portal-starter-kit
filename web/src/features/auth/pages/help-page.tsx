@@ -738,7 +738,7 @@ function HelpContent({ guide }: { guide: boolean }) {
               {query && (
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="text"
                   size="icon"
                   aria-label={t('Clear search', 'Hapus pencarian')}
                   className="absolute right-0 top-0 min-h-12 min-w-11"
@@ -762,7 +762,7 @@ function HelpContent({ guide }: { guide: boolean }) {
                     {t('No matching topics', 'Tidak ada topik yang cocok')}
                   </p>
                   <Button
-                    variant="ghost"
+                    variant="text"
                     className="min-h-11"
                     onClick={() => setQuery('')}
                   >
@@ -848,7 +848,7 @@ export function HelpPage() {
     <AuthLayout
       full
       footerEnd={
-        <Button variant="ghost" asChild size="sm" className="min-h-11">
+        <Button variant="text" asChild size="sm" className="min-h-11">
           <Link to={returnPath}>{content}</Link>
         </Button>
       }

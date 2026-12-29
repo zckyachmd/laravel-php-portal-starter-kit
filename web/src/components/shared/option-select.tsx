@@ -259,10 +259,10 @@ export function SearchableOptionSelect({
         label + (selected ? ': ' + selected.label : ': ' + messages.select)
       }
       disabled={disabled}
-      variant="ghost"
+      variant="text"
       size={compact ? 'sm' : 'default'}
       className={cn(
-        'portal-select-trigger portal-select-integrated-trigger min-w-0 flex-1 justify-between font-normal px-3 hover:bg-transparent',
+        'portal-select-trigger portal-select-integrated-trigger min-w-0 flex-1 justify-between font-normal px-3 text-foreground',
         compact && 'gap-2 px-2.5',
       )}
     >
@@ -280,7 +280,7 @@ export function SearchableOptionSelect({
       {allowClear && !!value && !disabled && (
         <Button
           type="button"
-          variant="ghost"
+          variant="text"
           size="icon-sm"
           className="portal-select-clear portal-input-affordance"
           aria-label={messages.clear + ' ' + label}
@@ -314,7 +314,7 @@ export function SearchableOptionSelect({
             <Button
               type="button"
               size="icon-sm"
-              variant="ghost"
+              variant="text"
               aria-label={messages.clearSearch + ' ' + label}
               className="portal-option-search-clear"
               onClick={() => {
@@ -619,7 +619,7 @@ export function BadgeMultiSelect({
                 onKeyDown={() => {
                   pointerOpen.current = false
                 }}
-                variant="ghost"
+                variant="text"
                 className="portal-input-affordance flex-1 min-w-[4.5rem] justify-start gap-1.5 px-2 text-muted-foreground"
                 size="sm"
                 aria-label={'Choose ' + label}
@@ -663,7 +663,7 @@ export function BadgeMultiSelect({
             {!!query && (
               <Button
                 type="button"
-                variant="ghost"
+                variant="text"
                 size="icon-sm"
                 className="portal-option-search-clear"
                 aria-label={'Clear search ' + label}

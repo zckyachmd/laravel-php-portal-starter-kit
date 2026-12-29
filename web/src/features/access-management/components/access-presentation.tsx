@@ -412,7 +412,7 @@ export function AccessToolbar({
         {canClear && onClear && (
           <Button
             type="button"
-            variant="ghost"
+            variant="text"
             size="icon"
             className="absolute right-0 top-0 size-(--portal-control-height-sm)"
             aria-label={t('Clear', 'Hapus filter')}

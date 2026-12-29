@@ -28,7 +28,7 @@ function ErrorContent({ reset }: Pick<ErrorComponentProps, 'reset'>) {
               >
                 {t('Reload', 'Muat ulang')}
               </Button>
-              <Button variant="ghost" onClick={() => window.history.back()}>
+              <Button variant="text" onClick={() => window.history.back()}>
                 {t('Go back', 'Kembali')}
               </Button>
             </>
