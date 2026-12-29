@@ -27,7 +27,15 @@
     box-shadow 120ms,
     background-color 120ms;
 }
-.portal-select-field:has(button:not(:disabled):hover),
+@media (hover: hover) and (pointer: fine) {
+  .portal-select-field:has(
+    > .portal-select-integrated-trigger:not(:disabled):hover
+  ) {
+    background: color-mix(in srgb, var(--muted) 30%, var(--card));
+    box-shadow: inset 0 0 0 1px
+      color-mix(in srgb, var(--ring) 55%, var(--input));
+  }
+}
 .portal-select-field:has([data-state='open']),
 .portal-select-field:has([aria-expanded='true']) {
   background: color-mix(in srgb, var(--muted) 30%, var(--card));

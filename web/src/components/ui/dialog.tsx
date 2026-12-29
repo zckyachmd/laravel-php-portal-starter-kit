@@ -51,6 +51,7 @@ function DialogContent({
   showCloseButton = true,
   size = 'standard',
   layout,
+  onOpenAutoFocus,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
@@ -65,6 +66,15 @@ function DialogContent({
         data-slot="dialog-content"
         data-size={size}
         data-layout={resolvedLayout}
+        onOpenAutoFocus={
+          onOpenAutoFocus ??
+          ((event) => {
+            if (event.target instanceof HTMLElement) {
+              event.preventDefault()
+              event.target.focus({ preventScroll: true })
+            }
+          })
+        }
         className={cn(
           'fixed z-50 grid w-full max-w-[calc(100%-2rem)] gap-4 rounded-inspector bg-popover p-5 shadow-inspector text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none max-h-[calc(100dvh-32px)] overflow-y-auto data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0',
           size !== 'full' &&

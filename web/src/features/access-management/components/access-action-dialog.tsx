@@ -19,7 +19,6 @@ export function AccessActionDialog({
   error,
   disabled,
   destructive,
-  review = false,
   onClose,
   onSubmit,
   children,
@@ -53,9 +52,9 @@ export function AccessActionDialog({
         size="lg"
         layout="scroll"
         onOpenAutoFocus={(event) => {
-          if (review) {
+          if (heading.current) {
             event.preventDefault()
-            heading.current?.focus({ preventScroll: true })
+            heading.current.focus({ preventScroll: true })
           }
         }}
         onEscapeKeyDown={(e) => {
