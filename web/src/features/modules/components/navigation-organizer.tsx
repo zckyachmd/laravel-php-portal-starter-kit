@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from 'react'
+import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import {
   DndContext,
   DragOverlay,
   KeyboardSensor,
   PointerSensor,
+  MeasuringStrategy,
   pointerWithin,
   closestCenter,
   useDraggable,
@@ -11,9 +12,12 @@ import {
   useSensor,
   useSensors,
   type CollisionDetection,
+  type KeyboardCoordinateGetter,
 } from '@dnd-kit/core'
 import {
   ArrowDown,
+  ArrowLeft,
+  Info,
   ArrowUp,
   ChevronDown,
   ChevronRight,
@@ -35,7 +39,6 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import {
   Select,
   SelectContent,
@@ -44,6 +47,12 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Label } from '@/components/ui/label'
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
+import {
+  Popover,
+  PopoverTrigger,
+  PopoverContent,
+} from '@/components/ui/popover'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import {
   DropdownMenu,
@@ -87,6 +96,51 @@ type Edit = {
 const dropId = (p: Placement) => JSON.stringify(p)
 const collision: CollisionDetection = (args) =>
   args.pointerCoordinates ? pointerWithin(args) : closestCenter(args)
+const WIDE_ORGANIZER = '(min-width: 1100px)'
+const subscribeWide = (notify: () => void) => {
+  const query = window.matchMedia(WIDE_ORGANIZER)
+  query.addEventListener('change', notify)
+  return () => query.removeEventListener('change', notify)
+}
+const wideSnapshot = () => window.matchMedia(WIDE_ORGANIZER).matches
+const keyboardCoordinates: KeyboardCoordinateGetter = (
+  event,
+  { currentCoordinates, context },
+) => {
+  if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code))
+    return
+  if (!context.collisionRect) return
+  event.preventDefault()
+  const current = context.collisionRect
+  const targets = context.droppableContainers
+    .getEnabled()
+    .flatMap((item) => {
+      const rect = context.droppableRects.get(item.id)
+      return rect ? [{ id: item.id, rect }] : []
+    })
+    .sort((a, b) => a.rect.top - b.rect.top || a.rect.left - b.rect.left)
+  const down = event.code === 'ArrowDown' || event.code === 'ArrowRight'
+  const currentIndex = targets.findIndex((item) => item.id === context.over?.id)
+  const target =
+    currentIndex >= 0
+      ? targets[currentIndex + (down ? 1 : -1)]
+      : down
+        ? targets.find((item) => item.rect.top > current.top)
+        : [...targets].reverse().find((item) => item.rect.top < current.top)
+  if (!target) return
+  return {
+    x:
+      currentCoordinates.x +
+      target.rect.left +
+      target.rect.width / 2 -
+      (current.left + current.width / 2),
+    y:
+      currentCoordinates.y +
+      target.rect.top +
+      target.rect.height / 2 -
+      (current.top + current.height / 2),
+  }
+}
 
 export function NavigationOrganizer({
   availableKeys,
@@ -102,18 +156,23 @@ export function NavigationOrganizer({
 }: OrganizerProps) {
   const { t } = useAuthLanguage()
   const [active, setActive] = useState<string | null>(null),
-    [collapsed, setCollapsed] = useState<string[]>([]),
+    [collapsed, setCollapsed] = useState<string[]>(() =>
+      tree.filter((n) => n.locked && n.kind !== 'link').map((n) => n.id),
+    ),
     [edit, setEdit] = useState<Edit | null>(null),
     [moving, setMoving] = useState<string | null>(null),
     [destination, setDestination] = useState<string | null>(null),
     [removing, setRemoving] = useState<string | null>(null),
-    [announcement, setAnnouncement] = useState('')
+    [announcement, setAnnouncement] = useState(''),
+    [mobileView, setMobileView] = useState<'organize' | 'preview'>('organize'),
+    [preview, setPreview] = useState<'before' | 'after' | 'commands'>('after')
+  const wide = useSyncExternalStore(subscribeWide, wideSnapshot, () => false)
   const locale = t('en', 'id') as 'en' | 'id'
   const label = (node: NavNode) =>
     locale === 'id' ? node.label_id : node.label_en
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(KeyboardSensor),
+    useSensor(KeyboardSensor, { coordinateGetter: keyboardCoordinates }),
   )
   const locked = busy || conflict
   function applyMove(id: string, p: Placement) {
@@ -235,7 +294,7 @@ export function NavigationOrganizer({
             actions={actions}
           />
           {container && expanded && (
-            <div className="min-w-0 border-l border-border/60 ml-3 sm:ml-5">
+            <div className="min-w-0 border-l border-border/60 ml-2 sm:ml-3">
               {rows(node.id, depth + 1)}
               {drop(
                 { parent: node.id, before: null },
@@ -252,26 +311,205 @@ export function NavigationOrganizer({
       )
     })
   }
+  const treePanel = (
+    <section
+      className="min-w-0 overflow-hidden rounded-xl border bg-card"
+      data-organizer-panel="organize"
+    >
+      <header className="flex min-w-0 items-center justify-between gap-2 border-b p-3 sm:p-4">
+        <div className="min-w-0">
+          <h2 className="font-semibold">
+            {t('Navigation structure', 'Struktur navigasi')}
+          </h2>
+          <p className="text-xs text-muted-foreground mt-1">
+            {t(
+              'Drag to reorder or use row actions.',
+              'Seret untuk mengurutkan atau gunakan aksi baris.',
+            )}
+          </p>
+        </div>
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-11 shrink-0 text-muted-foreground"
+              aria-label={t(
+                'About navigation structure',
+                'Tentang struktur navigasi',
+              )}
+            >
+              <Info className="size-4" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent
+            align="end"
+            className="max-w-[min(20rem,calc(100vw-2rem))] text-sm"
+          >
+            {t(
+              'Protected routes stay fixed. Moving groups and menus affects navigation only, not permissions.',
+              'Rute dilindungi tetap. Memindahkan grup dan menu hanya memengaruhi navigasi, bukan izin.',
+            )}
+          </PopoverContent>
+        </Popover>
+      </header>
+      <div className="min-w-0 px-2 pb-2">
+        <DndContext
+          sensors={sensors}
+          collisionDetection={collision}
+          measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
+          autoScroll
+          accessibility={{
+            screenReaderInstructions: {
+              draggable: t(
+                'Press Space to pick up a menu, arrow keys to move between valid targets, Space to drop, Escape to cancel.',
+                'Tekan Spasi untuk mengambil menu, tombol arah untuk berpindah ke tujuan yang valid, Spasi untuk meletakkan, Escape untuk membatalkan.',
+              ),
+            },
+          }}
+          onDragStart={(e) => setActive(String(e.active.id))}
+          onDragCancel={() => setActive(null)}
+          onDragEnd={(e) => {
+            const p = e.over?.data.current?.placement as Placement | undefined
+            if (p) applyMove(String(e.active.id), p)
+            setActive(null)
+          }}
+        >
+          {drop(
+            { parent: null, before: null },
+            t(
+              'Ungrouped · move here to leave a group or submenu',
+              'Tanpa grup · pindahkan ke sini untuk keluar dari grup atau submenu',
+            ),
+          )}
+          {rows(null, 0)}
+          <DragOverlay dropAnimation={null}>
+            {active && (
+              <div className="flex w-max max-w-[80vw] items-center gap-2 rounded-lg border bg-popover p-3 shadow-lg">
+                <GripVertical className="size-4 shrink-0" />
+                {label(tree.find((n) => n.id === active)!)}
+              </div>
+            )}
+          </DragOverlay>
+        </DndContext>
+        <span role="status" className="sr-only">
+          {announcement}
+        </span>
+        {!tree.some((n) => n.kind === 'link' && !n.locked) && (
+          <p className="px-4 py-3 text-xs text-muted-foreground">
+            {t(
+              'The registered routes are protected or unavailable. You can organize custom groups and submenus; movable routes will appear when available.',
+              'Rute terdaftar dilindungi atau belum tersedia. Kamu dapat mengatur grup dan submenu kustom; rute yang dapat dipindahkan muncul saat tersedia.',
+            )}
+          </p>
+        )}
+      </div>
+    </section>
+  )
+  const previewPanel = (
+    <section
+      data-organizer-panel="preview"
+      className="min-w-0 overflow-hidden rounded-xl border bg-card"
+    >
+      <header className="border-b p-3 sm:p-4">
+        <h2 className="font-semibold">
+          {t('Navigation preview', 'Pratinjau navigasi')}
+        </h2>
+        <p className="text-xs text-muted-foreground mt-1">
+          {t(
+            'Current draft · shown routes only',
+            'Draf saat ini · hanya rute ditampilkan',
+          )}
+        </p>
+      </header>
+      <Tabs
+        value={preview}
+        onValueChange={(value) => setPreview(value as typeof preview)}
+        className="min-w-0 gap-0"
+      >
+        <TabsList
+          variant="line"
+          className="h-auto min-h-11 w-full justify-start gap-2 border-b rounded-none px-3 py-0"
+        >
+          <TabsTrigger
+            value="before"
+            className="min-h-11 h-auto flex-none px-2 after:bottom-0"
+          >
+            {t('Before', 'Sebelum')}
+          </TabsTrigger>
+          <TabsTrigger
+            value="after"
+            className="min-h-11 h-auto flex-none px-2 after:bottom-0"
+          >
+            {t('After', 'Sesudah')}
+          </TabsTrigger>
+          <TabsTrigger
+            value="commands"
+            className="min-h-11 h-auto flex-none px-2 after:bottom-0"
+          >
+            {t('Commands', 'Perintah')}
+          </TabsTrigger>
+        </TabsList>
+        <p className="px-3 pt-3 text-xs text-muted-foreground leading-relaxed">
+          {t(
+            'Preview does not grant access. Actual routes remain permission-filtered.',
+            'Pratinjau tidak memberikan akses. Rute tetap disaring sesuai izin.',
+          )}
+        </p>
+        <TabsContent value="before" className="p-3">
+          <Preview
+            availableKeys={availableKeys}
+            tree={baseline}
+            locale={locale}
+          />
+        </TabsContent>
+        <TabsContent value="after" className="p-3">
+          <Preview availableKeys={availableKeys} tree={tree} locale={locale} />
+        </TabsContent>
+        <TabsContent value="commands" className="p-3">
+          <Preview
+            availableKeys={availableKeys}
+            tree={tree}
+            locale={locale}
+            commands
+          />
+        </TabsContent>
+      </Tabs>
+    </section>
+  )
   return (
-    <section className="min-w-0 space-y-4">
-      <div className="overflow-hidden rounded-xl border bg-card">
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b p-4">
-          <div className="min-w-0">
-            <h2 className="text-lg font-semibold">
-              {t('Navigation organizer', 'Pengatur navigasi')}
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
+    <section className="min-w-0 space-y-4" data-module-navigation-workspace>
+      <header className="space-y-2">
+        <Button
+          variant="ghost"
+          className="min-h-11 px-0"
+          onClick={onCancel}
+          disabled={busy}
+        >
+          <ArrowLeft aria-hidden="true" />
+          {t('Back to Modules', 'Kembali ke Modul')}
+        </Button>
+        <div className="flex min-w-0 flex-wrap items-end justify-between gap-3">
+          <div className="min-w-0 flex-1 basis-56">
+            <h1
+              data-module-organizer-heading
+              tabIndex={-1}
+              className="text-2xl font-semibold tracking-tight sm:text-3xl outline-none"
+            >
+              {t('Manage navigation', 'Kelola navigasi')}
+            </h1>
+            <p className="mt-2 text-sm text-muted-foreground">
               {t(
-                'Arrange menu links, groups and submenus. Access permissions and module scope stay unchanged.',
-                'Atur tautan menu, grup, dan submenu. Izin akses serta cakupan modul tetap sama.',
+                'Arrange groups, submenus and links. Scope and permissions do not change.',
+                'Atur grup, submenu, dan tautan. Cakupan dan izin tidak berubah.',
               )}
             </p>
           </div>
-          <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+          <div className="grid w-full grid-cols-2 gap-2 sm:w-auto sm:flex">
             <Button
               variant="outline"
               disabled={locked || tree.length >= 100}
-              className="min-h-11 flex-[1_0_9.5rem] whitespace-nowrap sm:flex-none"
+              className="min-h-11 min-w-0 h-auto whitespace-normal"
               onClick={() =>
                 setEdit({ kind: 'group', parent: null, label: '', labelId: '' })
               }
@@ -282,7 +520,7 @@ export function NavigationOrganizer({
             <Button
               variant="outline"
               disabled={locked || tree.length >= 100}
-              className="min-h-11 flex-[1_0_9.5rem] whitespace-nowrap sm:flex-none"
+              className="min-h-11 min-w-0 h-auto whitespace-normal"
               onClick={() =>
                 setEdit({
                   kind: 'folder',
@@ -297,127 +535,107 @@ export function NavigationOrganizer({
             </Button>
           </div>
         </div>
-        {conflict && (
-          <Alert variant="destructive" className="m-3 w-auto">
-            <AlertDescription className="space-y-2">
-              {t(
-                'Navigation was changed elsewhere. Your draft is retained. Reload to discard it and get the latest version.',
-                'Navigasi berubah di tempat lain. Draf tetap disimpan. Muat ulang untuk membuangnya dan mengambil versi terbaru.',
-              )}
-              <div>
-                <Button variant="outline" onClick={onReload}>
-                  {t('Reload latest', 'Muat versi terbaru')}
-                </Button>
-              </div>
-            </AlertDescription>
-          </Alert>
-        )}
-        <div className="grid min-w-0 gap-0 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-          <div className="min-w-0 lg:border-r">
-            <DndContext
-              sensors={sensors}
-              collisionDetection={collision}
-              autoScroll
-              onDragStart={(e) => setActive(String(e.active.id))}
-              onDragCancel={() => setActive(null)}
-              onDragEnd={(e) => {
-                const p = e.over?.data.current?.placement as
-                  Placement | undefined
-                if (p) applyMove(String(e.active.id), p)
-                setActive(null)
-              }}
-            >
-              {drop(
-                { parent: null, before: null },
-                t(
-                  'Ungrouped · move here to leave a group or submenu',
-                  'Tanpa grup · pindahkan ke sini untuk keluar dari grup atau submenu',
-                ),
-              )}
-              {rows(null, 0)}
-              <DragOverlay dropAnimation={null}>
-                {active && (
-                  <div className="flex w-max max-w-[80vw] items-center gap-2 rounded-lg border bg-popover p-3 shadow-lg">
-                    <GripVertical className="size-4 shrink-0" />
-                    {label(tree.find((n) => n.id === active)!)}
-                  </div>
-                )}
-              </DragOverlay>
-            </DndContext>
-            <span role="status" className="sr-only">
-              {announcement}
-            </span>
-            {!tree.some((n) => n.kind === 'link' && !n.locked) && (
-              <p className="px-4 py-3 text-xs text-muted-foreground">
-                {t(
-                  'The registered routes are protected or unavailable. You can organize custom groups and submenus; movable routes will appear when available.',
-                  'Rute terdaftar dilindungi atau belum tersedia. Kamu dapat mengatur grup dan submenu kustom; rute yang dapat dipindahkan muncul saat tersedia.',
-                )}
-              </p>
+      </header>
+      {conflict && (
+        <Alert variant="destructive" className="w-auto">
+          <AlertDescription className="space-y-2">
+            {t(
+              'Navigation was changed elsewhere. Your draft is retained. Reload to discard it and get the latest version.',
+              'Navigasi berubah di tempat lain. Draf tetap disimpan. Muat ulang untuk membuangnya dan mengambil versi terbaru.',
             )}
-          </div>
-          <div className="min-w-0 space-y-3 p-4">
-            <h3 className="font-semibold">
-              {t('Navigation preview', 'Pratinjau navigasi')}
-            </h3>
-            <p className="text-sm text-muted-foreground">
-              {t(
-                'Shown, available routes only. Individual access is still checked by the server.',
-                'Hanya rute yang ditampilkan dan tersedia. Hak akses tetap diperiksa server.',
-              )}
-            </p>
-            <Preview
-              availableKeys={availableKeys}
-              name={t('Before', 'Sebelum')}
-              tree={baseline}
-              locale={locale}
-            />
-            <Preview
-              availableKeys={availableKeys}
-              name={t('After', 'Sesudah')}
-              tree={tree}
-              locale={locale}
-            />
-            <Preview
-              availableKeys={availableKeys}
-              name={t('Command search', 'Pencarian perintah')}
-              tree={tree}
-              locale={locale}
-              commands
-            />
-          </div>
+            <div>
+              <Button variant="outline" onClick={onReload}>
+                {t('Reload latest', 'Muat versi terbaru')}
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
+      )}
+      {wide ? (
+        <div
+          data-organizer-layout="split"
+          className="grid min-w-0 grid-cols-[minmax(0,1.7fr)_minmax(16rem,1fr)] items-stretch gap-3"
+        >
+          {treePanel}
+          {previewPanel}
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t p-4">
-          <span className="text-sm text-muted-foreground" role="status">
-            {dirty ? t('Unsaved navigation', 'Navigasi belum disimpan') : ''}
-          </span>
-          <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-            <Button
-              variant="outline"
-              className="min-h-11 flex-[1_0_10.5rem] whitespace-nowrap sm:flex-none"
-              disabled={busy}
-              onClick={onCancel}
+      ) : (
+        <Tabs
+          value={mobileView}
+          onValueChange={(value) => {
+            setMobileView(value as typeof mobileView)
+            requestAnimationFrame(() =>
+              document
+                .querySelector('[data-organizer-view-tabs]')
+                ?.scrollIntoView({ block: 'nearest' }),
+            )
+          }}
+          className="min-w-0 gap-3"
+          data-organizer-layout="tabs"
+        >
+          <TabsList
+            data-organizer-view-tabs
+            variant="line"
+            className="w-full h-auto min-h-11 border-b rounded-none gap-1 px-0 py-0"
+          >
+            <TabsTrigger
+              value="organize"
+              className="min-h-11 after:bottom-0"
+              disabled={!!active}
             >
-              {t('Cancel', 'Batal')}
-            </Button>
-            <Button
-              className="min-h-11 flex-[1_0_10.5rem] whitespace-nowrap sm:flex-none"
-              disabled={!dirty || locked}
-              onClick={onSave}
+              {t('Organize', 'Atur')}
+            </TabsTrigger>
+            <TabsTrigger
+              value="preview"
+              className="min-h-11 after:bottom-0"
+              disabled={!!active}
             >
-              {busy
-                ? t('Saving…', 'Menyimpan…')
-                : t('Save navigation', 'Simpan navigasi')}
-            </Button>
-          </div>
+              {t('Preview', 'Pratinjau')}
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="organize" className="min-w-0">
+            {treePanel}
+          </TabsContent>
+          <TabsContent value="preview" className="min-w-0">
+            {previewPanel}
+          </TabsContent>
+        </Tabs>
+      )}
+      <footer
+        data-nav-draft-footer
+        className="sticky bottom-0 z-10 flex min-w-0 flex-wrap items-center justify-between gap-2 border-t bg-card p-3 shadow-[0_-3px_12px_rgb(0_0_0/0.04)] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-4"
+      >
+        <span
+          role="status"
+          className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
+        >
+          {dirty && (
+            <>
+              <span className="size-2 shrink-0 rounded-full bg-warning" />
+              {t('Unsaved navigation', 'Navigasi belum disimpan')}
+            </>
+          )}
+        </span>
+        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+          <Button
+            variant="outline"
+            className="min-h-11 h-auto min-w-0 whitespace-normal"
+            disabled={busy}
+            onClick={onCancel}
+          >
+            {t('Cancel', 'Batal')}
+          </Button>
+          <Button
+            className="min-h-11 h-auto min-w-0 whitespace-normal"
+            disabled={!dirty || locked}
+            onClick={onSave}
+          >
+            {busy
+              ? t('Saving...', 'Menyimpan...')
+              : t('Save changes', 'Simpan perubahan')}
+          </Button>
         </div>
-      </div>
-      <p className="text-xs text-muted-foreground">
-        {t(
-          'Scope and permissions are defined by the application. Hiding a navigation item never grants or removes access.',
-          'Cakupan dan izin ditentukan aplikasi. Menyembunyikan item navigasi tidak memberikan atau menghapus akses.',
-        )}
-      </p>
+      </footer>
       <Dialog
         open={!!edit}
         onOpenChange={(open) => {
@@ -465,24 +683,33 @@ export function NavigationOrganizer({
                   <Label htmlFor="nav-container-parent">
                     {t('Location', 'Lokasi')}
                   </Label>
-                  <NativeSelect
-                    size="lg"
-                    id="nav-container-parent"
-                    className="w-full"
-                    value={edit.parent ?? ''}
-                    onChange={(e) =>
-                      setEdit({ ...edit, parent: e.target.value || null })
+                  <Select
+                    value={edit.parent ?? 'root'}
+                    onValueChange={(value) =>
+                      setEdit({
+                        ...edit,
+                        parent: value === 'root' ? null : value,
+                      })
                     }
                   >
-                    <NativeSelectOption value="">
-                      {t('Ungrouped', 'Tanpa grup')}
-                    </NativeSelectOption>
-                    {groups.map((g) => (
-                      <NativeSelectOption key={g.id} value={g.id}>
-                        {label(g)}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
+                    <SelectTrigger
+                      size="lg"
+                      id="nav-container-parent"
+                      className="min-h-11 w-full"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent position="popper" align="start">
+                      <SelectItem value="root">
+                        {t('Ungrouped', 'Tanpa grup')}
+                      </SelectItem>
+                      {groups.map((g) => (
+                        <SelectItem key={g.id} value={g.id}>
+                          {label(g)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </>
               )}
               {duplicate && (
@@ -657,12 +884,14 @@ function DropZone({
       ref={setNodeRef}
       data-drop-parent={placement.parent ?? 'root'}
       data-drop-before={placement.before ?? 'end'}
+      data-drop-over={isOver}
+      data-drop-enabled={enabled}
       className={
         caption
-          ? 'mx-2 my-2 min-h-10 rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground ' +
+          ? 'mx-1 my-2 min-h-11 rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground ' +
             (enabled && active ? 'border-primary/60 bg-primary/5 ' : '') +
             (isOver ? 'ring-2 ring-primary' : '')
-          : 'h-2 ' +
+          : 'h-3 rounded-sm ' +
             (enabled && active ? 'bg-primary/10 ' : '') +
             (isOver ? 'bg-primary' : '')
       }
@@ -707,13 +936,15 @@ function TreeRow({
   return (
     <div
       data-nav-node={node.id}
+      data-nav-parent={node.parent_id ?? 'root'}
+      data-nav-locked={node.locked}
       ref={setNodeRef}
       className={
-        'flex min-w-0 flex-wrap items-center gap-2 px-2 py-2 sm:flex-nowrap sm:px-3 ' +
+        'flex min-w-0 flex-nowrap items-center gap-1.5 rounded-lg border-b px-1 py-1.5 sm:px-2 ' +
         (container ? 'bg-muted/35 ' : '') +
         (isDragging ? 'opacity-40 ' : '')
       }
-      style={{ paddingInlineStart: Math.min(depth, 2) * 8 + 8 }}
+      data-nav-depth={depth}
     >
       {node.locked ? (
         <span className="grid size-11 shrink-0 place-items-center text-muted-foreground">
@@ -734,14 +965,19 @@ function TreeRow({
           <GripVertical className="size-4 shrink-0" />
         </Button>
       )}
-      <ModuleIcon name={node.icon} />
-      <div className="min-w-[5rem] flex-1">
+      <ModuleIcon
+        name={node.icon ?? (container ? node.kind : null)}
+        className="size-4 shrink-0"
+      />
+      <div className="min-w-0 flex-1">
         <div className="break-words text-sm font-medium">{name}</div>
         <p className="text-xs text-muted-foreground">
           {node.locked
             ? t('Protected · fixed', 'Dilindungi · tetap')
             : container
-              ? t('Presentation only', 'Tampilan saja')
+              ? node.kind === 'group'
+                ? t('Group', 'Grup')
+                : t('Submenu', 'Submenu')
               : node.shown
                 ? t('Shown', 'Ditampilkan')
                 : t('Hidden', 'Disembunyikan')}
@@ -767,72 +1003,12 @@ function TreeRow({
           )}
           {!node.locked && (
             <>
-              <div className="hidden shrink-0 flex-wrap gap-1 xl:flex">
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="size-9"
-                  disabled={upDisabled || disabled}
-                  aria-label={t('Move up', 'Pindah ke atas') + ' ' + name}
-                  onClick={actions.up}
-                >
-                  <ArrowUp />
-                </Button>
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="size-9"
-                  disabled={downDisabled || disabled}
-                  aria-label={t('Move down', 'Pindah ke bawah') + ' ' + name}
-                  onClick={actions.down}
-                >
-                  <ArrowDown />
-                </Button>
-                {node.kind !== 'group' && (
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    className="size-9"
-                    disabled={disabled}
-                    aria-label={t('Move to…', 'Pindahkan ke…') + ' ' + name}
-                    onClick={actions.move}
-                  >
-                    <ArrowRightLeft />
-                  </Button>
-                )}
-                {container && (
-                  <>
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      className="size-9"
-                      disabled={disabled}
-                      aria-label={t('Rename', 'Ubah nama') + ' ' + name}
-                      onClick={actions.edit}
-                    >
-                      <Pencil />
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      className="size-9"
-                      disabled={disabled || count > 0}
-                      aria-label={
-                        t('Delete empty', 'Hapus kosong') + ' ' + name
-                      }
-                      onClick={actions.remove}
-                    >
-                      <Trash2 />
-                    </Button>
-                  </>
-                )}
-              </div>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
                     variant="outline"
                     size="icon"
-                    className="size-11 shrink-0 xl:hidden"
+                    className="size-11 shrink-0"
                     disabled={disabled}
                     aria-label={t('Actions for ', 'Aksi untuk ') + name}
                   >
@@ -840,11 +1016,16 @@ function TreeRow({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem disabled={upDisabled} onSelect={actions.up}>
+                  <DropdownMenuItem
+                    className="min-h-11"
+                    disabled={upDisabled}
+                    onSelect={actions.up}
+                  >
                     <ArrowUp />
                     {t('Move up', 'Pindah ke atas')}
                   </DropdownMenuItem>
                   <DropdownMenuItem
+                    className="min-h-11"
                     disabled={downDisabled}
                     onSelect={actions.down}
                   >
@@ -852,18 +1033,25 @@ function TreeRow({
                     {t('Move down', 'Pindah ke bawah')}
                   </DropdownMenuItem>
                   {node.kind !== 'group' && (
-                    <DropdownMenuItem onSelect={actions.move}>
+                    <DropdownMenuItem
+                      className="min-h-11"
+                      onSelect={actions.move}
+                    >
                       <ArrowRightLeft />
                       {t('Move to…', 'Pindahkan ke…')}
                     </DropdownMenuItem>
                   )}
                   {container && (
                     <>
-                      <DropdownMenuItem onSelect={actions.edit}>
+                      <DropdownMenuItem
+                        className="min-h-11"
+                        onSelect={actions.edit}
+                      >
                         <Pencil />
                         {t('Rename', 'Ubah nama')}
                       </DropdownMenuItem>
                       <DropdownMenuItem
+                        className="min-h-11"
                         disabled={count > 0}
                         onSelect={actions.remove}
                       >
@@ -883,55 +1071,92 @@ function TreeRow({
 }
 function Preview({
   availableKeys,
-  name,
   tree,
   locale,
   commands = false,
 }: {
-  name: string
   availableKeys: string[]
   tree: NavNode[]
   locale: 'en' | 'id'
   commands?: boolean
 }) {
   const { t } = useAuthLanguage()
-  const nodes = tree.filter(
-    (n) =>
-      n.kind === 'link' &&
-      n.shown &&
-      n.module_key !== null &&
-      availableKeys.includes(n.module_key),
+  const shown = new Set(
+    tree
+      .filter(
+        (n) =>
+          n.kind === 'link' &&
+          n.shown &&
+          n.module_key !== null &&
+          availableKeys.includes(n.module_key),
+      )
+      .map((n) => n.id),
   )
-  return (
-    <div className="rounded-lg border bg-muted/25 p-3">
-      <p className="mb-2 text-xs font-medium">{name}</p>
-      {nodes.length ? (
-        nodes.map((n) => (
+  const label = (n: NavNode) => (locale === 'id' ? n.label_id : n.label_en)
+  const hasVisible = (node: NavNode): boolean =>
+    node.kind === 'link'
+      ? shown.has(node.id)
+      : siblings(tree, node.id).some(hasVisible)
+  function rows(parent: string | null, depth: number): ReactNode {
+    return siblings(tree, parent)
+      .filter(hasVisible)
+      .map((n) =>
+        n.kind === 'group' ? (
+          <section key={n.id} className="space-y-1">
+            <p className="mt-2 text-[11px] font-semibold uppercase text-muted-foreground break-words">
+              {label(n)}
+            </p>
+            {rows(n.id, depth)}
+          </section>
+        ) : n.kind === 'folder' ? (
+          <div key={n.id} className="min-w-0">
+            <div className="flex items-center gap-2 py-1.5 text-sm">
+              <ModuleIcon
+                name={n.icon ?? 'folder'}
+                className="size-4 shrink-0"
+              />
+              <span className="min-w-0 break-words">{label(n)}</span>
+              <ChevronDown className="size-3 shrink-0" />
+            </div>
+            <div className="ml-4 border-l pl-2">{rows(n.id, depth + 1)}</div>
+          </div>
+        ) : (
           <div
             key={n.id}
-            className="flex min-w-0 items-start gap-2 py-1 text-xs"
+            className="flex min-w-0 items-start gap-2 py-1.5 text-sm"
           >
-            <ModuleIcon name={n.icon} />
-            <div className="min-w-0 break-words">
-              {locale === 'id' ? n.label_id : n.label_en}
-              {commands ? (
-                <span className="text-muted-foreground">
-                  {' '}
-                  · {locationLabel(tree, n.parent_id, locale)}
-                </span>
-              ) : (
-                <div className="text-muted-foreground">
-                  {locationLabel(tree, n.parent_id, locale)}
-                </div>
-              )}
-            </div>
+            <ModuleIcon name={n.icon} className="size-4 shrink-0" />
+            <span className="break-words min-w-0">{label(n)}</span>
           </div>
-        ))
-      ) : (
-        <p className="text-xs text-muted-foreground">
-          {t('No visible items', 'Tidak ada item terlihat')}
-        </p>
-      )}
+        ),
+      )
+  }
+  if (!shown.size)
+    return (
+      <p className="text-sm text-muted-foreground">
+        {t('No visible items', 'Tidak ada item terlihat')}
+      </p>
+    )
+  return (
+    <div className="space-y-1 min-w-0">
+      {commands
+        ? tree
+            .filter((n) => shown.has(n.id))
+            .map((n) => (
+              <div
+                key={n.id}
+                className="flex min-w-0 items-start gap-2 py-1.5 text-sm"
+              >
+                <ModuleIcon name={n.icon} className="size-4 shrink-0" />
+                <div className="min-w-0 break-words">
+                  {label(n)}
+                  <p className="text-xs text-muted-foreground">
+                    {locationLabel(tree, n.parent_id, locale)}
+                  </p>
+                </div>
+              </div>
+            ))
+        : rows(null, 0)}
     </div>
   )
 }

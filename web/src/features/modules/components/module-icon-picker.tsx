@@ -10,15 +10,18 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { useIsMobile } from '@/hooks/use-mobile'
 import { useAuthLanguage } from '@/features/auth'
 import { canonicalIconName, iconPage, moduleIconMatches } from '../icon-search'
 import { ModuleIcon } from './module-icons'
 export function ModuleIconPicker({
+  id,
   icons,
   value,
   onChange,
   disabled,
 }: {
+  id?: string
   icons: string[]
   value: string | null
   onChange: (value: string) => void
@@ -29,6 +32,8 @@ export function ModuleIconPicker({
     [search, setSearch] = useState(''),
     [page, setPage] = useState(0)
   const grid = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const mobile = useIsMobile()
   const matches = useMemo(
     () => (open ? moduleIconMatches(icons, search) : []),
     [open, icons, search],
@@ -43,6 +48,8 @@ export function ModuleIconPicker({
   return (
     <>
       <Button
+        id={id}
+        ref={triggerRef}
         variant="outline"
         disabled={disabled}
         className="min-h-11 w-full justify-between"
@@ -63,11 +70,17 @@ export function ModuleIconPicker({
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
-          size="wide"
+          size={mobile ? 'full' : 'wide'}
           layout="scroll"
-          className="max-w-[min(600px,calc(100%-2rem))]"
+          data-module-icon-picker
+          onCloseAutoFocus={(event) => {
+            if (triggerRef.current?.isConnected) {
+              event.preventDefault()
+              triggerRef.current.focus({ preventScroll: true })
+            }
+          }}
         >
-          <DialogHeader className="p-4">
+          <DialogHeader>
             <DialogTitle>{t('Choose an icon', 'Pilih ikon')}</DialogTitle>
             <DialogDescription>
               {t(
@@ -77,9 +90,9 @@ export function ModuleIconPicker({
               · {allCount.toLocaleString()} {t('icons', 'ikon')}
             </DialogDescription>
           </DialogHeader>
-          <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-4 pb-2">
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-4 py-3 sm:px-5">
             <Input
-              className="min-h-11"
+              className="min-h-11 shrink-0"
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value)
@@ -91,7 +104,7 @@ export function ModuleIconPicker({
               )}
               aria-label={t('Search icons', 'Cari ikon')}
             />
-            <div className="flex min-w-0 items-center gap-3 rounded-lg border bg-muted/30 p-2.5">
+            <div className="flex min-w-0 shrink-0 items-center gap-3 rounded-lg border bg-muted/30 p-2.5">
               <span className="grid size-10 shrink-0 place-items-center rounded-md border bg-background">
                 <ModuleIcon name={value} className="size-5 shrink-0" />
               </span>
@@ -110,7 +123,10 @@ export function ModuleIconPicker({
                 />
               )}
             </div>
-            <div role="status" className="text-xs text-muted-foreground">
+            <div
+              role="status"
+              className="shrink-0 text-xs text-muted-foreground"
+            >
               {matches.length
                 ? displayed.start +
                   1 +
@@ -127,7 +143,7 @@ export function ModuleIconPicker({
             <div
               ref={grid}
               data-module-icon-grid
-              className="grid max-h-[min(16rem,34dvh)] grid-cols-[repeat(auto-fill,minmax(44px,1fr))] gap-1.5 overflow-y-auto overscroll-contain p-1 sm:max-h-[min(19rem,38dvh)] sm:grid-cols-[repeat(auto-fill,minmax(48px,1fr))]"
+              className="grid min-h-0 flex-1 content-start grid-cols-[repeat(auto-fill,minmax(44px,1fr))] gap-1.5 overflow-y-auto overscroll-contain p-0.5 md:max-h-[min(28rem,48dvh)] md:grid-cols-[repeat(auto-fill,minmax(52px,1fr))]"
             >
               {displayed.names.map((name) => {
                 const key = 'lucide:' + name
@@ -162,41 +178,44 @@ export function ModuleIconPicker({
               })}
             </div>
           </div>
-          {matches.length > 0 && (
-            <nav
-              aria-label={t('Icon pages', 'Halaman ikon')}
-              data-module-icon-pagination
-              className="flex shrink-0 items-center justify-center gap-2 border-t px-4 py-2"
-            >
-              <Button
-                variant="outline"
-                size="icon"
-                className="size-11 shrink-0 rounded-lg sm:size-9"
-                disabled={displayed.index === 0}
-                onClick={() => changePage(displayed.index - 1)}
-                aria-label={t('Previous icon page', 'Halaman ikon sebelumnya')}
+          <DialogFooter className="flex-row items-center justify-between gap-2">
+            {matches.length > 0 && (
+              <nav
+                aria-label={t('Icon pages', 'Halaman ikon')}
+                data-module-icon-pagination
+                className="flex min-w-0 shrink-0 items-center gap-1"
               >
-                <ChevronLeft />
-              </Button>
-              <span className="min-w-[5.5rem] text-center text-xs font-medium tabular-nums text-muted-foreground">
-                {displayed.index + 1} / {displayed.pageCount}
-              </span>
-              <Button
-                variant="outline"
-                size="icon"
-                className="size-11 shrink-0 rounded-lg sm:size-9"
-                disabled={displayed.index === displayed.pageCount - 1}
-                onClick={() => changePage(displayed.index + 1)}
-                aria-label={t('Next icon page', 'Halaman ikon berikutnya')}
-              >
-                <ChevronRight />
-              </Button>
-            </nav>
-          )}
-          <DialogFooter className="p-4">
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="size-11 shrink-0 rounded-lg"
+                  disabled={displayed.index === 0}
+                  onClick={() => changePage(displayed.index - 1)}
+                  aria-label={t(
+                    'Previous icon page',
+                    'Halaman ikon sebelumnya',
+                  )}
+                >
+                  <ChevronLeft />
+                </Button>
+                <span className="min-w-[3rem] text-center text-xs font-medium tabular-nums text-muted-foreground">
+                  {displayed.index + 1} / {displayed.pageCount}
+                </span>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="size-11 shrink-0 rounded-lg"
+                  disabled={displayed.index === displayed.pageCount - 1}
+                  onClick={() => changePage(displayed.index + 1)}
+                  aria-label={t('Next icon page', 'Halaman ikon berikutnya')}
+                >
+                  <ChevronRight />
+                </Button>
+              </nav>
+            )}
             <Button
               variant="outline"
-              className="min-h-11"
+              className="ml-auto min-h-11 shrink-0"
               onClick={() => setOpen(false)}
             >
               {t('Cancel', 'Batal')}

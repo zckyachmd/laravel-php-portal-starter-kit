@@ -1,5 +1,6 @@
 import { accessDenied } from '@/features/access-management/api/use-access-list'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import './modules-layout.css'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useBlocker } from '@tanstack/react-router'
 import {
@@ -39,6 +40,7 @@ import {
   Sheet,
   SheetContent,
   SheetHeader,
+  SheetBody,
   SheetTitle,
   SheetDescription,
   SheetFooter,
@@ -143,9 +145,11 @@ export function ModulesPage() {
 }
 function ModulesHeader({
   onManage,
+  manageRef,
   disabled,
 }: {
   onManage?: () => void
+  manageRef?: React.Ref<HTMLButtonElement>
   disabled?: boolean
 }) {
   const { t } = useAuthLanguage()
@@ -164,6 +168,7 @@ function ModulesHeader({
       </div>
       {onManage && (
         <Button
+          ref={manageRef}
           className="min-h-11 w-full whitespace-nowrap sm:w-auto"
           onClick={onManage}
           disabled={disabled}
@@ -180,13 +185,15 @@ function ModuleRowActions({
   onDetails,
 }: {
   label: string
-  onDetails: () => void
+  onDetails: (trigger: HTMLButtonElement | null) => void
 }) {
   const { t } = useAuthLanguage()
+  const triggerRef = useRef<HTMLButtonElement>(null)
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
+          ref={triggerRef}
           variant="ghost"
           size="icon"
           className="size-11 shrink-0"
@@ -196,7 +203,10 @@ function ModuleRowActions({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem className="min-h-11" onSelect={onDetails}>
+        <DropdownMenuItem
+          className="min-h-11"
+          onSelect={() => onDetails(triggerRef.current)}
+        >
           <Eye aria-hidden="true" />
           {t('View details', 'Lihat detail')}
         </DropdownMenuItem>
@@ -218,7 +228,7 @@ function ModuleInfo({
     <Button
       variant="ghost"
       size="icon"
-      className="size-11 shrink-0 text-muted-foreground sm:size-7"
+      className="size-11 shrink-0 -my-2.5 -mr-2.5 text-muted-foreground sm:size-7 sm:my-0 sm:mr-0"
       aria-label={label}
       data-module-info={kind}
     >
@@ -308,11 +318,19 @@ function RegistryEditor({
     [stale, setStale] = useState(false),
     [confirm, setConfirm] = useState<'discard' | 'reload' | null>(null),
     [saved, setSaved] = useState(false)
+  const manageRef = useRef<HTMLButtonElement>(null)
+  const detailTrigger = useRef<HTMLButtonElement | null>(null)
+  const listScroll = useRef(0)
   const tree = draft?.tree ?? current.navigation,
     dirty = draft !== null && !sameTree(draft.baseline, draft.tree),
     conflict = stale || (!!draft && draft.version !== current.version)
   const module = current.modules.find((m) => m.key === selected),
     node = tree.find((n) => n.module_key === selected)
+  const editable =
+    grantedManage &&
+    !!node &&
+    !node.locked &&
+    module?.availability === 'available'
   const blocker = useBlocker({
     shouldBlockFn: ({ current: from, next }) =>
       blocksAccountDraftNavigation(dirty || busy, from.fullPath, next.fullPath),
@@ -335,7 +353,39 @@ function RegistryEditor({
         ? label(b).localeCompare(label(a), locale)
         : label(a).localeCompare(label(b), locale),
     )
+  function openDetails(key: string, trigger: HTMLButtonElement | null) {
+    detailTrigger.current = trigger
+    setSelected(key)
+  }
+  function openOrganizer() {
+    listScroll.current =
+      document.querySelector('[data-scroll-restoration-id="portal-content"]')
+        ?.scrollTop ?? window.scrollY
+    setMode('organizer')
+    setSaved(false)
+    requestAnimationFrame(() => {
+      const main = document.querySelector(
+        '[data-scroll-restoration-id="portal-content"]',
+      )
+      if (main && main.scrollHeight > main.clientHeight)
+        main.scrollTo({ top: 0 })
+      else window.scrollTo({ top: 0 })
+      document
+        .querySelector<HTMLElement>('[data-module-organizer-heading]')
+        ?.focus({ preventScroll: true })
+    })
+  }
   function reset() {
+    if (mode === 'organizer')
+      requestAnimationFrame(() => {
+        const main = document.querySelector(
+          '[data-scroll-restoration-id="portal-content"]',
+        )
+        if (main && main.scrollHeight > main.clientHeight)
+          main.scrollTo({ top: listScroll.current })
+        else window.scrollTo({ top: listScroll.current })
+        manageRef.current?.focus({ preventScroll: true })
+      })
     setDraft(null)
     setStale(false)
     setError(null)
@@ -421,17 +471,13 @@ function RegistryEditor({
   const SortIcon = sort === 'name-asc' ? ArrowUp : ArrowDown
   return (
     <>
-      <ModulesHeader
-        disabled={!authorityReady}
-        onManage={
-          grantedManage && mode === 'list'
-            ? () => {
-                setMode('organizer')
-                setSaved(false)
-              }
-            : undefined
-        }
-      />
+      {mode === 'list' && (
+        <ModulesHeader
+          manageRef={manageRef}
+          disabled={!authorityReady}
+          onManage={grantedManage ? openOrganizer : undefined}
+        />
+      )}
       <div role="status" className="sr-only">
         {saved ? t('Navigation saved.', 'Navigasi disimpan.') : ''}
       </div>
@@ -571,7 +617,10 @@ function RegistryEditor({
                         <button
                           type="button"
                           className="flex min-w-0 max-w-[28rem] items-center gap-3 whitespace-normal text-left"
-                          onClick={() => setSelected(m.key)}
+                          data-module-row-key={m.key}
+                          onClick={(event) =>
+                            openDetails(m.key, event.currentTarget)
+                          }
                         >
                           <span className="grid size-9 shrink-0 place-items-center rounded-md border bg-muted/30">
                             <ModuleIcon name={m.icon} />
@@ -601,7 +650,7 @@ function RegistryEditor({
                       <TableCell className="text-right">
                         <ModuleRowActions
                           label={label(m)}
-                          onDetails={() => setSelected(m.key)}
+                          onDetails={(trigger) => openDetails(m.key, trigger)}
                         />
                       </TableCell>
                     </TableRow>
@@ -616,7 +665,10 @@ function RegistryEditor({
                     <button
                       type="button"
                       className="flex min-h-11 min-w-0 flex-1 items-start gap-2 text-left"
-                      onClick={() => setSelected(m.key)}
+                      data-module-row-key={m.key}
+                      onClick={(event) =>
+                        openDetails(m.key, event.currentTarget)
+                      }
                     >
                       <span className="grid size-10 shrink-0 place-items-center rounded-md border bg-muted/30">
                         <ModuleIcon name={m.icon} />
@@ -632,7 +684,7 @@ function RegistryEditor({
                     </button>
                     <ModuleRowActions
                       label={label(m)}
-                      onDetails={() => setSelected(m.key)}
+                      onDetails={(trigger) => openDetails(m.key, trigger)}
                     />
                   </div>
                   <dl className="grid min-w-0 grid-cols-2 gap-3 min-[390px]:grid-cols-3 text-xs">
@@ -685,9 +737,16 @@ function RegistryEditor({
         {module && (
           <SheetContent
             side="right"
-            presentation="inspector"
-            className="flex w-full max-w-full flex-col gap-0 p-0 sm:max-w-[520px]"
-            showCloseButton
+            presentation="wide-inspector"
+            data-module-inspector
+            className="modules-inspector flex min-w-0 flex-col gap-0 p-0"
+            showCloseButton={!busy}
+            onCloseAutoFocus={(event) => {
+              if (detailTrigger.current?.isConnected) {
+                event.preventDefault()
+                detailTrigger.current.focus({ preventScroll: true })
+              }
+            }}
           >
             <SheetHeader className="border-b p-5 pr-14">
               <SheetTitle>{label(module)}</SheetTitle>
@@ -697,7 +756,7 @@ function RegistryEditor({
                   : module.description_en}
               </SheetDescription>
             </SheetHeader>
-            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
+            <SheetBody className="space-y-5">
               <section className="space-y-2">
                 <h3 className="font-semibold">
                   {t('Module information', 'Informasi modul')}
@@ -729,7 +788,7 @@ function RegistryEditor({
                     className={
                       module.permission_any_of
                         ? 'col-span-2 min-w-0'
-                        : 'min-w-0 max-[479px]:col-span-2'
+                        : 'min-w-0'
                     }
                   >
                     <dt className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
@@ -762,20 +821,21 @@ function RegistryEditor({
                   <h3 className="font-semibold">
                     {t('Navigation', 'Navigasi')}
                   </h3>
-                  {(module.protected ||
-                    module.availability === 'unavailable') && (
-                    <ModuleInfo
-                      kind="navigation"
-                      label={t(
-                        'About navigation availability',
-                        'Tentang ketersediaan navigasi',
-                      )}
-                      description={t(
-                        'This navigation is protected or unavailable.',
-                        'Navigasi ini dilindungi atau belum tersedia.',
-                      )}
-                    />
-                  )}
+                  <ModuleInfo
+                    kind="navigation"
+                    label={t(
+                      'About navigation availability',
+                      'Tentang ketersediaan navigasi',
+                    )}
+                    description={t(
+                      module.protected || module.availability === 'unavailable'
+                        ? 'This navigation is protected or unavailable.'
+                        : 'Changes affect navigation and command search only. They do not grant permissions.',
+                      module.protected || module.availability === 'unavailable'
+                        ? 'Navigasi ini dilindungi atau belum tersedia.'
+                        : 'Perubahan hanya memengaruhi navigasi dan pencarian perintah. Perubahan tidak memberikan izin.',
+                    )}
+                  />
                 </div>
                 <div className="flex items-start justify-between gap-3 rounded-md border p-3">
                   <div>
@@ -812,7 +872,7 @@ function RegistryEditor({
                     onCheckedChange={(shown) => patch({ shown })}
                   />
                 </div>
-                {canManage && node && !node.locked ? (
+                {editable ? (
                   <div className="grid min-w-0 grid-cols-1 gap-3 min-[480px]:grid-cols-2">
                     <div className="min-w-0 space-y-1.5">
                       {' '}
@@ -822,6 +882,7 @@ function RegistryEditor({
                       <Input
                         id="module-label-en"
                         value={node?.label_en ?? module.label_en}
+                        className="min-h-11"
                         maxLength={80}
                         disabled={
                           !canManage || !node || node.locked || busy || conflict
@@ -837,6 +898,7 @@ function RegistryEditor({
                       <Input
                         id="module-label-id"
                         value={node?.label_id ?? module.label_id}
+                        className="min-h-11"
                         maxLength={80}
                         disabled={
                           !canManage || !node || node.locked || busy || conflict
@@ -846,8 +908,11 @@ function RegistryEditor({
                     </div>
                     <div className="min-w-0 space-y-1.5">
                       {' '}
-                      <Label>{t('Icon', 'Ikon')}</Label>
+                      <Label htmlFor="module-icon-picker">
+                        {t('Icon', 'Ikon')}
+                      </Label>
                       <ModuleIconPicker
+                        id="module-icon-picker"
                         icons={current.icons}
                         value={node?.icon ?? module.icon}
                         disabled={
@@ -946,38 +1011,50 @@ function RegistryEditor({
                 </Alert>
               )}
               {error != null && <AuthError error={error} />}
-            </div>
+            </SheetBody>
             <SheetFooter className="border-t p-4">
               {dirty && (
                 <p role="status" className="text-xs text-muted-foreground">
                   {t('Unsaved changes', 'Perubahan belum disimpan')}
                 </p>
               )}
-              <div className="flex w-full flex-wrap gap-2">
-                <Button
-                  variant="outline"
-                  disabled={busy}
-                  onClick={dismiss}
-                  className="min-h-11 flex-[1_0_10.5rem] whitespace-nowrap"
-                >
-                  {dirty ? t('Cancel', 'Batal') : t('Close', 'Tutup')}
-                </Button>
-                <Button
-                  disabled={
-                    !dirty ||
-                    busy ||
-                    conflict ||
-                    !canManage ||
-                    !node?.label_en.trim() ||
-                    !node?.label_id.trim()
-                  }
-                  className="min-h-11 flex-[1_0_10.5rem] whitespace-nowrap"
-                  onClick={() => void save()}
-                >
-                  {busy
-                    ? t('Saving…', 'Menyimpan…')
-                    : t('Save changes', 'Simpan perubahan')}
-                </Button>
+              <div className="flex w-full min-w-0 items-center justify-end gap-2">
+                {editable ? (
+                  <>
+                    <Button
+                      variant="outline"
+                      disabled={busy}
+                      onClick={dismiss}
+                      className="min-h-11 h-auto min-w-0 flex-1 whitespace-normal sm:flex-none"
+                    >
+                      {t('Cancel', 'Batal')}
+                    </Button>
+                    <Button
+                      disabled={
+                        !dirty ||
+                        busy ||
+                        conflict ||
+                        !canManage ||
+                        !node?.label_en.trim() ||
+                        !node?.label_id.trim()
+                      }
+                      className="min-h-11 h-auto min-w-0 flex-1 whitespace-normal sm:flex-none"
+                      onClick={() => void save()}
+                    >
+                      {busy
+                        ? t('Saving...', 'Menyimpan...')
+                        : t('Save changes', 'Simpan perubahan')}
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    className="min-h-11 w-full sm:w-auto"
+                    disabled={busy}
+                    onClick={dismiss}
+                  >
+                    {t('Done', 'Selesai')}
+                  </Button>
+                )}
               </div>
             </SheetFooter>
           </SheetContent>
