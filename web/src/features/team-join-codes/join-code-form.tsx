@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Plus, X, ChevronDown } from 'lucide-react'
+import { Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -22,11 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import {
-  Collapsible,
-  CollapsibleTrigger,
-  CollapsibleContent,
-} from '@/components/ui/collapsible'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { SearchableOptionSelect } from '@/components/shared/option-select'
 import { DateField } from '@/components/shared/date-field'
 import { useIsMobile } from '@/hooks/use-mobile'
@@ -76,6 +72,8 @@ function RuleRows({
   count,
   interaction,
   trailing,
+  heading,
+  removeGroup,
 }: {
   group: JoinRuleGroup
   id: string
@@ -83,6 +81,8 @@ function RuleRows({
   count: number
   interaction: boolean
   trailing?: ReactNode
+  heading: string
+  removeGroup?: ReactNode
 }) {
   const { t } = useAuthLanguage()
   function setCondition(index: number, value: JoinCondition) {
@@ -95,30 +95,41 @@ function RuleRows({
   }
   return (
     <div className="space-y-2">
-      <Select
-        value={group.match}
-        disabled={!interaction}
-        onValueChange={(value) => {
-          if (value === 'all' || value === 'any')
-            onChange({ ...group, match: value as MatchMode })
-        }}
-      >
-        <SelectTrigger
-          id={id + '-logic'}
-          aria-label={t('Match conditions', 'Kecocokan kondisi')}
-          className="w-full"
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">
-            {t('Match all (AND)', 'Cocok semua (AND)')}
-          </SelectItem>
-          <SelectItem value="any">
-            {t('Match any (OR)', 'Cocok salah satu (OR)')}
-          </SelectItem>
-        </SelectContent>
-      </Select>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <p className="min-w-0 text-sm font-medium">{heading}</p>
+        <div className="flex shrink-0 items-center gap-2">
+          <ToggleGroup
+            type="single"
+            value={group.match}
+            variant="outline"
+            spacing={0}
+            aria-label={
+              heading + ' · ' + t('Match conditions', 'Kecocokan kondisi')
+            }
+            disabled={!interaction}
+            onValueChange={(value) => {
+              if (value === 'all' || value === 'any')
+                onChange({ ...group, match: value as MatchMode })
+            }}
+          >
+            <ToggleGroupItem
+              value="all"
+              aria-label={t('Match all (AND)', 'Cocok semua (AND)')}
+              className="min-h-11 min-w-14 sm:min-h-9"
+            >
+              AND
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              value="any"
+              aria-label={t('Match any (OR)', 'Cocok salah satu (OR)')}
+              className="min-h-11 min-w-14 sm:min-h-9"
+            >
+              OR
+            </ToggleGroupItem>
+          </ToggleGroup>
+          {removeGroup}
+        </div>
+      </div>
       {group.conditions.map((condition, index) => (
         <div key={index} className="space-y-2">
           {index > 0 && (
@@ -126,7 +137,7 @@ function RuleRows({
               {group.match === 'all' ? 'AND' : 'OR'}
             </p>
           )}
-          <div className="grid gap-2 sm:grid-cols-2 sm:items-center">
+          <div className="grid gap-2 sm:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] sm:items-center">
             <Select
               value={condition.type}
               disabled={!interaction}
@@ -214,7 +225,7 @@ function RuleRows({
           )}
         </div>
       ))}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           type="button"
           variant="outline"
@@ -260,8 +271,7 @@ export function JoinCodeForm({
     [testEmail, setTestEmail] = useState(''),
     [expiry, setExpiry] = useState<string | null>(null),
     [role, setRole] = useState<JoinCodeRole | null>(null),
-    [search, setSearch] = useState(''),
-    [advanced, setAdvanced] = useState(false)
+    [search, setSearch] = useState('')
   const formHeader = useRef<HTMLDivElement>(null)
   const [initialNow] = useState(Date.now)
   const prefs = useAccountPreferences(accountId),
@@ -360,7 +370,7 @@ export function JoinCodeForm({
       }}
     >
       <DialogContent
-        size={mobile ? 'full' : 'wide'}
+        size={mobile ? 'full' : 'xl'}
         layout="scroll"
         onOpenAutoFocus={(event) => {
           event.preventDefault()
@@ -471,73 +481,20 @@ export function JoinCodeForm({
             <h3 className="text-sm font-semibold">
               {t('Verified email · required', 'Email terverifikasi · wajib')}
             </h3>
-            <Collapsible
-              open={advanced}
-              onOpenChange={setAdvanced}
-              className="space-y-2"
-            >
-              <RuleRows
-                group={rules}
-                id="join-rule"
-                onChange={(group) => setRules((old) => ({ ...old, ...group }))}
-                count={count}
-                interaction={authorityReady}
-                trailing={
-                  <CollapsibleTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="min-h-11 gap-2 text-sm"
-                    >
-                      <span>{t('Advanced', 'Lanjutan')}</span>
-                      <ChevronDown
-                        aria-hidden
-                        className={advanced ? 'rotate-180' : ''}
-                      />
-                    </Button>
-                  </CollapsibleTrigger>
-                }
-              />
-              <CollapsibleContent className="space-y-3">
-                {rules.groups.map((group, index) => (
-                  <div className="space-y-3 rounded-lg border p-3" key={index}>
-                    <div className="flex items-center justify-between">
-                      <p className="text-sm font-semibold">
-                        {t('Group', 'Grup')} {index + 1} ·{' '}
-                        {rules.match === 'all' ? 'AND' : 'OR'}
-                      </p>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        className="size-11"
-                        aria-label={t('Remove group', 'Hapus grup')}
-                        disabled={!authorityReady}
-                        onClick={() =>
-                          setRules((old) => ({
-                            ...old,
-                            groups: old.groups.filter((_, i) => i !== index),
-                          }))
-                        }
-                      >
-                        <X aria-hidden />
-                      </Button>
-                    </div>
-                    <RuleRows
-                      group={group}
-                      id={'join-group-' + index}
-                      count={count}
-                      interaction={authorityReady}
-                      onChange={(next) =>
-                        setRules((old) => ({
-                          ...old,
-                          groups: old.groups.map((g, i) =>
-                            i === index ? next : g,
-                          ),
-                        }))
-                      }
-                    />
-                  </div>
-                ))}
+            <p className="text-xs text-muted-foreground">
+              {t(
+                'Match all (AND) or any (OR) conditions. Groups can use a different match rule.',
+                'Cocokkan semua (AND) atau salah satu (OR) kondisi. Grup dapat menggunakan aturan berbeda.',
+              )}
+            </p>
+            <RuleRows
+              group={rules}
+              id="join-rule"
+              heading={t('Conditions', 'Kondisi')}
+              onChange={(group) => setRules((old) => ({ ...old, ...group }))}
+              count={count}
+              interaction={authorityReady}
+              trailing={
                 <Button
                   type="button"
                   variant="outline"
@@ -558,8 +515,51 @@ export function JoinCodeForm({
                   <Plus aria-hidden />
                   {t('Add group', 'Tambah grup')}
                 </Button>
-              </CollapsibleContent>
-            </Collapsible>
+              }
+            />
+            {rules.groups.map((group, index) => (
+              <div key={index} className="space-y-2">
+                {(rules.conditions.length > 0 || index > 0) && (
+                  <p className="text-xs font-semibold text-muted-foreground">
+                    {rules.match === 'all' ? 'AND' : 'OR'}
+                  </p>
+                )}
+                <div className="rounded-lg border bg-muted/20 p-3">
+                  <RuleRows
+                    group={group}
+                    id={'join-group-' + index}
+                    heading={t('Group', 'Grup') + ' ' + (index + 1)}
+                    count={count}
+                    interaction={authorityReady}
+                    removeGroup={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="size-11 shrink-0 sm:size-9"
+                        aria-label={t('Remove group', 'Hapus grup')}
+                        disabled={!authorityReady}
+                        onClick={() =>
+                          setRules((old) => ({
+                            ...old,
+                            groups: old.groups.filter((_, i) => i !== index),
+                          }))
+                        }
+                      >
+                        <X aria-hidden />
+                      </Button>
+                    }
+                    onChange={(next) =>
+                      setRules((old) => ({
+                        ...old,
+                        groups: old.groups.map((g, i) =>
+                          i === index ? next : g,
+                        ),
+                      }))
+                    }
+                  />
+                </div>
+              </div>
+            ))}
             {errorMessage && (
               <p className="text-xs text-muted-foreground" role="status">
                 {errorMessage}
