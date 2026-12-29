@@ -56,6 +56,7 @@ function bootstrap(
 test('verified account presentation hints are used only on known protected paths, not guest or health', () => {
   const paths = [
     '/dashboard',
+    '/modules',
     '/guide',
     '/account/profile',
     '/account/profile/edit',

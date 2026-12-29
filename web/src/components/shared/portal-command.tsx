@@ -23,12 +23,14 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import type { PortalNavGroup, PortalNavItem } from './portal-shell'
+import { NavigationIcon } from './navigation-icon'
 
 interface CommandEntry {
   id: string
   label: string
   context: string
   icon: LucideIcon
+  iconKey?: string
   keywords: string[]
   action: () => void
 }
@@ -40,13 +42,18 @@ function navEntries(
 ): CommandEntry[] {
   return items.flatMap((item) =>
     item.children?.length
-      ? navEntries(item.children, context + ' / ' + item.label, onNavigate)
+      ? navEntries(
+          item.children,
+          [context, item.label].filter(Boolean).join(' / '),
+          onNavigate,
+        )
       : [
           {
             id: item.id,
             label: item.label,
             context,
             icon: item.icon,
+            iconKey: item.iconKey,
             keywords: [context],
             action: () => onNavigate(item.id),
           },
@@ -76,7 +83,11 @@ export function PortalCommand({
   const inputRef = useRef<HTMLInputElement>(null)
   const focusOrigin = useRef<HTMLElement | null>(null)
   const entries = groups.flatMap((group) =>
-    navEntries(group.items, group.label, onNavigate),
+    navEntries(
+      group.items,
+      group.label || t('Workspace', 'Ruang kerja'),
+      onNavigate,
+    ),
   )
   const sections = [
     { heading: t('Navigation', 'Navigasi'), items: entries },
@@ -194,7 +205,9 @@ export function PortalCommand({
                       entry.action()
                     }}
                   >
-                    <entry.icon
+                    <NavigationIcon
+                      iconKey={entry.iconKey}
+                      fallback={entry.icon}
                       className="text-muted-foreground"
                       aria-hidden="true"
                     />

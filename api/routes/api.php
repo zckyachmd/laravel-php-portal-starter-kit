@@ -13,5 +13,6 @@ Route::prefix('v1')->group(function (): void {
         __DIR__.'/api/v1/auth.php',
         __DIR__.'/api/v1/account.php',
         __DIR__.'/api/v1/settings.php',
+        __DIR__.'/api/v1/modules.php',
     ]);
 });

@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use PragmaRX\Google2FA\Google2FA;
 
 uses(RefreshDatabase::class);
@@ -141,4 +142,70 @@ it('returns a field error for a unique username collision after validation', fun
     $this->postJson('/api/v1/auth/register', ['name' => 'Synthetic User', 'username' => 'race-handle', 'email' => 'synthetic@example.test', 'password' => 'new-password-test', 'password_confirmation' => 'new-password-test'])
         ->assertUnprocessable()->assertJsonValidationErrors('username');
     $this->assertDatabaseMissing('users', ['email' => 'synthetic@example.test']);
+});
+
+it('registers without a username using a neutral unique handle and retains verification', function (): void {
+    Notification::fake();
+    $data = ['name' => 'Synthetic Signup', 'email' => 'private-name@example.test', 'password' => 'new-password-test', 'password_confirmation' => 'new-password-test'];
+    $this->postJson('/api/v1/auth/register', $data)->assertCreated();
+    $user = User::where('email', $data['email'])->sole();
+    expect($user->username)->toMatch('/^user-[a-z0-9]{24}$/')->not->toContain('private-name');
+    expect($user->hasVerifiedEmail())->toBeFalse();
+    expect($user->getAllPermissions()->isEmpty())->toBeTrue();
+    $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'verification_required')->assertJsonPath('user.username', $user->username);
+});
+
+it('retries an automatically generated username after a database uniqueness collision', function (): void {
+    Notification::fake();
+    User::factory()->create(['username' => 'user-'.str_repeat('a', 24), 'email' => 'prior@example.test']);
+    $attempt = 0;
+    Str::createRandomStringsUsing(function (int $length) use (&$attempt): string {
+        if ($length === 24) {
+            return str_repeat(++$attempt === 1 ? 'a' : 'b', 24);
+        }
+
+        return substr(bin2hex(random_bytes($length)), 0, $length);
+    });
+    try {
+        $this->postJson('/api/v1/auth/register', ['name' => 'Generated Signup', 'email' => 'generated@example.test', 'password' => 'new-password-test', 'password_confirmation' => 'new-password-test'])->assertCreated();
+    } finally {
+        Str::createRandomStringsNormally();
+    }
+    $this->assertDatabaseHas('users', ['username' => 'user-'.str_repeat('b', 24), 'email' => 'generated@example.test']);
+    $this->assertDatabaseHas('users', ['username' => 'user-'.str_repeat('a', 24), 'email' => 'prior@example.test']);
+    expect($attempt)->toBeGreaterThanOrEqual(2);
+});
+
+it('still rejects duplicate email and invalid explicit usernames when username is optional', function (): void {
+    Notification::fake();
+    User::factory()->create(['email' => 'known@example.test']);
+    $data = ['name' => 'Synthetic Signup', 'password' => 'new-password-test', 'password_confirmation' => 'new-password-test'];
+    $this->postJson('/api/v1/auth/register', $data + ['email' => 'known@example.test'])->assertUnprocessable()->assertJsonValidationErrors('email');
+    $this->postJson('/api/v1/auth/register', $data + ['email' => 'fresh@example.test', 'username' => ''])->assertUnprocessable()->assertJsonValidationErrors('username');
+    $this->assertDatabaseMissing('users', ['email' => 'fresh@example.test']);
+});
+
+it('fails safely after five automatic username collisions without creating an account', function (): void {
+    Notification::fake();
+    User::factory()->create(['username' => 'user-'.str_repeat('a', 24), 'email' => 'prior@example.test']);
+    $attempt = 0;
+    Str::createRandomStringsUsing(function (int $length) use (&$attempt): string {
+        if ($length === 24) {
+            $attempt++;
+
+            return str_repeat('a', 24);
+        }
+
+        return substr(bin2hex(random_bytes($length)), 0, $length);
+    });
+    try {
+        $this->postJson('/api/v1/auth/register', ['name' => 'Generated Signup', 'email' => 'generated@example.test', 'password' => 'new-password-test', 'password_confirmation' => 'new-password-test'])
+            ->assertServiceUnavailable()->assertJsonPath('message', 'Could not create the account. Please try again.');
+    } finally {
+        Str::createRandomStringsNormally();
+    }
+    expect($attempt)->toBe(5);
+    expect(User::count())->toBe(1);
+    $this->assertDatabaseMissing('users', ['email' => 'generated@example.test']);
+    Notification::assertNothingSent();
 });

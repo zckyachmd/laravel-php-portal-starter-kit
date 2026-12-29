@@ -106,6 +106,8 @@ paths:
           $ref: "#/components/responses/Invalid"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /api/v1/auth/forgot-password:
     post:
       operationId: requestPasswordReset
@@ -1654,6 +1656,92 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/modules:
+    get:
+      operationId: getModulesRegistry
+      summary: Read the code-owned module catalogue and current navigation presentation
+      description: Requires modules.view. Availability and scope are immutable registry metadata; planned modules have no usable route.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Module registry and versioned navigation.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModulesRegistry"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/modules/navigation:
+    patch:
+      operationId: updateModulesNavigation
+      summary: Save navigation presentation atomically
+      description: Requires modules.view and modules.manage. Changes never grant permissions or activate modules. Protected anchors stay fixed. Stale versions return 409.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NavigationUpdateInput"
+      responses:
+        "200":
+          description: The authoritative updated registry and navigation.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModulesRegistry"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/navigation:
+    get:
+      operationId: getNavigationProjection
+      summary: Read the current authenticated account's authorized visible navigation
+      description: Empty containers and unavailable, hidden, or unauthorized links are omitted; route keys are code-owned. No module-management grant is required.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Authorized navigation projection.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NavigationProjection"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
 components:
   securitySchemes:
     sessionCookie:
@@ -1742,6 +1830,150 @@ components:
           schema:
             $ref: "#/components/schemas/AuthError"
   schemas:
+    ModuleRegistryItem:
+      type: object
+      additionalProperties: false
+      required: [key, label_en, label_id, description_en, description_id, scope, availability, route_key, permission, icon, protected, shown]
+      properties:
+        key:
+          type: string
+        label_en:
+          type: string
+        label_id:
+          type: string
+        description_en:
+          type: string
+        description_id:
+          type: string
+        scope:
+          type: string
+          enum: [global, team_shared, own]
+        availability:
+          type: string
+          enum: [available, unavailable]
+        route_key:
+          type: [string, "null"]
+        permission:
+          type: [string, "null"]
+        icon:
+          type: string
+        protected:
+          type: boolean
+        shown:
+          type: boolean
+    NavigationNode:
+      type: object
+      additionalProperties: false
+      required: [id, kind, parent_id, position, label_en, label_id, icon, module_key, shown, locked]
+      properties:
+        id:
+          type: string
+          maxLength: 128
+        kind:
+          type: string
+          enum: [group, folder, link]
+        parent_id:
+          type: [string, "null"]
+          maxLength: 128
+        position:
+          type: integer
+          minimum: 0
+          maximum: 99
+        label_en:
+          type: string
+          minLength: 1
+          maxLength: 80
+        label_id:
+          type: string
+          minLength: 1
+          maxLength: 80
+        icon:
+          type: [string, "null"]
+        module_key:
+          type: [string, "null"]
+        shown:
+          type: boolean
+        locked:
+          type: boolean
+    ProjectedNavigationNode:
+      type: object
+      additionalProperties: false
+      required: [id, kind, parent_id, position, label_en, label_id, icon, route_key, locked]
+      properties:
+        id:
+          type: string
+          maxLength: 128
+        kind:
+          type: string
+          enum: [group, folder, link]
+        parent_id:
+          type: [string, "null"]
+        position:
+          type: integer
+          minimum: 0
+          maximum: 99
+        label_en:
+          type: string
+        label_id:
+          type: string
+        icon:
+          type: [string, "null"]
+        route_key:
+          type: [string, "null"]
+        locked:
+          type: boolean
+    ModulesRegistry:
+      type: object
+      additionalProperties: false
+      required: [version, can_manage, icons, modules, navigation]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+        can_manage:
+          type: boolean
+        icons:
+          type: array
+          items:
+            type: string
+        modules:
+          type: array
+          items:
+            $ref: "#/components/schemas/ModuleRegistryItem"
+        navigation:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/NavigationNode"
+    NavigationUpdateInput:
+      type: object
+      additionalProperties: false
+      required: [version, navigation]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+        navigation:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/NavigationNode"
+    NavigationProjection:
+      type: object
+      additionalProperties: false
+      required: [version, navigation]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+        navigation:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/ProjectedNavigationNode"
     AuthState:
       type: string
       enum:
@@ -1813,7 +2045,7 @@ components:
     RegisterInput:
       type: object
       additionalProperties: false
-      required: [name, username, email, password, password_confirmation]
+      required: [name, email, password, password_confirmation]
       properties:
         name:
           type: string
@@ -1824,7 +2056,7 @@ components:
           minLength: 3
           maxLength: 32
           pattern: "^[a-z0-9][a-z0-9._-]{2,31}$"
-          description: Unique lowercase username; input is normalized to lowercase.
+          description: Optional legacy explicit username, normalized to lowercase. If omitted, a neutral unique username is generated by the server and can be edited later.
         email:
           type: string
           format: email

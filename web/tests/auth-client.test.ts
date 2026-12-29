@@ -188,6 +188,34 @@ test('registration and password recovery use exact CSRF-protected operation and 
   )
 })
 
+test('quick registration omits username and sends only required identity fields', async (t) => {
+  mockDocument(t)
+  const calls: Array<[string, RequestInit | undefined]> = []
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (path: string, options?: RequestInit) => {
+      calls.push([path, options])
+      return new Response(null, {
+        status: path.endsWith('/register') ? 201 : 204,
+      })
+    },
+  )
+  const input = {
+    name: 'Synthetic User',
+    email: 'synthetic@example.test',
+    password: 'synthetic-password',
+    password_confirmation: 'synthetic-password',
+  }
+  await register(input)
+  assert.equal(calls[1]?.[0], '/api/v1/auth/register')
+  assert.deepEqual(JSON.parse(calls[1]?.[1]?.body as string), input)
+  assert.equal(
+    new Headers(calls[1]?.[1]?.headers).get('X-XSRF-TOKEN'),
+    'signed+token=',
+  )
+})
+
 test('username login uses the same identifier payload and retains field errors from a rejected mutation', async (t) => {
   mockDocument(t)
   const calls: Array<[string, RequestInit | undefined]> = []

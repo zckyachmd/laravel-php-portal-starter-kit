@@ -136,7 +136,7 @@ function Preferences() {
           <Bar className="h-3.5 w-20" />
           <div className="grid grid-cols-2 gap-2">
             {[0, 1].map((i) => (
-              <Bar key={i} className="h-16 rounded-lg" />
+              <Bar key={i} className="h-11 rounded-lg" />
             ))}
           </div>
           <FormField />

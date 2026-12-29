@@ -13,7 +13,7 @@ import { useAuthAction } from '../components/auth-action-state'
 import { useRejectedFormFocus } from '../components/use-rejected-form-focus'
 import { PasswordField } from '../components/password-field'
 import { forgotPassword, register, resetPassword } from '../api/auth-client'
-import { validNewPassword, validUsername } from '../api/session-state'
+import { validNewPassword } from '../api/session-state'
 import { useAuthOptions, useSessionRefresh } from '../api/use-auth-session'
 import { ApiHttpError } from '@/services/api/client'
 import { notifyPortal } from '@/components/shared/notify-portal'
@@ -129,11 +129,6 @@ export function RegisterPage() {
   const formRef = useRejectedFormFocus(action.error)
   const refresh = useSessionRefresh()
   const [name, setName] = useState('')
-  const [username, setUsername] = useState('')
-  const usernameRejected =
-    action.error instanceof ApiHttpError &&
-    action.error.validationFields.includes('username')
-  const usernameInvalid = Boolean(username) && !validUsername(username)
   const fields =
     action.error instanceof ApiHttpError && action.error.status === 422
       ? action.error.validationFields
@@ -159,7 +154,8 @@ export function RegisterPage() {
     if (
       availability !== 'open' ||
       password !== confirmation ||
-      !validUsername(username) ||
+      !name.trim() ||
+      !email.trim() ||
       !validNewPassword(password)
     )
       return
@@ -167,7 +163,6 @@ export function RegisterPage() {
       try {
         await register({
           name: name.trim(),
-          username: username.toLowerCase(),
           email: email.trim(),
           password,
           password_confirmation: confirmation,
@@ -242,9 +237,7 @@ export function RegisterPage() {
         <AuthOperationFeedback
           error={action.error}
           operationId="auth.register"
-          fieldHandled={
-            !!(nameError || usernameRejected || emailError || passwordError)
-          }
+          fieldHandled={!!(nameError || emailError || passwordError)}
         />
         <div className="space-y-2">
           <Label htmlFor="register-name">
@@ -274,47 +267,6 @@ export function RegisterPage() {
               {nameError}
             </p>
           )}
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="register-username">
-            {t('Username', 'Nama pengguna')}
-          </Label>
-          <Input
-            id="register-username"
-            placeholder={t('Username', 'Nama pengguna')}
-            autoComplete="username"
-            autoCapitalize="none"
-            spellCheck={false}
-            minLength={3}
-            maxLength={32}
-            value={username}
-            onChange={(e) => {
-              setUsername(e.target.value.toLowerCase())
-              action.clear()
-            }}
-            required
-            disabled={action.busy}
-            aria-invalid={usernameInvalid || usernameRejected}
-            aria-describedby="register-username-hint"
-          />
-          <p
-            id="register-username-hint"
-            className={
-              usernameInvalid || usernameRejected
-                ? 'text-sm text-destructive'
-                : 'text-sm text-muted-foreground'
-            }
-          >
-            {usernameRejected
-              ? t(
-                  'This username is unavailable. Choose another.',
-                  'Nama pengguna tidak tersedia. Pilih yang lain.',
-                )
-              : t(
-                  '3–32 characters: start with a letter or number; use lowercase letters, numbers, dots, underscores or hyphens.',
-                  '3–32 karakter: mulai dengan huruf atau angka; gunakan huruf kecil, angka, titik, garis bawah, atau tanda hubung.',
-                )}
-          </p>
         </div>
         <div className="space-y-2">
           <Label htmlFor="register-email">{t('Email', 'Email')}</Label>
@@ -364,8 +316,6 @@ export function RegisterPage() {
           busy={action.busy}
           disabled={
             !name.trim() ||
-            !validUsername(username) ||
-            usernameRejected ||
             !email.trim() ||
             !validNewPassword(password) ||
             confirmation !== password
@@ -699,7 +649,7 @@ export function ResetPasswordPage() {
       <div className="flex items-center gap-3 border-b pb-4 pt-1">
         <Mail
           aria-hidden="true"
-          className="size-4 shrink-0 text-muted-foreground"
+          className="size-5 shrink-0 text-muted-foreground"
         />
         <div className="min-w-0 space-y-1">
           <p className="text-xs text-muted-foreground">

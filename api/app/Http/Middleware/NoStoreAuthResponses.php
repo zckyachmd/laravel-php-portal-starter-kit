@@ -12,7 +12,7 @@ final class NoStoreAuthResponses
     public function handle(Request $request, Closure $next): Response
     {
         $response = $next($request);
-        if ($request->is('api/v1/auth/*', 'api/v1/account/*', 'api/v1/settings/*', 'api/v1/application', 'api/v1/access', 'sanctum/csrf-cookie')) {
+        if ($request->is('api/v1/auth/*', 'api/v1/account/*', 'api/v1/settings/*', 'api/v1/application', 'api/v1/access', 'api/v1/modules', 'api/v1/modules/*', 'api/v1/navigation', 'sanctum/csrf-cookie')) {
             $response->headers->set('Cache-Control', 'no-store, private');
             $response->headers->set('X-Portal-Url-Prefix', PortalUrl::header());
         }

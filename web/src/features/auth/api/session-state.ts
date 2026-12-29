@@ -97,6 +97,7 @@ const guestPaths = [
 ]
 const authenticatedPaths = [
   '/dashboard',
+  '/modules',
   '/settings/application',
   '/settings/authentication',
   '/settings/access-registration',

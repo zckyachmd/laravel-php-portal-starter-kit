@@ -23,29 +23,39 @@ final class CreateNewUser implements CreatesNewUsers
         }
         $validated = Validator::make($input, [
             'name' => ['required', 'string', 'max:255'],
-            'username' => ['required', 'string', 'regex:'.User::USERNAME_PATTERN, Rule::unique('users', 'username')],
+            'username' => ['sometimes', 'required', 'string', 'regex:'.User::USERNAME_PATTERN, Rule::unique('users', 'username')],
             'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')],
             'password' => PasswordRules::newPassword(),
         ])->validate();
 
-        try {
-            return DB::transaction(function () use ($validated): User {
-                $user = new User([
-                    'name' => $validated['name'],
-                    'username' => $validated['username'],
-                    'email' => $validated['email'],
-                    'password' => $validated['password'],
-                ]);
-                $user->forceFill(PasswordLifecycle::changedFields())->save();
+        $explicitUsername = $validated['username'] ?? null;
+        for ($attempt = 0; $attempt < 5; $attempt++) {
+            $username = $explicitUsername ?? 'user-'.Str::lower(Str::random(24));
 
-                return $user;
-            });
-        } catch (UniqueConstraintViolationException) {
-            Validator::make($input, [
-                'username' => [Rule::unique('users', 'username')],
-                'email' => [Rule::unique('users', 'email')],
-            ])->validate();
-            throw ValidationException::withMessages(['username' => ['The username is unavailable.']]);
+            try {
+                return DB::transaction(function () use ($validated, $username): User {
+                    $user = new User([
+                        'name' => $validated['name'],
+                        'username' => $username,
+                        'email' => $validated['email'],
+                        'password' => $validated['password'],
+                    ]);
+                    $user->forceFill(PasswordLifecycle::changedFields())->save();
+
+                    return $user;
+                });
+            } catch (UniqueConstraintViolationException) {
+                Validator::make($input, [
+                    'email' => [Rule::unique('users', 'email')],
+                ])->validate();
+                if ($explicitUsername !== null) {
+                    throw ValidationException::withMessages(['username' => ['The username is unavailable.']]);
+                }
+                // The database constraint arbitrates generated-handle collisions.
+                // Retry only the rolled-back creation; no session or mail exists yet.
+            }
         }
+
+        abort(503, 'Could not create the account. Please try again.');
     }
 }

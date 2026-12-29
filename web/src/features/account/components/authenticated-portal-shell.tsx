@@ -1,20 +1,16 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useRouterState, useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
+import { UserRound, SlidersHorizontal, ShieldCheck, LogOut } from 'lucide-react'
+import { PortalShell } from '@/components/shared/portal-shell'
 import {
-  LayoutDashboard,
-  UserRound,
-  SlidersHorizontal,
-  ShieldCheck,
-  Settings,
-  Cog,
-  UserRoundPlus,
-  LogOut,
-} from 'lucide-react'
-import {
-  PortalShell,
-  type PortalNavGroup,
-} from '@/components/shared/portal-shell'
+  canNavigateRegisteredPath,
+  projectAuthorizedNavigation,
+  projectedNavigationLabel,
+  protectedNavigationFallback,
+  registeredNavigationLabel,
+  useAuthorizedNavigation,
+} from '../api/authorized-navigation'
 import {
   logout,
   useAuthAction,
@@ -94,66 +90,11 @@ export function AuthenticatedPortalShell({
       icon: ShieldCheck,
     },
   ]
-  const groups: PortalNavGroup[] = [
-    {
-      label: t('Workspace', 'Ruang kerja'),
-      items: [
-        {
-          id: '/dashboard',
-          label: t('Dashboard', 'Dasbor'),
-          icon: LayoutDashboard,
-        },
-      ],
-    },
-  ]
-  const canViewApplication = session.capabilities.includes(
-    'settings.application.view',
-  )
-  const canViewAuthentication = session.capabilities.includes(
-    'settings.authentication.view',
-  )
-  const canViewAccess = session.capabilities.includes('settings.access.view')
-  if (canViewApplication || canViewAuthentication || canViewAccess) {
-    groups.push({
-      label: t('Administration', 'Administrasi'),
-      items: [
-        {
-          id: '/settings',
-          label: t('Settings', 'Pengaturan'),
-          icon: Settings,
-          children: [
-            ...(canViewApplication
-              ? [
-                  {
-                    id: '/settings/application',
-                    label: t('Application', 'Aplikasi'),
-                    icon: Cog,
-                  },
-                ]
-              : []),
-            ...(canViewAuthentication
-              ? [
-                  {
-                    id: '/settings/authentication',
-                    label: t('Authentication', 'Autentikasi'),
-                    icon: ShieldCheck,
-                  },
-                ]
-              : []),
-            ...(canViewAccess
-              ? [
-                  {
-                    id: '/settings/access-registration',
-                    label: t('Access & registration', 'Akses & pendaftaran'),
-                    icon: UserRoundPlus,
-                  },
-                ]
-              : []),
-          ],
-        },
-      ],
-    })
-  }
+  const navigation = useAuthorizedNavigation(id)
+  const groups =
+    navigation.data && !navigation.isError
+      ? projectAuthorizedNavigation(navigation.data, session.capabilities, t)
+      : protectedNavigationFallback(session.capabilities, t)
   const commandGroups = [
     ...groups,
     { label: t('My account', 'Akun saya'), items: accountItems },
@@ -164,6 +105,10 @@ export function AuthenticatedPortalShell({
       case '/settings/application':
       case '/settings/authentication':
       case '/settings/access-registration':
+      case '/modules':
+        if (canNavigateRegisteredPath(to, session.capabilities))
+          void navigate({ to })
+        break
       case '/guide':
       case '/account/profile':
       case '/account/preferences':
@@ -229,21 +174,12 @@ export function AuthenticatedPortalShell({
       active={path}
       breadcrumbRoot={t('Workspace', 'Ruang kerja')}
       breadcrumbLabel={
-        path === '/settings/access-registration'
-          ? t('Settings', 'Pengaturan') +
-            ' / ' +
-            t('Access & registration', 'Akses & pendaftaran')
-          : path === '/settings/application'
-            ? t('Settings', 'Pengaturan') + ' / ' + t('Application', 'Aplikasi')
-            : path === '/settings/authentication'
-              ? t('Settings', 'Pengaturan') +
-                ' / ' +
-                t('Authentication', 'Autentikasi')
-              : activeAccount
-                ? activeAccount.id === '/account/profile'
-                  ? activeAccount.label
-                  : t('My account', 'Akun saya') + ' / ' + activeAccount.label
-                : undefined
+        activeAccount
+          ? activeAccount.id === '/account/profile'
+            ? activeAccount.label
+            : t('My account', 'Akun saya') + ' / ' + activeAccount.label
+          : (projectedNavigationLabel(groups, path) ??
+            registeredNavigationLabel(path, t))
       }
       onNavigate={go}
       translate={t}

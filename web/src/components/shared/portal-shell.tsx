@@ -20,6 +20,7 @@ import type { ThemeMode } from '@/lib/theme-context'
 import { useTheme } from '@/lib/theme-context'
 import { revealAppearance } from '@/lib/appearance-transition'
 import { PortalCommand } from './portal-command'
+import { NavigationIcon } from './navigation-icon'
 import { Button } from '@/components/ui/button'
 import {
   Collapsible,
@@ -63,9 +64,11 @@ export interface PortalNavItem {
   id: string
   label: string
   icon: LucideIcon
+  iconKey?: string
   children?: readonly PortalNavItem[]
 }
 export interface PortalNavGroup {
+  id?: string
   label: string
   items: readonly PortalNavItem[]
 }
@@ -146,7 +149,6 @@ function NavItem({
   const [expanded, setExpanded] = useState<boolean | null>(null)
   const selected =
     active === item.id || !!item.children?.some((child) => child.id === active)
-  const ItemIcon = item.icon
   if (!item.children?.length) {
     return (
       <button
@@ -157,7 +159,7 @@ function NavItem({
         className="portal-nav-item"
         onClick={() => onNavigate(item.id)}
       >
-        <ItemIcon size={17} aria-hidden="true" />
+        <NavigationIcon iconKey={item.iconKey} fallback={item.icon} size={17} />
         <span className="portal-nav-label" aria-hidden="true">
           {item.label}
         </span>
@@ -181,7 +183,11 @@ function NavItem({
               title={item.label}
               aria-label={item.label}
             >
-              <ItemIcon size={17} aria-hidden="true" />
+              <NavigationIcon
+                iconKey={item.iconKey}
+                fallback={item.icon}
+                size={17}
+              />
               <span className="portal-nav-label" aria-hidden="true">
                 {item.label}
               </span>
@@ -194,7 +200,7 @@ function NavItem({
                 key={child.id}
                 onSelect={() => onNavigate(child.id)}
               >
-                <child.icon />
+                <NavigationIcon iconKey={child.iconKey} fallback={child.icon} />
                 {child.label}
                 {active === child.id && <Check className="ml-auto" />}
               </DropdownMenuItem>
@@ -211,7 +217,11 @@ function NavItem({
               selected && 'portal-nav-parent-active',
             )}
           >
-            <ItemIcon size={17} aria-hidden="true" />
+            <NavigationIcon
+              iconKey={item.iconKey}
+              fallback={item.icon}
+              size={17}
+            />
             <span className="portal-nav-label" aria-hidden="true">
               {item.label}
             </span>
@@ -334,10 +344,12 @@ function Sidebar({
         {groups.map((group) => (
           <section
             className="portal-nav-group"
-            aria-label={group.label}
-            key={group.label}
+            aria-label={group.label || undefined}
+            key={group.id ?? group.label}
           >
-            <p className="portal-nav-group-label">{group.label}</p>
+            {group.label && (
+              <p className="portal-nav-group-label">{group.label}</p>
+            )}
             {group.items.map((item) => (
               <NavItem
                 key={item.id}

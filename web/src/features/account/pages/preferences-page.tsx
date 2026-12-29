@@ -16,7 +16,15 @@ import {
   CardContent,
 } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
+import { LanguageFlag } from '@/components/shared/language-selector'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { RadioGroup as RadioGroupPrimitive } from 'radix-ui'
 import { Sun, Moon, Monitor, Lock } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -178,6 +186,7 @@ function PreferenceForm({
                 )}
                 <RadioGroup
                   aria-labelledby="preference-language-label"
+                  orientation="horizontal"
                   value={draft.locale}
                   onValueChange={(value) =>
                     setDraft({ ...draft, locale: value === 'id' ? 'id' : 'en' })
@@ -185,49 +194,45 @@ function PreferenceForm({
                   disabled={action.busy || current.locale_locked}
                   className="grid grid-cols-2 gap-2"
                 >
-                  {[
-                    {
-                      value: 'en',
-                      title: 'English (EN)',
-                      detail:
-                        current.default_locale === 'en'
-                          ? t('Application default', 'Bawaan aplikasi')
-                          : 'English',
-                    },
-                    {
-                      value: 'id',
-                      title: 'Indonesia (ID)',
-                      detail:
-                        current.default_locale === 'id'
-                          ? t('Application default', 'Bawaan aplikasi')
-                          : 'Bahasa Indonesia',
-                    },
-                  ].map((option) => (
-                    <Label
-                      key={option.value}
-                      htmlFor={'preference-language-' + option.value}
-                      className={
-                        'relative flex min-w-0 min-h-16 items-center rounded-lg border cursor-pointer p-3 sm:p-4 focus-within:ring-2 focus-within:ring-ring transition-colors ' +
-                        (draft.locale === option.value
-                          ? 'border-sidebar-primary bg-accent text-accent-foreground ring-1 ring-sidebar-primary/20'
-                          : 'hover:bg-muted/40')
-                      }
-                    >
-                      <RadioGroupItem
-                        id={'preference-language-' + option.value}
-                        value={option.value}
-                        className="sr-only"
-                      />
-                      <span className="min-w-0">
-                        <strong className="block font-medium">
-                          {option.title}
-                        </strong>
-                        <span className="block text-xs text-muted-foreground mt-1">
-                          {option.detail}
-                        </span>
-                      </span>
-                    </Label>
-                  ))}
+                  <TooltipProvider delayDuration={150}>
+                    {(
+                      [
+                        { value: 'en', title: 'English (EN)' },
+                        { value: 'id', title: 'Bahasa Indonesia (ID)' },
+                      ] as const
+                    ).map((option) => (
+                      <Tooltip key={option.value}>
+                        <TooltipTrigger asChild>
+                          <RadioGroupPrimitive.Item
+                            id={'preference-language-' + option.value}
+                            value={option.value}
+                            aria-label={option.title}
+                            className={
+                              'relative flex min-w-0 min-h-11 justify-center gap-2.5 whitespace-nowrap items-center rounded-lg border px-3 py-2 focus-visible:ring-2 focus-visible:ring-ring transition-colors [&>svg]:h-5 [&>svg]:w-[30px] max-[359px]:gap-2 max-[359px]:[&>svg]:h-[18px] max-[359px]:[&>svg]:w-[27px] ' +
+                              (draft.locale === option.value
+                                ? 'border-sidebar-primary bg-accent text-accent-foreground ring-1 ring-sidebar-primary/20 '
+                                : 'hover:bg-muted/40 ') +
+                              (action.busy || current.locale_locked
+                                ? 'cursor-default ' +
+                                  (draft.locale === option.value
+                                    ? ''
+                                    : 'opacity-65')
+                                : 'cursor-pointer')
+                            }
+                          >
+                            <LanguageFlag locale={option.value} />
+                            <span
+                              className="font-semibold text-sm"
+                              aria-hidden="true"
+                            >
+                              {option.value.toUpperCase()}
+                            </span>
+                          </RadioGroupPrimitive.Item>
+                        </TooltipTrigger>
+                        <TooltipContent>{option.title}</TooltipContent>
+                      </Tooltip>
+                    ))}
+                  </TooltipProvider>
                 </RadioGroup>
               </div>
               <SearchableOptionSelect

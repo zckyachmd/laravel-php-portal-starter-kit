@@ -148,6 +148,15 @@ const accessRequiredRoute = createRoute({
     'AccessRequiredPage',
   ),
 })
+const modulesRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/modules',
+  component: lazyRouteComponent(
+    () => import('@/features/modules/pages/modules-page'),
+    'ModulesPage',
+  ),
+})
+
 const applicationSettingsRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/settings/application',
@@ -274,6 +283,7 @@ const authTree = authFlowRoute.addChildren([
   recoveryRoute,
   accessRequiredRoute,
   dashboardRoute,
+  modulesRoute,
   applicationSettingsRoute,
   authenticationSettingsRoute,
   accessRegistrationSettingsRoute,
