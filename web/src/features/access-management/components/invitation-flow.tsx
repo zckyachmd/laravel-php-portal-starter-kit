@@ -106,7 +106,11 @@ export function InviteFlow({
     'registered' | 'new_account'
   >('registered')
   const [teamSearch, setTeamSearch] = useState('')
-  const [selectedTeamId, setSelectedTeamId] = useState('')
+  const [selectedTeam, setSelectedTeam] = useState<{
+    id: string
+    name: string
+  }>()
+  const selectedTeamId = selectedTeam?.id ?? ''
   const [search, setSearch] = useState('')
   const [selectedRecipient, setSelectedRecipient] =
     useState<InvitationRecipient>()
@@ -147,7 +151,7 @@ export function InviteFlow({
     staleTime: 0,
     retry: false,
   })
-  const selectedTeam = useQuery({
+  const selectedTeamQuery = useQuery({
     queryKey: ['access-invitations', accountId, 'scope-team', selectedTeamId],
     queryFn: ({ signal }) => getTeam(selectedTeamId, signal),
     enabled: wantsTeam && chooserAvailable && !!selectedTeamId,
@@ -159,20 +163,15 @@ export function InviteFlow({
     !wantsTeam ||
     !!(
       chooserAvailable &&
-      teamSearch === teamDebounced &&
-      teams.isSuccess &&
-      !teams.isFetching &&
-      teams.data.items.some(
-        (item) => item.id === selectedTeamId && item.active,
-      ) &&
-      selectedTeam.isSuccess &&
-      !selectedTeam.isFetching &&
-      selectedTeam.data.id === selectedTeamId &&
-      selectedTeam.data.active &&
-      selectedTeam.data.capabilities.manage_invitations
+      !!selectedTeam &&
+      selectedTeamQuery.isSuccess &&
+      !selectedTeamQuery.isFetching &&
+      selectedTeamQuery.data.id === selectedTeamId &&
+      selectedTeamQuery.data.active &&
+      selectedTeamQuery.data.capabilities.manage_invitations
     )
   const effectiveTeamId = wantsTeam ? selectedTeamId : teamId
-  const effectiveTeamName = wantsTeam ? selectedTeam.data?.name : teamName
+  const effectiveTeamName = wantsTeam ? selectedTeamQuery.data?.name : teamName
   const teamAuthority = useQuery({
     queryKey: [
       invitationCacheNamespace(transport),
@@ -384,7 +383,7 @@ export function InviteFlow({
       error={
         error ??
         (wantsTeam
-          ? (teams.error ?? selectedTeam.error ?? teamAuthority.error)
+          ? (teams.error ?? selectedTeamQuery.error ?? teamAuthority.error)
           : null) ??
         roles.error
       }
@@ -419,7 +418,7 @@ export function InviteFlow({
             if (value !== 'app' && !(value === 'team' && chooserAvailable))
               return
             setScopeChoice(value)
-            setSelectedTeamId('')
+            setSelectedTeam(undefined)
             setTeamSearch('')
             resetRecipient()
           }}
@@ -429,37 +428,61 @@ export function InviteFlow({
       )}
       {wantsTeam && (
         <div className="space-y-2">
-          <Label htmlFor="invitation-team-search">
-            {t('Find team', 'Cari tim')}
-          </Label>
-          <Input
-            id="invitation-team-search"
-            className="min-h-11"
-            value={teamSearch}
-            maxLength={100}
-            placeholder={t('Search active teams…', 'Cari tim aktif…')}
-            disabled={!chooserAvailable}
-            onChange={(e) => {
-              setTeamSearch(e.target.value)
-              setSelectedTeamId('')
-              resetRecipient()
-            }}
-          />
-          <AccessSelect
-            id="invitation-team"
+          <SearchableOptionSelect
             label={t('Team', 'Tim')}
             value={selectedTeamId}
-            choices={(teams.data?.items ?? [])
-              .filter((item) => item.active)
-              .map((item) => ({ id: item.id, label: item.name }))}
-            disabled={
-              !chooserAvailable ||
-              !teams.isSuccess ||
-              teams.isFetching ||
-              teamSearch !== teamDebounced
+            options={
+              teamSearch === teamDebounced &&
+              teams.isSuccess &&
+              !teams.isFetching
+                ? teams.data.items
+                    .filter((item) => item.active)
+                    .map((item) => ({ value: item.id, label: item.name }))
+                : []
             }
+            disabled={!chooserAvailable || !authorityReady}
+            responsiveSheet
+            remoteSearch={{
+              onQueryChange: (query) => setTeamSearch(query.slice(0, 100)),
+              pending:
+                teams.isPending ||
+                teams.isFetching ||
+                teamSearch !== teamDebounced,
+              selectedOption: selectedTeam
+                ? { value: selectedTeam.id, label: selectedTeam.name }
+                : undefined,
+              loadingLabel: t('Finding teams…', 'Mencari tim…'),
+            }}
+            messages={{
+              select: t('Select active team', 'Pilih tim aktif'),
+              search: t('Search active teams…', 'Cari tim aktif…'),
+              clear: t('Clear', 'Hapus'),
+              clearSearch: t('Clear search', 'Hapus pencarian'),
+              current: t('Current selection', 'Pilihan saat ini'),
+              empty: t(
+                'No eligible teams found.',
+                'Tidak ada tim yang memenuhi syarat.',
+              ),
+              count: (count) =>
+                t(count + (count === 1 ? ' team' : ' teams'), count + ' tim'),
+              close: t('Close', 'Tutup'),
+              expand: t('Expand options', 'Perluas opsi'),
+              collapse: t('Collapse options', 'Perkecil opsi'),
+            }}
             onChange={(id) => {
-              setSelectedTeamId(id)
+              if (id === selectedTeamId) return
+              const item =
+                teamSearch === teamDebounced &&
+                teams.isSuccess &&
+                !teams.isFetching
+                  ? teams.data.items.find(
+                      (candidate) => candidate.id === id && candidate.active,
+                    )
+                  : undefined
+              if (id && !item) return
+              setSelectedTeam(
+                item ? { id: item.id, name: item.name } : undefined,
+              )
               resetRecipient()
             }}
           />
@@ -473,9 +496,9 @@ export function InviteFlow({
           )}
           {!selectedScopeReady && (
             <p className="text-sm text-muted-foreground">
-              {selectedTeam.isSuccess &&
-              (!selectedTeam.data.active ||
-                !selectedTeam.data.capabilities.manage_invitations ||
+              {selectedTeamQuery.isSuccess &&
+              (!selectedTeamQuery.data.active ||
+                !selectedTeamQuery.data.capabilities.manage_invitations ||
                 (teamAuthority.isSuccess && !teamAuthority.data.can_issue))
                 ? t(
                     'You cannot invite for this team.',
