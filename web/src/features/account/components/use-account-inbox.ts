@@ -203,7 +203,10 @@ export function useAccountInbox(
       onOpen: async () => {
         if (item.read_at === null && !(await mark(item.id))) return false
         if (activeIdentity.current !== accountId) return false
-        if (item.type !== 'account.push_test' && item.type !== 'account.export_ready')
+        if (
+          item.type !== 'account.push_test' &&
+          item.type !== 'account.export_ready'
+        )
           navigate()
         return true
       },
