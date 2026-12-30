@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\AccountController;
 use App\Http\Controllers\Api\V1\AccountEmailController;
 use App\Http\Controllers\Api\V1\AccountNotificationController;
 use App\Http\Controllers\Api\V1\AccountPreferenceController;
+use App\Http\Controllers\Api\V1\AccountPushController;
 use App\Http\Controllers\Api\V1\AccountSecurityController;
 use App\Http\Controllers\Api\V1\AccountSessionController;
 use App\Http\Controllers\Api\V1\PasskeyController;
@@ -18,6 +19,9 @@ Route::prefix('account')->name('api.v1.account.')->middleware([PortalAuthBoundar
     Route::get('/security', [AccountController::class, 'security'])->name('security.show');
     Route::post('/passkeys/use-alternative', [PasskeyController::class, 'useAlternativeSignIn'])->middleware(['password.confirm', 'throttle:portal-passkeys'])->block(10, 10)->name('passkeys.use-alternative');
     Route::delete('/passkeys/{id}', [PasskeyController::class, 'destroy'])->middleware(['password.confirm', 'throttle:portal-passkeys'])->whereNumber('id')->block(10, 10)->name('passkeys.destroy');
+    Route::get('/web-push', [AccountPushController::class, 'show'])->name('web-push.show');
+    Route::post('/web-push', [AccountPushController::class, 'store'])->middleware('throttle:6,1,account-web-push')->block(10, 10)->name('web-push.store');
+    Route::delete('/web-push', [AccountPushController::class, 'destroy'])->middleware('throttle:6,1,account-web-push')->block(10, 10)->name('web-push.destroy');
     Route::get('/notifications', [AccountNotificationController::class, 'index'])->name('notifications.index');
     Route::post('/notifications/read-all', [AccountNotificationController::class, 'markAllRead'])->middleware('throttle:30,1,account-notices')->name('notifications.read-all');
     Route::post('/notifications/{id}/read', [AccountNotificationController::class, 'markRead'])->whereUuid('id')->middleware('throttle:30,1,account-notices')->name('notifications.read');

@@ -1,0 +1,160 @@
+<?php
+
+namespace App\Inbox\Push;
+
+use App\Access\AccessMutationLock;
+use App\Auth\AuthenticationSettings;
+use App\Auth\DatabaseSessions;
+use App\Auth\PasskeyAvailability;
+use App\Auth\PasswordLifecycle;
+use App\Auth\PortalSession;
+use App\Inbox\AccountNoticeType;
+use App\Models\User;
+use App\Teams\TeamWorkspaceAccess;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+use stdClass;
+use Throwable;
+
+final class PushSubscriptions
+{
+    private const MAX_DEVICES = 5;
+
+    public function __construct(private readonly PushConfiguration $configuration, private readonly PortalSession $portal, private readonly DatabaseSessions $sessions) {}
+
+    private function binding(User $user, string $session): string
+    {
+        return hash_hmac('sha256', 'web-push|'.$user->getKey().'|'.$session, (string) config('app.key'));
+    }
+
+    private function securityProof(User $user): string
+    {
+        // This is a one-way binding of the current credential/factor state,
+        // never a copy of the authenticator secret or a reusable proof.
+        return hash_hmac('sha256', json_encode([
+            $this->portal->credentialFingerprint($user), (string) $user->two_factor_secret,
+            (string) $user->two_factor_confirmed_at, $user->passkey_factor_required === true,
+            $this->portal->requiresEnrolledPasskey($user),
+        ], JSON_THROW_ON_ERROR), (string) config('app.key'));
+    }
+
+    /** @return array{account_id:string,available:bool,public_key:?string,subscribed:bool} */
+    public function status(User $user, string $session): array
+    {
+        $credentials = $this->configuration->credentials();
+        $row = $credentials ? DB::table('portal_push_subscriptions')->useWritePdo()->where('session_binding', $this->binding($user, $session))->where('user_id', $user->getKey())->first() : null;
+
+        return ['account_id' => (string) $user->getKey(), 'available' => $credentials !== null, 'public_key' => $credentials['publicKey'] ?? null, 'subscribed' => $row !== null && $this->eligible($row, $user, $credentials['publicKey'])];
+    }
+
+    /** @param array{endpoint:string,keys:array{p256dh:string,auth:string}} $subscription */
+    public function register(User $user, Request $request, array $subscription): void
+    {
+        $credentials = $this->configuration->credentials();
+        abort_unless($credentials !== null, 503, 'Browser notifications are unavailable.');
+        $session = $request->session()->getId();
+        DB::transaction(function () use ($user, $request, $session, $subscription, $credentials): void {
+            AccessMutationLock::acquire();
+            $locked = User::query()->useWritePdo()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
+            abort_unless(in_array($this->portal->stateForUser($request, $locked), ['authenticated', 'team_workspace'], true) && (int) $locked->access_revision === (int) $user->access_revision, 409);
+            $passkeyProof = $request->session()->get('portal.passkey_proof');
+            $table = DB::table('portal_push_subscriptions');
+            foreach ($table->useWritePdo()->where('user_id', $locked->getKey())->lockForUpdate()->get() as $row) {
+                if (! $this->eligible($row, $locked, $credentials['publicKey'])) {
+                    DB::table('portal_push_subscriptions')->where('id', $row->id)->delete();
+                }
+            }
+            $binding = $this->binding($locked, $session);
+            $endpointHash = hash('sha256', $subscription['endpoint']);
+            $existing = DB::table('portal_push_subscriptions')->useWritePdo()->where('endpoint_hash', $endpointHash)->lockForUpdate()->first();
+            // Never transfer a browser endpoint between accounts or sessions.
+            abort_unless($existing === null || (string) $existing->user_id === (string) $locked->getKey() && hash_equals($existing->session_binding, $binding), 409, 'Renew the browser subscription and try again.');
+            $current = DB::table('portal_push_subscriptions')->useWritePdo()->where('session_binding', $binding)->lockForUpdate()->first();
+            abort_unless($current !== null || DB::table('portal_push_subscriptions')->where('user_id', $locked->getKey())->count() < self::MAX_DEVICES, 409, 'Device subscription limit reached.');
+            DB::table('portal_push_subscriptions')->updateOrInsert(['session_binding' => $binding], [
+                'id' => (string) Str::uuid7(), 'user_id' => $locked->getKey(), 'endpoint_hash' => $endpointHash,
+                'encrypted_subscription' => Crypt::encryptString(json_encode([...$subscription, 'session' => $session, 'passkey' => is_string($passkeyProof) ? $passkeyProof : null], JSON_THROW_ON_ERROR)),
+                'credential_proof' => $this->securityProof($locked), 'access_revision' => (int) $locked->access_revision,
+                'authentication_version' => app(AuthenticationSettings::class)->current()['version'], 'vapid_key_hash' => hash('sha256', $credentials['publicKey']),
+                'expires_at' => now()->addDays(30), 'created_at' => $current->created_at ?? now(), 'updated_at' => now(),
+            ]);
+        });
+    }
+
+    public function unregister(User $user, string $session): void
+    {
+        if (Schema::hasTable('portal_push_subscriptions')) {
+            DB::table('portal_push_subscriptions')->where('user_id', $user->getKey())->where('session_binding', $this->binding($user, $session))->delete();
+        }
+    }
+
+    /** Recheck authority immediately before each delivery; never read session payload. */
+    private function eligible(stdClass $row, User $user, string $publicKey): bool
+    {
+        try {
+            if (! $user->isActive() || ! $user->hasVerifiedEmail() || app(PasswordLifecycle::class)->reason($user) !== null
+                || (string) $row->user_id !== (string) $user->getKey() || ! hash_equals($row->credential_proof, $this->securityProof($user))
+                || (int) $row->access_revision !== (int) $user->access_revision || (int) $row->authentication_version !== app(AuthenticationSettings::class)->current()['version']
+                || ! hash_equals($row->vapid_key_hash, hash('sha256', $publicKey)) || now()->greaterThanOrEqualTo(Carbon::parse($row->expires_at))
+                || (! in_array(PortalSession::ENTRY_PERMISSION, $this->portal->grantedCapabilities($user), true) && ! app(TeamWorkspaceAccess::class)->hasEligibleWorkspace($user))) {
+                return false;
+            }
+            $value = json_decode(Crypt::decryptString($row->encrypted_subscription), true, flags: JSON_THROW_ON_ERROR);
+            if (! is_array($value) || ! is_string($value['session'] ?? null) || ! hash_equals($row->session_binding, $this->binding($user, $value['session']))) {
+                return false;
+            }
+
+            if (! array_key_exists('passkey', $value) || ($value['passkey'] !== null && (! is_string($value['passkey']) || ! app(PasskeyAvailability::class)->enabled() || ! $user->passkeys()->whereKey($value['passkey'])->exists()))) {
+                return false;
+            }
+
+            return $this->sessions->activeFor($user)->useWritePdo()->where('id', $value['session'])->exists();
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    public function deliverNotice(string $noticeId, PushDelivery $delivery): void
+    {
+        $credentials = $this->configuration->credentials();
+        if (! $credentials) {
+            return;
+        }
+        $notice = DB::table('account_notices')->useWritePdo()->where('id', $noticeId)->whereIn('type', array_column(AccountNoticeType::cases(), 'value'))->whereNull('read_at')->where('created_at', '>=', now()->subMinutes(5))->first(['id', 'user_id']);
+        if (! $notice) {
+            return;
+        }
+        $ids = DB::table('portal_push_subscriptions')->useWritePdo()->where('user_id', $notice->user_id)->orderBy('id')->limit(self::MAX_DEVICES)->pluck('id');
+        foreach ($ids as $id) {
+            $row = DB::table('portal_push_subscriptions')->useWritePdo()->where('id', $id)->first();
+            $user = User::query()->useWritePdo()->find($notice->user_id);
+            if (! $row || ! $user || ! $this->eligible($row, $user, $credentials['publicKey'])) {
+                if ($row) {
+                    DB::table('portal_push_subscriptions')->where('id', $row->id)->where('updated_at', $row->updated_at)->delete();
+                }
+
+                continue;
+            }
+            try {
+                $value = json_decode(Crypt::decryptString($row->encrypted_subscription), true, flags: JSON_THROW_ON_ERROR);
+                $outcome = $delivery->send(['endpoint' => $value['endpoint'], 'keys' => $value['keys']], $credentials);
+                if ($outcome === 'expired') {
+                    DB::table('portal_push_subscriptions')->where('id', $row->id)->where('updated_at', $row->updated_at)->delete();
+                }
+            } catch (Throwable) {
+                // The durable inbox remains the source of truth; no secret-bearing failure report.
+            }
+        }
+    }
+
+    public function pruneExpired(): void
+    {
+        if (Schema::hasTable('portal_push_subscriptions')) {
+            DB::table('portal_push_subscriptions')->where('expires_at', '<=', now())->delete();
+        }
+    }
+}

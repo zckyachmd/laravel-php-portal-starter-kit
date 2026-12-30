@@ -1,0 +1,184 @@
+<?php
+
+use App\Auth\PortalSession;
+use App\Inbox\Push\PushDelivery;
+use App\Inbox\Push\PushEndpoint;
+use App\Inbox\Push\PushSubscriptions;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
+use Illuminate\Session\ArraySessionHandler;
+use Illuminate\Session\Store;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Minishlink\WebPush\VAPID;
+use Symfony\Component\HttpKernel\Exception\HttpException;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function (): void {
+    setForceMfaFixture(false);
+});
+
+function pushActor(): User
+{
+    $actor = User::factory()->create();
+    $actor->givePermissionTo(PortalSession::ENTRY_PERMISSION);
+
+    return $actor->refresh();
+}
+
+function pushConfiguration(): array
+{
+    $keys = VAPID::createVapidKeys();
+    config(['session.driver' => 'database', 'webpush.enabled' => true, 'webpush.subject' => 'mailto:push@example.test', 'webpush.public_key' => $keys['publicKey'], 'webpush.private_key' => $keys['privateKey']]);
+
+    return $keys;
+}
+
+function pushSession(User $user): string
+{
+    $id = Str::random(40);
+    DB::table('sessions')->insert(['id' => $id, 'user_id' => $user->id, 'payload' => '', 'last_activity' => now()->timestamp]);
+
+    return $id;
+}
+
+function pushRequest(User $user, string $sessionId): Request
+{
+    $request = Request::create('/synthetic');
+    $session = new Store('push-fixture', new ArraySessionHandler(120), $sessionId);
+    $session->start();
+    $session->put('portal.credential_proof', app(PortalSession::class)->credentialFingerprint($user));
+    $request->setLaravelSession($session);
+
+    return $request;
+}
+
+function pushSubscription(string $suffix): array
+{
+    $keys = VAPID::createVapidKeys();
+
+    return ['endpoint' => 'https://fcm.googleapis.com/fcm/send/fixture-'.$suffix, 'keys' => ['p256dh' => $keys['publicKey'], 'auth' => rtrim(strtr(base64_encode(random_bytes(16)), '+/', '-_'), '=')]];
+}
+
+function pushNotice(User $user): string
+{
+    $id = (string) Str::uuid7();
+    DB::table('account_notices')->insert(['id' => $id, 'user_id' => $user->id, 'type' => 'account.password_changed', 'created_at' => now(), 'read_at' => null]);
+
+    return $id;
+}
+
+it('defaults disabled, returns only own capability, and requires normal account admission', function (): void {
+    config(['webpush.enabled' => false]);
+    $this->getJson('/api/v1/account/web-push')->assertUnauthorized();
+    $user = pushActor();
+    $this->actingAs($user, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user)]);
+    $this->getJson('/api/v1/account/web-push')->assertOk()->assertExactJson(['account_id' => (string) $user->id, 'available' => false, 'public_key' => null, 'subscribed' => false]);
+    $this->postJson('/api/v1/account/web-push', ['account_id' => (string) $user->id, ...pushSubscription('disabled')])->assertServiceUnavailable();
+    $this->postJson('/api/v1/account/web-push', ['account_id' => '99999', ...pushSubscription('mismatch')])->assertConflict();
+    $this->deleteJson('/api/v1/account/web-push', ['account_id' => (string) $user->id])->assertNoContent();
+    $this->assertDatabaseCount('portal_push_subscriptions', 0);
+});
+
+it('allows only valid vendor endpoints and globally routable IPv4 addresses', function (): void {
+    expect(PushEndpoint::host('https://fcm.googleapis.com/fcm/send/synthetic'))->toBe('fcm.googleapis.com');
+    expect(PushEndpoint::host('https://web.push.apple.com/synthetic'))->toBe('web.push.apple.com');
+    expect(PushEndpoint::host('https://updates.push.services.mozilla.com/wpush/v2/synthetic'))->toBe('updates.push.services.mozilla.com');
+    foreach (['http://fcm.googleapis.com/synthetic', 'https://example.test/synthetic', 'https://fcm.googleapis.com:8443/synthetic', 'https://fcm.googleapis.com/synthetic#fragment', 'https://fcm.googleapis.com/synthetic'] as $invalid) {
+        expect(PushEndpoint::host($invalid))->toBeNull();
+    }
+    expect(PushEndpoint::publicIpv4('127.0.0.1'))->toBeFalse();
+    expect(PushEndpoint::publicIpv4('10.0.0.1'))->toBeFalse();
+    expect(PushEndpoint::publicIpv4('192.0.2.1'))->toBeFalse();
+    expect(PushEndpoint::publicIpv4('8.8.8.8'))->toBeTrue();
+});
+
+it('binds encrypted browser subscription to exact current account session and disallows transfer', function (): void {
+    $keys = pushConfiguration();
+    $user = pushActor();
+    $other = pushActor();
+    $session = pushSession($user);
+    $otherSession = pushSession($other);
+    $subscription = pushSubscription('owned');
+    $service = app(PushSubscriptions::class);
+    $service->register($user, pushRequest($user, $session), $subscription);
+    expect($service->status($user, $session))->toBe(['account_id' => (string) $user->id, 'available' => true, 'public_key' => $keys['publicKey'], 'subscribed' => true]);
+    expect($service->status($other, $otherSession)['subscribed'])->toBeFalse();
+    $row = DB::table('portal_push_subscriptions')->first();
+    expect($row->encrypted_subscription)->not->toContain($subscription['endpoint'], $subscription['keys']['auth'], $session);
+    expect(fn () => $service->register($other, pushRequest($other, $otherSession), $subscription))->toThrow(HttpException::class);
+    $service->unregister($other, $otherSession);
+    expect($service->status($user, $session)['subscribed'])->toBeTrue();
+    $service->unregister($user, $session);
+    $this->assertDatabaseCount('portal_push_subscriptions', 0);
+});
+
+it('delivers existing unread inbox notice only to active same-account sessions and removes expired subscriptions', function (): void {
+    pushConfiguration();
+    $actor = pushActor();
+    $other = pushActor();
+    $session = pushSession($actor);
+    $otherSession = pushSession($other);
+    $service = app(PushSubscriptions::class);
+    $service->register($actor, pushRequest($actor, $session), pushSubscription('actor'));
+    $service->register($other, pushRequest($other, $otherSession), pushSubscription('other'));
+    $delivery = new class implements PushDelivery
+    {
+        public array $endpoints = [];
+
+        public string $outcome = 'accepted';
+
+        public function send(array $subscription, array $credentials): string
+        {
+            $this->endpoints[] = $subscription['endpoint'];
+
+            return $this->outcome;
+        }
+    };
+    $notice = pushNotice($actor);
+    $service->deliverNotice($notice, $delivery);
+    expect($delivery->endpoints)->toBe(['https://fcm.googleapis.com/fcm/send/fixture-actor']);
+    DB::table('account_notices')->where('id', $notice)->update(['read_at' => now()]);
+    $service->deliverNotice($notice, $delivery);
+    expect($delivery->endpoints)->toHaveCount(1);
+    DB::table('sessions')->where('id', $session)->delete();
+    $service->deliverNotice(pushNotice($actor), $delivery);
+    expect($delivery->endpoints)->toHaveCount(1);
+    $this->assertDatabaseMissing('portal_push_subscriptions', ['user_id' => $actor->id]);
+    $delivery->outcome = 'expired';
+    $service->deliverNotice(pushNotice($other), $delivery);
+    expect($delivery->endpoints)->toHaveCount(2);
+    $this->assertDatabaseCount('portal_push_subscriptions', 0);
+});
+
+it('stops delivery after access revision changes and re-authentication is required', function (): void {
+    pushConfiguration();
+    $actor = pushActor();
+    $service = app(PushSubscriptions::class);
+    $session = pushSession($actor);
+    $service->register($actor, pushRequest($actor, $session), pushSubscription('revision'));
+    $actor->forceFill(['access_revision' => $actor->access_revision + 1])->save();
+    $delivery = new class implements PushDelivery
+    {
+        public function send(array $subscription, array $credentials): string
+        {
+            throw new RuntimeException('Synthetic delivery must not be called.');
+        }
+    };
+    expect($service->status($actor, $session)['subscribed'])->toBeFalse();
+    $service->deliverNotice(pushNotice($actor), $delivery);
+    $this->assertDatabaseCount('portal_push_subscriptions', 0);
+});
+
+it('removes browser authority after authenticator state changes without exposing the secret', function (): void {
+    pushConfiguration();
+    $actor = pushActor();
+    $session = pushSession($actor);
+    $service = app(PushSubscriptions::class);
+    $service->register($actor, pushRequest($actor, $session), pushSubscription('factor-change'));
+    $actor->forceFill(['two_factor_secret' => encrypt('synthetic-factor'), 'two_factor_confirmed_at' => now()])->save();
+    expect($service->status($actor, $session)['subscribed'])->toBeFalse();
+    expect(fn () => $service->register($actor, pushRequest($actor, $session), pushSubscription('factor-change')))->toThrow(HttpException::class);
+});

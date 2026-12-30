@@ -1,0 +1,53 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Auth\PortalSession;
+use App\Inbox\Push\PushEndpoint;
+use App\Inbox\Push\PushSubscriptions;
+use App\Models\User;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Validation\ValidationException;
+
+final class AccountPushController
+{
+    public function __construct(private readonly PortalSession $portal, private readonly PushSubscriptions $subscriptions) {}
+
+    public function show(Request $request): JsonResponse
+    {
+        return response()->json($this->subscriptions->status($this->user(), $request->session()->getId()));
+    }
+
+    public function store(Request $request): Response
+    {
+        $input = $request->validate(['account_id' => ['required', 'string', 'max:20'], 'endpoint' => ['required', 'string', 'max:2048'], 'keys' => ['required', 'array:p256dh,auth'], 'keys.p256dh' => ['required', 'string', 'max:90'], 'keys.auth' => ['required', 'string', 'max:25']]);
+        $user = $this->user();
+        abort_unless($input['account_id'] === (string) $user->getKey(), 409);
+        if (! PushEndpoint::host($input['endpoint']) || ! PushEndpoint::key($input['keys']['p256dh'], 65, true) || ! PushEndpoint::key($input['keys']['auth'], 16)) {
+            throw ValidationException::withMessages(['subscription' => ['This browser subscription is not supported.']]);
+        }
+        $this->subscriptions->register($user, $request, ['endpoint' => $input['endpoint'], 'keys' => $input['keys']]);
+
+        return response()->noContent();
+    }
+
+    public function destroy(Request $request): Response
+    {
+        $input = $request->validate(['account_id' => ['required', 'string', 'max:20']]);
+        $user = $this->user();
+        abort_unless($input['account_id'] === (string) $user->getKey(), 409);
+        $this->subscriptions->unregister($user, $request->session()->getId());
+
+        return response()->noContent();
+    }
+
+    private function user(): User
+    {
+        $user = $this->portal->user();
+        abort_unless($user instanceof User, 401);
+
+        return $user;
+    }
+}

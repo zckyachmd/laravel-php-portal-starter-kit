@@ -11,17 +11,20 @@ use App\Auth\VerificationLink;
 use App\Http\Responses\InvalidPasswordResetResponse;
 use App\Http\Responses\PortalPasswordResetResponse;
 use App\Http\Responses\VerifiedEmailResponse;
+use App\Inbox\Push\PushSubscriptions;
 use App\Models\User;
 use App\Notifications\PortalMail;
 use App\Realtime\OriginRestrictedServer;
 use App\Realtime\PrivateChannelEventHandler;
 use App\Services\Settings\PasswordPolicy;
+use Illuminate\Auth\Events\Logout;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
@@ -34,6 +37,7 @@ use Laravel\Fortify\LoginRateLimiter;
 use Laravel\Passkeys\Passkeys;
 use Laravel\Reverb\Protocols\Pusher\EventHandler;
 use Laravel\Reverb\Protocols\Pusher\Server;
+use Throwable;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -52,6 +56,20 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        // On explicit logout the exact browser subscription is removed before
+        // Fortify invalidates its session. Cleanup failure cannot block logout;
+        // delivery also requires that same current database session.
+        Event::listen(Logout::class, function (Logout $event): void {
+            try {
+                $request = app(Request::class);
+                if ($event->guard === 'web' && $event->user instanceof User && $request->hasSession()) {
+                    app(PushSubscriptions::class)->unregister($event->user, $request->session()->getId());
+                }
+            } catch (Throwable) {
+                // Optional push cleanup is not an authentication dependency.
+            }
+        });
+
         // One runtime credential policy for all password creation paths.
         Password::defaults(fn (): Password => app(PasswordPolicy::class)->rule());
 

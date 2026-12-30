@@ -2,12 +2,15 @@
 
 namespace App\Inbox;
 
+use App\Inbox\Push\PushConfiguration;
+use App\Jobs\SendAccountNoticePush;
 use App\Models\User;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use LogicException;
+use Throwable;
 
 final class AccountInbox
 {
@@ -17,13 +20,24 @@ final class AccountInbox
     public function record(User $user, AccountNoticeType $type): void
     {
         throw_unless(DB::transactionLevel() > 0, LogicException::class, 'Account notice requires a transaction.');
+        $id = (string) Str::uuid7();
         DB::table('account_notices')->insert([
-            'id' => (string) Str::uuid7(),
+            'id' => $id,
             'user_id' => $user->getKey(),
             'type' => $type->value,
             'created_at' => now(),
             'read_at' => null,
         ]);
+        // A best-effort device signal cannot block an account mutation or replace its inbox record.
+        DB::afterCommit(function () use ($id): void {
+            try {
+                if (app(PushConfiguration::class)->credentials() !== null) {
+                    SendAccountNoticePush::dispatch($id);
+                }
+            } catch (Throwable) {
+                // No credentials, endpoints or remote responses in exception reports.
+            }
+        });
     }
 
     /** @return array{items: list<array{id: string,type:string,created_at:string,read_at:?string}>, unread_count:int,next_cursor:?string} */

@@ -871,6 +871,88 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /api/v1/account/web-push:
+    get:
+      operationId: getWebPushStatus
+      summary: Check current account session's browser notification availability
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Own account session status; no endpoint or private keys returned.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebPushStatus"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: registerWebPush
+      summary: Opt the current browser session into neutral inbox notifications
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebPushSubscriptionInput"
+      responses:
+        "204":
+          description: Device registration accepted, not delivery confirmation.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: Account session or existing subscription conflict.
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: Browser notifications unavailable.
+    delete:
+      operationId: unregisterWebPush
+      summary: Remove the current session's browser notification registration
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [account_id]
+              properties:
+                account_id:
+                  type: string
+      responses:
+        "204":
+          description: Current session registration removed idempotently.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: Account session changed.
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/account/notifications:
     get:
       operationId: getAccountNotifications
@@ -6644,6 +6726,40 @@ components:
           type: boolean
         exports_available:
           type: boolean
+    WebPushStatus:
+      type: object
+      required: [account_id, available, public_key, subscribed]
+      properties:
+        account_id:
+          type: string
+        available:
+          type: boolean
+        public_key:
+          type: [string, "null"]
+          description: Public VAPID key only when available.
+        subscribed:
+          type: boolean
+    WebPushSubscriptionInput:
+      type: object
+      required: [account_id, endpoint, keys]
+      properties:
+        account_id:
+          type: string
+        endpoint:
+          type: string
+          writeOnly: true
+          maxLength: 2048
+        keys:
+          type: object
+          writeOnly: true
+          required: [p256dh, auth]
+          properties:
+            p256dh:
+              type: string
+              writeOnly: true
+            auth:
+              type: string
+              writeOnly: true
     AccountNotification:
       type: object
       additionalProperties: false

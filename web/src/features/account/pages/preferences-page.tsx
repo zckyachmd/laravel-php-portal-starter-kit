@@ -50,6 +50,7 @@ import { blocksAccountDraftNavigation } from '../components/account-draft-naviga
 import { notifyPortal } from '@/components/shared/notify-portal'
 import { SearchableOptionSelect } from '@/components/shared/option-select'
 import { AccountLayout, AccountPending } from '../components/account-layout'
+import { PortalPushPreferences } from '../components/portal-push-preferences'
 import { useAccountPreferences } from '../api/account-queries'
 import { updatePreferences } from '../api/account-client'
 import type { AccountPreferences } from '@/services/api/generated/accountPreferences'
@@ -74,7 +75,10 @@ export function PreferencesPage() {
           retry={() => void preferences.refetch()}
         />
       ) : (
-        <PreferenceForm current={preferences.data} id={id} />
+        <>
+          <PreferenceForm current={preferences.data} id={id} />
+          <PortalPushPreferences key={id} accountId={id} />
+        </>
       )}
     </AccountLayout>
   )

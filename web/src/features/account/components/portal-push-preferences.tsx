@@ -1,0 +1,279 @@
+import { useEffect, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Bell } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
+import { useAuthLanguage } from '@/features/auth'
+import {
+  getWebPushStatus,
+  registerWebPush,
+  unregisterWebPush,
+} from '../api/account-web-push'
+
+function applicationKey(key: string): Uint8Array<ArrayBuffer> {
+  const value =
+    key.replace(/-/g, '+').replace(/_/g, '/') +
+    '='.repeat((4 - (key.length % 4)) % 4)
+  return Uint8Array.from(atob(value), (character) => character.charCodeAt(0))
+}
+export function PortalPushPreferences({ accountId }: { accountId: string }) {
+  const { t } = useAuthLanguage()
+  const query = useQuery({
+    queryKey: ['account', accountId, 'web-push'],
+    queryFn: ({ signal }) => getWebPushStatus(signal),
+    enabled: !!accountId,
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
+  })
+  const registration = useRef<ServiceWorkerRegistration | null>(null)
+  const local = useRef<PushSubscription | null>(null)
+  const mounted = useRef(false)
+  const [supported, setSupported] = useState(false)
+  const [permission, setPermission] =
+    useState<NotificationPermission>('default')
+  const [localExists, setLocalExists] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const working = useRef(false)
+  const [message, setMessage] = useState('')
+  useEffect(() => {
+    mounted.current = true
+    let active = true
+    if (
+      !import.meta.env.PROD ||
+      !window.isSecureContext ||
+      !('serviceWorker' in navigator) ||
+      !('PushManager' in window) ||
+      !('Notification' in window)
+    )
+      return () => {
+        active = false
+        mounted.current = false
+      }
+    const sync = () => {
+      if (!active) return
+      setPermission(Notification.permission)
+      const manager = registration.current?.pushManager
+      if (manager) {
+        void manager
+          .getSubscription()
+          .then((subscription) => {
+            if (!active || working.current) return
+            local.current = subscription
+            setLocalExists(subscription !== null)
+          })
+          .catch(() => {
+            if (!active || working.current) return
+            local.current = null
+            setLocalExists(false)
+          })
+      }
+    }
+    sync()
+    void navigator.serviceWorker.ready
+      .then(async (reg) => {
+        if (
+          !active ||
+          reg.scope !==
+            new URL(import.meta.env.BASE_URL, window.location.origin).href
+        )
+          return
+        registration.current = reg
+        local.current = await reg.pushManager.getSubscription()
+        if (!active) return
+        setLocalExists(local.current !== null)
+        setSupported(true)
+      })
+      .catch(() => {})
+    window.addEventListener('focus', sync)
+    return () => {
+      active = false
+      mounted.current = false
+      window.removeEventListener('focus', sync)
+    }
+  }, [])
+  const status =
+    query.data?.account_id === accountId && !query.isError
+      ? query.data
+      : undefined
+  const active =
+    status?.subscribed === true && localExists && permission === 'granted'
+  async function enable() {
+    const manager = registration.current?.pushManager
+    if (
+      !manager ||
+      !status?.available ||
+      !status.public_key ||
+      working.current ||
+      !navigator.onLine
+    )
+      return
+    working.current = true
+    setBusy(true)
+    setMessage('')
+    let subscription: PushSubscription | null = null
+    try {
+      // An old browser endpoint may belong to a signed-out session/account.
+      // Never silently rebind it. A fresh native subscription requires this click.
+      if (local.current) await local.current.unsubscribe()
+      subscription = await manager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: applicationKey(status.public_key),
+      })
+      if (!mounted.current) {
+        await subscription.unsubscribe()
+        return
+      }
+      await registerWebPush(accountId, subscription)
+      local.current = subscription
+      if (mounted.current) {
+        setLocalExists(true)
+        setPermission(Notification.permission)
+        await query.refetch()
+      }
+    } catch {
+      if (subscription) await subscription.unsubscribe().catch(() => false)
+      local.current = null
+      if (mounted.current) {
+        setLocalExists(false)
+        setPermission(Notification.permission)
+        setMessage(
+          t(
+            'Could not enable browser notifications. Try again or check browser permissions.',
+            'Notifikasi browser gagal diaktifkan. Coba lagi atau periksa izin browser.',
+          ),
+        )
+      }
+    } finally {
+      working.current = false
+      if (mounted.current) setBusy(false)
+    }
+  }
+  async function disable() {
+    if (working.current || !navigator.onLine) return
+    working.current = true
+    setBusy(true)
+    setMessage('')
+    try {
+      // Revoke the exact server session registration first; browser cleanup is best effort.
+      await unregisterWebPush(accountId)
+      await local.current?.unsubscribe().catch(() => false)
+      local.current = null
+      if (mounted.current) {
+        setLocalExists(false)
+        await query.refetch()
+      }
+    } catch {
+      if (mounted.current)
+        setMessage(
+          t(
+            'Could not disable browser notifications. Try again.',
+            'Notifikasi browser gagal dinonaktifkan. Coba lagi.',
+          ),
+        )
+    } finally {
+      working.current = false
+      if (mounted.current) setBusy(false)
+    }
+  }
+  return (
+    <Card className="gap-0 settings-panel">
+      <CardHeader className="border-b bg-muted/30 pb-3">
+        <CardTitle className="flex items-center gap-2">
+          <Bell className="size-4" aria-hidden="true" />
+          {t('Browser notifications', 'Notifikasi browser')}
+        </CardTitle>
+        <CardDescription>
+          {t(
+            'Optional alerts for this browser. Your in-app inbox remains available.',
+            'Peringatan opsional untuk browser ini. Kotak masuk aplikasi tetap tersedia.',
+          )}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3 py-4">
+        <p className="text-sm text-muted-foreground">
+          {t(
+            'Only a generic alert is shown, not account details. The registration ends with this session or after 30 days. Enable again after signing in if needed.',
+            'Hanya peringatan umum ditampilkan, bukan detail akun. Pendaftaran berakhir bersama sesi ini atau setelah 30 hari. Aktifkan lagi setelah masuk jika perlu.',
+          )}
+        </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p role="status" className="text-sm font-medium">
+            {query.isPending
+              ? t('Checking availability…', 'Memeriksa ketersediaan…')
+              : query.isError || !status
+                ? t(
+                    'Unable to check availability',
+                    'Ketersediaan tidak dapat diperiksa',
+                  )
+                : !status.available
+                  ? t(
+                      'Not configured on this server',
+                      'Belum dikonfigurasi di server ini',
+                    )
+                  : permission === 'denied'
+                    ? t(
+                        'Blocked by browser permission',
+                        'Diblokir oleh izin browser',
+                      )
+                    : active
+                      ? t('Enabled for this session', 'Aktif untuk sesi ini')
+                      : !supported
+                        ? t(
+                            'Use a supported installed app or secure browser',
+                            'Gunakan app terpasang yang didukung atau browser aman',
+                          )
+                        : t('Not enabled', 'Belum aktif')}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {query.isError && (
+              <Button
+                variant="outline"
+                type="button"
+                onClick={() => void query.refetch()}
+              >
+                {t('Retry', 'Coba lagi')}
+              </Button>
+            )}
+            {status?.subscribed && (
+              <Button
+                variant="outline"
+                type="button"
+                disabled={busy}
+                onClick={() => void disable()}
+              >
+                {t('Disable', 'Nonaktifkan')}
+              </Button>
+            )}
+            {supported &&
+              status?.available &&
+              permission !== 'denied' &&
+              !active && (
+                <Button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void enable()}
+                >
+                  {t(
+                    'Enable browser notifications',
+                    'Aktifkan notifikasi browser',
+                  )}
+                </Button>
+              )}
+          </div>
+        </div>
+        {message && (
+          <p role="alert" className="text-sm text-destructive">
+            {message}
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  )
+}

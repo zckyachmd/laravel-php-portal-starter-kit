@@ -43,6 +43,9 @@ test('PWA emits exact absolute prefix, static fallback brand and isolated cache 
   let otherClients: { id: string; url: string }[] = []
   let activated = false
   const deferred: unknown[] = []
+  const notices: { title: string; options: Record<string, unknown> }[] = []
+  const destinations: string[] = []
+  let closed = false
   const fakeFetch = async (
     input: string | { url: string },
     init?: RequestInit,
@@ -66,8 +69,16 @@ test('PWA emits exact absolute prefix, static fallback brand and isolated cache 
   }
   const self = {
     location: { origin },
+    registration: {
+      async showNotification(title: string, options: Record<string, unknown>) {
+        notices.push({ title, options })
+      },
+    },
     clients: {
       claim() {},
+      async openWindow(url: string) {
+        destinations.push(url)
+      },
       async matchAll() {
         return otherClients
       },
@@ -164,6 +175,41 @@ test('PWA emits exact absolute prefix, static fallback brand and isolated cache 
   })
   await work
   assert.equal(activated, true)
+  handlers.get('push')!({
+    data: {
+      json() {
+        throw new Error('Push payload must not be read')
+      },
+    },
+    waitUntil(p: Promise<unknown>) {
+      work = p
+    },
+  })
+  await work
+  assert.equal(notices[0].title, 'Portal')
+  assert.equal(
+    notices[0].options.body,
+    'You have a new notification. Open Portal to review.',
+  )
+  assert.equal(notices[0].options.data, undefined)
+  otherClients = [
+    { id: 'foreign', url: 'https://elsewhere.example.test/portal/' },
+    { id: 'other-app', url: origin + '/elsewhere' },
+  ]
+  handlers.get('notificationclick')!({
+    notification: {
+      data: { url: 'https://untrusted.example.test' },
+      close() {
+        closed = true
+      },
+    },
+    waitUntil(p: Promise<unknown>) {
+      work = p
+    },
+  })
+  await work
+  assert.equal(closed, true)
+  assert.deepEqual(destinations, [origin + '/portal/'])
   const fallback = [...cached.keys()][0]
   assert.match(fallback, /\/portal\/offline-[a-f0-9]+\.html$/)
   async function request(path: string, method = 'GET', mode = 'cors') {
