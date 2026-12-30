@@ -499,3 +499,43 @@ it('counts audit app and permitted Team scopes before pagination and uses the se
     $this->getJson($base.'&scope=all')->assertOk()->assertJsonPath('summary.scopes.app', 2)->assertJsonPath('summary.scopes.team', 0);
     $this->getJson($base.'&scope=team')->assertNotFound();
 });
+
+it('advertises exact Console Team exports only with existing global export and Team list authority', function (string $projection): void {
+    if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
+        $this->markTestSkipped('Team workspaces not installed.');
+    }
+    Queue::fake();
+    $qualified = operationsActor(['teams.view', 'teams.'.$projection.'.view', $projection.'.view', $projection.'.export']);
+    $listOnly = operationsActor(['teams.view', 'teams.'.$projection.'.view']);
+    $globalOnly = operationsActor(['teams.view', $projection.'.view', $projection.'.export']);
+    $team = Team::create(['name' => 'Chosen export team', 'active' => true]);
+    $other = Team::create(['name' => 'Other export team', 'active' => true]);
+    foreach ([$team, $other] as $record) {
+        DB::table('team_events')->insert(['id' => (string) Str::uuid7(), 'team_id' => $record->id, 'actor_user_id' => $qualified->id, 'version' => 1, 'action' => 'team.updated', 'target_id' => $record->id, 'details' => json_encode(['reason' => 'PRIVATE_EXPORT_TEST']), 'created_at' => now()]);
+    }
+    operationsRoleEvent($qualified, 'Unrelated application role');
+    $tab = '/api/v1/teams/'.$team->id.'/operations/logs';
+    $export = '/api/v1/operations/logs/'.$projection.'/export';
+    $input = ['filters' => ['scope' => (string) $team->id, 'module' => 'teams', 'search' => 'export team', 'direction' => 'asc'], 'columns' => ['target', 'action']];
+    $this->actingAs($listOnly, 'web')->withSession(operationsSession($listOnly));
+    $this->getJson($tab.'/scopes')->assertOk()->assertJsonPath('can_'.$projection.'_export', false);
+    $this->getJson($tab.'/'.$projection)->assertOk()->assertJsonPath('can_export', false);
+    $this->postJson($export, $input)->assertForbidden();
+    $this->actingAs($globalOnly, 'web')->withSession(operationsSession($globalOnly));
+    $this->getJson($tab.'/'.$projection)->assertForbidden();
+    $this->postJson($export, $input)->assertNotFound();
+    $this->actingAs($qualified, 'web')->withSession(operationsSession($qualified));
+    $this->getJson($tab.'/scopes')->assertOk()->assertJsonPath('can_'.$projection.'_export', true);
+    $this->getJson($tab.'/'.$projection.'?module=teams&search=export%20team&direction=asc')->assertOk()->assertJsonPath('can_export', true)->assertJsonPath('total', 1)->assertJsonPath('data.0.target.label', $team->name);
+    $receipt = $this->postJson($export, $input)->assertStatus(202)->json();
+    app(OperationsExports::class)->generate($receipt['id']);
+    $this->getJson($export.'/'.$receipt['id'])->assertOk()->assertJsonPath('state', 'ready');
+    $response = $this->get($export.'/'.$receipt['id'].'/download')->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+    $csv = $response->getContent();
+    expect($csv)->toContain('target,action', $team->name)->not->toContain($other->name, 'Unrelated application role', 'PRIVATE_EXPORT_TEST');
+    $qualified->revokePermissionTo('teams.'.$projection.'.view');
+    $fresh = $qualified->fresh();
+    $this->actingAs($fresh, 'web')->withSession(operationsSession($fresh));
+    $this->getJson($export.'/'.$receipt['id'])->assertNotFound();
+    $this->get($export.'/'.$receipt['id'].'/download')->assertNotFound();
+})->with(['activity', 'audit']);

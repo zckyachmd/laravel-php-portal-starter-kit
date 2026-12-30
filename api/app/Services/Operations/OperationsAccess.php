@@ -54,7 +54,10 @@ final class OperationsAccess
             return array_diff([PortalSession::ENTRY_PERMISSION, $view, $permission], $grants) === [];
         }
         if ($consoleTeam) {
-            return ! $export && $projection !== 'analytics' && $this->canApplicationTeam($user, $projection)
+            // Console Team tabs can reuse the existing global export with the exact team scope.
+            // The same global export and Team-view grants are required at every export stage.
+            return $projection !== 'analytics' && $this->canApplicationTeam($user, $projection)
+                && (! $export || $this->can($user, $projection, export: true))
                 && DB::table('teams')->useWritePdo()->where('id', $team)->exists();
         }
         if (! $this->teamsInstalled() || ! $this->workspace->eligible($user, $team)) {

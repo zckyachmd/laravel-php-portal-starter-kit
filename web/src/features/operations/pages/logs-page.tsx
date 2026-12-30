@@ -246,7 +246,7 @@ export function LogsPanel({
       scopes={scopes}
       exportPermission={
         scope?.context === 'workspace' ||
-        (!scope && session.capabilities.includes(kind + '.export'))
+        session.capabilities.includes(kind + '.export')
       }
       detailAllowed={detailAllowed}
       globalRoute={globalRoute}

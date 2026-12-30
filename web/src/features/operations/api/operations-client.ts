@@ -506,7 +506,16 @@ function decodeExport(v: unknown): ExportJob {
     expires_at: timestamp(j.expires_at),
   }
 }
-export function createLogExport(
+function logExportPath(scope: OperationsScope, kind: Projection) {
+  // Console Team tabs use the already-authorized global export surface,
+  // not workspace membership or an unscoped export request.
+  if (scope?.context === 'console') {
+    if (!validTeamId(scope.teamId)) invalid()
+    return `${logPath(null, kind)}/export` as const
+  }
+  return `${logPath(scope, kind)}/export` as const
+}
+export function logExportRequest(
   scope: OperationsScope,
   kind: Projection,
   filters: LogFilters,
@@ -517,19 +526,27 @@ export function createLogExport(
     module: filters.module,
     action: kind === 'audit' ? filters.action : undefined,
     outcome: kind === 'activity' ? filters.outcome : undefined,
-    scope: scope ? undefined : filters.scope,
+    scope:
+      scope?.context === 'console'
+        ? scope.teamId
+        : scope
+          ? undefined
+          : filters.scope,
     from: filters.from,
     to: filters.to,
     direction: filters.direction,
   }
   const body: OperationsExportInput = { filters: selected, columns }
-  return accessMutate(
-    `${logPath(scope, kind)}/export`,
-    'POST',
-    { ...body },
-    decodeExport,
-    [202],
-  )
+  return { path: logExportPath(scope, kind), body }
+}
+export function createLogExport(
+  scope: OperationsScope,
+  kind: Projection,
+  filters: LogFilters,
+  columns: ExportColumn[],
+) {
+  const { path, body } = logExportRequest(scope, kind, filters, columns)
+  return accessMutate(path, 'POST', { ...body }, decodeExport, [202])
 }
 export function getLogExport(
   scope: OperationsScope,
@@ -538,7 +555,7 @@ export function getLogExport(
   signal?: AbortSignal,
 ) {
   return accessGet(
-    `${logPath(scope, kind)}/export/${accessSegment(id)}`,
+    `${logExportPath(scope, kind)}/${accessSegment(id)}`,
     (v) => {
       const job = decodeExport(v)
       return job.id === id ? job : invalid()
@@ -551,7 +568,7 @@ export function logExportDownload(
   kind: Projection,
   id: string,
 ) {
-  return `${logPath(scope, kind)}/export/${accessSegment(id)}/download`
+  return `${logExportPath(scope, kind)}/${accessSegment(id)}/download`
 }
 export type OperationsAccess = OperationsScopeDescriptor
 function decodeLogOptions(

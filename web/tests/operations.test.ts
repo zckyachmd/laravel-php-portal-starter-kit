@@ -8,6 +8,7 @@ import {
   decodeOperationsAccess,
   operationsKey,
   logExportDownload,
+  logExportRequest,
 } from '../src/features/operations/api/operations-client.ts'
 import {
   dailyTrend,
@@ -550,5 +551,59 @@ test('global log URL validates actual authorized choices, configured dates, page
   assert.equal(
     validateLogsSearch({ search: 'x'.repeat(101), from: '2026-02-31' }).from,
     undefined,
+  )
+})
+
+test('Console Team export always uses the exact team and selected filters on existing global export surface', () => {
+  const team = { ...scope, context: 'console' as const }
+  const requestFilters = {
+    search: 'fixture',
+    module: 'teams',
+    action: 'team.team_updated',
+    outcome: 'succeeded' as const,
+    scope: 'app',
+    from: '2026-12-23',
+    to: '2026-12-29',
+    direction: 'asc' as const,
+    page: 2,
+    per_page: 20 as const,
+  }
+  for (const kind of ['activity', 'audit'] as const) {
+    const { path, body } = logExportRequest(team, kind, requestFilters, [
+      'time',
+      'action',
+    ])
+    assert.equal(path, `/api/v1/operations/logs/${kind}/export`)
+    assert.deepEqual(body.filters, {
+      search: 'fixture',
+      module: 'teams',
+      action: kind === 'audit' ? requestFilters.action : undefined,
+      outcome: kind === 'activity' ? requestFilters.outcome : undefined,
+      scope: team.teamId,
+      from: requestFilters.from,
+      to: requestFilters.to,
+      direction: 'asc',
+    })
+    assert.deepEqual(body.columns, ['time', 'action'])
+    assert.equal(
+      logExportDownload(team, kind, 'fixture'),
+      `${path}/fixture/download`,
+    )
+  }
+  const workspace = logExportRequest(scope, 'audit', requestFilters, ['time'])
+  assert.equal(
+    workspace.path,
+    `/api/v1/workspace/${scope.teamId}/operations/logs/audit/export`,
+  )
+  assert.equal(workspace.body.filters.scope, undefined)
+  assert.equal(
+    logExportRequest(null, 'activity', requestFilters, ['time']).body.filters
+      .scope,
+    'app',
+  )
+  assert.throws(() =>
+    logExportRequest({ ...team, teamId: '' }, 'audit', requestFilters, [
+      'time',
+    ]),
   )
 })
