@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   canSubmitChatText,
   chatTextSize,
+  chatTextIssue,
   parseChatText,
   replaceChatSelection,
   safeChatLink,
@@ -92,4 +93,19 @@ test('composer limits count Unicode code points and independent bytes without si
     selectionStart: 6,
     selectionEnd: 10,
   })
+})
+
+test('composer rejects unsupported raw markup and control characters without changing the draft', () => {
+  assert.equal(chatTextIssue('<b>raw</b>', 4000), 'unsupported')
+  assert.equal(
+    chatTextIssue('![image](https://example.test)', 4000),
+    'unsupported',
+  )
+  assert.equal(
+    chatTextIssue('text' + String.fromCharCode(0), 4000),
+    'unsupported',
+  )
+  assert.equal(chatTextIssue('line 1\nline 2 👩‍💻', 4000), null)
+  assert.equal(chatTextIssue(' ', 4000), 'empty')
+  assert.equal(chatTextIssue('a'.repeat(257), 256), 'length')
 })

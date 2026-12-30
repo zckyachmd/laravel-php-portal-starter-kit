@@ -16,19 +16,39 @@ export function chatTextSize(text: string) {
   }
 }
 
-export function canSubmitChatText(text: string, limit: number): boolean {
+/** Advisory mirror of the inert server validation; the future server remains authoritative. */
+export function chatTextIssue(
+  text: string,
+  limit: number,
+): 'empty' | 'length' | 'unsupported' | null {
   if (
     !Number.isInteger(limit) ||
     limit < 256 ||
     limit > CHAT_ABSOLUTE_CHARACTER_LIMIT
   )
-    return false
+    return 'length'
   const size = chatTextSize(text)
-  return (
-    !!text.trim() &&
-    size.characters <= limit &&
-    size.bytes <= CHAT_ABSOLUTE_BYTE_LIMIT
+  if (size.characters > limit || size.bytes > CHAT_ABSOLUTE_BYTE_LIMIT)
+    return 'length'
+  if (!text.trim()) return 'empty'
+  const hasControl = Array.from(text).some((character) => {
+    const code = character.charCodeAt(0)
+    return (
+      (code < 32 && ![9, 10, 13].includes(code)) || (code >= 127 && code <= 159)
+    )
+  })
+  if (
+    hasControl ||
+    /\p{Cs}/u.test(text) ||
+    /<\s*[\/?!]?\p{L}/u.test(text) ||
+    text.includes('![')
   )
+    return 'unsupported'
+  return null
+}
+
+export function canSubmitChatText(text: string, limit: number): boolean {
+  return chatTextIssue(text, limit) === null
 }
 
 /** Explicit web links only. No automatic link preview, URL fetch, or image rendering. */

@@ -7,11 +7,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
-import {
-  canSubmitChatText,
-  chatTextSize,
-  replaceChatSelection,
-} from '../chat-text'
+import { chatTextIssue, chatTextSize, replaceChatSelection } from '../chat-text'
 import type { ChatTranslate } from '../chat-presentation'
 
 const emojis = [
@@ -58,8 +54,10 @@ export function ChatComposer({
   const restore = useRef<{ start: number; end: number } | null>(null)
   const [picker, setPicker] = useState<'format' | 'emoji' | null>(null)
   const size = chatTextSize(value)
-  const canSubmit = !busy && canSubmitChatText(value, limit)
-  const tooLong = size.characters > limit || size.bytes > 32000
+  const issue = chatTextIssue(value, limit)
+  const canSubmit = !busy && issue === null
+  const tooLong = issue === 'length'
+  const invalid = tooLong || issue === 'unsupported'
   function submit(event?: FormEvent) {
     event?.preventDefault()
     if (canSubmit) onSubmit()
@@ -123,8 +121,8 @@ export function ChatComposer({
             editing ? 'Edit message' : 'Message',
             editing ? 'Edit pesan' : 'Pesan',
           )}
-          aria-invalid={tooLong}
-          aria-describedby={tooLong ? limitId : undefined}
+          aria-invalid={invalid}
+          aria-describedby={invalid ? limitId : undefined}
           placeholder={t('Write a message…', 'Tulis pesan…')}
           className="max-h-40 min-h-16 resize-none border-0 bg-transparent px-2 py-1 shadow-none focus-visible:ring-0 dark:bg-transparent"
           disabled={busy}
@@ -271,12 +269,17 @@ export function ChatComposer({
           </div>
         </div>
       </div>
-      {tooLong && (
+      {invalid && (
         <p id={limitId} role="status" className="text-xs text-destructive">
-          {t(
-            'Message exceeds the allowed length.',
-            'Pesan melebihi batas panjang.',
-          )}
+          {tooLong
+            ? t(
+                'Message exceeds the allowed length.',
+                'Pesan melebihi batas panjang.',
+              )
+            : t(
+                'Use text or supported formatting. HTML and embedded media are not allowed.',
+                'Gunakan teks atau format yang didukung. HTML dan media tidak diizinkan.',
+              )}
         </p>
       )}
     </form>
