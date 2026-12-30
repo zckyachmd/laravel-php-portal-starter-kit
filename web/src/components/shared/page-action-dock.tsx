@@ -1,13 +1,15 @@
 import {
   useContext,
   useEffect,
+  useEffectEvent,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronUp, Pin, PinOff } from 'lucide-react'
+import { ChevronUp, Pin } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -22,6 +24,10 @@ import './page-action-dock.css'
 import {
   PageActionDockHostContext,
   defaultLabels,
+  dockDistanceFromEnd,
+  dockScrollSample,
+  nextDockScroll,
+  type DockScrollTracker,
   type PageActionDockState,
   type DockMode,
   type Labels,
@@ -97,60 +103,86 @@ export function PageActionLayout({
   const [localMode, setLocalMode] = useState<DockMode>('auto')
   const [autoCollapsed, setAutoCollapsed] = useState(false)
   const dockRef = useRef<HTMLElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const revealRef = useRef<HTMLButtonElement>(null)
+  const contentId = useId()
   const keyboardReveal = useRef(false)
   const preserveEnd = useRef(false)
+  const tracker = useRef<DockScrollTracker | null>(null)
+  const previousCollapsed = useRef(false)
+  const scrollport = portal?.scrollport
   const mode = controlledMode ?? localMode
   const forcedOpen = dirty || !valid || busy || conflict || loading
   const mustExpand = forcedOpen || mode === 'pinned' || !enabled
-  const [previousMustExpand, setPreviousMustExpand] = useState(mustExpand)
-  if (previousMustExpand !== mustExpand) {
-    setPreviousMustExpand(mustExpand)
-    if (mustExpand && autoCollapsed) setAutoCollapsed(false)
-  }
-  const collapsed = mode === 'auto' && !forcedOpen && autoCollapsed
-  useEffect(() => {
-    if (mustExpand || !portal?.scrollport) return
-    const scrollport = portal.scrollport
-    let previous = scrollport.scrollTop
-    let downward = 0
-    const onScroll = () => {
-      const top = Math.max(0, scrollport.scrollTop)
-      const bottom = scrollport.scrollHeight - scrollport.clientHeight
-      const delta = top - previous
-      previous = top
-      if (dockRef.current?.contains(document.activeElement)) return
-      if (delta < -1 || bottom - top < 64 || top <= 0) {
-        downward = 0
-        if (autoCollapsed && bottom - top <= 2) preserveEnd.current = true
-        setAutoCollapsed(false)
-      } else if (delta > 0) {
-        downward += delta
-        if (downward >= 18) {
-          setAutoCollapsed(true)
-          downward = 0
-        }
-      }
+  // Clear latent Auto collapse when a safety condition or an explicit pin opens the dock.
+  // Clearing the condition must not resurrect a stale collapsed state.
+  if (mustExpand && autoCollapsed) setAutoCollapsed(false)
+  const collapsed = !mustExpand && autoCollapsed
+
+  const observeScroll = useEffectEvent(() => {
+    if (!scrollport) return
+    const focus = document.activeElement
+    const focusedAction = Boolean(
+      focus &&
+      (contentRef.current?.contains(focus) ||
+        revealRef.current?.contains(focus)),
+    )
+    // The pin stays mounted and visible in both modes, so its own focus never
+    // becomes hidden when Auto collapses.
+    const decision = nextDockScroll(
+      tracker.current,
+      dockScrollSample(scrollport),
+      collapsed,
+      mustExpand || focusedAction,
+    )
+    tracker.current = decision.tracker
+    if (decision.action === 'collapse') setAutoCollapsed(true)
+    else if (decision.action === 'expand') {
+      preserveEnd.current = decision.preserveEnd
+      setAutoCollapsed(false)
     }
+  })
+  useEffect(() => {
+    if (!scrollport || !enabled) return
+    const onScroll = () => observeScroll()
     scrollport.addEventListener('scroll', onScroll, { passive: true })
     return () => scrollport.removeEventListener('scroll', onScroll)
-  }, [portal?.scrollport, mustExpand, autoCollapsed])
+  }, [scrollport, enabled])
   useLayoutEffect(() => {
-    if (!collapsed && preserveEnd.current && portal?.scrollport) {
+    if (!scrollport || !enabled) {
+      tracker.current = null
       preserveEnd.current = false
-      portal.scrollport.scrollTo({
-        top: portal.scrollport.scrollHeight,
-        behavior: 'instant',
-      })
+      previousCollapsed.current = false
+      return
     }
-  }, [collapsed, portal?.scrollport])
+    const wasAtEnd =
+      tracker.current &&
+      tracker.current.sample.content === scrollport.scrollHeight &&
+      dockDistanceFromEnd(tracker.current.sample) <= 2
+    if (
+      !collapsed &&
+      previousCollapsed.current &&
+      (preserveEnd.current || wasAtEnd)
+    ) {
+      scrollport.scrollTo({ top: scrollport.scrollHeight, behavior: 'instant' })
+    }
+    // Rebase after the sibling's height changed before any resulting scroll
+    // event can be mistaken for user travel. The scroll listener stays attached.
+    tracker.current = { sample: dockScrollSample(scrollport), travel: 0 }
+    preserveEnd.current = false
+    previousCollapsed.current = collapsed
+  }, [collapsed, mustExpand, scrollport, enabled])
   useLayoutEffect(() => {
     if (!collapsed && keyboardReveal.current) {
       keyboardReveal.current = false
-      dockRef.current
-        ?.querySelector<HTMLElement>(
-          '[data-slot="page-action-right"] button:not(:disabled), [data-slot="page-action-mode"] button:not(:disabled)',
+      const target =
+        dockRef.current?.querySelector<HTMLElement>(
+          '[data-slot="page-action-right"] button:not(:disabled), [data-slot="page-action-right"] a[href], [data-slot="page-action-center"] button:not(:disabled)',
+        ) ??
+        dockRef.current?.querySelector<HTMLElement>(
+          '[data-slot="page-action-mode"] button:not(:disabled)',
         )
-        ?.focus({ preventScroll: true })
+      target?.focus({ preventScroll: true })
     }
   }, [collapsed])
   // Viewport keyboard can reduce the visual viewport without changing 100dvh on mobile browsers.
@@ -180,7 +212,7 @@ export function PageActionLayout({
   }, [enabled, portal?.host])
   const toggleMode = () => {
     const next = mode === 'auto' ? 'pinned' : 'auto'
-    setLocalMode(next)
+    if (controlledMode === undefined) setLocalMode(next)
     setAutoCollapsed(false)
     onModeChange?.(next)
   }
@@ -197,11 +229,31 @@ export function PageActionLayout({
       data-loading={loading || undefined}
       aria-hidden={loading || undefined}
     >
-      {collapsed ? (
+      <div
+        id={contentId}
+        ref={contentRef}
+        className="page-action-content"
+        hidden={collapsed}
+      >
+        <div className="page-action-left" data-slot="page-action-left">
+          {left}
+        </div>
+        {center != null && (
+          <div className="page-action-center" data-slot="page-action-center">
+            {center}
+          </div>
+        )}
+        <div className="page-action-right" data-slot="page-action-right">
+          {right}
+        </div>
+      </div>
+      {collapsed && (
         <button
+          ref={revealRef}
           type="button"
           className="page-action-reveal"
           aria-expanded={false}
+          aria-controls={contentId}
           aria-label={labels.showActions}
           onClick={(event) => {
             keyboardReveal.current = event.detail === 0
@@ -213,59 +265,36 @@ export function PageActionLayout({
             {labels.showActions}
           </span>
         </button>
-      ) : (
-        <>
-          <div className="page-action-left" data-slot="page-action-left">
-            {left}
-          </div>
-          {center != null && (
-            <div className="page-action-center" data-slot="page-action-center">
-              {center}
-            </div>
-          )}
-          <div className="page-action-right" data-slot="page-action-right">
-            {right}
-          </div>
-          {loading ? (
-            <div className="page-action-mode">
-              <Skeleton className="size-11 rounded-md" />
-            </div>
-          ) : (
-            <div className="page-action-mode" data-slot="page-action-mode">
-              <TooltipProvider>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      type="button"
-                      variant={mode === 'pinned' ? 'secondary' : 'outline'}
-                      size="icon"
-                      className="size-11 shrink-0"
-                      aria-label={
-                        mode === 'pinned'
-                          ? labels.unpinActions
-                          : labels.pinActions
-                      }
-                      aria-pressed={mode === 'pinned'}
-                      onClick={toggleMode}
-                    >
-                      {mode === 'pinned' ? (
-                        <PinOff aria-hidden="true" />
-                      ) : (
-                        <Pin aria-hidden="true" />
-                      )}
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent side="top">
-                    {mode === 'pinned'
-                      ? labels.unpinActions
-                      : labels.pinActions}
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-            </div>
-          )}
-        </>
       )}
+      <div className="page-action-mode" data-slot="page-action-mode">
+        {loading ? (
+          <Skeleton className="size-11 rounded-md" />
+        ) : (
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant={mode === 'pinned' ? 'secondary' : 'text'}
+                  size="icon"
+                  className="page-action-pin size-11 shrink-0"
+                  aria-label={
+                    mode === 'pinned' ? labels.unpinActions : labels.pinActions
+                  }
+                  aria-pressed={mode === 'pinned'}
+                  aria-controls={contentId}
+                  onClick={toggleMode}
+                >
+                  <Pin aria-hidden="true" className="size-5" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="top">
+                {mode === 'pinned' ? labels.unpinActions : labels.pinActions}
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        )}
+      </div>
     </footer>
   ) : null
   return (

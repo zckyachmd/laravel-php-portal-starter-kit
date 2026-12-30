@@ -4,6 +4,9 @@ import {
   pageActionDetail,
   pageActionLabels,
   pageActionState,
+  nextDockScroll,
+  dockDistanceFromEnd,
+  type DockScrollSample,
 } from '../src/components/shared/page-action-dock-state.ts'
 
 test('page action state reflects conflict, invalid, busy and dirty before clean', () => {
@@ -35,4 +38,58 @@ test('page action labels preserve locale-specific status and mode names', () => 
     pageActionLabels(indonesian).pinActions,
     pageActionLabels(indonesian).unpinActions,
   )
+})
+
+const sample = (
+  top: number,
+  viewport = 500,
+  content = 1200,
+): DockScrollSample => ({ top, viewport, content })
+
+test('Auto collapses only after deliberate downward travel and expands after upward travel', () => {
+  let r = nextDockScroll(null, sample(0), false, false)
+  assert.equal(r.action, null)
+  r = nextDockScroll(r.tracker, sample(9), false, false)
+  assert.equal(r.action, null)
+  r = nextDockScroll(r.tracker, sample(19), false, false)
+  assert.equal(r.action, 'collapse')
+  // Rebase when the dock shrinks and the scrollport gains height.
+  r = nextDockScroll(r.tracker, sample(19, 560), true, false)
+  assert.equal(r.action, null)
+  r = nextDockScroll(r.tracker, sample(40, 560), true, false)
+  assert.equal(r.action, null)
+  r = nextDockScroll(r.tracker, sample(35, 560), true, false)
+  assert.equal(r.action, null)
+  r = nextDockScroll(r.tracker, sample(27, 560), true, false)
+  assert.equal(r.action, 'expand')
+})
+
+test('Auto treats geometry and focus/safety changes as baselines, not scroll intent', () => {
+  let r = nextDockScroll(null, sample(100), false, false)
+  r = nextDockScroll(r.tracker, sample(112), false, false)
+  assert.equal(r.action, null)
+  r = nextDockScroll(r.tracker, sample(200, 600), false, false)
+  assert.equal(r.action, null)
+  assert.equal(r.tracker.travel, 0)
+  r = nextDockScroll(r.tracker, sample(270, 600, 1600), false, false)
+  assert.equal(r.action, null)
+  r = nextDockScroll(r.tracker, sample(400, 600, 1600), false, true)
+  assert.equal(r.action, null)
+  assert.equal(r.tracker.travel, 0)
+  r = nextDockScroll(r.tracker, sample(401, 600, 1600), false, false)
+  assert.equal(r.action, null)
+})
+
+test('Auto expands on top or near end, preserving only the actual end anchor', () => {
+  let r = nextDockScroll(null, sample(500), true, false)
+  r = nextDockScroll(r.tracker, sample(650), true, false)
+  assert.equal(r.action, 'expand')
+  assert.equal(r.preserveEnd, false)
+  r = nextDockScroll(r.tracker, sample(700), true, false)
+  assert.equal(r.action, 'expand')
+  assert.equal(r.preserveEnd, true)
+  assert.equal(dockDistanceFromEnd(sample(703)), 0)
+  r = nextDockScroll(r.tracker, sample(0), true, false)
+  assert.equal(r.action, 'expand')
+  assert.equal(r.preserveEnd, false)
 })
