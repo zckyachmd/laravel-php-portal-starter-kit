@@ -80,7 +80,7 @@ export function NewsManagementPanel({
   const available = view.kind === 'ready'
   const header = (
     <PageHeader
-      title={t('News & Announcements', 'Berita & Pengumuman')}
+      title={t('Manage announcements', 'Kelola pengumuman')}
       description={t(
         'Manage authorized announcements. Actions depend on the exact privilege and scope.',
         'Kelola pengumuman yang diizinkan. Aksi mengikuti izin dan cakupan yang tepat.',

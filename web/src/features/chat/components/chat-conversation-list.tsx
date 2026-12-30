@@ -33,7 +33,7 @@ export function ChatConversationList({
 }) {
   const [search, setSearch] = useState('')
   const inputId = useId()
-  const query = search.trim().toLocaleLowerCase()
+  const query = (controls?.search ?? search).trim().toLocaleLowerCase()
   // Deliberately search authorized conversation labels only, not message bodies.
   const visible = controls
     ? conversations
@@ -206,7 +206,9 @@ export function ChatConversationList({
                 size="sm"
                 variant="text"
                 className="min-h-11"
-                onClick={() => setSearch('')}
+                onClick={() =>
+                  controls ? controls.onSearch('') : setSearch('')
+                }
               >
                 {t('Clear search', 'Hapus pencarian')}
               </Button>

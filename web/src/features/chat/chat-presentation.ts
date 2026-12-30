@@ -43,6 +43,7 @@ export type ChatThread = {
 export type ChatAccess =
   | { state: 'loading' }
   | { state: 'unavailable' }
+  | { state: 'error' }
   | {
       state: 'ready'
       /** Future adapter changes this on identity, scope, security/access/policy revision or selected participant epoch change. */

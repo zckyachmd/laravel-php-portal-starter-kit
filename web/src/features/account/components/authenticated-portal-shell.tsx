@@ -19,6 +19,10 @@ import { authBoundaryIdentity } from '@/features/auth/api/session-state'
 import { UserRound, SlidersHorizontal, ShieldCheck, LogOut } from 'lucide-react'
 import { PortalShell } from '@/components/shared/portal-shell'
 import {
+  eligibleChatWorkspaces,
+  withCommunicationNavigation,
+} from '@/components/shared/addon-navigation'
+import {
   canNavigateRegisteredPath,
   projectAuthorizedNavigation,
   projectedNavigationLabel,
@@ -155,25 +159,51 @@ export function AuthenticatedPortalShell({
     newsSettings.isSuccess &&
     !newsSettings.isError &&
     newsSettings.data.capabilities.canView
-  const groups = [...baseGroups]
-  if (canNews)
-    groups.push({
-      id: 'navigation-group:announcements',
-      label: t('Updates', 'Pembaruan'),
-      items: [
-        {
-          id: '/news',
-          label: t('Announcements', 'Pengumuman'),
-          icon: Megaphone,
-        },
-      ],
-    })
-  if (session.chat_access?.application)
-    groups.push({
-      id: 'navigation-group:chat',
-      label: t('Communication', 'Komunikasi'),
-      items: [{ id: '/chat', label: t('Chat', 'Chat'), icon: MessageSquare }],
-    })
+  const chatWorkspaces = eligibleChatWorkspaces(
+    workspaceOptions,
+    session.chat_access?.teams,
+  )
+  const teamChatItem =
+    chatWorkspaces.length === 1
+      ? {
+          id: 'workspace-chat:' + chatWorkspaces[0].id,
+          label: t('Chat', 'Chat'),
+          icon: MessageSquare,
+        }
+      : chatWorkspaces.length > 1
+        ? {
+            id: 'workspace-chat',
+            label: t('Chat', 'Chat'),
+            icon: MessageSquare,
+            children: chatWorkspaces.map((team) => ({
+              id: 'workspace-chat:' + team.id,
+              label: team.name,
+              icon: MessageSquare,
+            })),
+          }
+        : undefined
+  const communicationItems = [
+    ...(canNews
+      ? [
+          {
+            id: '/news',
+            label: t('Announcements', 'Pengumuman'),
+            icon: Megaphone,
+          },
+        ]
+      : []),
+    ...(session.chat_access?.application
+      ? [{ id: '/chat', label: t('Chat', 'Chat'), icon: MessageSquare }]
+      : teamChatItem
+        ? [teamChatItem]
+        : []),
+  ]
+  const groups = withCommunicationNavigation(
+    baseGroups,
+    communicationItems,
+    '/dashboard',
+    t,
+  )
   if (canNewsSettings || session.chat_access?.settings) {
     const moduleSettings = {
       id: 'settings-addon-modules',
@@ -232,6 +262,17 @@ export function AuthenticatedPortalShell({
     { label: t('My account', 'Akun saya'), items: accountItems },
   ]
   function go(to: string) {
+    if (to.startsWith('workspace-chat:')) {
+      const target = chatWorkspaces.find(
+        (team) => to === 'workspace-chat:' + team.id,
+      )
+      if (target && id)
+        void navigate({
+          to: '/workspace/$teamId/chat',
+          params: { teamId: target.id },
+        })
+      return
+    }
     switch (to) {
       case '/chat':
         if (session.chat_access?.application) void navigate({ to })

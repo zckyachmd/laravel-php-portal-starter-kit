@@ -75,6 +75,8 @@ export function NewsFeed({
   const authorizedDetail = authorizedNewsDetail(selected, detail, context, now)
   const available = view.kind === 'ready'
   const unread = items.filter((i) => i.unread)
+  const filtered =
+    !!filters.search.trim() || filters.unread || filters.audience !== 'all'
   const header = (
     <PageHeader
       title={title}
@@ -150,64 +152,104 @@ export function NewsFeed({
         </p>
       </div>
     )
-  return (
-    <div className="min-w-0 space-y-4">
-      {header}
-      <div className={selected ? 'hidden lg:block' : ''}>
-        <AccessToolbar
-          search={filters.search}
-          onSearch={(search) => onFilters({ ...filters, search })}
-          placeholder={t('Search announcements…', 'Cari pengumuman…')}
-          filters={
-            context.kind === 'team'
-              ? [
-                  {
-                    label: t('Audience', 'Audiens'),
-                    value: filters.audience,
-                    options: [
-                      {
-                        value: 'all',
-                        label: t('All audiences', 'Semua audiens'),
-                      },
-                      { value: 'global', label: 'Global' },
-                      { value: 'team', label: context.teamName },
-                    ],
-                    onChange: (value) =>
-                      onFilters({
-                        ...filters,
-                        audience:
-                          value === 'global' || value === 'team'
-                            ? value
-                            : 'all',
-                      }),
-                  },
-                ]
-              : undefined
-          }
-          actions={
-            <Button
-              variant={filters.unread ? 'secondary' : 'outline'}
-              size="sm"
-              aria-pressed={filters.unread}
-              onClick={() => onFilters({ ...filters, unread: !filters.unread })}
-            >
-              {t('Unread only', 'Belum dibaca')}
-            </Button>
-          }
-        />
-      </div>
-      {items.length === 0 && !selectedId ? (
-        <Card className="min-h-40 items-center justify-center p-5 text-center">
-          <Megaphone aria-hidden className="size-6 text-muted-foreground" />
-          <p className="font-medium">
-            {t('No announcements', 'Belum ada pengumuman')}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {t(
+  const feedToolbar = (
+    <div className="border-b p-3 sm:p-4">
+      <AccessToolbar
+        search={filters.search}
+        onSearch={(search) => onFilters({ ...filters, search })}
+        placeholder={t('Search announcements…', 'Cari pengumuman…')}
+        filters={[
+          ...(context.kind === 'team'
+            ? [
+                {
+                  label: t('Audience', 'Audiens'),
+                  value: filters.audience,
+                  options: [
+                    {
+                      value: 'all',
+                      label: t('All audiences', 'Semua audiens'),
+                    },
+                    { value: 'global', label: 'Global' },
+                    { value: 'team', label: context.teamName },
+                  ],
+                  onChange: (value: string) =>
+                    onFilters({
+                      ...filters,
+                      audience:
+                        value === 'global' || value === 'team' ? value : 'all',
+                    }),
+                },
+              ]
+            : []),
+          {
+            label: t('Read status', 'Status dibaca'),
+            value: filters.unread ? 'unread' : 'all',
+            options: [
+              {
+                value: 'all',
+                label: t('All announcements', 'Semua pengumuman'),
+              },
+              { value: 'unread', label: t('Unread only', 'Belum dibaca') },
+            ],
+            onChange: (value) =>
+              onFilters({ ...filters, unread: value === 'unread' }),
+          },
+        ]}
+      />
+    </div>
+  )
+  const feedHeader = (
+    <>
+      <CardSectionHeader className="flex flex-wrap items-center justify-between gap-2">
+        <CardTitle>{t('Published feed', 'Pengumuman terbit')}</CardTitle>
+        {items.length > 0 && (
+          <span className="text-xs text-muted-foreground">
+            {items.length} {t('shown', 'ditampilkan')}
+          </span>
+        )}
+      </CardSectionHeader>
+      {feedToolbar}
+    </>
+  )
+  const emptyFeed = (
+    <CardContent className="grid min-h-44 place-content-center justify-items-center gap-2 p-5 text-center sm:min-h-48">
+      <span className="grid size-11 place-items-center rounded-xl border bg-muted/30">
+        <Megaphone aria-hidden className="size-5 text-muted-foreground" />
+      </span>
+      <p className="font-medium">
+        {filtered
+          ? t('No matching announcements', 'Pengumuman tidak ditemukan')
+          : t('No announcements', 'Belum ada pengumuman')}
+      </p>
+      <p className="max-w-xs text-sm leading-relaxed text-muted-foreground">
+        {filtered
+          ? t('Adjust or clear your filters.', 'Sesuaikan atau hapus filter.')
+          : t(
               'New authorized updates will appear here.',
               'Pembaruan yang diizinkan akan muncul di sini.',
             )}
-          </p>
+      </p>
+      {filtered && (
+        <Button
+          variant="text"
+          size="sm"
+          className="min-h-11"
+          onClick={() =>
+            onFilters({ search: '', audience: 'all', unread: false })
+          }
+        >
+          {t('Clear filters', 'Hapus filter')}
+        </Button>
+      )}
+    </CardContent>
+  )
+  return (
+    <div className="min-w-0 space-y-4">
+      {header}
+      {items.length === 0 && !selectedId ? (
+        <Card className="min-w-0 gap-0 py-0">
+          {feedHeader}
+          {emptyFeed}
         </Card>
       ) : (
         <div className="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
@@ -216,12 +258,8 @@ export function NewsFeed({
               'min-w-0 gap-0 py-0 ' + (selectedId ? 'hidden lg:flex' : '')
             }
           >
-            <CardSectionHeader className="flex flex-wrap items-center justify-between gap-1">
-              <CardTitle>{t('Published feed', 'Feed terbit')}</CardTitle>
-              <span className="text-xs text-muted-foreground">
-                {items.length} {t('items', 'item')}
-              </span>
-            </CardSectionHeader>
+            {feedHeader}
+            {items.length === 0 && emptyFeed}
             <div className="divide-y">
               {items.map((item) => {
                 const body = (
@@ -231,16 +269,19 @@ export function NewsFeed({
                         <Badge variant="outline">{scopeLabel(item)}</Badge>
                       )}
                       {item.pinned && (
-                        <Pin
-                          aria-label={t('Pinned', 'Disematkan')}
-                          className="size-3.5"
-                        />
+                        <Badge variant="outline" className="gap-1">
+                          <Pin aria-hidden className="size-3" />
+                          {t('Pinned', 'Disematkan')}
+                        </Badge>
                       )}
                       {item.unread && (
-                        <span
-                          className="size-2 rounded-full bg-primary"
-                          aria-label={t('Unread', 'Belum dibaca')}
-                        />
+                        <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-primary">
+                          <span
+                            aria-hidden
+                            className="size-1.5 shrink-0 rounded-full bg-primary"
+                          />
+                          {t('Unread', 'Belum dibaca')}
+                        </span>
                       )}
                       <time className="ml-auto" dateTime={item.published_at}>
                         {formatDate(item.published_at)}
@@ -266,7 +307,7 @@ export function NewsFeed({
                   </>
                 )
                 const cls =
-                  'block min-h-14 w-full min-w-0 space-y-2 border-l-2 px-3 py-3 text-start ' +
+                  'block min-h-14 w-full min-w-0 space-y-2 border-l-2 px-3 py-3 text-start sm:px-4 ' +
                   (selected?.id === item.id
                     ? 'border-primary bg-primary/5'
                     : 'border-transparent')

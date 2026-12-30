@@ -5,6 +5,9 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { AccessProofDialog } from '@/features/access-management/components/access-proof-dialog'
 import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
+import { useWorkspaceList } from '@/features/team-workspace/workspace-queries'
+import { consoleWorkspaceOptions } from '@/features/team-workspace/workspace-state'
+import { eligibleChatWorkspaces } from '@/components/shared/addon-navigation'
 import {
   authBoundaryIdentity,
   sessionKey,
@@ -135,6 +138,11 @@ function ModuleAddonsContent({ authorityReady }: { authorityReady: boolean }) {
     staleTime: 0,
     refetchOnWindowFocus: 'always',
   })
+  const workspaceList = useWorkspaceList(true)
+  const chatWorkspaces = eligibleChatWorkspaces(
+    consoleWorkspaceOptions(workspaceList),
+    session.chat_access?.teams,
+  )
   const descriptors = enabled && !query.isError ? (query.data ?? []) : []
   const registeredSettingsRoutes = registeredAddonSettingsRoutes(
     Object.keys(router.routesByPath),
@@ -224,6 +232,22 @@ function ModuleAddonsContent({ authorityReady }: { authorityReady: boolean }) {
                   <p className="break-words text-xs text-muted-foreground">
                     {t(copy.descriptionEn, copy.descriptionId)}
                   </p>
+                  {descriptor.key === 'chat' &&
+                    descriptor.state === 'enabled' &&
+                    descriptor.deployment_available &&
+                    workspaceList.isSuccess && (
+                      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                        {chatWorkspaces.length
+                          ? t(
+                              'Chat opens in your eligible team workspace.',
+                              'Chat dibuka di ruang kerja tim yang memenuhi syarat.',
+                            )
+                          : t(
+                              'Chat needs an active team membership and View own team conversations permission. Sending or starting conversations requires the corresponding team permissions. App admin access alone does not grant team chat.',
+                              'Chat memerlukan keanggotaan tim aktif dan izin Lihat percakapan tim sendiri. Mengirim atau memulai percakapan memerlukan izin tim terkait. Akses admin aplikasi saja tidak memberikan akses chat tim.',
+                            )}
+                      </p>
+                    )}
                 </div>
               </div>
               <ModuleAddonControl

@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { withCommunicationNavigation } from '@/components/shared/addon-navigation'
 import { Megaphone } from 'lucide-react'
 import { authBoundaryIdentity } from '@/features/auth/api/session-state'
 import { getNewsDashboard } from '@/features/news/api/news-client'
@@ -163,8 +164,14 @@ export function TeamContextShell({
       })
       return
     }
-    if (id === 'details' && workspaceSection && onSection) {
-      onSection('details')
+    if (id === 'details' && membership) {
+      if (onSection) onSection('details')
+      else
+        void navigate({
+          to: '/workspace/$teamId',
+          params: { teamId: membership.id },
+          search: { tab: 'details' },
+        })
       return
     }
     switch (id) {
@@ -214,7 +221,7 @@ export function TeamContextShell({
   }
   const nav = {
     id: 'workspace',
-    label: workspaceSection
+    label: membership
       ? t('Dashboard', 'Dasbor')
       : t('Workspace', 'Ruang kerja'),
     icon: LayoutGrid,
@@ -224,8 +231,8 @@ export function TeamContextShell({
     label: t('Team', 'Tim'),
     icon: UsersRound,
   }
-  const workspaceNavigation = [
-    ...(workspaceSection ? [nav, teamNavigation] : [nav]),
+  const workspaceNavigation = membership ? [nav, teamNavigation] : [nav]
+  const communicationItems = [
     ...(canNews
       ? [
           {
@@ -238,6 +245,26 @@ export function TeamContextShell({
     ...(membership && session.chat_access?.teams.includes(membership.id)
       ? [{ id: 'chat', label: t('Chat', 'Chat'), icon: MessageSquare }]
       : []),
+  ]
+  const groups = withCommunicationNavigation(
+    [{ label: t('Workspace', 'Ruang kerja'), items: workspaceNavigation }],
+    communicationItems,
+    'workspace',
+    t,
+  )
+  const commandGroups = [
+    ...withCommunicationNavigation(
+      [
+        {
+          label: t('Workspace', 'Ruang kerja'),
+          items: [...workspaceNavigation, ...(sectionItems ?? [])],
+        },
+      ],
+      communicationItems,
+      'workspace',
+      t,
+    ),
+    { label: t('My account', 'Akun saya'), items: accountItems },
   ]
   const toOption = (team: WorkspaceMembership): PortalWorkspace => ({
     id: team.id,
@@ -284,16 +311,8 @@ export function TeamContextShell({
           />
         ),
       }}
-      groups={[
-        { label: t('Workspace', 'Ruang kerja'), items: workspaceNavigation },
-      ]}
-      commandGroups={[
-        {
-          label: t('Workspace', 'Ruang kerja'),
-          items: [...workspaceNavigation, ...(sectionItems ?? [])],
-        },
-        { label: t('My account', 'Akun saya'), items: accountItems },
-      ]}
+      groups={groups}
+      commandGroups={commandGroups}
       active={
         activeAccount?.id ??
         (path.endsWith('/chat') ? 'chat' : undefined) ??

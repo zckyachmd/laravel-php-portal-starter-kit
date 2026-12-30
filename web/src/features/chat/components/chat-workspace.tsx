@@ -33,6 +33,9 @@ export type ChatWorkspaceProps = {
   /** Caller owns confirmation and fresh authorization. */
   onDelete?: (id: string) => void
   onRetry?: (id: string) => void
+  onRetryConnection?: () => void
+  threadError?: boolean
+  onRetryThread?: () => void
   onLoadOlder?: () => void
   onToggleMute?: (id: string, muted: boolean) => void
   t: ChatTranslate
@@ -78,6 +81,29 @@ export function ChatWorkspace(props: ChatWorkspaceProps) {
       </Card>
     )
   }
+  if (access.state === 'error')
+    return (
+      <Card
+        className="min-h-80 place-content-center items-center gap-2 p-6 text-center"
+        role="alert"
+      >
+        <MessageSquare
+          className="size-7 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <h2 className="text-base font-semibold">
+          {t('Could not load chat', 'Gagal memuat chat')}
+        </h2>
+        <p className="max-w-64 text-sm text-muted-foreground">
+          {t('Please try again.', 'Silakan coba lagi.')}
+        </p>
+        {props.onRetryConnection && (
+          <Button variant="outline" onClick={props.onRetryConnection}>
+            {t('Retry', 'Coba lagi')}
+          </Button>
+        )}
+      </Card>
+    )
   if (access.state === 'unavailable') {
     return (
       <Card className="min-h-80 place-content-center items-center gap-2 p-6 text-center">
@@ -266,9 +292,13 @@ function AdmittedChat(
           ) : pendingThread ? (
             <div
               className="flex min-h-0 flex-1 flex-col gap-4 p-3"
-              role="status"
-              aria-busy="true"
-              aria-label={t('Loading conversation', 'Memuat percakapan')}
+              role={props.threadError ? 'alert' : 'status'}
+              aria-busy={!props.threadError}
+              aria-label={
+                props.threadError
+                  ? t('Could not load conversation', 'Gagal memuat percakapan')
+                  : t('Loading conversation', 'Memuat percakapan')
+              }
             >
               <Button
                 type="button"
@@ -283,9 +313,27 @@ function AdmittedChat(
                 <ArrowLeft aria-hidden="true" />
                 {t('Back', 'Kembali')}
               </Button>
-              <Skeleton className="h-6 w-1/3" />
-              <Skeleton className="h-12 w-3/5" />
-              <Skeleton className="ml-auto h-12 w-3/5" />
+              {props.threadError ? (
+                <div className="grid flex-1 place-content-center justify-items-center gap-3 text-center">
+                  <p className="text-sm text-muted-foreground">
+                    {t(
+                      'Could not load this conversation.',
+                      'Gagal memuat percakapan ini.',
+                    )}
+                  </p>
+                  {props.onRetryThread && (
+                    <Button variant="outline" onClick={props.onRetryThread}>
+                      {t('Retry', 'Coba lagi')}
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <Skeleton className="h-6 w-1/3" />
+                  <Skeleton className="h-12 w-3/5" />
+                  <Skeleton className="ml-auto h-12 w-3/5" />
+                </>
+              )}
             </div>
           ) : (
             <div className="grid min-h-0 flex-1 place-content-center justify-items-center gap-2 p-4 text-center text-muted-foreground">

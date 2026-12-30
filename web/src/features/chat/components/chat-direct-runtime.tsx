@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Dialog,
   DialogContent,
+  DialogBody,
   DialogHeader,
   DialogTitle,
   DialogDescription,
@@ -92,6 +94,8 @@ function CurrentDirectChat({
     ReturnType<typeof getChatRecipients>
   > | null>(null)
   const [recipientError, setRecipientError] = useState(false)
+  const [recipientAttempt, setRecipientAttempt] = useState(0)
+  const [historyErrorKey, setHistoryErrorKey] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [refresh, setRefresh] = useState(0)
@@ -125,6 +129,7 @@ function CurrentDirectChat({
     pending.current = null
     setSelected(null)
     setHistory(null)
+    setHistoryErrorKey(null)
     setDraft('')
     setEditing(null)
     setDeleting(null)
@@ -201,9 +206,10 @@ function CurrentDirectChat({
       } catch (e) {
         if (disposed || signal.aborted) return
         clearPrivate()
-        if (e instanceof ApiHttpError && [401, 403, 404].includes(e.status))
-          setUnavailable(true)
-        else setError(true)
+        const denied =
+          e instanceof ApiHttpError && [401, 403, 404].includes(e.status)
+        setUnavailable(denied)
+        setError(!denied)
       } finally {
         if (!disposed && !signal.aborted) timer = setTimeout(request, 15000)
       }
@@ -246,10 +252,14 @@ function CurrentDirectChat({
           null,
           controller.signal,
         )
-        if (!stopped) setHistory({ key: threadKey, value: next })
+        if (!stopped) {
+          setHistoryErrorKey(null)
+          setHistory({ key: threadKey, value: next })
+        }
       } catch {
         if (!stopped) {
           setHistory(null)
+          setHistoryErrorKey(threadKey)
           setDraft('')
           setEditing(null)
           pending.current = null
@@ -290,7 +300,7 @@ function CurrentDirectChat({
       clearTimeout(timer)
       controller.abort()
     }
-  }, [team, starting, recipientSearch, recipientPage])
+  }, [team, starting, recipientSearch, recipientPage, recipientAttempt])
 
   function choose(id: string) {
     if (busy || uncertain) return
@@ -494,9 +504,10 @@ function CurrentDirectChat({
             : undefined,
       }
     : {
-        state:
-          unavailable || error
-            ? ('unavailable' as const)
+        state: unavailable
+          ? ('unavailable' as const)
+          : error
+            ? ('error' as const)
             : ('loading' as const),
       }
   const composer =
@@ -537,6 +548,15 @@ function CurrentDirectChat({
       <ChatWorkspace
         access={workspace}
         composer={composer}
+        onRetryConnection={() => {
+          setError(false)
+          setRefresh((value) => value + 1)
+        }}
+        threadError={!!threadKey && historyErrorKey === threadKey}
+        onRetryThread={() => {
+          setHistoryErrorKey(null)
+          setRefresh((value) => value + 1)
+        }}
         markdown={directory?.markdown ?? false}
         links={directory?.links ?? false}
         t={t}
@@ -558,11 +578,9 @@ function CurrentDirectChat({
           onSearch: (value) => {
             setSearch(value)
             setPage(1)
-            clearThread()
           },
           onPage: (value) => {
             setPage(value)
-            clearThread()
           },
         }}
         onStart={() => {
@@ -602,58 +620,120 @@ function CurrentDirectChat({
               )}
             </DialogDescription>
           </DialogHeader>
-          <Input
-            type="search"
-            aria-label={t('Find a recipient', 'Cari penerima')}
-            value={recipientSearch}
-            onChange={(e) => {
-              setRecipientSearch(e.target.value)
-              setRecipientPage(1)
-              setRecipients(null)
-            }}
-          />
-          <div className="max-h-64 space-y-1 overflow-auto">
-            {recipientError
-              ? t('Recipients unavailable', 'Penerima tidak tersedia')
-              : !recipients
-                ? t('Loading recipients…', 'Memuat penerima…')
-                : recipients.recipients.length === 0
-                  ? t(
-                      'No eligible recipients',
-                      'Tidak ada penerima yang memenuhi syarat',
-                    )
-                  : recipients.recipients.map((row) => (
-                      <Button
-                        key={row.id}
-                        className="w-full justify-start"
-                        variant="text"
-                        disabled={busy}
-                        onClick={() => void start(row.id)}
-                      >
-                        {row.name}
-                      </Button>
-                    ))}
-          </div>
+          <DialogBody className="space-y-3">
+            <Input
+              type="search"
+              aria-label={t('Find a recipient', 'Cari penerima')}
+              placeholder={t('Search by name…', 'Cari berdasarkan nama…')}
+              value={recipientSearch}
+              disabled={busy}
+              onChange={(e) => {
+                setRecipientSearch(e.target.value)
+                setRecipientPage(1)
+                setRecipients(null)
+                setRecipientError(false)
+              }}
+            />
+            <div
+              className="max-h-64 min-h-28 space-y-1 overflow-y-auto overscroll-contain"
+              aria-busy={!recipients && !recipientError}
+            >
+              {recipientError ? (
+                <div
+                  role="alert"
+                  className="grid min-h-28 place-content-center justify-items-center gap-2 p-3 text-center text-sm text-muted-foreground"
+                >
+                  {t('Could not load recipients', 'Gagal memuat penerima')}
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setRecipientError(false)
+                      setRecipients(null)
+                      setRecipientAttempt((v) => v + 1)
+                    }}
+                  >
+                    {t('Retry', 'Coba lagi')}
+                  </Button>
+                </div>
+              ) : !recipients ? (
+                <div
+                  className="space-y-2 py-1"
+                  aria-label={t('Loading recipients', 'Memuat penerima')}
+                >
+                  {[0, 1, 2].map((i) => (
+                    <div key={i} className="flex items-center gap-3">
+                      <Skeleton className="size-9 shrink-0 rounded-full" />
+                      <Skeleton className="h-4 w-2/3" />
+                    </div>
+                  ))}
+                </div>
+              ) : recipients.recipients.length === 0 ? (
+                <div className="grid min-h-28 place-content-center p-3 text-center text-sm text-muted-foreground">
+                  {recipientSearch.trim()
+                    ? t('No matching recipients', 'Penerima tidak ditemukan')
+                    : t(
+                        'No eligible recipients',
+                        'Tidak ada penerima yang memenuhi syarat',
+                      )}
+                </div>
+              ) : (
+                recipients.recipients.map((row) => (
+                  <Button
+                    key={row.id}
+                    className="min-h-11 h-auto w-full justify-start gap-3 whitespace-normal py-2 text-left"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => void start(row.id)}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="grid size-9 shrink-0 place-items-center rounded-full bg-muted text-xs text-muted-foreground"
+                    >
+                      {row.name
+                        .trim()
+                        .split(/\s+/)
+                        .slice(0, 2)
+                        .map((part) => part[0])
+                        .join('')
+                        .toUpperCase()}
+                    </span>
+                    <span className="min-w-0 wrap-anywhere">{row.name}</span>
+                  </Button>
+                ))
+              )}
+            </div>
+          </DialogBody>
           <DialogFooter>
+            {(recipientPage > 1 || recipients?.hasMore) && (
+              <>
+                <Button
+                  variant="text"
+                  disabled={recipientPage === 1 || busy}
+                  onClick={() => {
+                    setRecipientPage((v) => v - 1)
+                    setRecipients(null)
+                  }}
+                >
+                  {t('Previous', 'Sebelumnya')}
+                </Button>
+                <Button
+                  variant="text"
+                  disabled={!recipients?.hasMore || busy}
+                  onClick={() => {
+                    setRecipientPage((v) => v + 1)
+                    setRecipients(null)
+                  }}
+                >
+                  {t('Next', 'Berikutnya')}
+                </Button>
+              </>
+            )}
             <Button
               variant="outline"
-              disabled={recipientPage === 1 || busy}
-              onClick={() => {
-                setRecipientPage((value) => value - 1)
-                setRecipients(null)
-              }}
+              disabled={busy}
+              onClick={() => setStarting(false)}
             >
-              {t('Previous', 'Sebelumnya')}
-            </Button>
-            <Button
-              variant="outline"
-              disabled={!recipients?.hasMore || busy}
-              onClick={() => {
-                setRecipientPage((value) => value + 1)
-                setRecipients(null)
-              }}
-            >
-              {t('Next', 'Berikutnya')}
+              {t('Cancel', 'Batal')}
             </Button>
           </DialogFooter>
         </DialogContent>
