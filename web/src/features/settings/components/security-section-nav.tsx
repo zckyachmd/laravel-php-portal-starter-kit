@@ -59,15 +59,22 @@ export function SecuritySectionNav() {
         node: document.getElementById(id),
       }))
       let next: Section = 'security-mfa'
+      let closest = -Infinity
       for (const { id, node } of visibleSections) {
-        if (node && node.getBoundingClientRect().top <= boundary) next = id
+        const top = node?.getBoundingClientRect().top
+        // Parallel stacks can begin at the same height; use DOM order on ties.
+        if (top !== undefined && top <= boundary && top > closest + 1) {
+          closest = top
+          next = id
+        }
       }
       const bottom = localScroll
         ? main.scrollHeight - main.clientHeight - main.scrollTop
         : document.documentElement.scrollHeight -
           window.innerHeight -
           window.scrollY
-      if (bottom <= 2 && visibleSections.at(-1)?.node)
+      const scrollTop = localScroll ? main.scrollTop : window.scrollY
+      if (scrollTop > 2 && bottom <= 2 && visibleSections.at(-1)?.node)
         next = 'security-passkeys'
       const intended = intent.current && document.getElementById(intent.current)
       const rect = intended?.getBoundingClientRect()
@@ -159,13 +166,13 @@ export function SecuritySectionNav() {
       aria-label={t('Security policy sections', 'Bagian kebijakan keamanan')}
       className="security-section-nav"
     >
-      <div className="security-section-nav-surface flex min-w-0 items-center justify-between gap-3">
-        <h2 className="hidden shrink-0 pl-2 text-sm font-semibold sm:block">
-          {t('Security policy', 'Kebijakan keamanan')}
+      <div className="security-section-nav-surface flex min-w-0 items-center gap-3">
+        <h2 className="hidden shrink-0 text-xs font-medium text-muted-foreground sm:block">
+          {t('Jump to:', 'Lompat ke:')}
         </h2>
         <div
           ref={strip}
-          className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto rounded-md bg-muted/50 p-1 [scrollbar-width:thin] sm:flex-none"
+          className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:thin] sm:flex-none"
         >
           {sections.map((id) => (
             <Button
@@ -175,7 +182,7 @@ export function SecuritySectionNav() {
               aria-current={active === id ? 'location' : undefined}
               aria-controls={id}
               size="sm"
-              className="min-h-11 min-w-0 flex-auto shrink-0 px-2 text-xs sm:min-h-9 sm:flex-none sm:px-3 sm:text-sm"
+              className="min-h-11 min-w-0 flex-auto shrink-0 px-2 text-xs sm:min-h-9 sm:flex-none sm:px-3 sm:text-xs"
               onClick={() => jump(id)}
             >
               {labels[id]}

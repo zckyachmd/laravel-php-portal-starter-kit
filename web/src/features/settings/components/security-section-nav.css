@@ -14,10 +14,9 @@
 }
 
 .security-section-nav-surface {
-  padding: 6px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: var(--card);
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--security-rail-background);
 }
 
 /* Mask the scrolling card edges behind the floating rail; no geometry changes. */
@@ -37,15 +36,11 @@
 }
 
 .security-section-nav[data-stuck] .security-section-nav-surface {
-  box-shadow:
-    0 2px 4px rgb(24 24 27 / 5%),
-    0 6px 14px rgb(24 24 27 / 10%);
+  box-shadow: 0 4px 8px -6px rgb(24 24 27 / 20%);
 }
 
 .dark .security-section-nav[data-stuck] .security-section-nav-surface {
-  box-shadow:
-    0 2px 4px rgb(0 0 0 / 15%),
-    0 6px 14px rgb(0 0 0 / 28%);
+  box-shadow: 0 4px 8px -6px rgb(0 0 0 / 35%);
 }
 
 @media (max-width: 1023px) {

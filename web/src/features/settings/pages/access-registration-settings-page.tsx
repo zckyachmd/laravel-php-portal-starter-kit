@@ -1,3 +1,4 @@
+import { PolicyColumns } from '@/components/shared/policy-columns'
 import { SettingsAuditNote } from '../components/settings-audit-note'
 import {
   PageActionLayout,
@@ -13,13 +14,11 @@ import { useState } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Fingerprint, ShieldAlert } from 'lucide-react'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   Card,
-  CardAction,
   CardHeader,
   CardTitle,
   CardDescription,
@@ -333,136 +332,186 @@ function PolicyEditor({
           </AlertDescription>
         </Alert>
       )}
-      <Card className="gap-0 py-0">
-        <CardHeader variant="section">
-          <CardTitle>
-            {section === 'registration'
-              ? t('Account registration', 'Pendaftaran akun')
-              : t('Password recovery', 'Pemulihan kata sandi')}
-          </CardTitle>
-          <CardDescription>
-            {section === 'registration'
-              ? t(
-                  'Control public registration and invitation-based account entry independently.',
-                  'Atur pendaftaran publik dan masuk akun melalui undangan secara terpisah.',
-                )
-              : t(
-                  'Control self-service recovery and reset email independently.',
-                  'Atur pemulihan mandiri dan email reset secara terpisah.',
-                )}
-          </CardDescription>
-          <CardAction>
-            <Badge variant="secondary">
-              {t('Default: On', 'Default: Aktif')}
-            </Badge>
-          </CardAction>
-        </CardHeader>
-        <CardContent className="space-y-4 py-4">
-          {visibleFlags.map((flag) => (
-            <div
-              key={flag}
-              className="flex items-start justify-between gap-4 border-b pb-4 last:border-b-0 last:pb-0"
-            >
-              <div className="min-w-0 space-y-1">
-                <label htmlFor={flag} className="font-semibold">
-                  {flags[flag].label}
-                </label>
-                <p
-                  id={flag + '-help'}
-                  className="text-sm text-muted-foreground"
+      <PolicyColumns
+        left={
+          <Card className="gap-0 py-0">
+            <CardHeader variant="section">
+              <CardTitle>
+                {section === 'registration'
+                  ? t('Account registration', 'Pendaftaran akun')
+                  : t('Password recovery', 'Pemulihan kata sandi')}
+              </CardTitle>
+              <CardDescription>
+                {section === 'registration'
+                  ? t(
+                      'Control public registration and invitation-based account entry independently.',
+                      'Atur pendaftaran publik dan masuk akun melalui undangan secara terpisah.',
+                    )
+                  : t(
+                      'Control self-service recovery and reset email independently.',
+                      'Atur pemulihan mandiri dan email reset secara terpisah.',
+                    )}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4 py-4">
+              {visibleFlags.map((flag) => (
+                <div
+                  key={flag}
+                  className="flex items-start justify-between gap-4 border-b pb-4 last:border-b-0 last:pb-0"
                 >
-                  {flags[flag].description}
-                </p>
-              </div>
-              <Switch
-                id={flag}
-                aria-describedby={flag + '-help'}
-                checked={viewValue[flag]}
-                // Editing a local draft is safe during a background authority
-                // refresh. Submission remains disabled until that refresh succeeds.
-                disabled={!canManage || conflict || action.busy}
-                onCheckedChange={(checked) => {
-                  action.clear()
-                  setDraft((previous) =>
-                    updateAccessDraft(previous, current, flag, checked),
-                  )
-                }}
-              />
-            </div>
-          ))}
-          {section === 'recovery' && !viewValue.reset_email_enabled && (
-            <Alert>
-              <ShieldAlert aria-hidden="true" />
-              <AlertTitle>
-                {t('Reset email is disabled', 'Email reset dinonaktifkan')}
-              </AlertTitle>
-              <AlertDescription>
-                {t(
-                  'The forgot password page will be unavailable regardless of its own switch. Existing reset links cannot be used.',
-                  'Halaman lupa kata sandi tidak tersedia terlepas dari saklarnya. Tautan reset yang ada tidak dapat digunakan.',
-                )}
-              </AlertDescription>
-            </Alert>
-          )}
-          {section === 'registration' && disablingInvitations && (
-            <Alert variant="destructive">
-              <ShieldAlert aria-hidden="true" />
-              <AlertTitle>
-                {t(
-                  'Pending invitations will be invalidated',
-                  'Undangan tertunda akan dibatalkan',
-                )}
-              </AlertTitle>
-              <AlertDescription>
-                {t(
-                  'Existing pending invitations and team join codes cannot be used again after you save, even if you re-enable the policy. Existing memberships and roles are unaffected.',
-                  'Undangan tertunda dan kode bergabung tim yang ada tidak dapat digunakan lagi setelah disimpan, meskipun kebijakan diaktifkan kembali. Keanggotaan dan peran yang sudah ada tidak terpengaruh.',
-                )}
-              </AlertDescription>
-            </Alert>
-          )}
-          {!canManage && (
-            <p className="text-sm text-muted-foreground">
-              {t(
-                'You have view-only access.',
-                'Anda hanya memiliki akses lihat.',
+                  <div className="min-w-0 space-y-1">
+                    <label htmlFor={flag} className="font-semibold">
+                      {flags[flag].label}
+                    </label>
+                    <p
+                      id={flag + '-help'}
+                      className="text-sm text-muted-foreground"
+                    >
+                      {flags[flag].description}
+                    </p>
+                  </div>
+                  <Switch
+                    id={flag}
+                    aria-describedby={flag + '-help'}
+                    checked={viewValue[flag]}
+                    // Editing a local draft is safe during a background authority
+                    // refresh. Submission remains disabled until that refresh succeeds.
+                    disabled={!canManage || conflict || action.busy}
+                    onCheckedChange={(checked) => {
+                      action.clear()
+                      setDraft((previous) =>
+                        updateAccessDraft(previous, current, flag, checked),
+                      )
+                    }}
+                  />
+                </div>
+              ))}
+              {section === 'recovery' && !viewValue.reset_email_enabled && (
+                <Alert className="border-warning/30 bg-warning-surface text-warning">
+                  <ShieldAlert aria-hidden="true" />
+                  <AlertTitle>
+                    {t('Reset email is disabled', 'Email reset dinonaktifkan')}
+                  </AlertTitle>
+                  <AlertDescription className="text-warning">
+                    {t(
+                      'The forgot password page will be unavailable regardless of its own switch. Existing reset links cannot be used.',
+                      'Halaman lupa kata sandi tidak tersedia terlepas dari saklarnya. Tautan reset yang ada tidak dapat digunakan.',
+                    )}
+                  </AlertDescription>
+                </Alert>
               )}
-            </p>
-          )}
-          {conflict && (
-            <Alert variant="destructive">
-              <ShieldAlert aria-hidden="true" />
-              <AlertTitle>
-                {t('Policy changed', 'Kebijakan berubah')}
-              </AlertTitle>
-              <AlertDescription className="min-w-0 space-y-3 text-pretty">
-                <span className="block">
+              {section === 'registration' && disablingInvitations && (
+                <Alert className="border-warning/30 bg-warning-surface text-warning">
+                  <ShieldAlert aria-hidden="true" />
+                  <AlertTitle>
+                    {t(
+                      'Pending invitations will be invalidated',
+                      'Undangan tertunda akan dibatalkan',
+                    )}
+                  </AlertTitle>
+                  <AlertDescription className="text-warning">
+                    {t(
+                      'Existing pending invitations and team join codes cannot be used again after you save, even if you re-enable the policy. Existing memberships and roles are unaffected.',
+                      'Undangan tertunda dan kode bergabung tim yang ada tidak dapat digunakan lagi setelah disimpan, meskipun kebijakan diaktifkan kembali. Keanggotaan dan peran yang sudah ada tidak terpengaruh.',
+                    )}
+                  </AlertDescription>
+                </Alert>
+              )}
+              {!canManage && (
+                <p className="text-sm text-muted-foreground">
                   {t(
-                    'Reloading will discard your unsaved draft.',
-                    'Muat ulang akan membuang draf yang belum tersimpan.',
+                    'You have view-only access.',
+                    'Anda hanya memiliki akses lihat.',
                   )}
-                </span>
-                <Button
-                  variant="outline"
-                  className="h-auto min-h-11 max-w-full whitespace-normal"
-                  onClick={() => void reload().then(discard)}
-                >
-                  {t('Reload current policy', 'Muat ulang kebijakan')}
-                </Button>
-              </AlertDescription>
-            </Alert>
-          )}
-          {!confirm && !conflict && <AuthError error={action.error} />}
-          <SettingsAuditNote />
-        </CardContent>
-      </Card>
-      {section === 'registration' && (
-        <RegistrationDefaultAccessCard
-          accountId={id}
-          parentVersion={current.version}
-          otherDraft={dirty}
-        />
-      )}
+                </p>
+              )}
+              {conflict && (
+                <Alert variant="destructive">
+                  <ShieldAlert aria-hidden="true" />
+                  <AlertTitle>
+                    {t('Policy changed', 'Kebijakan berubah')}
+                  </AlertTitle>
+                  <AlertDescription className="min-w-0 space-y-3 text-pretty">
+                    <span className="block">
+                      {t(
+                        'Reloading will discard your unsaved draft.',
+                        'Muat ulang akan membuang draf yang belum tersimpan.',
+                      )}
+                    </span>
+                    <Button
+                      variant="outline"
+                      className="h-auto min-h-11 max-w-full whitespace-normal"
+                      onClick={() => void reload().then(discard)}
+                    >
+                      {t('Reload current policy', 'Muat ulang kebijakan')}
+                    </Button>
+                  </AlertDescription>
+                </Alert>
+              )}
+              {!confirm && !conflict && <AuthError error={action.error} />}
+              {section === 'registration' && <SettingsAuditNote />}
+            </CardContent>
+          </Card>
+        }
+        right={
+          section === 'registration' ? (
+            <RegistrationDefaultAccessCard
+              accountId={id}
+              parentVersion={current.version}
+              otherDraft={dirty}
+            />
+          ) : (
+            <Card className="gap-0 py-0">
+              <CardHeader variant="section">
+                <CardTitle>
+                  {t('Audit & authorization', 'Audit & otorisasi')}
+                </CardTitle>
+                <CardDescription>
+                  {t(
+                    'Governance and verification for recovery policy changes.',
+                    'Tata kelola dan verifikasi perubahan kebijakan pemulihan.',
+                  )}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="divide-y py-4 text-sm">
+                <div className="space-y-1 pb-3">
+                  <h3 className="font-medium">
+                    {t('Audit trail logging', 'Pencatatan jejak audit')}
+                  </h3>
+                  <p className="text-muted-foreground">
+                    {t(
+                      'Saved changes are recorded in the audit trail.',
+                      'Perubahan tersimpan dicatat dalam jejak audit.',
+                    )}
+                  </p>
+                </div>
+                <div className="space-y-1 py-3">
+                  <h3 className="font-medium">
+                    {t('Required authority', 'Kewenangan yang diperlukan')}
+                  </h3>
+                  <p className="text-muted-foreground">
+                    {t(
+                      'Access settings view permission is required to read; manage permission is required to save.',
+                      'Izin lihat pengaturan akses diperlukan untuk membaca; izin kelola diperlukan untuk menyimpan.',
+                    )}
+                  </p>
+                </div>
+                <div className="space-y-1 pt-3">
+                  <h3 className="font-medium">
+                    {t('Strong proof confirmation', 'Konfirmasi identitas')}
+                  </h3>
+                  <p className="text-muted-foreground">
+                    {t(
+                      'Policy updates require review and identity verification before taking effect.',
+                      'Pembaruan kebijakan memerlukan tinjauan dan verifikasi identitas sebelum berlaku.',
+                    )}
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+          )
+        }
+      />
       <Dialog
         open={confirm}
         onOpenChange={(open) => {

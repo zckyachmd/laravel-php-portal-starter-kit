@@ -4,6 +4,7 @@ import {
   type DataCellSkeletonShape,
 } from './data-cell-skeleton'
 import { cn } from '@/lib/utils'
+import { PolicyColumns } from './policy-columns'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { PageActionLoadingLayout } from '@/components/shared/page-action-dock'
@@ -432,9 +433,9 @@ export function SettingsLoadingSkeleton({
           </>
         ) : variant === 'security' ? (
           <>
-            <div className="flex min-w-0 items-center justify-between gap-3 rounded-xl border bg-card p-1.5">
+            <div className="flex min-w-0 items-center gap-3 border-b py-1">
               <Line className="hidden h-4 w-28 sm:block" />
-              <div className="flex min-w-0 flex-1 items-center gap-1 rounded-md bg-muted/50 p-1 sm:flex-none">
+              <div className="flex min-w-0 flex-1 items-center gap-1 sm:flex-none">
                 {[0, 1, 2, 3].map((i) => (
                   <Line
                     key={i}
@@ -443,47 +444,56 @@ export function SettingsLoadingSkeleton({
                 ))}
               </div>
             </div>
-            <Panel>
-              <ToggleRow border multiline />
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <Line className="h-4 w-36 max-w-full" />
-                {canManage && <Line className="h-10 w-28" />}
-              </div>
-              <Line className="h-12 w-full" />
-            </Panel>
-            <div className="grid min-w-0 gap-4 xl:grid-cols-2">
-              <Panel>
-                <Field helper />
-                <Line className="h-4 w-32" />
-                <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
-                  {[0, 1, 2, 3].map((i) => (
-                    <div key={i} className="flex min-h-11 items-center gap-2">
-                      <Line className="size-4 shrink-0" />
-                      <Line className="h-4 w-28 max-w-full" />
+            <PolicyColumns
+              left={
+                <>
+                  <Panel>
+                    <ToggleRow multiline />
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <Line className="h-4 w-36 max-w-full" />
+                      {canManage && <Line className="h-10 w-28" />}
                     </div>
-                  ))}
-                </div>
-              </Panel>
-              <Panel>
-                <ToggleRow />
-              </Panel>
-              <Panel className="xl:col-span-2">
-                <ToggleRow />
-                <ToggleRow />
-                <Field />
-                <div className="grid grid-cols-2 gap-3">
-                  <Field />
-                  <Field />
-                </div>
-                <Line className="h-3 w-4/5" />
-                <div className="rounded-lg border bg-muted/25 p-3 space-y-2">
-                  <Field helper />
-                </div>
-              </Panel>
-              <Panel className="xl:col-span-2">
-                <ToggleRow multiline />
-              </Panel>
-            </div>
+                    <Line className="h-12 w-full" />
+                  </Panel>
+                  <Panel>
+                    <Field helper />
+                    <Line className="h-4 w-32" />
+                    <div className="grid grid-cols-2 gap-1">
+                      {[0, 1, 2, 3].map((i) => (
+                        <div
+                          key={i}
+                          className="flex min-h-11 items-center gap-2"
+                        >
+                          <Line className="size-4 shrink-0" />
+                          <Line className="h-4 w-28 max-w-full" />
+                        </div>
+                      ))}
+                    </div>
+                    <ToggleRow />
+                  </Panel>
+                </>
+              }
+              right={
+                <>
+                  <Panel>
+                    <ToggleRow />
+                    <ToggleRow />
+                    <Field />
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field />
+                      <Field />
+                    </div>
+                    <Line className="h-3 w-4/5" />
+                    <div className="rounded-lg border bg-muted/25 p-3 space-y-2">
+                      <Field helper />
+                    </div>
+                  </Panel>
+                  <Panel>
+                    <ToggleRow multiline />
+                  </Panel>
+                </>
+              }
+            />
           </>
         ) : variant === 'operations' ? (
           <>
@@ -504,22 +514,35 @@ export function SettingsLoadingSkeleton({
             </Panel>
           </>
         ) : (
-          <>
-            <Panel>
-              <div className="divide-y">
-                <ToggleRow />
-                <ToggleRow />
-              </div>
-              <Line className="h-3 w-48 max-w-full" />
-            </Panel>
-            {variant === 'registration' && (
+          <PolicyColumns
+            left={
               <Panel>
-                <Line className="h-4 w-3/5" />
-                <Line className="h-4 w-4/5" />
-                <Line className="h-9 w-28" />
+                <div className="divide-y">
+                  <ToggleRow />
+                  <ToggleRow />
+                </div>
+                <Line className="h-3 w-48 max-w-full" />
               </Panel>
-            )}
-          </>
+            }
+            right={
+              variant === 'registration' ? (
+                <Panel>
+                  <Line className="h-4 w-3/5" />
+                  <Line className="h-4 w-4/5" />
+                  <Line className="h-9 w-28" />
+                </Panel>
+              ) : (
+                <Panel>
+                  {[0, 1, 2].map((i) => (
+                    <div key={i} className="space-y-2">
+                      <Line className="h-4 w-32 max-w-full" />
+                      <Line className="h-3 w-full" />
+                    </div>
+                  ))}
+                </Panel>
+              )
+            }
+          />
         )}
       </Loading>
     </PageActionLoadingLayout>

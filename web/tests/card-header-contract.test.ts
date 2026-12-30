@@ -66,7 +66,6 @@ test('section badges share the title row and keep descriptions full-width', () =
   assert.match(card, /group-data-\[variant=section\]\/card-header:row-span-1/)
   for (const path of [
     'features/settings/components/registration-default-access-card.tsx',
-    'features/settings/pages/access-registration-settings-page.tsx',
     'features/team-workspace/workspace-pages.tsx',
   ]) {
     const contents = source(path)

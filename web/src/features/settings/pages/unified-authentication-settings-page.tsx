@@ -62,8 +62,8 @@ export function UnifiedAuthenticationSettingsPage() {
 
   if (!tab) return <SettingsError code={403} />
   return (
-    <div className="min-w-0 space-y-5">
-      <header className="space-y-2 border-b pb-4">
+    <div className="min-w-0 space-y-3">
+      <header className="space-y-2">
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
           {t('Authentication', 'Autentikasi')}
         </h1>
