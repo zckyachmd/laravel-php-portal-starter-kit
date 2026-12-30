@@ -697,25 +697,38 @@ export function TeamRolesWorkspace({
       void detailQuery.refetch()
     } else setError(cause)
   }
+  const roleIdentity = (role: DirectoryTeamRole) => (
+    <div className="min-w-0 whitespace-normal">
+      <p className="break-words font-semibold [overflow-wrap:anywhere]">
+        {role.name}
+      </p>
+      {role.description && (
+        <p className="break-words text-xs text-muted-foreground">
+          {role.description}
+        </p>
+      )}
+    </div>
+  )
   const columns: DataColumn<DirectoryTeamRole>[] = [
     {
       id: 'name',
       label: t('Role', 'Peran'),
       required: true,
       sortable: true,
+      cell: roleIdentity,
+    },
+    {
+      id: 'team',
+      label: t('Team', 'Tim'),
+      required: true,
       cell: (role) => (
-        <div className="min-w-0">
-          <p className="break-words font-semibold">{role.name}</p>
-          {!teamId && (
-            <p className="break-words text-xs text-muted-foreground">
-              {role.team_name}
-              {!role.team_active &&
-                ' · ' + t('Archived team', 'Tim diarsipkan')}
-            </p>
-          )}
-          {role.description && (
-            <p className="break-words text-xs text-muted-foreground">
-              {role.description}
+        <div className="min-w-0 max-w-64 whitespace-normal">
+          <p className="font-medium [overflow-wrap:anywhere]">
+            {role.team_name}
+          </p>
+          {!role.team_active && (
+            <p className="text-xs text-muted-foreground">
+              {t('Archived team', 'Tim diarsipkan')}
             </p>
           )}
         </div>
@@ -927,27 +940,30 @@ export function TeamRolesWorkspace({
                     getRowAction={() => actions[0]}
                     locale={language}
                     compactMobile={{
-                      identity: (role) => (
-                        <div className="min-w-0">
-                          <p className="break-words font-semibold">
-                            {role.name}
+                      identity: roleIdentity,
+                      summary: (role) => (
+                        <div className="grid w-full min-w-0 gap-1">
+                          <p className="min-w-0 [overflow-wrap:anywhere]">
+                            <span className="font-medium">
+                              {t('Team', 'Tim')}:{' '}
+                            </span>
+                            <span>{role.team_name}</span>
+                            {!role.team_active && (
+                              <span>
+                                {' · '}
+                                {t('Archived team', 'Tim diarsipkan')}
+                              </span>
+                            )}
                           </p>
-                          {!teamId && (
-                            <p className="break-words text-xs text-muted-foreground">
-                              {role.team_name}
-                              {!role.team_active &&
-                                ' · ' + t('Archived team', 'Tim diarsipkan')}
-                            </p>
-                          )}
-                          {role.description && (
-                            <p className="break-words text-xs text-muted-foreground">
-                              {role.description}
-                            </p>
-                          )}
+                          <div className="flex items-center gap-1.5">
+                            <span className="sr-only">
+                              {t('Role status', 'Status peran')}
+                            </span>
+                            <TeamStatus active={role.active} />
+                          </div>
                         </div>
                       ),
-                      summary: (role) => <TeamStatus active={role.active} />,
-                      summaryColumnIds: ['status'],
+                      summaryColumnIds: ['team', 'status'],
                       orderInToolbar: true,
                       sortLabel: t('Sort roles', 'Urutkan peran'),
                       ascendingLabel: t('Ascending', 'Naik'),
