@@ -25,7 +25,6 @@ export function PortalUpdateFeedback({ blocked }: { blocked: boolean }) {
     const show = () =>
       toast.info(t('Portal update available', 'Pembaruan Portal tersedia'), {
         id: 'portal.update',
-        className: 'portal-update-toast',
         closeButton: false,
         duration: Infinity,
         description: t(
@@ -48,7 +47,6 @@ export function PortalUpdateFeedback({ blocked }: { blocked: boolean }) {
                   ),
                   {
                     id: 'portal.update.guard',
-                    className: 'portal-update-toast',
                     closeButton: false,
                     description: t(
                       'Finish work and close other Portal tabs before updating.',
@@ -69,7 +67,6 @@ export function PortalUpdateFeedback({ blocked }: { blocked: boolean }) {
                 ),
                 {
                   id: 'portal.update.guard',
-                  className: 'portal-update-toast',
                   closeButton: false,
                   description: t(
                     'Save or discard your changes before reloading.',

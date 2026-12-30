@@ -493,10 +493,11 @@
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 14px 16px;
+  padding: 12px 36px 12px 12px;
   width: 100%;
   min-width: 0;
   border-radius: 12px;
+  overflow-wrap: anywhere;
 }
 button.portal-toast-content:hover {
   background: var(--muted);

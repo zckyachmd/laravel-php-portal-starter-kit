@@ -1,58 +1,179 @@
-/* Mobile feedback rail: the dialog reserves a stable band before any toast. */
+/* One visual contract for Sonner's native and custom action surfaces. */
+.toaster[data-sonner-toaster] {
+  font-family: var(--portal-font-sans);
+  --portal-toast-top: max(8px, env(safe-area-inset-top));
+}
+.toaster [data-sonner-toast][data-styled='true'] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  box-shadow: var(--portal-shadow-overlay);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.toaster [data-sonner-toast][data-styled='true']:has([data-close-button]) {
+  padding-inline-end: 36px;
+}
+.toaster [data-sonner-toast][data-styled='true'] [data-icon] {
+  margin: 2px 0 0;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  color: var(--sidebar-primary);
+}
+.toaster [data-sonner-toast][data-type='success'] [data-icon] {
+  color: var(--portal-status-success);
+}
+.toaster [data-sonner-toast][data-type='warning'] [data-icon] {
+  color: var(--portal-status-warning);
+}
+.toaster [data-sonner-toast][data-type='error'] [data-icon] {
+  color: var(--destructive);
+}
+.toaster [data-sonner-toast][data-styled='true'] [data-content] {
+  min-width: 0;
+  flex: 1 1 0;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+.toaster [data-sonner-toast][data-styled='true'] [data-title] {
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+.toaster [data-sonner-toast][data-styled='true'] [data-description] {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+/* An action pair belongs together below the message, never a distributed 50/50 grid. */
+.toaster
+  [data-sonner-toast][data-styled='true']:has([data-button])
+  [data-content] {
+  flex: 1 1 calc(100% - 24px);
+}
+.toaster
+  [data-sonner-toast][data-styled='true']:has([data-button]):not(
+    :has([data-icon])
+  )
+  [data-content] {
+  flex-basis: 100%;
+}
+.toaster [data-sonner-toast][data-styled='true'] [data-button] {
+  justify-content: center;
+  margin: 0;
+  min-height: 32px;
+  height: auto;
+  max-width: 100%;
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.3;
+  font-weight: 500;
+  white-space: normal;
+  text-align: center;
+  box-shadow: none;
+}
+.toaster [data-sonner-toast][data-styled='true'] [data-cancel],
+.toaster
+  [data-sonner-toast][data-styled='true']:not(:has([data-cancel]))
+  [data-action] {
+  margin-inline-start: auto;
+}
+.toaster [data-sonner-toast][data-styled='true'] [data-cancel] {
+  color: var(--muted-foreground);
+  background: transparent;
+}
+.toaster [data-sonner-toast][data-styled='true'] [data-action] {
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+.toaster [data-sonner-toast][data-styled='true'] [data-action]:hover {
+  background: color-mix(in srgb, var(--primary) 88%, var(--card));
+}
+.toaster [data-sonner-toast][data-styled='true'] [data-cancel]:hover {
+  color: var(--foreground);
+}
+.toaster [data-sonner-toast][data-styled='true'] [data-button]:focus-visible,
+.toaster
+  [data-sonner-toast][data-styled='true']
+  [data-close-button]:focus-visible,
+.toaster .portal-toast-close:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+.toaster [data-sonner-toast][data-styled='true'] [data-close-button],
+.toaster .portal-toast-close {
+  inset: 4px 4px auto auto;
+  width: 28px;
+  height: 28px;
+  color: var(--muted-foreground);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  transform: none;
+}
+.toaster
+  [data-sonner-toast][data-styled='true']:hover
+  [data-close-button]:hover,
+.toaster .portal-toast-close:hover {
+  background: transparent;
+  color: var(--foreground);
+  border: 0;
+}
+
+/* Mobile feedback stays below the shell topbar, away from bell and account controls. */
 @media (max-width: 640px) {
+  body:has(.portal-topbar) .toaster[data-sonner-toaster] {
+    --portal-toast-top: calc(
+      68px + var(--portal-gutter-mobile) + env(safe-area-inset-top)
+    );
+  }
   .toaster[data-sonner-toaster][data-x-position='center'] {
     left: max(12px, env(safe-area-inset-left));
     right: max(12px, env(safe-area-inset-right));
-    top: max(8px, env(safe-area-inset-top));
+    top: var(--portal-toast-top);
     width: auto;
     max-width: 320px;
     margin-inline: auto;
     transform: none;
   }
-
   .toaster[data-sonner-toaster] [data-sonner-toast] {
     left: 0;
     right: 0;
     width: 100%;
   }
-
+  /* The newest toast is reachable; queued older feedback becomes reachable once front. */
   .toaster[data-sonner-toaster] [data-sonner-toast][data-front='false'] {
     opacity: 0;
+    visibility: hidden;
     pointer-events: none;
   }
-
+  .toaster [data-sonner-toast][data-styled='true']:has([data-close-button]) {
+    padding-inline-end: 48px;
+  }
+  .toaster [data-sonner-toast][data-styled='true'] [data-button] {
+    min-height: 44px;
+  }
   .toaster .portal-toast-content {
-    align-items: center;
     min-height: 48px;
-    gap: 8px;
-    padding: 10px 44px 10px 12px;
+    padding: 10px 48px 10px 12px;
   }
-
-  .toaster .portal-toast-content > svg {
-    margin-top: 0;
-  }
-
+  .toaster [data-sonner-toast][data-styled='true'] [data-close-button],
   .toaster .portal-toast-close {
-    position: absolute;
     inset: 0 0 auto auto;
     width: 44px;
     height: 44px;
     opacity: 1;
-    transform: none;
-    background: transparent;
-    border: 0;
     pointer-events: auto;
   }
-
-  .toaster .portal-toast-close:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: -3px;
-  }
-
   .toaster .portal-toast-timer {
     margin-block-end: 2px;
   }
-
   [data-slot='dialog-content'].portal-recovery-feedback-dialog {
     --feedback-top: max(8px, env(safe-area-inset-top));
     --feedback-bottom: max(12px, env(safe-area-inset-bottom));
@@ -61,44 +182,27 @@
     max-width: calc(100% - 24px);
     max-height: calc(100dvh - var(--feedback-rail) - var(--feedback-bottom));
   }
-
+  body:has(.portal-topbar)
+    [data-slot='dialog-content'].portal-recovery-feedback-dialog {
+    --feedback-top: calc(
+      68px + var(--portal-gutter-mobile) + env(safe-area-inset-top)
+    );
+  }
   .portal-recovery-feedback-dialog > [data-slot='dialog-header'] {
     padding-right: 16px;
   }
 }
-
-/* Portal update actions use the same Sonner surface with a clear action row. */
-.toaster [data-sonner-toast].portal-update-toast {
-  display: grid;
-  position: absolute;
-  grid-template-columns: 1fr 1fr;
-  align-items: start;
-  gap: 10px;
-  padding: 12px;
-}
-.toaster .portal-update-toast [data-icon] {
-  position: absolute;
-  top: 14px;
-  left: 14px;
-  margin: 0;
-}
-.toaster .portal-update-toast [data-content] {
-  grid-column: 1 / -1;
-  min-width: 0;
-  padding-left: 24px;
-}
-.toaster .portal-update-toast [data-button] {
-  justify-content: center;
-  min-height: 36px;
-  margin: 0;
-  line-height: 1.3;
-  white-space: normal;
-}
-.toaster .portal-update-toast:not(:has([data-cancel])) [data-action] {
-  grid-column: 1 / -1;
-}
-@media (max-width: 640px) {
-  .toaster .portal-update-toast [data-button] {
-    min-height: 44px;
+@media (hover: none) {
+  .toaster [data-sonner-toast][data-styled='true'] [data-close-button],
+  .toaster .portal-toast-close {
+    inset: 0 0 auto auto;
+    width: 44px;
+    height: 44px;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .toaster [data-sonner-toast][data-styled='true']:has([data-close-button]),
+  .toaster .portal-toast-content {
+    padding-inline-end: 48px;
   }
 }

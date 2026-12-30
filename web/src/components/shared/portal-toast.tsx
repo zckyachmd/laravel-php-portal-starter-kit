@@ -97,9 +97,11 @@ export function TimedToast({
         />
       )}
       <span className="min-w-0 flex-1">
-        <strong className="block text-sm font-medium">{title}</strong>
+        <strong className="block text-[13px] leading-[1.4] font-semibold">
+          {title}
+        </strong>
         {description && (
-          <span className="mt-0.5 block text-xs text-muted-foreground">
+          <span className="mt-0.5 block text-xs leading-[1.5] text-muted-foreground">
             {description}
           </span>
         )}
@@ -115,7 +117,7 @@ export function TimedToast({
       {onOpen ? (
         <button
           type="button"
-          className="portal-toast-content text-left [@media(hover:none)]:!pr-12"
+          className="portal-toast-content text-left"
           onClick={() => {
             toast.dismiss(id)
             onOpen()
@@ -125,19 +127,19 @@ export function TimedToast({
         </button>
       ) : (
         <div
-          className="portal-toast-content [@media(hover:none)]:!pr-12"
+          className="portal-toast-content"
           role={variant === 'error' ? 'alert' : 'status'}
         >
           {contents}
         </div>
       )}
       <button
-        className="portal-toast-close [@media(hover:none)]:!size-11 [@media(hover:none)]:!right-0 [@media(hover:none)]:!top-0"
+        className="portal-toast-close"
         type="button"
         aria-label={dismissLabel}
         onClick={() => toast.dismiss(id)}
       >
-        <X size={12} aria-hidden="true" />
+        <X size={14} aria-hidden="true" />
       </button>
       {duration !== null && duration > 0 && (
         <div

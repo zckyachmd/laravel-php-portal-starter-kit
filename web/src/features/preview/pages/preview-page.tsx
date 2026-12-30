@@ -586,6 +586,50 @@ export function PreviewComponents() {
                 >
                   No icon
                 </Button>
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    toast.info('Local preview update', {
+                      id: 'preview.sonner.update',
+                      duration: Infinity,
+                      closeButton: false,
+                      description: 'Finish your work and reload when ready.',
+                      action: {
+                        label: 'Reload',
+                        onClick: () =>
+                          toast.success('Local preview action selected'),
+                      },
+                      cancel: { label: 'Later', onClick: () => {} },
+                    })
+                  }
+                >
+                  Native action pair
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    toast.loading('Local preview processing', {
+                      id: 'preview.sonner.loading',
+                      description:
+                        'A loading state without a fabricated percentage.',
+                    })
+                  }
+                >
+                  Loading toast
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    notifyPortal({
+                      title: 'Local preview warning',
+                      description:
+                        'A longer message wraps onto the next line without moving the icon or the dismiss action.',
+                      variant: 'warning',
+                    })
+                  }
+                >
+                  Multiline warning
+                </Button>
               </CardContent>
             </Card>
           )}
