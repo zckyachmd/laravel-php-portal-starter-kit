@@ -1,0 +1,83 @@
+<?php
+
+use App\Installation\InstallationProfile;
+use App\Installation\TeamsMode;
+use App\Services\Settings\RuntimeSettings;
+use App\Settings\NewsSettings;
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Spatie\LaravelSettings\Factories\SettingsRepositoryFactory;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        $mode = app(InstallationProfile::class)->verify();
+        DB::transaction(function () use ($mode): void {
+            Schema::create('portal_announcements', function (Blueprint $table) use ($mode): void {
+                $table->uuid('id')->primary();
+                $table->enum('scope_kind', $mode === TeamsMode::TeamWorkspace ? ['global', 'teams'] : ['global']);
+                $table->enum('status', ['draft', 'published', 'archived'])->default('draft');
+                $table->unsignedBigInteger('revision')->default(1);
+                $table->unsignedInteger('publish_generation')->default(0);
+                $table->string('title', 120);
+                $table->text('body_markdown');
+                $table->unsignedSmallInteger('expiry_days');
+                $table->boolean('pinned')->default(false);
+                $table->foreignId('created_by')->constrained('users')->restrictOnDelete();
+                $table->foreignId('updated_by')->constrained('users')->restrictOnDelete();
+                $table->timestamp('published_at')->nullable();
+                $table->timestamp('expires_at')->nullable();
+                $table->timestamp('archived_at')->nullable();
+                $table->timestamps();
+                $table->unique(['id', 'publish_generation'], 'announcement_generation_unique');
+                $table->index(['scope_kind', 'status', 'published_at']);
+                $table->index(['status', 'expires_at']);
+                $table->index(['status', 'archived_at']);
+            });
+            if ($mode === TeamsMode::TeamWorkspace) {
+                Schema::create('portal_announcement_teams', function (Blueprint $table): void {
+                    $table->foreignUuid('announcement_id')->constrained('portal_announcements')->cascadeOnDelete();
+                    $table->foreignUuid('team_id')->constrained('teams')->restrictOnDelete();
+                    $table->primary(['announcement_id', 'team_id']);
+                    $table->index(['team_id', 'announcement_id']);
+                });
+            }
+            Schema::create('portal_announcement_recipients', function (Blueprint $table): void {
+                $table->uuid('announcement_id');
+                $table->unsignedInteger('publish_generation');
+                $table->foreign(['announcement_id', 'publish_generation'], 'announcement_recipient_generation_fk')->references(['id', 'publish_generation'])->on('portal_announcements')->cascadeOnDelete();
+                $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
+                $table->timestamp('recorded_at');
+                $table->primary(['announcement_id', 'publish_generation', 'user_id'], 'announcement_recipient_pk');
+                $table->index(['user_id', 'recorded_at']);
+            });
+
+            $repository = SettingsRepositoryFactory::create();
+            foreach ([
+                'enabled' => false,
+                'default_expiry_days' => 30,
+                'archive_retention_days' => 180,
+                'push_enabled' => false,
+                'email_enabled' => false,
+            ] as $key => $value) {
+                $repository->createProperty(NewsSettings::group(), $key, $value);
+            }
+            DB::table('portal_settings_revisions')->insert([
+                'domain' => NewsSettings::group(),
+                'version' => 1,
+                'recovery_epoch' => 1,
+                'invitation_epoch' => 1,
+                'updated_at' => now(),
+            ]);
+            app(RuntimeSettings::class)->read(NewsSettings::class);
+        });
+    }
+
+    public function down(): void
+    {
+        throw new RuntimeException('News foundation is forward-only. Use reviewed recovery or restore the coherent pre-migration backup.');
+    }
+};

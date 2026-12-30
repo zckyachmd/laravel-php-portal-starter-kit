@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Settings\ApplicationSettings;
 use App\Settings\AuthenticationSettings;
 use App\Settings\BrandingSettings;
+use App\Settings\NewsSettings;
 use App\Settings\OperationsSettings;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -108,6 +109,12 @@ final class RuntimeSettings
             abort_unless(in_array($settings->username_pattern, ['standard', 'alphanumeric', 'underscore', 'hyphen', 'custom'], true) && $settings->username_min_length >= 3 && $settings->username_max_length <= 32 && $settings->username_min_length <= $settings->username_max_length, 503, 'Runtime settings are unavailable.');
             abort_unless(count(array_unique($settings->username_allowed_separators, SORT_REGULAR)) === count($settings->username_allowed_separators) && count($settings->username_allowed_separators) <= 3 && array_filter($settings->username_allowed_separators, fn ($value) => ! in_array($value, ['dot', 'underscore', 'hyphen'], true)) === [], 503, 'Runtime settings are unavailable.');
             abort_unless($settings->username_allowed_separators === UsernamePolicy::separators($settings->username_pattern, $settings->username_allowed_separators), 503, 'Runtime settings are unavailable.');
+        }
+        if ($settings instanceof NewsSettings) {
+            // The foundation is inert until the scoped activation, grants and delivery adapters are reviewed.
+            abort_unless(! $settings->enabled && ! $settings->push_enabled && ! $settings->email_enabled
+                && $settings->default_expiry_days >= 1 && $settings->default_expiry_days <= 365
+                && $settings->archive_retention_days >= 30 && $settings->archive_retention_days <= 365, 503, 'Runtime settings are unavailable.');
         }
         if ($settings instanceof OperationsSettings) {
             foreach ([[$settings->analytics_retention_days, 90], [$settings->activity_visibility_days, 90], [$settings->audit_visibility_days, 365], [$settings->export_expiry_hours, 24]] as [$value, $cap]) {
