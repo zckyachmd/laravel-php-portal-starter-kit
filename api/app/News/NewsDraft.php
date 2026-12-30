@@ -46,6 +46,8 @@ final readonly class NewsDraft
     ) {
         if (strlen($title) > self::MAX_TITLE_CHARACTERS * 4 || strlen($bodyMarkdown) > self::MAX_BODY_BYTES
             || ! mb_check_encoding($title, 'UTF-8') || ! mb_check_encoding($bodyMarkdown, 'UTF-8')
+            || mb_strlen($title, 'UTF-8') > self::MAX_TITLE_CHARACTERS
+            || mb_strlen($bodyMarkdown, 'UTF-8') > self::MAX_BODY_CHARACTERS
             || preg_match('/[\p{Cc}\p{Zl}\p{Zp}]/u', $title) !== 0
             || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', $bodyMarkdown) !== 0) {
             throw new InvalidArgumentException('Invalid announcement text.');

@@ -49,6 +49,7 @@ test('supports bounded text markdown and rejects media or raw html content', fun
     expect($draft->bodyMarkdown)->toContain('Documentation');
     expect(fn () => newsDraft(body: '<strong>Raw HTML</strong>'))->toThrow(InvalidArgumentException::class);
     expect(fn () => newsDraft(body: '![External image](https://example.test/image.png)'))->toThrow(InvalidArgumentException::class);
+    expect(fn () => newsDraft(body: '[Plain HTTP](http://example.test/help)'))->toThrow(InvalidArgumentException::class);
     expect(fn () => newsDraft(body: '[Relative link](/help)'))->toThrow(InvalidArgumentException::class);
     expect(fn () => newsDraft(body: '[File](file:///tmp/example)'))->toThrow(InvalidArgumentException::class);
 });

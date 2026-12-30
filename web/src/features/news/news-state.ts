@@ -9,13 +9,16 @@ export type NewsDraft = NewsScope & {
   title: string
   body_markdown: string
   pinned: boolean
-  expires_at: string | null
+  expiry_days: number
 }
 export type NewsStatus = 'draft' | 'published' | 'expired' | 'archived'
 export type NewsPolicy = {
   enabled: boolean
-  expiry_days: number
-  retention_days: number
+  default_expiry_days: number
+  archive_retention_days: number
+  version: number
+  push_enabled: boolean
+  email_enabled: boolean
 }
 export type NewsPolicyCapabilities = {
   canView: boolean
@@ -44,6 +47,9 @@ export type NewsManagementRow = {
   published_at: string | null
   archived_at: string | null
   revision: number
+  publish_generation: 0 | 1
+  expiry_days: number
+  expires_at: string | null
   updatedAfterPublish: boolean
   capabilities: NewsRowCapabilities
 }
@@ -70,6 +76,7 @@ export type NewsView<T> =
 export type NewsReview = {
   id: string
   revision: number
+  publish_generation: 0 | 1
   title: string
   audienceLabel: string
   eligibleAccounts: number | null
@@ -80,7 +87,6 @@ export type NewsDeliverySummary = {
   eligible: number
   inboxCreated: number
   accepted: number
-  delivered: number
   skipped: number
   failed: number
   unknown: number
@@ -88,28 +94,39 @@ export type NewsDeliverySummary = {
 }
 export const newsPolicyDefaults: NewsPolicy = {
   enabled: false,
-  expiry_days: 30,
-  retention_days: 180,
+  default_expiry_days: 30,
+  archive_retention_days: 180,
+  version: 1,
+  push_enabled: false,
+  email_enabled: false,
 }
 export const NEWS_TITLE_MAX = 120
 export const NEWS_BODY_MAX = 12_000
-export const NEWS_BODY_BYTES = 48 * 1024
+export const NEWS_BODY_BYTES = 48_000
 export const NEWS_TEAM_MAX = 50
 export function validNewsPolicy(value: NewsPolicy) {
   return (
-    Number.isInteger(value.expiry_days) &&
-    value.expiry_days >= 1 &&
-    value.expiry_days <= 365 &&
-    Number.isInteger(value.retention_days) &&
-    value.retention_days >= 30 &&
-    value.retention_days <= 365
+    Number.isSafeInteger(value.version) &&
+    value.version >= 1 &&
+    value.version < Number.MAX_SAFE_INTEGER &&
+    typeof value.enabled === 'boolean' &&
+    typeof value.push_enabled === 'boolean' &&
+    typeof value.email_enabled === 'boolean' &&
+    Number.isInteger(value.default_expiry_days) &&
+    value.default_expiry_days >= 1 &&
+    value.default_expiry_days <= 365 &&
+    Number.isInteger(value.archive_retention_days) &&
+    value.archive_retention_days >= 30 &&
+    value.archive_retention_days <= 365
   )
 }
 export function sameNewsPolicy(a: NewsPolicy, b: NewsPolicy) {
   return (
     a.enabled === b.enabled &&
-    a.expiry_days === b.expiry_days &&
-    a.retention_days === b.retention_days
+    a.default_expiry_days === b.default_expiry_days &&
+    a.archive_retention_days === b.archive_retention_days &&
+    a.push_enabled === b.push_enabled &&
+    a.email_enabled === b.email_enabled
   )
 }
 export function defaultNewsScope(context: NewsContext): NewsScope {
@@ -135,7 +152,8 @@ export function newsDraftErrors(
     context.kind === 'team'
       ? draft.scope_kind !== 'teams' ||
         draft.team_ids.length !== 1 ||
-        draft.team_ids[0] !== context.teamId
+        draft.team_ids[0] !== context.teamId ||
+        !activeTeamIds.includes(context.teamId)
       : draft.scope_kind === 'global'
         ? draft.team_ids.length !== 0
         : !context.teamsEnabled ||
@@ -151,8 +169,9 @@ export function newsDraftErrors(
       new TextEncoder().encode(draft.body_markdown).length > NEWS_BODY_BYTES,
     audience,
     expiry:
-      draft.expires_at !== null &&
-      !Number.isFinite(Date.parse(draft.expires_at)),
+      !Number.isInteger(draft.expiry_days) ||
+      draft.expiry_days < 1 ||
+      draft.expiry_days > 365,
   }
 }
 export function validNewsDraft(errors: NewsDraftErrors) {
@@ -174,10 +193,11 @@ export function visibleNewsItems(
   const seen = new Set<string>()
   return items.filter((item) => {
     const published = Date.parse(item.published_at),
-      expiry = item.expires_at === null ? Infinity : Date.parse(item.expires_at)
+      expiry = item.expires_at === null ? NaN : Date.parse(item.expires_at)
     if (
       !Number.isFinite(published) ||
       published > now ||
+      !Number.isFinite(expiry) ||
       !(expiry > now) ||
       seen.has(item.id)
     )
@@ -254,13 +274,13 @@ export function safeNewsLink(value: string) {
   }
 }
 export type NewsInline =
-  | { kind: 'text' | 'strong' | 'emphasis' | 'code'; value: string }
+  | { kind: 'text' | 'strong' | 'emphasis' | 'strike' | 'code'; value: string }
   | { kind: 'link'; value: string; href: string }
 /** Minimal bounded Markdown; unsupported syntax remains literal text. React renders every token as text. */
 export function parseNewsInline(line: string): NewsInline[] {
   const result: NewsInline[] = []
   const pattern =
-    /`([^`\n]+)`|\*\*([^*\n]+)\*\*|\*([^*\n]+)\*|(?<!!)\[([^\]\n]+)\]\(([^\s)]+)\)/g
+    /`([^`\n]+)`|\*\*([^*\n]+)\*\*|\*([^*\n]+)\*|~~([^~\n]+)~~|(?<!!)\[([^\]\n]+)\]\(([^\s)]+)\)/g
   let cursor = 0
   for (const match of line.matchAll(pattern)) {
     if (match.index > cursor)
@@ -268,11 +288,12 @@ export function parseNewsInline(line: string): NewsInline[] {
     if (match[1]) result.push({ kind: 'code', value: match[1] })
     else if (match[2]) result.push({ kind: 'strong', value: match[2] })
     else if (match[3]) result.push({ kind: 'emphasis', value: match[3] })
+    else if (match[4]) result.push({ kind: 'strike', value: match[4] })
     else {
-      const href = safeNewsLink(match[5])
+      const href = safeNewsLink(match[6])
       result.push(
         href
-          ? { kind: 'link', value: match[4], href }
+          ? { kind: 'link', value: match[5], href }
           : { kind: 'text', value: match[0] },
       )
     }

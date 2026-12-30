@@ -46,7 +46,7 @@ const draftSeed: NewsDraft = {
   body_markdown:
     'A **change-control freeze** applies from Jan 2 through Jan 6.\n- Emergency fixes require explicit sign-off.\nChecklist: [Read the notice](https://example.test/notice).',
   pinned: false,
-  expires_at: null,
+  expiry_days: 30,
 }
 const teams = [
   { id: teamId, name: 'Operations', active: true },
@@ -97,12 +97,15 @@ const rows: NewsManagementRow[] = [
     published_at: null,
     archived_at: null,
     revision: 1,
+    publish_generation: 0,
+    expiry_days: draftSeed.expiry_days,
+    expires_at: null,
     updatedAfterPublish: false,
     capabilities: {
       canDetail: true,
       canEdit: true,
       canPublish: true,
-      canArchive: true,
+      canArchive: false,
       canViewDelivery: false,
     },
   },
@@ -117,6 +120,9 @@ const rows: NewsManagementRow[] = [
     published_at: item.published_at,
     archived_at: null,
     revision: 1,
+    publish_generation: 1 as const,
+    expiry_days: 30,
+    expires_at: item.expires_at,
     updatedAfterPublish: false,
     capabilities: {
       canDetail: true,
@@ -196,10 +202,14 @@ export function NewsSpecimen() {
       data: {
         id: row.id,
         revision: row.revision,
+        publish_generation: row.publish_generation,
         title: row.title,
         audienceLabel: row.audienceLabel,
         eligibleAccounts: 42,
-        expiresAt: expires,
+        expiresAt:
+          kind === 'publish'
+            ? new Date(now + row.expiry_days * 86400000).toISOString()
+            : row.expires_at,
         delivery,
       },
     })
@@ -216,7 +226,7 @@ export function NewsSpecimen() {
           title: item.title,
           body_markdown: item.body_markdown,
           pinned: item.pinned,
-          expires_at: item.expires_at,
+          expiry_days: row.expiry_days,
         } as NewsDraft)
       : draftSeed
     setDraft(next)
@@ -434,6 +444,7 @@ export function NewsSpecimen() {
               data: {
                 id: 'fixture-draft',
                 revision: 1,
+                publish_generation: 0,
                 title: draft.title,
                 audienceLabel:
                   draft.scope_kind === 'global'
@@ -443,12 +454,15 @@ export function NewsSpecimen() {
                         .map((x) => x.name)
                         .join(', '),
                 eligibleAccounts: 42,
-                expiresAt: expires,
+                expiresAt: new Date(
+                  now + draft.expiry_days * 86400000,
+                ).toISOString(),
                 delivery,
               },
             })
           }
           onCancel={() => setMode('management')}
+          publishedExpiresAt={status === 'published' ? expires : null}
           formatDate={format}
         />
       )}
@@ -477,14 +491,13 @@ export function NewsSpecimen() {
               : {
                   kind: 'ready',
                   data: {
-                    eligible: 42,
-                    inboxCreated: 42,
-                    accepted: 0,
-                    delivered: 0,
-                    skipped: 5,
+                    eligible: 24,
+                    inboxCreated: 24,
+                    accepted: 8,
+                    skipped: 12,
                     failed: 0,
-                    unknown: 0,
-                    pending: 0,
+                    unknown: 1,
+                    pending: 3,
                   },
                 }
           }

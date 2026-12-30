@@ -1,5 +1,14 @@
 import { useRef, useState } from 'react'
-import { ArrowLeft, Bold, Code, Italic, Link, List, Quote } from 'lucide-react'
+import {
+  ArrowLeft,
+  Bold,
+  Code,
+  Italic,
+  Link,
+  List,
+  Quote,
+  Strikethrough,
+} from 'lucide-react'
 import { PageHeader } from '@/components/shared/page-header'
 import {
   PageActionLayout,
@@ -55,6 +64,7 @@ export function NewsDraftEditor({
   onReviewPublish,
   onCancel,
   formatDate,
+  publishedExpiresAt = null,
 }: {
   draft: NewsDraft
   original: NewsDraft
@@ -71,6 +81,7 @@ export function NewsDraftEditor({
   onReviewPublish: () => void
   onCancel: () => void
   formatDate: (value: string) => string
+  publishedExpiresAt?: string | null
 }) {
   const { t } = useAuthLanguage(),
     [pane, setPane] = useState<'write' | 'preview'>('write'),
@@ -100,7 +111,8 @@ export function NewsDraftEditor({
             (context.kind === 'team' && errors.audience)
           : errors.audience,
     }) &&
-    ((status === 'draft' && mutableScope) || sameNewsScope(original, draft))
+    ((status === 'draft' && mutableScope) || sameNewsScope(original, draft)) &&
+    (status === 'draft' || original.expiry_days === draft.expiry_days)
   const state = pageActionState({ dirty, valid, busy, conflict })
   const setBody = (body_markdown: string) =>
     onChange({ ...draft, body_markdown })
@@ -237,6 +249,12 @@ export function NewsDraftEditor({
                         a: '*',
                       },
                       { label: t('Code', 'Kode'), icon: Code, b: '`', a: '`' },
+                      {
+                        label: t('Strikethrough', 'Coret'),
+                        icon: Strikethrough,
+                        b: '~~',
+                        a: '~~',
+                      },
                       {
                         label: t('List', 'Daftar'),
                         icon: List,
@@ -429,17 +447,31 @@ export function NewsDraftEditor({
                 'Penerima yang tumpang tindih dideduplikasi. Audiens tidak dapat diubah setelah terbit.',
               )}
             </div>
-            <div className="space-y-1">
-              <p className="text-xs font-medium">
-                {t('Expiry', 'Kedaluwarsa')}
-              </p>
-              <p className="text-sm text-muted-foreground">
-                {draft.expires_at
-                  ? formatDate(draft.expires_at)
-                  : t(
-                      'Policy default on publication',
-                      'Bawaan kebijakan saat terbit',
-                    )}
+            <div className="space-y-2">
+              <Label htmlFor="news-expiry-days">
+                {t('Expiry (days)', 'Kedaluwarsa (hari)')}
+              </Label>
+              <Input
+                id="news-expiry-days"
+                type="number"
+                min={1}
+                max={365}
+                value={draft.expiry_days || ''}
+                onChange={(e) =>
+                  onChange({ ...draft, expiry_days: Number(e.target.value) })
+                }
+                disabled={!editable || status !== 'draft'}
+                aria-invalid={errors.expiry && dirty}
+              />
+              <p className="text-xs text-muted-foreground">
+                {status === 'draft'
+                  ? t(
+                      'Calculated when published.',
+                      'Dihitung ketika diterbitkan.',
+                    )
+                  : publishedExpiresAt
+                    ? formatDate(publishedExpiresAt)
+                    : t('Unavailable', 'Tidak tersedia')}
               </p>
             </div>
           </CardContent>

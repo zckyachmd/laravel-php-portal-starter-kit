@@ -51,10 +51,10 @@ final class NewsMarkdown
                 $url = $node->getUrl();
                 $parts = parse_url($url);
                 if ($parts === false || ! isset($parts['scheme'], $parts['host'])
-                    || ! in_array(strtolower($parts['scheme']), ['https', 'http'], true)
+                    || strtolower($parts['scheme']) !== 'https'
                     || $parts['host'] === '' || isset($parts['user']) || isset($parts['pass'])
                     || filter_var($url, FILTER_VALIDATE_URL) === false) {
-                    throw new InvalidArgumentException('Announcement links must use an absolute HTTP or HTTPS URL.');
+                    throw new InvalidArgumentException('Announcement links must use an absolute HTTPS URL.');
                 }
             }
         }

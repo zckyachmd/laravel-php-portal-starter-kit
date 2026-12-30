@@ -109,10 +109,13 @@ export function NewsPolicyPanel({
     valid = validNewsPolicy(value)
   const canEdit = capabilities.canManage || capabilities.canActivate
   const allowed =
+    value.version === current.version &&
+    value.push_enabled === current.push_enabled &&
+    value.email_enabled === current.email_enabled &&
     (value.enabled === current.enabled || capabilities.canActivate) &&
-    ((value.expiry_days === current.expiry_days &&
-      value.retention_days === current.retention_days) ||
-      capabilities.canManage)
+    ((value.default_expiry_days === current.default_expiry_days &&
+      value.archive_retention_days === current.archive_retention_days) ||
+      (current.enabled && value.enabled && capabilities.canManage))
   const state = pageActionState({
     dirty,
     valid: valid && allowed,
@@ -120,9 +123,15 @@ export function NewsPolicyPanel({
     conflict,
   })
   const fieldsDisabled =
-    !value.enabled || !capabilities.canManage || busy || conflict
-  const changeNumber = (key: 'expiry_days' | 'retention_days', raw: string) =>
-    onChange({ ...value, [key]: raw === '' ? 0 : Number(raw) })
+    !current.enabled ||
+    !value.enabled ||
+    !capabilities.canManage ||
+    busy ||
+    conflict
+  const changeNumber = (
+    key: 'default_expiry_days' | 'archive_retention_days',
+    raw: string,
+  ) => onChange({ ...value, [key]: raw === '' ? 0 : Number(raw) })
   const row = (name: string, desc: string, status: string, primary = false) => (
     <div className="flex min-w-0 items-center justify-between gap-3 border-b py-3 last:border-b-0">
       <div className="min-w-0">
@@ -229,13 +238,13 @@ export function NewsPolicyPanel({
               {(
                 [
                   {
-                    key: 'expiry_days',
+                    key: 'default_expiry_days',
                     label: t('Default expiry', 'Kedaluwarsa bawaan'),
                     min: 1,
                     max: 365,
                   },
                   {
-                    key: 'retention_days',
+                    key: 'archive_retention_days',
                     label: t('Archived retention', 'Retensi arsip'),
                     min: 30,
                     max: 365,

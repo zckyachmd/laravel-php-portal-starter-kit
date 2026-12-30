@@ -278,16 +278,16 @@ export function NewsPolicyReview({
                       'Default expiry (days)',
                       'Kedaluwarsa bawaan (hari)',
                     ),
-                    before: current.expiry_days,
-                    after: draft.expiry_days,
+                    before: current.default_expiry_days,
+                    after: draft.default_expiry_days,
                   },
                   {
                     label: t(
                       'Archived retention (days)',
                       'Retensi arsip (hari)',
                     ),
-                    before: current.retention_days,
-                    after: draft.retention_days,
+                    before: current.archive_retention_days,
+                    after: draft.archive_retention_days,
                   },
                 ]
                   .filter((x) => x.before !== x.after)
@@ -345,10 +345,12 @@ export function NewsDeliverySummaryCard({
     ['Eligible', 'Memenuhi syarat', view.data.eligible],
     ['Inbox created', 'Inbox dibuat', view.data.inboxCreated],
     ['Accepted', 'Diterima adapter', view.data.accepted],
-    ['Delivered', 'Terkirim', view.data.delivered],
     ['Skipped', 'Dilewati', view.data.skipped],
-    ['Failed', 'Gagal', view.data.failed],
-    ['Unknown', 'Tidak diketahui', view.data.unknown],
+    [
+      'Failed or unknown',
+      'Gagal atau tidak diketahui',
+      view.data.failed + view.data.unknown,
+    ],
     ['Pending', 'Tertunda', view.data.pending],
   ] as const
   return (

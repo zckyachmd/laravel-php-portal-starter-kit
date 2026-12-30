@@ -7,6 +7,8 @@ function Inline({ text }: { text: string }) {
         return <strong key={index}>{token.value}</strong>
       case 'emphasis':
         return <em key={index}>{token.value}</em>
+      case 'strike':
+        return <del key={index}>{token.value}</del>
       case 'code':
         return (
           <code key={index} className="rounded bg-muted px-1 font-mono text-xs">

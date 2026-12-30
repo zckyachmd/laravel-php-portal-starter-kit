@@ -47,21 +47,24 @@ const globalItem = item('global', { kind: 'global' }),
 test('policy bounds and default off are explicit', () => {
   assert.deepEqual(newsPolicyDefaults, {
     enabled: false,
-    expiry_days: 30,
-    retention_days: 180,
+    default_expiry_days: 30,
+    archive_retention_days: 180,
+    version: 1,
+    push_enabled: false,
+    email_enabled: false,
   })
   assert.equal(validNewsPolicy(newsPolicyDefaults), true)
   for (const value of [0, 366, 1.5, NaN])
     assert.equal(
-      validNewsPolicy({ ...newsPolicyDefaults, expiry_days: value }),
+      validNewsPolicy({ ...newsPolicyDefaults, default_expiry_days: value }),
       false,
     )
   assert.equal(
-    validNewsPolicy({ ...newsPolicyDefaults, retention_days: 29 }),
+    validNewsPolicy({ ...newsPolicyDefaults, archive_retention_days: 29 }),
     false,
   )
   assert.equal(
-    validNewsPolicy({ ...newsPolicyDefaults, retention_days: 365 }),
+    validNewsPolicy({ ...newsPolicyDefaults, archive_retention_days: 365 }),
     true,
   )
 })
@@ -71,9 +74,17 @@ test('draft audience follows exact workspace mode, active team list and distinct
     title: 'Title',
     body_markdown: 'Plain text',
     pinned: false,
-    expires_at: null,
+    expiry_days: 30,
   }
   assert.equal(validNewsDraft(newsDraftErrors(draft, consoleOnly, [])), true)
+  assert.equal(
+    newsDraftErrors({ ...draft, expiry_days: 366 }, consoleOnly, []).expiry,
+    true,
+  )
+  assert.equal(
+    newsDraftErrors({ ...draft, expiry_days: 0 }, consoleOnly, []).expiry,
+    true,
+  )
   assert.equal(
     newsDraftErrors(
       { ...draft, scope_kind: 'teams', team_ids: ['team-a'] },
@@ -92,7 +103,7 @@ test('draft audience follows exact workspace mode, active team list and distinct
       team,
       [],
     ).audience,
-    false,
+    true,
   )
   assert.equal(
     newsDraftErrors(
@@ -152,6 +163,7 @@ test('reader defense in depth omits foreign, expired, future and duplicate rows'
     foreign,
     globalItem,
     item('expired', { kind: 'global' }, { expires_at: '2026-12-30T12:00:00Z' }),
+    item('no-expiry', { kind: 'global' }, { expires_at: null }),
     item(
       'future',
       { kind: 'global' },
@@ -238,6 +250,9 @@ test('Markdown only creates explicit HTTPS links, never raw HTML/image/embed or 
     '**Bold** *italic* `code` [valid](https://example.test/a) ![photo](https://example.test/img) [bad](javascript:alert) <img src=x>',
   )
   assert.equal(tokens.filter((t) => t.kind === 'link').length, 1)
+  assert.deepEqual(parseNewsInline('~~strike~~'), [
+    { kind: 'strike', value: 'strike' },
+  ])
   assert.equal(tokens.find((t) => t.kind === 'link')?.value, 'valid')
   assert.ok(
     tokens.some((t) => t.kind === 'text' && t.value.includes('<img src=x>')),
