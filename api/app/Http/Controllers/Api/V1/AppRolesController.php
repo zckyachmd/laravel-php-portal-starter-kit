@@ -7,6 +7,7 @@ use App\Access\AppRoleDirectory;
 use App\Access\PermissionCatalog;
 use App\Auth\PortalSession;
 use App\Models\User;
+use App\Queries\Roles\AppRoleQuery;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -15,7 +16,7 @@ use Illuminate\Validation\ValidationException;
 
 final class AppRolesController
 {
-    public function __construct(private readonly PortalSession $portal, private readonly AppRoleDirectory $roles) {}
+    public function __construct(private readonly PortalSession $portal, private readonly AppRoleDirectory $roles, private readonly AppRoleQuery $read) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -29,14 +30,14 @@ final class AppRolesController
         ]);
         $capabilities = $this->portal->grantedCapabilities($actor);
 
-        return response()->json([...$this->roles->list($input['status'] ?? 'active', trim($input['search'] ?? ''), $input['sort'] ?? 'name', $input['direction'] ?? 'asc', (int) ($input['page'] ?? 1)), 'permission_groups' => PermissionCatalog::groups($actor), 'can_manage' => in_array('roles.manage', $capabilities, true), 'can_view_assignments' => in_array('users.view', $capabilities, true)]);
+        return response()->json([...$this->read->list($input['status'] ?? 'active', trim($input['search'] ?? ''), $input['sort'] ?? 'name', $input['direction'] ?? 'asc', (int) ($input['page'] ?? 1)), 'permission_groups' => PermissionCatalog::groups($actor), 'can_manage' => in_array('roles.manage', $capabilities, true), 'can_view_assignments' => in_array('users.view', $capabilities, true)]);
     }
 
     public function show(Request $request, string $role): JsonResponse
     {
         $this->authorize($request);
 
-        return response()->json($this->roles->show($role));
+        return response()->json($this->read->show($role));
     }
 
     public function assignments(Request $request, string $role): JsonResponse
@@ -45,7 +46,7 @@ final class AppRolesController
         abort_unless(in_array('users.view', $this->portal->grantedCapabilities($actor), true), 403);
         $input = $request->validate(['search' => ['sometimes', 'nullable', 'string', 'max:120'], 'page' => ['sometimes', 'integer', 'min:1', 'max:1000000']]);
 
-        return response()->json($this->roles->assignments($role, trim($input['search'] ?? ''), (int) ($input['page'] ?? 1)));
+        return response()->json($this->read->assignments($role, trim($input['search'] ?? ''), (int) ($input['page'] ?? 1)));
     }
 
     public function store(Request $request): JsonResponse
