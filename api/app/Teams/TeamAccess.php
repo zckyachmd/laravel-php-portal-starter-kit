@@ -8,6 +8,7 @@ use App\Installation\InstallationProfile;
 use App\Installation\TeamsMode;
 use App\Models\Team;
 use App\Models\User;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 final class TeamAccess
@@ -33,6 +34,19 @@ final class TeamAccess
     public const AUDIT = 'teams.audit.view';
 
     public function __construct(private readonly InstallationProfile $profile, private readonly PortalSession $portal) {}
+
+    public function actor(Request $request): User
+    {
+        if (TeamWorkspaceAccess::scopedRequest($request)) {
+            return app(TeamWorkspaceAccess::class)->actor($request);
+        }
+        $this->requireMode();
+        abort_unless($this->portal->state($request) === 'authenticated', 403);
+        $actor = $this->portal->user();
+        abort_unless($actor !== null, 401);
+
+        return $actor;
+    }
 
     public function requireMode(): void
     {

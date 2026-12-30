@@ -9,6 +9,7 @@ use App\Access\JoinCodeService;
 use App\Access\PermissionCatalog;
 use App\Auth\AccessSettings;
 use App\Auth\PortalSession;
+use App\Http\Requests\Api\V1\TeamDirectoryRequest;
 use App\Models\Team;
 use App\Models\TeamMembership;
 use App\Models\TeamRole;
@@ -34,17 +35,9 @@ final class TeamsController
         private readonly AccessSettings $settings,
     ) {}
 
-    public function index(Request $request): JsonResponse
+    public function index(TeamDirectoryRequest $request): JsonResponse
     {
-        $actor = $this->actor($request);
-        abort_unless($this->access->global($actor), 403);
-        $input = $request->validate([
-            'search' => ['sometimes', 'nullable', 'string', 'max:100'],
-            'status' => ['sometimes', 'in:active,archived,all'],
-            'sort' => ['sometimes', 'in:name,members,effective_admins,created'],
-            'direction' => ['sometimes', 'in:asc,desc'],
-            'page' => ['sometimes', 'integer', 'min:1', 'max:10000'],
-        ]);
+        $input = $request->validated();
 
         return $this->json($this->read->directory(trim($input['search'] ?? ''), $input['status'] ?? 'all', $input['sort'] ?? 'name', $input['direction'] ?? 'asc', (int) ($input['page'] ?? 1)));
     }
@@ -371,15 +364,7 @@ final class TeamsController
 
     private function actor(Request $request): User
     {
-        if (TeamWorkspaceAccess::scopedRequest($request)) {
-            return app(TeamWorkspaceAccess::class)->actor($request);
-        }
-        $this->access->requireMode();
-        abort_unless($this->portal->state($request) === 'authenticated', 403);
-        $actor = $this->portal->user();
-        abort_unless($actor !== null, 401);
-
-        return $actor;
+        return $this->access->actor($request);
     }
 
     /** @param Closure(User):Team $operation */

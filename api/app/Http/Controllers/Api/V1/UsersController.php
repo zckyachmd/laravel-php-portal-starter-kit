@@ -8,11 +8,13 @@ use App\Access\AppAdminInvariant;
 use App\Access\AppRoleDirectory;
 use App\Access\InvitationService;
 use App\Access\PermissionCatalog;
+use App\Access\UserAdministrationAccess;
 use App\Access\UserDirectoryQuery;
 use App\Auth\DatabaseSessions;
 use App\Auth\PasskeyAvailability;
 use App\Auth\PortalSession;
 use App\Auth\RecoveryCodeRotation;
+use App\Http\Requests\Api\V1\UserDirectoryRequest;
 use App\Inbox\AccountInbox;
 use App\Inbox\AccountNoticeType;
 use App\Installation\InstallationProfile;
@@ -37,17 +39,13 @@ final class UsersController
         private readonly InstallationProfile $profile,
         private readonly DatabaseSessions $sessions,
         private readonly UserDirectoryQuery $directory,
+        private readonly UserAdministrationAccess $access,
     ) {}
 
-    public function index(Request $request): JsonResponse
+    public function index(UserDirectoryRequest $request): JsonResponse
     {
-        $actor = $this->authorize($request);
-        $filters = $request->validate([
-            ...UserDirectoryQuery::filterRules(),
-            'role_q' => ['sometimes', 'nullable', 'string', 'max:100'],
-            'page' => ['sometimes', 'integer', 'min:1', 'max:1000000'],
-            'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
-        ]);
+        $actor = $request->actor();
+        $filters = $request->validated();
         $directoryPage = $this->directory->page($filters);
         $rows = $directoryPage['rows'];
         $summaries = $this->directory->summaries($rows->all(), includePresence: true);
@@ -412,13 +410,7 @@ final class UsersController
 
     private function authorize(Request $request, ?string $permission = null): User
     {
-        abort_unless($this->portal->state($request) === 'authenticated', 403);
-        $actor = $this->portal->user();
-        abort_unless($actor !== null, 401);
-        $permissions = $this->portal->grantedCapabilities($actor);
-        abort_unless(in_array('users.view', $permissions, true) && ($permission === null || in_array($permission, $permissions, true)), 403);
-
-        return $actor;
+        return $this->access->actor($request, $permission);
     }
 
     private function numericId(string $id): int
