@@ -3,17 +3,18 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Access\InvitationService;
+use App\Access\UserDirectoryQuery;
 use App\Auth\PortalSession;
 use App\Installation\InstallationProfile;
 use App\Installation\TeamsMode;
 use App\Models\Team;
 use App\Realtime\Presence;
 use App\Teams\TeamAccess;
+use App\Teams\TeamReadModel;
 use App\Teams\TeamWorkspaceAccess;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 
 final class DashboardController
 {
@@ -24,6 +25,8 @@ final class DashboardController
         private readonly TeamAccess $teamAccess,
         private readonly InvitationService $invitations,
         private readonly Presence $presence,
+        private readonly UserDirectoryQuery $users,
+        private readonly TeamReadModel $teams,
     ) {}
 
     public function summary(Request $request): JsonResponse
@@ -38,17 +41,15 @@ final class DashboardController
         $teams = null;
         $pending = null;
         if ($canView) {
-            $stats = DB::table('users')->useWritePdo()->selectRaw('COUNT(*) AS total, COUNT(deactivated_at) AS inactive')->first();
-            abort_unless($stats !== null, 503);
-            $total = (int) $stats->total;
-            $active = $total - (int) $stats->inactive;
-            $online = $this->online(DB::table('users')->useWritePdo()->whereNull('deactivated_at')->whereNotNull('email_verified_at'), 'users', 'application');
+            $stats = $this->users->statistics();
+            $total = $stats['total'];
+            $active = $stats['active'];
+            $online = $this->online($this->users->filtered(['status' => 'active'])->whereNotNull('users.email_verified_at'), 'users', 'application');
             $accounts = ['total' => $total, 'active' => $active, 'online' => $online !== null && $online <= $active ? $online : null];
         }
         if ($teamsOn && $this->teamAccess->global($actor)) {
-            $stats = DB::table('teams')->useWritePdo()->selectRaw('COUNT(*) AS total, SUM(CASE WHEN active THEN 1 ELSE 0 END) AS active')->first();
-            abort_unless($stats !== null, 503);
-            $teams = ['total' => (int) $stats->total, 'active' => (int) $stats->active];
+            $stats = $this->teams->directoryCounts();
+            $teams = ['total' => $stats['total'], 'active' => $stats['active']];
         }
         if ($canView && in_array('users.invitations.manage', $grants, true) && $this->invitations->available()) {
             $pending = $this->invitations->pendingApplicationCount($request);
@@ -69,10 +70,7 @@ final class DashboardController
         $actor = $this->workspace->actor($request);
         $record = Team::query()->useWritePdo()->whereKey($team)->where('active', true)->firstOrFail();
         $this->teamAccess->authorize($actor, $record, 'view_members', workspace: true);
-        $members = DB::table('team_memberships as membership')->useWritePdo()
-            ->join('users as account', 'account.id', '=', 'membership.user_id')
-            ->where('membership.team_id', $team)->where('membership.active', true)
-            ->whereNull('account.deactivated_at')->whereNotNull('account.email_verified_at');
+        $members = $this->teams->eligibleMembersForTeam($record);
         $total = (clone $members)->distinct()->count('account.id');
         $online = $this->online($members, 'account', 'team:'.$team);
 

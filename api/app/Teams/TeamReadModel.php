@@ -45,8 +45,24 @@ final class TeamReadModel
         $result = $this->clampedPage($query, $page);
 
         return ['items' => array_map(fn ($row) => $this->summary($row, (int) $row->member_count, (int) $row->admin_count), $result->items()),
-            'counts' => ['total' => DB::table('teams')->useWritePdo()->count(), 'active' => DB::table('teams')->useWritePdo()->where('active', true)->count(), 'archived' => DB::table('teams')->useWritePdo()->where('active', false)->count()],
+            'counts' => $this->directoryCounts(),
             'total' => $result->total(), 'page' => $result->currentPage(), 'per_page' => $result->perPage()];
+    }
+
+    /** @return array{total:int,active:int,archived:int} */
+    public function directoryCounts(): array
+    {
+        $counts = DB::table('teams')->useWritePdo()->selectRaw('COUNT(*) AS total, SUM(CASE WHEN active THEN 1 ELSE 0 END) AS active')->first();
+        abort_unless($counts !== null, 503);
+        $total = (int) $counts->total;
+        $active = (int) $counts->active;
+
+        return ['total' => $total, 'active' => $active, 'archived' => $total - $active];
+    }
+
+    public function eligibleMembersForTeam(Team $team): Builder
+    {
+        return $this->eligibleMembers()->where('membership.team_id', $team->getKey());
     }
 
     /** @return array<string,mixed> */
@@ -54,7 +70,7 @@ final class TeamReadModel
     {
         $caps = $this->access->capabilities($actor, $team, $workspace);
         abort_unless($caps['view'], 404);
-        $count = $this->eligibleMembers()->where('membership.team_id', $team->getKey())->count();
+        $count = $this->eligibleMembersForTeam($team)->count();
 
         return [...$this->summary($team, $count, $this->memberships->effectiveAdminCount($team)),
             'capabilities' => $caps];
