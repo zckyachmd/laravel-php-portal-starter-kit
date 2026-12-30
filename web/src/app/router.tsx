@@ -352,6 +352,14 @@ const operationsSettingsRoute = createRoute({
     'OperationsSettingsPage',
   ),
 })
+const newsSettingsRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/settings/modules/news',
+  component: lazyRouteComponent(
+    () => import('@/features/news/pages/news-settings-page'),
+    'NewsSettingsPage',
+  ),
+})
 const dashboardRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/dashboard',
@@ -466,6 +474,7 @@ const authTree = authFlowRoute.addChildren([
   workspaceNewsRoute,
   workspaceDetailRoute,
   dashboardRoute,
+  newsSettingsRoute,
   modulesRoute,
   logsRoute,
   analyticsRoute,

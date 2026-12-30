@@ -118,3 +118,90 @@ export async function markNewsRead(team: string | undefined, ids: string[]) {
     [204],
   )
 }
+
+import { accessMutate, int } from '../../access-management/api/access-client.ts'
+import {
+  validNewsPolicy,
+  type NewsPolicy,
+  type NewsPolicyCapabilities,
+  type NewsDeliveryPolicy,
+} from '../news-state.ts'
+export type NewsSettingsProjection = {
+  policy: NewsPolicy
+  capabilities: NewsPolicyCapabilities
+  delivery: NewsDeliveryPolicy
+  deploymentAvailable: boolean
+}
+export function decodeNewsSettings(value: unknown): NewsSettingsProjection {
+  const raw = record(value),
+    capabilities = record(raw.capabilities),
+    delivery = record(raw.delivery)
+  const policy = {
+    version: int(raw.version),
+    enabled: bool(raw.enabled),
+    default_expiry_days: int(raw.default_expiry_days),
+    archive_retention_days: int(raw.archive_retention_days),
+    push_enabled: bool(raw.push_enabled),
+    email_enabled: bool(raw.email_enabled),
+  }
+  if (
+    !validNewsPolicy(policy) ||
+    policy.email_enabled ||
+    !['available', 'unavailable'].includes(String(delivery.push)) ||
+    delivery.email !== 'off'
+  )
+    throw new ApiResponseError('Invalid News settings')
+  return {
+    policy,
+    capabilities: {
+      canView: bool(capabilities.canView),
+      canManage: bool(capabilities.canManage),
+      canActivate: bool(capabilities.canActivate),
+    },
+    delivery: {
+      push: delivery.push as 'available' | 'unavailable',
+      email: 'off',
+    },
+    deploymentAvailable: bool(raw.deployment_available),
+  }
+}
+const settingsPath = '/api/v1/settings/modules/news' as const
+export function getNewsSettings(signal?: AbortSignal) {
+  return accessGet(settingsPath, decodeNewsSettings, signal)
+}
+const settingsInput = (policy: NewsPolicy) => ({
+  version: policy.version,
+  default_expiry_days: policy.default_expiry_days,
+  archive_retention_days: policy.archive_retention_days,
+  push_enabled: policy.push_enabled,
+})
+export function reviewNewsSettings(policy: NewsPolicy) {
+  return accessMutate(
+    `${settingsPath}/review`,
+    'POST',
+    settingsInput(policy),
+    (value) => {
+      const r = record(value),
+        token = string(r.token)
+      if (
+        token.length !== 64 ||
+        r.version !== policy.version ||
+        r.default_expiry_days !== policy.default_expiry_days ||
+        r.archive_retention_days !== policy.archive_retention_days ||
+        r.push_enabled !== policy.push_enabled
+      )
+        throw new ApiResponseError('News settings review changed')
+      return token
+    },
+    [200],
+  )
+}
+export function commitNewsSettings(policy: NewsPolicy, token: string) {
+  return accessMutate(
+    `${settingsPath}/commit`,
+    'POST',
+    { ...settingsInput(policy), review_token: token },
+    decodeNewsSettings,
+    [200],
+  )
+}

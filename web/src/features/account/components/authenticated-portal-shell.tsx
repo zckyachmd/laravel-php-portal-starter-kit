@@ -9,7 +9,13 @@ import { consoleWorkspaceOptions } from '@/features/team-workspace/workspace-sta
 import { isTeamDetailPath } from '@/features/access-management/route-state'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useRouterState, useNavigate, useRouter } from '@tanstack/react-router'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Megaphone, Boxes } from 'lucide-react'
+import {
+  getNewsDashboard,
+  getNewsSettings,
+} from '@/features/news/api/news-client'
+import { authBoundaryIdentity } from '@/features/auth/api/session-state'
 import { UserRound, SlidersHorizontal, ShieldCheck, LogOut } from 'lucide-react'
 import { PortalShell } from '@/components/shared/portal-shell'
 import {
@@ -114,10 +120,94 @@ export function AuthenticatedPortalShell({
   })
   const prepared = consolePreparation(routePreparation, session)
   const navigation = useAuthorizedNavigation(id, prepared?.navigation)
-  const groups =
+  const baseGroups =
     navigation.data && !navigation.isError
       ? projectAuthorizedNavigation(navigation.data, session.capabilities, t)
       : protectedNavigationFallback(session.capabilities, t)
+  const newsIdentity = authBoundaryIdentity(session)
+  const newsReader = useQuery({
+    queryKey: ['news', id, 'dashboard', newsIdentity, 'app'],
+    queryFn: ({ signal }) => getNewsDashboard(undefined, signal),
+    enabled: !!id && session.capabilities.includes('announcements.view'),
+    retry: false,
+    staleTime: 15000,
+    gcTime: 0,
+    refetchInterval: 30000,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
+  })
+  const newsSettings = useQuery({
+    queryKey: ['news', id, 'policy', newsIdentity],
+    queryFn: ({ signal }) => getNewsSettings(signal),
+    enabled:
+      !!id && session.capabilities.includes('settings.announcements.view'),
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
+  })
+  const canNews =
+    session.capabilities.includes('announcements.view') &&
+    newsReader.isSuccess &&
+    !newsReader.isError
+  const canNewsSettings =
+    session.capabilities.includes('settings.announcements.view') &&
+    newsSettings.isSuccess &&
+    !newsSettings.isError &&
+    newsSettings.data.capabilities.canView
+  const groups = [...baseGroups]
+  if (canNews)
+    groups.push({
+      id: 'navigation-group:announcements',
+      label: t('Updates', 'Pembaruan'),
+      items: [
+        {
+          id: '/news',
+          label: t('Announcements', 'Pengumuman'),
+          icon: Megaphone,
+        },
+      ],
+    })
+  if (canNewsSettings) {
+    const moduleSettings = {
+      id: 'settings-addon-modules',
+      label: t('Modules', 'Modul'),
+      icon: Boxes,
+      children: [
+        {
+          id: '/settings/modules/news',
+          label: t('News', 'Berita'),
+          icon: Megaphone,
+        },
+      ],
+    }
+    const settingsIndex = groups.findIndex((group) =>
+      group.items.some((item) => item.id === 'navigation-folder:settings'),
+    )
+    if (settingsIndex >= 0) {
+      const group = groups[settingsIndex]!
+      groups[settingsIndex] = {
+        ...group,
+        items: group.items.map((item) =>
+          item.id === 'navigation-folder:settings'
+            ? { ...item, children: [...(item.children ?? []), moduleSettings] }
+            : item,
+        ),
+      }
+    } else
+      groups.push({
+        id: 'navigation-group:addon-settings',
+        label: t('System', 'Sistem'),
+        items: [
+          {
+            id: 'navigation-folder:settings',
+            label: t('Settings', 'Pengaturan'),
+            icon: SlidersHorizontal,
+            children: [moduleSettings],
+          },
+        ],
+      })
+  }
   const commandGroups = [
     ...groups,
     { label: t('My account', 'Akun saya'), items: accountItems },
@@ -137,6 +227,12 @@ export function AuthenticatedPortalShell({
       case '/users':
         if (canNavigateRegisteredPath(to, session.capabilities))
           void navigate({ to })
+        break
+      case '/news':
+        if (canNews) void navigate({ to: '/news' })
+        break
+      case '/settings/modules/news':
+        if (canNewsSettings) void navigate({ to: '/settings/modules/news' })
         break
       case '/guide':
       case '/account/profile':
@@ -196,17 +292,21 @@ export function AuthenticatedPortalShell({
       commandGroups={commandGroups}
       active={isTeamDetailPath(path) ? '/teams' : path}
       breadcrumbRoot={
-        path === '/logs' || path === '/analytics'
-          ? t('Operations', 'Operasi')
-          : t('Workspace', 'Ruang kerja')
+        path === '/settings/modules/news'
+          ? t('Settings', 'Pengaturan')
+          : path === '/logs' || path === '/analytics'
+            ? t('Operations', 'Operasi')
+            : t('Workspace', 'Ruang kerja')
       }
       breadcrumbLabel={
-        activeAccount
-          ? activeAccount.id === '/account/profile'
-            ? activeAccount.label
-            : t('My account', 'Akun saya') + ' / ' + activeAccount.label
-          : (projectedNavigationLabel(groups, path) ??
-            registeredNavigationLabel(path, t))
+        path === '/settings/modules/news'
+          ? t('Modules / News', 'Modul / Berita')
+          : activeAccount
+            ? activeAccount.id === '/account/profile'
+              ? activeAccount.label
+              : t('My account', 'Akun saya') + ' / ' + activeAccount.label
+            : (projectedNavigationLabel(groups, path) ??
+              registeredNavigationLabel(path, t))
       }
       onNavigate={go}
       translate={t}

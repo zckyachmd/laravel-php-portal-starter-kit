@@ -199,6 +199,7 @@ const authenticatedPaths = [
   '/teams',
   '/users',
   '/settings/application',
+  '/settings/modules/news',
   '/settings/operations',
   '/settings/authentication',
   '/settings/access-registration',

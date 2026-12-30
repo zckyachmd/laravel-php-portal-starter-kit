@@ -34,6 +34,10 @@ const labels: Record<string, Label> = {
   '/teams': ['Teams', 'Tim'],
   '/users': ['Users', 'Pengguna'],
   '/settings/operations': ['Operations', 'Operasi'],
+  '/settings/modules/news': [
+    'Settings / Modules / News',
+    'Pengaturan / Modul / Berita',
+  ],
   '/settings/application': ['Application settings', 'Pengaturan aplikasi'],
   '/settings/authentication': ['Authentication', 'Autentikasi'],
   '/settings/access-registration': ['Authentication', 'Autentikasi'],

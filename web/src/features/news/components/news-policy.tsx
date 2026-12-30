@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { PageHeader } from '@/components/shared/page-header'
 import {
   PageActionLayout,
@@ -41,6 +42,7 @@ export function NewsPolicyPanel({
   onChange,
   onDiscard,
   onReview,
+  activationControl,
 }: {
   view: NewsView<NewsPolicy>
   draft: NewsPolicy | null
@@ -51,6 +53,7 @@ export function NewsPolicyPanel({
   onChange: (value: NewsPolicy) => void
   onDiscard: () => void
   onReview: (value: NewsPolicy) => void
+  activationControl?: ReactNode
 }) {
   const { t } = useAuthLanguage()
   const header = (
@@ -107,12 +110,17 @@ export function NewsPolicyPanel({
     value = draft ?? current
   const dirty = !sameNewsPolicy(current, value),
     valid = validNewsPolicy(value)
-  const canEdit = capabilities.canManage || capabilities.canActivate
+  const canEdit =
+    capabilities.canManage || (!activationControl && capabilities.canActivate)
   const allowed =
     value.version === current.version &&
-    value.push_enabled === current.push_enabled &&
+    (value.push_enabled === current.push_enabled ||
+      (current.enabled &&
+        capabilities.canManage &&
+        (!value.push_enabled || delivery.push === 'available'))) &&
     value.email_enabled === current.email_enabled &&
-    (value.enabled === current.enabled || capabilities.canActivate) &&
+    (value.enabled === current.enabled ||
+      (!activationControl && capabilities.canActivate)) &&
     ((value.default_expiry_days === current.default_expiry_days &&
       value.archive_retention_days === current.archive_retention_days) ||
       (current.enabled && value.enabled && capabilities.canManage))
@@ -191,33 +199,35 @@ export function NewsPolicyPanel({
           </CardDescription>
         </CardSectionHeader>
         <CardContent className="p-4">
-          <div className="flex min-w-0 items-center justify-between gap-4">
-            <div className="min-w-0 space-y-1">
-              <Label htmlFor="news-enabled">
-                {t(
-                  'Enable News & Announcements',
-                  'Aktifkan berita dan pengumuman',
-                )}
-              </Label>
-              <p className="text-xs text-muted-foreground">
-                {value.enabled
-                  ? t(
-                      'Active across permitted workspaces. Toggling changes a draft until committed.',
-                      'Aktif di ruang kerja yang diizinkan. Perubahan menjadi draft hingga disimpan.',
-                    )
-                  : t(
-                      'Off restricts route, feed and delivery without deleting records.',
-                      'Nonaktif membatasi rute, feed dan pengiriman tanpa menghapus data.',
-                    )}
-              </p>
+          {activationControl ?? (
+            <div className="flex min-w-0 items-center justify-between gap-4">
+              <div className="min-w-0 space-y-1">
+                <Label htmlFor="news-enabled">
+                  {t(
+                    'Enable News & Announcements',
+                    'Aktifkan berita dan pengumuman',
+                  )}
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  {value.enabled
+                    ? t(
+                        'Active across permitted workspaces. Toggling changes a draft until committed.',
+                        'Aktif di ruang kerja yang diizinkan. Perubahan menjadi draft hingga disimpan.',
+                      )
+                    : t(
+                        'Off restricts route, feed and delivery without deleting records.',
+                        'Nonaktif membatasi rute, feed dan pengiriman tanpa menghapus data.',
+                      )}
+                </p>
+              </div>
+              <Switch
+                id="news-enabled"
+                checked={value.enabled}
+                disabled={!capabilities.canActivate || busy || conflict}
+                onCheckedChange={(enabled) => onChange({ ...value, enabled })}
+              />
             </div>
-            <Switch
-              id="news-enabled"
-              checked={value.enabled}
-              disabled={!capabilities.canActivate || busy || conflict}
-              onCheckedChange={(enabled) => onChange({ ...value, enabled })}
-            />
-          </div>
+          )}
         </CardContent>
       </Card>
       <div className="grid min-w-0 gap-4 lg:grid-cols-2">
@@ -335,6 +345,27 @@ export function NewsPolicyPanel({
               delivery.push === 'available'
                 ? t('Optional', 'Opsional')
                 : t('Unavailable', 'Tidak tersedia'),
+            )}
+            {(delivery.push === 'available' || value.push_enabled) && (
+              <div className="flex items-center justify-between gap-3 border-b py-3">
+                <Label htmlFor="news-push">
+                  {t(
+                    'Enable optional browser push',
+                    'Aktifkan push browser opsional',
+                  )}
+                </Label>
+                <Switch
+                  id="news-push"
+                  checked={value.push_enabled}
+                  disabled={
+                    fieldsDisabled ||
+                    (delivery.push !== 'available' && !value.push_enabled)
+                  }
+                  onCheckedChange={(push_enabled) =>
+                    onChange({ ...value, push_enabled })
+                  }
+                />
+              </div>
             )}
             {row(
               t('Email', 'Email'),

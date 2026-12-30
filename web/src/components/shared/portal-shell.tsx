@@ -161,6 +161,17 @@ interface PortalShellProps {
   children: ReactNode
 }
 
+function navLeaves(
+  items: readonly PortalNavItem[],
+  prefix = '',
+): PortalNavItem[] {
+  return items.flatMap((item) =>
+    item.children?.length
+      ? navLeaves(item.children, prefix + item.label + ' / ')
+      : [{ ...item, label: prefix + item.label }],
+  )
+}
+
 function NavItem({
   item,
   active,
@@ -174,7 +185,9 @@ function NavItem({
 }) {
   const [expanded, setExpanded] = useState<boolean | null>(null)
   const selected =
-    active === item.id || !!item.children?.some((child) => child.id === active)
+    active === item.id ||
+    (!!item.children &&
+      navLeaves(item.children).some((child) => child.id === active))
   if (!item.children?.length) {
     return (
       <button
@@ -221,7 +234,7 @@ function NavItem({
           </DropdownMenuTrigger>
           <DropdownMenuContent side="right" align="start" className="min-w-44">
             <DropdownMenuLabel>{item.label}</DropdownMenuLabel>
-            {item.children.map((child) => (
+            {navLeaves(item.children).map((child) => (
               <DropdownMenuItem
                 key={child.id}
                 onSelect={() => onNavigate(child.id)}
@@ -1049,11 +1062,7 @@ export function PortalShell(props: PortalShellProps) {
   const [searchOpen, setSearchOpen] = useState(false)
   const searchTrigger = useRef<HTMLButtonElement>(null)
   const { resolvedTheme, setTheme } = useTheme()
-  const allItems = props.groups.flatMap((group) =>
-    group.items.flatMap((item) =>
-      item.children?.length ? [...item.children] : [item],
-    ),
-  )
+  const allItems = props.groups.flatMap((group) => navLeaves(group.items))
   const current = allItems.find((item) => item.id === props.active)
   const activeLabel =
     props.breadcrumbLabel ??

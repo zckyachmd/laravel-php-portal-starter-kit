@@ -38,7 +38,7 @@ final class NewsAddonAdapter implements AddonRuntimeAdapter
 
     public function settingsRouteKey(): ?string
     {
-        return null; // Frontend settings route is not registered yet.
+        return AddonKey::News->settingsRouteKey();
     }
 
     public function policyChanged(User $actor, bool $enabled, int $version): void
