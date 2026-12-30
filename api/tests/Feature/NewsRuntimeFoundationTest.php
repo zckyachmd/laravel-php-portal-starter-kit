@@ -134,7 +134,7 @@ test('shared add-on activation uses exact permission current policy and reviewed
 
     $operator = syntheticNewsRuntimeActor(['settings.announcements.view', 'settings.announcements.activate']);
     $request = syntheticNewsRuntimeRequest($operator);
-    expect($policy->descriptor($operator, AddonKey::News))->toMatchArray(['state' => 'disabled', 'can_activate' => true, 'can_view_settings' => false]);
+    expect($policy->descriptor($operator, AddonKey::News))->toMatchArray(['state' => 'disabled', 'can_activate' => true, 'can_view_settings' => true, 'settings_route_key' => 'settings-modules-news']);
     $request->session()->put('auth.password_confirmed_at', now()->timestamp);
     $review = $policy->review($request, AddonKey::News, true, 1);
     expect($request->session()->has('auth.password_confirmed_at'))->toBeFalse();

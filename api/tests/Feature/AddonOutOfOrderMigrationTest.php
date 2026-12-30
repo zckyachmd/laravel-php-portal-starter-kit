@@ -20,14 +20,27 @@ use Spatie\Permission\PermissionRegistrar;
 // this test never migrates or restores the process's ordinary test database.
 it('applies 43 and 44 after existing 45 and 46 without replaying history or granting add-ons', function (): void {
     $original = DB::getDefaultConnection();
-    $connection = 'addon_rollforward_sqlite';
-    config(['database.connections.'.$connection => [
-        'driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => true,
-    ]]);
+    $connection = 'addon_rollforward';
+    $pgDatabase = getenv('PORTAL_ADDON_ROLLFORWARD_DATABASE');
+    $pg = config('database.connections.'.$original);
+    if (is_string($pgDatabase) && $pgDatabase !== '') {
+        // Optional separately allocated, empty local synthetic PG database only. Never reuse the test or live DB.
+        if (($pg['driver'] ?? null) !== 'pgsql' || ($pg['host'] ?? null) !== '127.0.0.1' || preg_match('/\Aportal_addon_qa_[a-f0-9]+_(?:on|off)_rollforward\z/D', $pgDatabase) !== 1 || $pgDatabase === ($pg['database'] ?? null)) {
+            throw new RuntimeException('Refusing non-isolated roll-forward database.');
+        }
+        config(['database.connections.'.$connection => [...$pg, 'url' => null, 'database' => $pgDatabase]]);
+    } else {
+        config(['database.connections.'.$connection => [
+            'driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => true,
+        ]]);
+    }
     DB::setDefaultConnection($connection);
     Schema::clearResolvedInstance('db.schema');
     app(PermissionRegistrar::class)->forgetCachedPermissions();
     try {
+        if (Schema::hasTable('migrations') || Schema::hasTable('users')) {
+            throw new RuntimeException('Roll-forward test database is not empty.');
+        }
         $files = glob(database_path('migrations/*.php'));
         sort($files);
         $optional = array_values(array_filter($files, fn ($path) => preg_match('/_00004[34]_/', basename($path)) === 1));
