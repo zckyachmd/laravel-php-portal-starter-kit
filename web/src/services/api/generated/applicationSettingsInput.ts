@@ -21,6 +21,12 @@ export interface ApplicationSettingsInput {
      * @nullable
      */
   support_email: string | null;
+  /**
+     * Optional organization-owned public international support number, starting with + and 7 to 15 digits; spaces, parentheses and hyphens are normalized. Omitted leaves the current number unchanged.
+     * @maxLength 40
+     * @nullable
+     */
+  support_phone?: string | null;
   default_locale: ApplicationSettingsInputDefaultLocale;
   /** @maxLength 64 */
   default_timezone: string;

@@ -93,6 +93,7 @@ final class RuntimeSettings
         if ($settings instanceof ApplicationSettings) {
             abort_unless(filled($settings->name) && mb_strlen($settings->name) <= 100 && mb_strlen($settings->tagline) <= 160
                 && ($settings->support_email === null || filter_var($settings->support_email, FILTER_VALIDATE_EMAIL) !== false)
+                && ($settings->support_phone === null || SupportPhone::canonical($settings->support_phone))
                 && in_array($settings->default_locale, ['en', 'id'], true) && in_array($settings->default_timezone, timezone_identifiers_list(\DateTimeZone::ALL), true)
                 && in_array($settings->default_appearance, ['system', 'light', 'dark'], true), 503, 'Runtime settings are unavailable.');
         }

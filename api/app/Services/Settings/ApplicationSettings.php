@@ -12,8 +12,8 @@ use App\Settings\ProfileSettings;
 use Illuminate\Support\Facades\DB;
 
 /**
- * @phpstan-type SettingValues array{name:string,tagline:string,support_email:?string,default_locale:string,default_timezone:string,default_appearance:string,locale_locked:bool,timezone_locked:bool}
- * @phpstan-type SettingSnapshot array{name:string,tagline:string,support_email:?string,default_locale:string,default_timezone:string,default_appearance:string,locale_locked:bool,timezone_locked:bool,version:int,brand:array{logo:?string,artwork:?string,upload_available:bool},branding_upload_enabled:bool,branding_upload_capable:bool,profile_cover_upload_enabled:bool,profile_cover_upload_capable:bool,profile_cover_upload_available:bool}
+ * @phpstan-type SettingValues array{name:string,tagline:string,support_email:?string,support_phone?:?string,default_locale:string,default_timezone:string,default_appearance:string,locale_locked:bool,timezone_locked:bool}
+ * @phpstan-type SettingSnapshot array{name:string,tagline:string,support_email:?string,support_phone:?string,default_locale:string,default_timezone:string,default_appearance:string,locale_locked:bool,timezone_locked:bool,version:int,brand:array{logo:?string,artwork:?string,upload_available:bool},branding_upload_enabled:bool,branding_upload_capable:bool,profile_cover_upload_enabled:bool,profile_cover_upload_capable:bool,profile_cover_upload_available:bool}
  */
 final class ApplicationSettings
 {
@@ -35,7 +35,7 @@ final class ApplicationSettings
         $coverCapable = $this->cover->capable();
 
         return [
-            'name' => $application->name, 'tagline' => $application->tagline, 'support_email' => $application->support_email,
+            'name' => $application->name, 'tagline' => $application->tagline, 'support_email' => $application->support_email, 'support_phone' => $application->support_phone,
             'default_locale' => $application->default_locale, 'default_timezone' => $application->default_timezone, 'default_appearance' => $application->default_appearance,
             'locale_locked' => $application->locale_locked, 'timezone_locked' => $application->timezone_locked,
             'version' => $clock['version'],

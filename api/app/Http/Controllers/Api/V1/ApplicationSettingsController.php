@@ -8,6 +8,7 @@ use App\Auth\PortalUrl;
 use App\Models\User;
 use App\Services\Settings\ApplicationBranding;
 use App\Services\Settings\ApplicationSettings;
+use App\Services\Settings\SupportPhone;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -22,7 +23,7 @@ final class ApplicationSettingsController
     public function descriptor(): JsonResponse
     {
         // Public allowlist only; not the admin audit or mutation endpoint.
-        return response()->json(Arr::only($this->settings->current(), ['name', 'tagline', 'support_email', 'default_locale', 'default_timezone', 'default_appearance', 'locale_locked', 'timezone_locked', 'version', 'brand']))->withHeaders([
+        return response()->json(Arr::only($this->settings->current(), ['name', 'tagline', 'support_email', 'support_phone', 'default_locale', 'default_timezone', 'default_appearance', 'locale_locked', 'timezone_locked', 'version', 'brand']))->withHeaders([
             'Cache-Control' => 'no-store, private',
             'X-Portal-Url-Prefix' => PortalUrl::header(),
         ]);
@@ -56,6 +57,11 @@ final class ApplicationSettingsController
             'name' => ['required', 'string', 'max:100', 'not_regex:/[\x00-\x1F\x7F]/'],
             'tagline' => ['present', 'nullable', 'string', 'max:160', 'not_regex:/[\x00-\x1F\x7F]/'],
             'support_email' => ['present', 'nullable', 'email', 'max:255'],
+            'support_phone' => ['bail', 'sometimes', 'nullable', 'string', 'max:40', function (string $attribute, mixed $value, \Closure $fail): void {
+                if (is_string($value) && SupportPhone::normalize($value) === null) {
+                    $fail('Enter an international phone number starting with + and 7 to 15 digits.');
+                }
+            }],
             'default_locale' => ['required', Rule::in(['en', 'id'])],
             'default_timezone' => ['required', 'string', 'timezone:all', 'max:64'],
             'default_appearance' => ['required', Rule::in(['system', 'light', 'dark'])],
@@ -83,6 +89,7 @@ final class ApplicationSettingsController
                 'name' => trim($validated['name']),
                 'tagline' => trim($validated['tagline'] ?? ''),
                 'support_email' => $validated['support_email'],
+                ...(array_key_exists('support_phone', $validated) ? ['support_phone' => $validated['support_phone'] === null ? null : SupportPhone::normalize($validated['support_phone'])] : []),
                 'default_locale' => $validated['default_locale'],
                 'default_timezone' => $validated['default_timezone'],
                 'default_appearance' => $validated['default_appearance'],

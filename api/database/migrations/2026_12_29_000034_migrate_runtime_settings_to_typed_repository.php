@@ -73,7 +73,7 @@ return new class extends Migration
         }
         $groups = [
             'application' => [
-                'name' => $name, 'tagline' => $application->tagline, 'support_email' => $application->support_email,
+                'name' => $name, 'tagline' => $application->tagline, 'support_email' => $application->support_email, 'support_phone' => null,
                 'default_locale' => $application->default_locale, 'default_timezone' => $application->default_timezone,
                 'default_appearance' => $application->default_appearance, 'locale_locked' => $bool($application->locale_locked), 'timezone_locked' => $bool($application->timezone_locked),
             ],

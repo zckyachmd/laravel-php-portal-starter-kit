@@ -1,3 +1,4 @@
+import { canonicalSupportPhone } from './support-phone.ts'
 import { useQuery } from '@tanstack/react-query'
 import {
   ApiResponseError,
@@ -46,6 +47,9 @@ export function decodeApplicationSettings(value: unknown): ApplicationSettings {
       (typeof data.support_email === 'string' &&
         /^[^\s@]+@[^\s@]+$/.test(data.support_email))
     ) ||
+    !(
+      data.support_phone === null || canonicalSupportPhone(data.support_phone)
+    ) ||
     (data.default_locale !== 'en' && data.default_locale !== 'id') ||
     typeof data.default_timezone !== 'string' ||
     !validTimezone(data.default_timezone) ||
@@ -64,6 +68,7 @@ export function decodeApplicationSettings(value: unknown): ApplicationSettings {
     name: data.name,
     tagline: data.tagline,
     support_email: data.support_email,
+    support_phone: data.support_phone,
     default_locale: data.default_locale,
     default_timezone: data.default_timezone,
     default_appearance: data.default_appearance,

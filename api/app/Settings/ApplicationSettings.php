@@ -12,6 +12,8 @@ final class ApplicationSettings extends Settings
 
     public ?string $support_email;
 
+    public ?string $support_phone;
+
     public string $default_locale;
 
     public string $default_timezone;

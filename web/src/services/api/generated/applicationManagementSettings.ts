@@ -21,6 +21,13 @@ export interface ApplicationManagementSettings {
      * @nullable
      */
   support_email: string | null;
+  /**
+     * Optional organization-owned public support number in normalized international format.
+     * @maxLength 16
+     * @nullable
+     * @pattern ^\+[1-9][0-9]{6,14}$
+     */
+  support_phone: string | null;
   default_locale: ApplicationManagementSettingsDefaultLocale;
   /** @maxLength 64 */
   default_timezone: string;

@@ -1,3 +1,4 @@
+import { normalizeSupportPhone } from '../api/support-phone'
 import { PageHeader } from '@/components/shared/page-header'
 import { SettingsAuditNote } from '../components/settings-audit-note'
 import {
@@ -152,7 +153,9 @@ function Editor({
     (value.branding_upload_enabled ||
       Object.values(brandDraft).every((image) => image === null)) &&
     (!value.support_email ||
-      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.support_email))
+      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.support_email)) &&
+    (value.support_phone === null ||
+      normalizeSupportPhone(value.support_phone) !== null)
   const blocker = useBlocker({
     shouldBlockFn: ({ current: from, next }) =>
       blocksAccountDraftNavigation(dirty, from.fullPath, next.fullPath),
@@ -435,32 +438,54 @@ function Editor({
             )}
           </CardDescription>
         </CardHeader>
-        <CardContent className="py-4">
-          <div className="min-w-0 max-w-lg space-y-2">
-            <Label htmlFor="app-support">
-              {t('Support email', 'Email bantuan')}
-            </Label>
-            <Input
-              id="app-support"
-              type="email"
-              value={value.support_email ?? ''}
-              maxLength={255}
-              disabled={disabled}
-              aria-describedby="app-support-description"
-              onChange={(e) =>
-                change({ support_email: e.target.value || null })
-              }
-            />
-            <p
-              id="app-support-description"
-              className="text-xs leading-relaxed text-muted-foreground"
-            >
-              {t(
-                'Optional. Use an organization-owned address suitable for public access, including before sign-in. Leave blank to show general support guidance only.',
-                'Opsional. Gunakan alamat milik organisasi yang sesuai untuk akses publik, termasuk sebelum masuk. Kosongkan untuk menampilkan panduan bantuan umum saja.',
-              )}
-            </p>
+        <CardContent className="space-y-3 py-4">
+          <div className="grid min-w-0 gap-4 md:grid-cols-2">
+            <div className="min-w-0 space-y-2">
+              <Label htmlFor="app-support">
+                {t('Support email', 'Email bantuan')}
+              </Label>
+              <Input
+                id="app-support"
+                type="email"
+                value={value.support_email ?? ''}
+                placeholder="support@example.test"
+                maxLength={255}
+                disabled={disabled}
+                aria-describedby="app-support-description"
+                onChange={(e) =>
+                  change({ support_email: e.target.value || null })
+                }
+              />
+            </div>
+            <div className="min-w-0 space-y-2">
+              <Label htmlFor="app-support-phone">
+                {t('Support phone', 'Telepon bantuan')}
+              </Label>
+              <Input
+                id="app-support-phone"
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                value={value.support_phone ?? ''}
+                placeholder="+62 …"
+                maxLength={40}
+                disabled={disabled}
+                aria-describedby="app-support-description"
+                onChange={(e) =>
+                  change({ support_phone: e.target.value || null })
+                }
+              />
+            </div>
           </div>
+          <p
+            id="app-support-description"
+            className="text-xs leading-relaxed text-muted-foreground"
+          >
+            {t(
+              'Both optional. Use organization-owned contacts. For phone, include + and the country code (7–15 digits).',
+              'Keduanya opsional. Gunakan kontak milik organisasi. Untuk telepon, sertakan + dan kode negara (7–15 digit).',
+            )}
+          </p>
         </CardContent>
       </Card>
       <Card className="gap-0 py-0">

@@ -1456,8 +1456,8 @@ export function guideTopics(
             [
               ['Support contact', 'Kontak bantuan'],
               [
-                'In Support contact, set an organization-owned support email suitable for public access. It appears in Help before sign-in and in Guide after sign-in. Leave it blank for general support guidance only.',
-                'Pada Kontak bantuan, atur email bantuan milik organisasi yang sesuai untuk akses publik. Email tampil di Bantuan sebelum masuk dan di Panduan setelah masuk. Kosongkan untuk panduan bantuan umum saja.',
+                'In Support contact, set an organization-owned email, international phone number, or both for public access. They appear in Help before sign-in and in Guide after sign-in. Leave both blank for general support guidance only.',
+                'Pada Kontak bantuan, atur email, nomor telepon internasional, atau keduanya milik organisasi untuk akses publik. Kontak tampil di Bantuan sebelum masuk dan di Panduan setelah masuk. Kosongkan keduanya untuk panduan bantuan umum saja.',
               ],
             ],
             [

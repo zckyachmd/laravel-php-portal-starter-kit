@@ -6930,7 +6930,7 @@ components:
     ApplicationSettings:
       type: object
       additionalProperties: false
-      required: [name, tagline, support_email, default_locale, default_timezone, default_appearance, locale_locked, timezone_locked, version, brand]
+      required: [name, tagline, support_email, support_phone, default_locale, default_timezone, default_appearance, locale_locked, timezone_locked, version, brand]
       properties:
         name:
           type: string
@@ -6943,6 +6943,11 @@ components:
           type: [string, "null"]
           format: email
           maxLength: 255
+        support_phone:
+          type: [string, "null"]
+          pattern: '^\+[1-9][0-9]{6,14}$'
+          maxLength: 16
+          description: Optional organization-owned public support number in normalized international format.
         default_locale:
           type: string
           enum: [en, id]
@@ -6965,7 +6970,7 @@ components:
     ApplicationManagementSettings:
       type: object
       additionalProperties: false
-      required: [name, tagline, support_email, default_locale, default_timezone, default_appearance, locale_locked, timezone_locked, version, brand, branding_upload_enabled, branding_upload_capable, profile_cover_upload_enabled, profile_cover_upload_capable, profile_cover_upload_available]
+      required: [name, tagline, support_email, support_phone, default_locale, default_timezone, default_appearance, locale_locked, timezone_locked, version, brand, branding_upload_enabled, branding_upload_capable, profile_cover_upload_enabled, profile_cover_upload_capable, profile_cover_upload_available]
       properties:
         name:
           type: string
@@ -6978,6 +6983,11 @@ components:
           type: [string, "null"]
           format: email
           maxLength: 255
+        support_phone:
+          type: [string, "null"]
+          pattern: '^\+[1-9][0-9]{6,14}$'
+          maxLength: 16
+          description: Optional organization-owned public support number in normalized international format.
         default_locale:
           type: string
           enum: [en, id]
@@ -7037,6 +7047,10 @@ components:
           type: [string, "null"]
           format: email
           maxLength: 255
+        support_phone:
+          type: [string, "null"]
+          maxLength: 40
+          description: Optional organization-owned public international support number, starting with + and 7 to 15 digits; spaces, parentheses and hyphens are normalized. Omitted leaves the current number unchanged.
         default_locale:
           type: string
           enum: [en, id]

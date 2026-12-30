@@ -4,10 +4,12 @@ use App\Auth\PortalSession;
 use App\Models\User;
 use App\Services\Settings\ApplicationBranding;
 use App\Services\Settings\ApplicationSettings;
+use App\Services\Settings\RuntimeSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Spatie\LaravelSettings\Factories\SettingsRepositoryFactory;
 use Spatie\Permission\Models\Permission;
 
 uses(RefreshDatabase::class);
@@ -29,13 +31,13 @@ function applicationSettingsActor(bool $view = true, bool $manage = true): User
 
 it('defaults safely, exposes only application presentation and rejects unauthorized settings writes', function (): void {
     $defaults = app(ApplicationSettings::class)->current();
-    expect(Arr::only($defaults, ['name', 'tagline', 'support_email', 'default_locale', 'default_timezone', 'default_appearance', 'locale_locked', 'timezone_locked', 'version', 'brand']))->toBe([
-        'name' => 'Portal', 'tagline' => 'Member workspace', 'support_email' => null,
+    expect(Arr::only($defaults, ['name', 'tagline', 'support_email', 'support_phone', 'default_locale', 'default_timezone', 'default_appearance', 'locale_locked', 'timezone_locked', 'version', 'brand']))->toBe([
+        'name' => 'Portal', 'tagline' => 'Member workspace', 'support_email' => null, 'support_phone' => null,
         'default_locale' => 'en', 'default_timezone' => 'Asia/Jakarta', 'default_appearance' => 'system',
         'locale_locked' => false, 'timezone_locked' => false, 'version' => 1,
         'brand' => ['logo' => null, 'artwork' => null, 'upload_available' => app(ApplicationBranding::class)->canUpload()],
     ]);
-    $this->getJson('/api/v1/application')->assertOk()->assertExactJson(Arr::only($defaults, ['name', 'tagline', 'support_email', 'default_locale', 'default_timezone', 'default_appearance', 'locale_locked', 'timezone_locked', 'version', 'brand']))->assertHeader('Cache-Control', 'no-store, private');
+    $this->getJson('/api/v1/application')->assertOk()->assertExactJson(Arr::only($defaults, ['name', 'tagline', 'support_email', 'support_phone', 'default_locale', 'default_timezone', 'default_appearance', 'locale_locked', 'timezone_locked', 'version', 'brand']))->assertHeader('Cache-Control', 'no-store, private');
     $this->getJson('/api/v1/settings/application')->assertUnauthorized();
     $actor = applicationSettingsActor(view: false, manage: true);
     $this->postJson('/api/v1/auth/login', ['identifier' => $actor->email, 'password' => 'application-settings-test-password'])->assertOk();
@@ -136,7 +138,7 @@ it('saves normalized branding only with current authorized settings proof and ex
     $audit = DB::table('portal_application_setting_changes')->first();
     expect($audit->values)->not->toContain($input['brand_images']['logo']);
     expect($audit->values)->toContain($logo);
-    $this->getJson('/api/v1/application')->assertExactJson(Arr::only($saved, ['name', 'tagline', 'support_email', 'default_locale', 'default_timezone', 'default_appearance', 'locale_locked', 'timezone_locked', 'version', 'brand']));
+    $this->getJson('/api/v1/application')->assertExactJson(Arr::only($saved, ['name', 'tagline', 'support_email', 'support_phone', 'default_locale', 'default_timezone', 'default_appearance', 'locale_locked', 'timezone_locked', 'version', 'brand']));
     foreach (['logo' => [$logo, 256, 256, 'image/png'], 'favicon' => [$logo, 64, 64, 'image/png'], 'artwork' => [$artwork, 960, 1200, 'image/jpeg']] as $kind => [$revision, $w, $h, $mime]) {
         $response = $this->get('/api/v1/application/brand/'.$kind.'?revision='.$revision)->assertOk()->assertHeader('Content-Type', $mime)->assertHeader('Cache-Control', 'no-store, private')->assertHeader('X-Content-Type-Options', 'nosniff');
         $header = getimagesizefromstring($response->getContent());
@@ -149,4 +151,42 @@ it('saves normalized branding only with current authorized settings proof and ex
     $this->patchJson($path, array_replace($settings, ['version' => 2, 'brand_images' => ['logo' => null]]))->assertOk()->assertJsonPath('brand.logo', null)->assertJsonPath('brand.artwork', $artwork);
     $this->get('/api/v1/application/brand/logo?revision='.$logo)->assertNotFound();
     $this->get('/api/v1/application/brand/favicon?revision='.$logo)->assertNotFound();
+});
+
+it('stores only normalized optional organization support phones with independent email and fresh proof', function (): void {
+    $actor = applicationSettingsActor();
+    $this->postJson('/api/v1/auth/login', ['identifier' => $actor->email, 'password' => 'application-settings-test-password'])->assertOk();
+    $path = '/api/v1/settings/application';
+    $proof = fn () => $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'application-settings-test-password'])->assertCreated();
+    $initial = app(ApplicationSettings::class)->current();
+    // Reserved NANP fictional number range; never dial or dispatch any external contact.
+    $input = array_replace($initial, ['support_email' => null, 'support_phone' => '+1 (202) 555-0142']);
+    $this->patchJson($path, $input)->assertStatus(423);
+    $proof();
+    $this->patchJson($path, array_replace($input, ['support_phone' => 'tel:+12025550142']))->assertUnprocessable()->assertJsonValidationErrors(['support_phone']);
+    $this->patchJson($path, array_replace($input, ['version' => 2]))->assertConflict();
+    $saved = $this->patchJson($path, $input)->assertOk()->assertJsonPath('version', 2)->assertJsonPath('support_phone', '+12025550142')->assertJsonPath('support_email', null)->json();
+    $this->getJson('/api/v1/application')->assertOk()->assertJsonPath('support_phone', '+12025550142')->assertJsonPath('support_email', null);
+    $audit = DB::table('portal_application_setting_changes')->first();
+    expect(json_decode($audit->values, true)['support_phone'])->toBe('+12025550142');
+    $proof();
+    $legacy = Arr::except($saved, ['support_phone']);
+    $this->patchJson($path, $legacy)->assertOk()->assertJsonPath('support_phone', '+12025550142')->assertJsonPath('version', 2);
+    $proof();
+    $this->patchJson($path, array_replace($saved, ['support_phone' => null, 'support_email' => 'support@example.test']))->assertOk()->assertJsonPath('version', 3)->assertJsonPath('support_phone', null)->assertJsonPath('support_email', 'support@example.test');
+    $this->getJson('/api/v1/application')->assertOk()->assertJsonPath('support_phone', null)->assertJsonPath('support_email', 'support@example.test');
+    $this->assertDatabaseCount('portal_application_setting_changes', 2);
+});
+
+it('adds the single nullable support property on old installations without changing current settings or versions', function (): void {
+    $repo = SettingsRepositoryFactory::create();
+    $repo->deleteProperty('application', 'support_phone');
+    $before = $repo->getPropertiesInGroup('application');
+    $clock = app(RuntimeSettings::class)->revision('application');
+    $migration = require database_path('migrations/2026_12_30_000046_add_application_support_phone.php');
+    $migration->up();
+    expect($repo->getPropertiesInGroup('application'))->toEqual($before + ['support_phone' => null]);
+    expect(app(RuntimeSettings::class)->revision('application'))->toEqual($clock);
+    $migration->up();
+    expect(app(ApplicationSettings::class)->current()['support_phone'])->toBeNull();
 });

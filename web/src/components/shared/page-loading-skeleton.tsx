@@ -410,9 +410,11 @@ export function SettingsLoadingSkeleton({
               </Panel>
             </div>
             <Panel>
-              <div className="max-w-lg">
-                <Field helper />
+              <div className="grid gap-4 md:grid-cols-2">
+                <Field />
+                <Field />
               </div>
+              <Line className="h-3 w-4/5" />
             </Panel>
             <Panel>
               <div className="grid gap-4 lg:grid-cols-3">
