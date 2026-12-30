@@ -4,6 +4,7 @@ namespace App\Auth;
 
 use App\Services\Settings\RuntimeSettings;
 use App\Settings\BrandingSettings;
+use App\Support\RasterNormalizer;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -90,52 +91,10 @@ final class ApplicationBranding
     {
         abort_unless(($enabled ?? $this->canUpload()) && $this->capable(), 403, 'Brand image uploads are unavailable.');
         [$width, $height, $mime] = self::SPECS[$kind];
-        if (strlen($encoded) > self::MAX_BASE64) {
-            $this->invalid($kind);
-        }
-        $bytes = base64_decode($encoded, true);
-        if (! is_string($bytes) || strlen($bytes) > self::MAX_BYTES || base64_encode($bytes) !== $encoded) {
-            $this->invalid($kind);
-        }
-        $header = @getimagesizefromstring($bytes);
-        if ($header === false || $header[0] !== $width || $header[1] !== $height
-            || ! in_array($header[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP], true)) {
-            $this->invalid($kind);
-        }
-        $source = @imagecreatefromstring($bytes);
-        if ($source === false || imagesx($source) !== $width || imagesy($source) !== $height) {
-            $this->invalid($kind);
-        }
-        $canvas = imagecreatetruecolor($width, $height);
-        if ($canvas === false) {
-            $this->invalid($kind);
-        }
-        if ($mime === 'image/png') {
-            imagealphablending($canvas, false);
-            imagesavealpha($canvas, true);
-            $background = imagecolorallocatealpha($canvas, 0, 0, 0, 127);
-        } else {
-            $background = imagecolorallocate($canvas, 255, 255, 255);
-        }
-        if ($background === false) {
-            $this->invalid($kind);
-        }
-        imagefill($canvas, 0, 0, $background);
-        imagecopy($canvas, $source, 0, 0, 0, 0, $width, $height);
-        ob_start();
-        try {
-            $written = $mime === 'image/png'
-                ? imagepng($canvas, null, 6)
-                : imagejpeg($canvas, null, 82);
-            $normalized = ob_get_contents();
-        } finally {
-            ob_end_clean();
-        }
-        if (! $written || ! is_string($normalized) || strlen($normalized) > self::MAX_BYTES) {
-            $this->invalid($kind);
-        }
-
-        return base64_encode($normalized);
+        return RasterNormalizer::normalize(
+            $encoded, $width, $height, self::MAX_BYTES, self::MAX_BASE64, $mime,
+            $mime === 'image/png' ? 6 : 82, fn (): never => $this->invalid($kind),
+        );
     }
 
     private function favicon(string $logo): string

@@ -2,6 +2,7 @@
 
 namespace App\Auth;
 
+use App\Support\RasterNormalizer;
 use Illuminate\Validation\ValidationException;
 
 final class ProfileRaster
@@ -19,49 +20,6 @@ final class ProfileRaster
             $kind = $field === 'cover.image' ? 'cover' : 'avatar';
             throw ValidationException::withMessages([$field => ["Use a valid {$width} × {$height} JPEG, PNG or WebP {$kind} image within the size limit."]]);
         };
-        if (strlen($encoded) > $maxBase64) {
-            $invalid();
-        }
-
-        $bytes = base64_decode($encoded, true);
-        if (! is_string($bytes) || strlen($bytes) > $maxBytes || base64_encode($bytes) !== $encoded) {
-            $invalid();
-        }
-
-        $header = @getimagesizefromstring($bytes);
-        if ($header === false || $header[0] !== $width || $header[1] !== $height
-            || ! in_array($header[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP], true)) {
-            $invalid();
-        }
-
-        $source = @imagecreatefromstring($bytes);
-        if ($source === false || imagesx($source) !== $width || imagesy($source) !== $height) {
-            $invalid();
-        }
-
-        $canvas = imagecreatetruecolor($width, $height);
-        if ($canvas === false) {
-            $invalid();
-        }
-        $white = imagecolorallocate($canvas, 255, 255, 255);
-        if ($white === false) {
-            $invalid();
-        }
-        imagefill($canvas, 0, 0, $white);
-        imagecopy($canvas, $source, 0, 0, 0, 0, $width, $height);
-
-        ob_start();
-        try {
-            $written = imagejpeg($canvas, null, 86);
-            $normalized = ob_get_contents();
-        } finally {
-            ob_end_clean();
-        }
-
-        if (! $written || ! is_string($normalized) || strlen($normalized) > $maxBytes) {
-            $invalid();
-        }
-
-        return base64_encode($normalized);
+        return RasterNormalizer::normalize($encoded, $width, $height, $maxBytes, $maxBase64, 'image/jpeg', 86, $invalid);
     }
 }
