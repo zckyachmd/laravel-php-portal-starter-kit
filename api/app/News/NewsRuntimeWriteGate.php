@@ -3,14 +3,13 @@
 namespace App\News;
 
 use App\Access\AdmissionAccess;
-use App\Access\PermissionCatalog;
 use App\Auth\PortalSession;
 use App\Installation\InstallationProfile;
 use App\Installation\TeamsMode;
-use App\Models\Team;
+use App\Modules\Addons\AddonKey;
+use App\Modules\Addons\AddonPolicy;
 use App\Services\Settings\RuntimeSettings;
 use App\Settings\NewsSettings;
-use App\Teams\TeamAccess;
 use App\Teams\TeamWorkspaceAccess;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
@@ -24,8 +23,8 @@ final class NewsRuntimeWriteGate implements NewsWriteGate
         private readonly InstallationProfile $installation,
         private readonly AdmissionAccess $admission,
         private readonly PortalSession $portal,
-        private readonly TeamAccess $teams,
-        private readonly NewsFeatureEligibility $eligibility,
+        private readonly AddonPolicy $addonPolicy,
+        private readonly NewsCurrentEligibility $eligibility,
     ) {}
 
     public function authorize(Request $request, NewsMutation $action, int $expectedPolicyVersion): NewsWriteContext
@@ -34,23 +33,17 @@ final class NewsRuntimeWriteGate implements NewsWriteGate
         $mode = $this->installation->verifyMarker();
         $revision = $this->settings->revision(NewsSettings::group(), true)['version'];
         abort_unless($revision === $expectedPolicyVersion, 409, 'News policy changed. Reload current settings.');
-        abort_unless($this->settings->read(NewsSettings::class)->enabled, 404);
+        $this->addonPolicy->requireEnabled(AddonKey::News);
         $actor = $this->admission->actor($request, manager: true, lock: true);
         $actor->unsetRelations();
         $ownTeam = TeamWorkspaceAccess::scopedRequest($request) ? (string) $request->route('team') : null;
         if ($ownTeam !== null) {
             abort_unless($mode === TeamsMode::TeamWorkspace, 404);
             $key = 'team.announcements.'.$action->value;
-            $definitions = PermissionCatalog::availableTeam();
-            abort_unless(isset($definitions[$key], $definitions['team.announcements.view'], $definitions['team.announcements.manage']), 403);
-            $team = Team::query()->useWritePdo()->whereKey($ownTeam)->where('active', true)->firstOrFail();
-            $scope = $this->teams->scoped($actor, $team);
-            abort_unless($scope['member'] && $scope['admin']
-                && array_diff(['team.announcements.view', 'team.announcements.manage', $key], $scope['permissions']) === [], 403);
+            $scoped = $this->eligibility->teamActorPermissions($actor, $ownTeam, adminRequired: true);
+            abort_unless(array_diff(['team.announcements.view', 'team.announcements.manage', $key], $scoped) === [], 403);
         } else {
             $key = 'announcements.'.$action->value;
-            $definitions = PermissionCatalog::availableGlobal();
-            abort_unless(isset($definitions[$key], $definitions['announcements.view'], $definitions['announcements.manage']), 403);
             $grants = $this->portal->grantedCapabilities($actor);
             abort_unless(array_diff([PortalSession::ENTRY_PERMISSION, 'announcements.view', 'announcements.manage', $key], $grants) === [], 403);
         }

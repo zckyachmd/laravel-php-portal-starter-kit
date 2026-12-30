@@ -4,6 +4,8 @@ use App\Access\PermissionCatalog;
 use App\Installation\ProductProfile;
 use App\Installation\TeamsMode;
 use App\Models\User;
+use App\Modules\Addons\AddonKey;
+use App\Modules\Addons\AddonPolicy;
 use App\News\NewsPermissionCatalog;
 use App\Services\Settings\RuntimeSettings;
 use App\Settings\NewsSettings;
@@ -36,9 +38,9 @@ test('news migration is inert and installation mode determines target table', fu
         ->and(DB::table(config('permission.table_names.permissions'))->whereIn('name', $keys)->count())->toBe(0);
 });
 
-test('news foundation refuses a manually enabled or malformed runtime policy', function () {
+test('news foundation refuses unregistered activation and malformed runtime policy', function () {
     setRuntimeFixture('announcements', ['enabled' => true]);
-    expect(fn () => app(RuntimeSettings::class)->read(NewsSettings::class))->toThrow(HttpException::class);
+    expect(fn () => app(AddonPolicy::class)->requireEnabled(AddonKey::News))->toThrow(HttpException::class);
     setRuntimeFixture('announcements', ['enabled' => false, 'default_expiry_days' => 366]);
     expect(fn () => app(RuntimeSettings::class)->read(NewsSettings::class))->toThrow(HttpException::class);
     setRuntimeFixture('announcements', ['default_expiry_days' => 30, 'email_enabled' => true]);

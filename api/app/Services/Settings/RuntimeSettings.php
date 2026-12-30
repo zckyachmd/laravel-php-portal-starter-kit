@@ -111,8 +111,8 @@ final class RuntimeSettings
             abort_unless($settings->username_allowed_separators === UsernamePolicy::separators($settings->username_pattern, $settings->username_allowed_separators), 503, 'Runtime settings are unavailable.');
         }
         if ($settings instanceof NewsSettings) {
-            // The foundation is inert until the scoped activation, grants and delivery adapters are reviewed.
-            abort_unless(! $settings->enabled && ! $settings->push_enabled && ! $settings->email_enabled
+            // News access and activation require an explicitly registered ready adapter; delivery remains inert.
+            abort_unless(! $settings->push_enabled && ! $settings->email_enabled
                 && $settings->default_expiry_days >= 1 && $settings->default_expiry_days <= 365
                 && $settings->archive_retention_days >= 30 && $settings->archive_retention_days <= 365, 503, 'Runtime settings are unavailable.');
         }
