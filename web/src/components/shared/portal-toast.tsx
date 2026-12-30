@@ -6,6 +6,8 @@ import { cn } from '@/lib/utils'
 import { portalToastIcons } from './portal-toast-icons'
 import {
   advanceToastClock,
+  portalToastActionLayout,
+  type PortalToastActionLayout,
   portalToastPresentation,
   toastClockPaused,
   type PortalToastVariant,
@@ -22,6 +24,7 @@ export interface PortalToastOptions {
   closeButton?: boolean
   onOpen?: () => void
   action?: ToastAction
+  actionLayout?: PortalToastActionLayout
   cancel?: ToastAction
   operationId?: string
   dismissLabel?: string
@@ -38,6 +41,7 @@ export function TimedToast({
   dismissible,
   onOpen,
   action,
+  actionLayout,
   cancel,
   dismissLabel = 'Dismiss notification',
   operationId,
@@ -146,6 +150,11 @@ export function TimedToast({
       data-portal-operation={operationId}
       data-portal-variant={presentation.variant}
       data-portal-close={presentation.closeButton || undefined}
+      data-portal-action-layout={portalToastActionLayout({
+        requested: actionLayout,
+        hasActions: !!(action || cancel),
+        closeButton: presentation.closeButton,
+      })}
     >
       {clickable ? (
         <button

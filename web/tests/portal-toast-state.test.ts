@@ -5,6 +5,7 @@ import {
   advanceToastClock,
   portalToastPresentation,
   portalToastVariants,
+  portalToastActionLayout,
   toastClockPaused,
 } from '../src/components/shared/portal-toast-state.ts'
 
@@ -33,6 +34,33 @@ test('all toast variants use one timer, icon and dismissal contract', () => {
     portalToastPresentation({ dismissible: false, closeButton: true })
       .closeButton,
     false,
+  )
+})
+
+test('compact action slot is explicit and never displaces a reserved close control', () => {
+  assert.equal(
+    portalToastActionLayout({ hasActions: false, closeButton: false }),
+    undefined,
+  )
+  assert.equal(
+    portalToastActionLayout({ hasActions: true, closeButton: false }),
+    'stacked',
+  )
+  assert.equal(
+    portalToastActionLayout({
+      requested: 'compact',
+      hasActions: true,
+      closeButton: false,
+    }),
+    'compact',
+  )
+  assert.equal(
+    portalToastActionLayout({
+      requested: 'compact',
+      hasActions: true,
+      closeButton: true,
+    }),
+    'stacked',
   )
 })
 

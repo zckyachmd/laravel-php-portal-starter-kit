@@ -126,7 +126,33 @@
   ) {
   color: var(--destructive);
 }
-/* Actions sit together, end-aligned below the copy instead of compressing it. */
+/* Grouped actions stay end-aligned; short opt-in copy can share the same row.
+   Flex wrapping uses the actual card size and label widths, not viewport guesses. */
+.toaster .portal-toast[data-portal-action-layout='compact'] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.toaster
+  .portal-toast[data-portal-action-layout='compact']
+  .portal-toast-content {
+  flex: 1 1 11rem;
+  width: auto;
+}
+.toaster
+  .portal-toast[data-portal-action-layout='compact']
+  .portal-toast-actions {
+  flex: 0 1 auto;
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+.toaster
+  .portal-toast[data-portal-action-layout='compact']
+  .portal-toast-timer {
+  flex: 0 0 100%;
+}
+
 .toaster .portal-toast-actions {
   display: flex;
   flex-wrap: wrap;

@@ -28,6 +28,7 @@ export function PortalUpdateFeedback({ blocked }: { blocked: boolean }) {
         variant: 'info',
         operationId: 'portal.update',
         closeButton: false,
+        actionLayout: 'compact',
         duration: null,
         description: t(
           'Reload when you are ready.',

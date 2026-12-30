@@ -39,6 +39,22 @@ export function portalToastPresentation({
   }
 }
 
+export type PortalToastActionLayout = 'stacked' | 'compact'
+
+/** Compact actions opt in only when the row has no reserved hover/touch close affordance. */
+export function portalToastActionLayout({
+  requested = 'stacked',
+  hasActions,
+  closeButton,
+}: {
+  requested?: PortalToastActionLayout
+  hasActions: boolean
+  closeButton: boolean
+}): PortalToastActionLayout | undefined {
+  if (!hasActions) return undefined
+  return requested === 'compact' && !closeButton ? 'compact' : 'stacked'
+}
+
 export function toastClockPaused({
   hidden,
   focused,
