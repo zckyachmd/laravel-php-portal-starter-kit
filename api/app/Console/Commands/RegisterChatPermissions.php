@@ -30,7 +30,7 @@ final class RegisterChatPermissions extends Command
             DB::transaction(function () use ($profile, $settings, $permissions): void {
                 AccessMutationLock::acquire();
                 $profile->verify();
-                abort_unless(Schema::hasTable('chat_conversations') && Schema::hasTable('chat_participants') && Schema::hasTable('chat_messages') && Schema::hasTable('chat_mentions')
+                abort_unless(Schema::hasTable('chat_conversations') && Schema::hasTable('chat_participants') && Schema::hasTable('chat_messages') && Schema::hasTable('chat_message_operations') && Schema::hasTable('chat_mentions')
                     && Schema::hasColumns('chat_participants', ['admitted_access_revision', 'admitted_auth_policy_version', 'admitted_chat_policy_version', 'admitted_security_version']), 503);
                 $settings->revision('chat', true);
                 abort_if($settings->read(ChatSettings::class)->enabled, 409);

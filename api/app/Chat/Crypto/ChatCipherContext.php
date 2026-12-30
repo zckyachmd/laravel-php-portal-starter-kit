@@ -41,6 +41,40 @@ final readonly class ChatCipherContext
         ], 32000);
     }
 
+    public static function messageOperation(
+        TeamsMode $mode,
+        ?string $teamId,
+        string $conversationId,
+        string $messageId,
+        string $authorParticipantId,
+        int $authorEpoch,
+        string $operationId,
+        string $action,
+        int $expectedVersion,
+        int $resultVersion,
+    ): self {
+        $validAction = match ($action) {
+            'create' => $expectedVersion === 0 && $resultVersion === 1,
+            'edit', 'delete' => $expectedVersion >= 1 && $expectedVersion < self::MAX_COUNTER && $resultVersion === $expectedVersion + 1,
+            default => false,
+        };
+        if (! $validAction || $authorEpoch < 1 || $authorEpoch > self::MAX_COUNTER || $resultVersion > self::MAX_COUNTER || ! Str::isUuid($operationId, 7)) {
+            throw new InvalidArgumentException('Invalid chat cipher context.');
+        }
+
+        return new self([
+            ...self::scope($mode, $teamId, $conversationId),
+            'purpose' => 'message.operation',
+            'message' => self::uuid($messageId),
+            'author_participant' => self::uuid($authorParticipantId),
+            'author_epoch' => $authorEpoch,
+            'operation' => self::uuid($operationId),
+            'action' => $action,
+            'expected_version' => $expectedVersion,
+            'result_version' => $resultVersion,
+        ], 64);
+    }
+
     public static function channelName(string $teamId, string $conversationId): self
     {
         return new self([

@@ -2,11 +2,11 @@
 
 namespace App\Chat;
 
-use App\Auth\PortalSession;
 use App\Chat\Crypto\ChatKeySource;
 use App\Installation\InstallationProfile;
 use App\Installation\TeamsMode;
 use App\Models\User;
+use App\Modules\Addons\AddonActivationRequirements;
 use App\Modules\Addons\AddonKey;
 use App\Modules\Addons\AddonRuntimeAdapter;
 use App\Services\Settings\RuntimeSettings;
@@ -16,9 +16,9 @@ use Illuminate\Support\Facades\Schema;
 use Throwable;
 
 /** Explicit direct-runtime subset only. No registration of unimplemented channel/oversight grants. */
-final class ChatAddonAdapter implements AddonRuntimeAdapter
+final class ChatAddonAdapter implements AddonActivationRequirements, AddonRuntimeAdapter
 {
-    public function __construct(private readonly InstallationProfile $profile, private readonly ChatKeySource $keys, private readonly RuntimeSettings $settings, private readonly PortalSession $portal) {}
+    public function __construct(private readonly InstallationProfile $profile, private readonly ChatKeySource $keys, private readonly RuntimeSettings $settings) {}
 
     public function key(): AddonKey
     {
@@ -51,10 +51,10 @@ final class ChatAddonAdapter implements AddonRuntimeAdapter
             $mode = $this->profile->verifyMarker();
             $policy = $this->settings->read(ChatSettings::class);
             $prefix = $mode === TeamsMode::TeamWorkspace ? 'api.v1.workspace.chat.' : 'api.v1.chat.';
-            if (! $policy->dm_enabled || ! Route::has([$prefix.'direct.create', $prefix.'messages.index', $prefix.'messages.store'])) {
+            if (! $policy->dm_enabled || ! Route::has([$prefix.'direct.create', $prefix.'messages.index', $prefix.'messages.store', $prefix.'messages.update', $prefix.'messages.destroy'])) {
                 return false;
             }
-            foreach (['chat_conversations', 'chat_participants', 'chat_messages', 'chat_mentions'] as $table) {
+            foreach (['chat_conversations', 'chat_participants', 'chat_messages', 'chat_message_operations', 'chat_mentions'] as $table) {
                 if (! Schema::hasTable($table)) {
                     return false;
                 }
@@ -69,6 +69,11 @@ final class ChatAddonAdapter implements AddonRuntimeAdapter
         }
     }
 
+    public function additionalActivationPermissions(): array
+    {
+        return ['settings.chat.manage'];
+    }
+
     public function settingsRouteKey(): ?string
     {
         return null; // Chat-specific configuration page/route remains pending; common activation is real.
@@ -76,8 +81,6 @@ final class ChatAddonAdapter implements AddonRuntimeAdapter
 
     public function policyChanged(User $actor, bool $enabled, int $version): void
     {
-        // Chat activation dependency includes settings.manage, not just view+activate.
-        abort_unless(in_array('settings.chat.manage', $this->portal->grantedCapabilities($actor), true), 403);
         // Canonical CAS revision seals stale admissions. Dedicated Chat realtime/delivery/event
         // adapters remain unwired; protected HTTP revalidates exact policy on every request.
     }

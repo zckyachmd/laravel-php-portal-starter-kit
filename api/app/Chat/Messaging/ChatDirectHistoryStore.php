@@ -8,6 +8,7 @@ use App\Chat\Admission\ChatParticipantWindowRecord;
 use App\Chat\Admission\ChatParticipantWindows;
 use App\Chat\ChatDirectConversationQuery;
 use App\Chat\ChatDirectConversationRow;
+use App\Chat\ChatParticipantWindow;
 use App\Chat\Crypto\ChatCipherContext;
 use App\Chat\Crypto\ChatCryptoUnavailable;
 use App\Chat\Crypto\ChatEncryptedValue;
@@ -33,7 +34,7 @@ final class ChatDirectHistoryStore
     ) {}
 
     /** Caller has verified current actor and holds AccessMutationLock for this bounded page. */
-    public function readLocked(ChatParticipantIdentity $viewer, string $conversationId, int $expectedEpoch, ?ChatHistoryCursor $cursor, int $pageSize): ChatHistoryPage
+    public function readLocked(ChatParticipantIdentity $viewer, string $conversationId, int $expectedEpoch, ?ChatHistoryCursor $cursor, int $pageSize, ?ChatHistoryAuthorActions $actions = null): ChatHistoryPage
     {
         if ($pageSize < 1 || $pageSize > self::MAX_PAGE_SIZE) {
             throw new ChatHistoryDenied(ChatHistoryDenial::InvalidPage);
@@ -80,15 +81,16 @@ final class ChatDirectHistoryStore
             $next = new ChatHistoryCursor($conversation->id, $participant->participantId, $participant->window->epoch, ChatAdmissionSnapshot::counter($last->sequence, false));
         }
         $messages = [];
+        $actions ??= ChatHistoryAuthorActions::none();
         foreach ($page->reverse() as $row) {
-            $messages[] = $this->project($viewer, $conversation, $participant, $row);
+            $messages[] = $this->project($viewer, $conversation, $participant, $row, $actions);
         }
 
         return new ChatHistoryPage($messages, $next);
     }
 
     /** @return array<string, int|string|bool|null> */
-    private function project(ChatParticipantIdentity $viewer, ChatDirectConversationRow $conversation, ChatParticipantWindowRecord $participant, #[SensitiveParameter] stdClass $row): array
+    private function project(ChatParticipantIdentity $viewer, ChatDirectConversationRow $conversation, ChatParticipantWindowRecord $participant, #[SensitiveParameter] stdClass $row, ChatHistoryAuthorActions $actions): array
     {
         try {
             $sequence = ChatAdmissionSnapshot::counter($row->sequence, false);
@@ -119,7 +121,11 @@ final class ChatDirectHistoryStore
             $context = ChatCipherContext::message($viewer->scope->mode, $viewer->scope->teamId, $conversation->id, (string) $row->id, (string) $row->author_participant_id, $authorEpoch, $sequence, $version);
             $body = $this->keys->decrypt($context, new ChatEncryptedValue($row->encrypted_body, $row->body_key_version));
 
-            return [...$projection, 'state' => 'active', 'body' => $body];
+            $createdAt = Carbon::parse($row->created_at);
+            $ownCurrentEpoch = $projection['own'] && $authorEpoch === $participant->window->epoch && $version < ChatParticipantWindow::MAX_SEQUENCE && $createdAt->timestamp <= $actions->asOf;
+            $withinEdit = $createdAt->timestamp <= $actions->asOf && $createdAt->copy()->addMinutes($actions->editMinutes)->timestamp > $actions->asOf;
+
+            return [...$projection, 'state' => 'active', 'body' => $body, 'can_edit' => $ownCurrentEpoch && $actions->edit && $withinEdit, 'can_delete' => $ownCurrentEpoch && $actions->delete];
         } catch (ChatCryptoUnavailable) {
             // Fail the entire bounded page; no partial disclosure or plaintext fallback.
             throw new ChatHistoryDenied(ChatHistoryDenial::Unavailable);

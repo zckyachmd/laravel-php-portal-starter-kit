@@ -14,6 +14,7 @@ use App\Chat\Messaging\ChatDirectConversationCreator;
 use App\Chat\Messaging\ChatDirectHistoryStore;
 use App\Chat\Messaging\ChatDirectMessageCreateStore;
 use App\Chat\Messaging\ChatDirectMessageReader;
+use App\Chat\Messaging\ChatHistoryActionScope;
 use App\Chat\Messaging\ChatHistoryCursor;
 use App\Chat\Messaging\ChatHistoryDenial;
 use App\Chat\Messaging\ChatHistoryDenied;
@@ -69,7 +70,7 @@ function chatCreatorReaderServices(): array
     $ring = ChatKeyRing::fromSecretSource((string) Str::uuid7(), 'chat-test-v1', ['chat-test-v1' => base64_encode(Encrypter::generateKey('aes-256-gcm'))]);
     $store = new ChatDirectHistoryStore($windows, $conversations, $ring);
 
-    return [app(ChatDirectConversationCreateStore::class), $store, new ChatDirectMessageCreateStore($windows, $conversations, $ring), new ChatDirectMessageReader(app(ChatCurrentAuthority::class), $store)];
+    return [app(ChatDirectConversationCreateStore::class), $store, new ChatDirectMessageCreateStore($windows, $conversations, $ring), new ChatDirectMessageReader(app(ChatCurrentAuthority::class), $store, app(ChatHistoryActionScope::class))];
 }
 
 function expectChatCreatorAdmission(Closure $work, ChatAdmissionDenial $reason): void

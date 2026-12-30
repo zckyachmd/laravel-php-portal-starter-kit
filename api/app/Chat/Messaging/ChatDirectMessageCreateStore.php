@@ -4,7 +4,6 @@ namespace App\Chat\Messaging;
 
 use App\Chat\Admission\ChatAdmissionDenial;
 use App\Chat\Admission\ChatAdmissionDenied;
-use App\Chat\Admission\ChatAdmissionSnapshot;
 use App\Chat\Admission\ChatParticipantIdentity;
 use App\Chat\Admission\ChatParticipantWindowRecord;
 use App\Chat\Admission\ChatParticipantWindows;
@@ -14,7 +13,6 @@ use App\Chat\ChatMessageText;
 use App\Chat\ChatParticipantWindow;
 use App\Chat\Crypto\ChatCipherContext;
 use App\Chat\Crypto\ChatCryptoUnavailable;
-use App\Chat\Crypto\ChatEncryptedValue;
 use App\Chat\Crypto\ChatKeyRing;
 use App\Installation\TeamsMode;
 use Illuminate\Database\Query\JoinClause;
@@ -23,7 +21,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use SensitiveParameter;
-use stdClass;
 
 /**
  * Internal transaction primitive; caller must have exact current sender and recipient policy
@@ -31,11 +28,15 @@ use stdClass;
  */
 final class ChatDirectMessageCreateStore
 {
+    private readonly ChatMessageOperations $operations;
+
     public function __construct(
         private readonly ChatParticipantWindows $windows,
         private readonly ChatDirectConversationQuery $conversations,
         private readonly ChatKeyRing $keys,
-    ) {}
+    ) {
+        $this->operations = new ChatMessageOperations($keys);
+    }
 
     public function createLocked(
         ChatParticipantIdentity $actor,
@@ -56,11 +57,14 @@ final class ChatDirectMessageCreateStore
         $conversation = $this->conversations->lock($actor, $conversationId);
         $author = $this->windows->currentDirectLocked($actor, $conversation->id, $expectedAuthorEpoch);
         $this->windows->currentDirectLocked($conversation->peer, $conversation->id, $expectedPeerEpoch);
-        $existing = DB::table('chat_messages')->useWritePdo()->where('conversation_id', $conversation->id)
-            ->where('author_participant_id', $author->participantId)->where('client_operation_id', $operationId)->lockForUpdate()
-            ->first(['id', 'author_epoch', 'sequence', 'version', 'state', 'encrypted_body', 'body_key_version', 'expires_at']);
-        if ($existing !== null) {
-            return $this->replay($actor, $conversation, $author, $existing, $body, $now);
+        $replay = $this->operations->replayLocked($actor, $conversation, $author, $operationId, ChatMessageOperationAction::Create, null, 0, $body, $now);
+        if ($replay !== null) {
+            return new ChatMessageReceipt($replay->messageId, $replay->sequence, true);
+        }
+        // A missing/expired receipt must not revive an already-used create ID.
+        if (DB::table('chat_messages')->useWritePdo()->where('conversation_id', $conversation->id)
+            ->where('author_participant_id', $author->participantId)->where('client_operation_id', $operationId)->exists()) {
+            throw new ChatMessageWriteDenied(ChatMessageWriteDenial::OperationConflict);
         }
 
         $this->requireRate($actor, $author, $conversation, $limits, $now->copy()->subMinute());
@@ -82,6 +86,7 @@ final class ChatDirectMessageCreateStore
         if ($query->update(['last_sequence' => $sequence, 'updated_at' => $now]) !== 1) {
             throw new ChatMessageWriteDenied(ChatMessageWriteDenial::SequenceUnavailable);
         }
+        $expiresAt = $now->copy()->addDays($limits->retentionDays);
         DB::table('chat_messages')->insert([
             'id' => $messageId,
             'conversation_id' => $conversation->id,
@@ -95,41 +100,12 @@ final class ChatDirectMessageCreateStore
             'body_key_version' => $encrypted->keyVersion,
             'created_at' => $now,
             'updated_at' => $now,
-            'expires_at' => $now->copy()->addDays($limits->retentionDays),
+            'expires_at' => $expiresAt,
         ]);
 
+        $this->operations->recordLocked($actor, $conversation, $author, $messageId, $operationId, ChatMessageOperationAction::Create, 0, 1, $body, $now, $expiresAt);
+
         return new ChatMessageReceipt($messageId, $sequence, false);
-    }
-
-    private function replay(
-        ChatParticipantIdentity $actor,
-        ChatDirectConversationRow $conversation,
-        ChatParticipantWindowRecord $author,
-        stdClass $row,
-        #[SensitiveParameter] string $body,
-        Carbon $now,
-    ): ChatMessageReceipt {
-        $sequence = ChatAdmissionSnapshot::counter($row->sequence, false);
-        if (ChatAdmissionSnapshot::counter($row->author_epoch, false) !== $author->window->epoch
-            || ChatAdmissionSnapshot::counter($row->version, false) !== 1 || $row->state !== 'active'
-            || ! $author->window->contains($sequence) || $sequence > $conversation->lastSequence
-            || $now->greaterThanOrEqualTo(Carbon::parse($row->expires_at))
-            || ! is_string($row->encrypted_body) || ! is_string($row->body_key_version)) {
-            throw new ChatMessageWriteDenied(ChatMessageWriteDenial::OperationConflict);
-        }
-        $context = ChatCipherContext::message($actor->scope->mode, $actor->scope->teamId, $conversation->id, (string) $row->id, $author->participantId, $author->window->epoch, $sequence, 1);
-        try {
-            // Create-only retry: verify the exact still-current v1 plaintext in memory; do not
-            // persist a body digest or return content. Edits/deletions are not supported here.
-            $stored = $this->keys->decrypt($context, new ChatEncryptedValue($row->encrypted_body, $row->body_key_version));
-            if (! hash_equals($stored, $body)) {
-                throw new ChatMessageWriteDenied(ChatMessageWriteDenial::OperationConflict);
-            }
-        } catch (ChatCryptoUnavailable) {
-            throw new ChatMessageWriteDenied(ChatMessageWriteDenial::Unavailable);
-        }
-
-        return new ChatMessageReceipt((string) $row->id, $sequence, true);
     }
 
     private function requireRate(ChatParticipantIdentity $actor, ChatParticipantWindowRecord $author, ChatDirectConversationRow $conversation, ChatMessageLimits $limits, Carbon $since): void

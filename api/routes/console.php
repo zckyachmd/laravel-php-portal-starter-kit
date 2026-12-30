@@ -1,6 +1,7 @@
 <?php
 
 use App\Auth\RecoveryCodeRotation;
+use App\Chat\ChatRetentionPruner;
 use App\Inbox\Push\PushSubscriptions;
 use App\Services\Operations\OperationsExports;
 use App\Services\Telemetry\OperationsHealth;
@@ -19,3 +20,5 @@ Schedule::call(fn () => app(OperationsTelemetry::class)->pruneExpired())->name('
 Schedule::call(fn () => app(OperationsHealth::class)->probe())->name('probe-operations-health')->everyMinute()->withoutOverlapping();
 
 Schedule::call(fn () => app(PushSubscriptions::class)->pruneExpired())->name('prune-expired-browser-push')->daily()->withoutOverlapping();
+
+Schedule::call(fn () => app(ChatRetentionPruner::class)->pruneExpired())->name('prune-chat-expired-content')->everyMinute()->withoutOverlapping();

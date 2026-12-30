@@ -5493,6 +5493,228 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/chat/direct-conversations/{conversation}/messages/{message}:
+    patch:
+      operationId: editApplicationChatDirectMessage
+      summary: Edit own current direct message
+      description: Single Workspace only. Exact current author capability, participant epoch, original unexpired message and expected version required. Configured action policy applies; immutable encrypted operation receipt supports exact retry without another mutation. No notification or historical plaintext retained.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: conversation
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: message
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatDirectMessageEditInput"
+      responses:
+        "200":
+          description: Committed operation receipt metadata (not current body/latest version).
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatDirectMessageMutationReceipt"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      operationId: deleteApplicationChatDirectMessage
+      summary: Delete own current direct message
+      description: Single Workspace only. Exact current author capability, participant epoch, original unexpired message and expected version required. Configured action policy applies; immutable encrypted operation receipt supports exact retry without another mutation. No notification or historical plaintext retained.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: conversation
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: message
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatDirectMessageDeleteInput"
+      responses:
+        "200":
+          description: Committed operation receipt metadata (not current body/latest version).
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatDirectMessageMutationReceipt"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/workspace/{team}/chat/direct-conversations/{conversation}/messages/{message}:
+    patch:
+      operationId: editWorkspaceChatDirectMessage
+      summary: Edit own current direct message
+      description: Exact current team workspace. Exact current author capability, participant epoch, original unexpired message and expected version required. Configured action policy applies; immutable encrypted operation receipt supports exact retry without another mutation. No notification or historical plaintext retained.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: team
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: conversation
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: message
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatDirectMessageEditInput"
+      responses:
+        "200":
+          description: Committed operation receipt metadata (not current body/latest version).
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatDirectMessageMutationReceipt"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      operationId: deleteWorkspaceChatDirectMessage
+      summary: Delete own current direct message
+      description: Exact current team workspace. Exact current author capability, participant epoch, original unexpired message and expected version required. Configured action policy applies; immutable encrypted operation receipt supports exact retry without another mutation. No notification or historical plaintext retained.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: team
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: conversation
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: message
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatDirectMessageDeleteInput"
+      responses:
+        "200":
+          description: Committed operation receipt metadata (not current body/latest version).
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatDirectMessageMutationReceipt"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 components:
   securitySchemes:
     sessionCookie:
@@ -5581,6 +5803,60 @@ components:
           schema:
             $ref: "#/components/schemas/AuthError"
   schemas:
+    ChatDirectMessageEditInput:
+      type: object
+      additionalProperties: false
+      required: [epoch, version, operation_id, body]
+      properties:
+        epoch:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740989
+        operation_id:
+          type: string
+          format: uuid
+          description: UUIDv7, short retry window, operation-specific scope.
+        body:
+          type: string
+          minLength: 1
+          maxLength: 8000
+    ChatDirectMessageDeleteInput:
+      type: object
+      additionalProperties: false
+      required: [epoch, version, operation_id]
+      properties:
+        epoch:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740989
+        operation_id:
+          type: string
+          format: uuid
+    ChatDirectMessageMutationReceipt:
+      type: object
+      additionalProperties: false
+      required: [message_id, result_version, result_state, replayed]
+      properties:
+        message_id:
+          type: string
+          format: uuid
+        result_version:
+          type: integer
+          minimum: 2
+          maximum: 9007199254740990
+        result_state:
+          type: string
+          enum: [active, deleted]
+        replayed:
+          type: boolean
     ApplicationChatDirectCreateInput:
       type: object
       additionalProperties: false
@@ -5665,7 +5941,7 @@ components:
     ChatActiveHistoryMessage:
       type: object
       additionalProperties: false
-      required: [id, sequence, version, author_participant_id, own, created_at, edited_at, state, body]
+      required: [id, sequence, version, author_participant_id, own, created_at, edited_at, state, body, can_edit, can_delete]
       properties:
         id:
           type: string
@@ -5695,6 +5971,12 @@ components:
         body:
           type: string
           maxLength: 8000
+        can_edit:
+          type: boolean
+          description: Current own author capability, retained epoch, edit policy/window and current peer admission; mutation rechecks.
+        can_delete:
+          type: boolean
+          description: Current own author capability, retained epoch and author delete policy; mutation rechecks.
     ChatDeletedHistoryMessage:
       type: object
       additionalProperties: false

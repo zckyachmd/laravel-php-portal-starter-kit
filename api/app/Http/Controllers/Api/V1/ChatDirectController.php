@@ -8,6 +8,7 @@ use App\Chat\ChatScope;
 use App\Chat\Crypto\ChatCryptoUnavailable;
 use App\Chat\Messaging\ChatDirectConversationCreator;
 use App\Chat\Messaging\ChatDirectHistoryStore;
+use App\Chat\Messaging\ChatDirectMessageMutator;
 use App\Chat\Messaging\ChatDirectMessageReader;
 use App\Chat\Messaging\ChatDirectMessageWriter;
 use App\Chat\Messaging\ChatHistoryCursorCodec;
@@ -56,6 +57,26 @@ final class ChatDirectController
     public function sendTeam(Request $request, string $team, string $conversation): JsonResponse
     {
         return $this->send($request, $this->scope($team), $conversation);
+    }
+
+    public function editApp(Request $request, string $conversation, string $message): JsonResponse
+    {
+        return $this->mutate($request, $this->scope(null), $conversation, $message, edit: true);
+    }
+
+    public function editTeam(Request $request, string $team, string $conversation, string $message): JsonResponse
+    {
+        return $this->mutate($request, $this->scope($team), $conversation, $message, edit: true);
+    }
+
+    public function deleteApp(Request $request, string $conversation, string $message): JsonResponse
+    {
+        return $this->mutate($request, $this->scope(null), $conversation, $message, edit: false);
+    }
+
+    public function deleteTeam(Request $request, string $team, string $conversation, string $message): JsonResponse
+    {
+        return $this->mutate($request, $this->scope($team), $conversation, $message, edit: false);
     }
 
     private function scope(?string $team): ChatScope
@@ -115,6 +136,27 @@ final class ChatDirectController
         });
     }
 
+    private function mutate(Request $request, ChatScope $scope, string $conversation, string $message, bool $edit): JsonResponse
+    {
+        $fields = $edit ? ['epoch', 'version', 'operation_id', 'body'] : ['epoch', 'version', 'operation_id'];
+        abort_if(array_diff(array_keys($request->all()), $fields) !== [], 422);
+        $data = $request->validate([
+            'epoch' => ['required', 'integer:strict', 'min:1', 'max:9007199254740990'],
+            'version' => ['required', 'integer:strict', 'min:1', 'max:9007199254740989'],
+            'operation_id' => ['required', 'string', 'uuid'],
+            ...($edit ? ['body' => ['required', 'string', 'max:8000']] : []),
+        ]);
+
+        return $this->respond(function () use ($request, $scope, $conversation, $message, $edit, $data): JsonResponse {
+            $mutator = app(ChatDirectMessageMutator::class);
+            $result = $edit
+                ? $mutator->edit($request, $scope, $conversation, $message, $data['epoch'], $data['version'], $data['operation_id'], $data['body'])
+                : $mutator->delete($request, $scope, $conversation, $message, $data['epoch'], $data['version'], $data['operation_id']);
+
+            return response()->json(['message_id' => $result->messageId, 'result_version' => $result->resultVersion, 'result_state' => $result->resultState, 'replayed' => $result->replayed]);
+        });
+    }
+
     /** @param Closure(): JsonResponse $operation */
     private function respond(Closure $operation): JsonResponse
     {
@@ -136,6 +178,7 @@ final class ChatDirectController
                 ChatMessageWriteDenial::InvalidInput => 422,
                 ChatMessageWriteDenial::OperationConflict => 409,
                 ChatMessageWriteDenial::RateLimited => 429,
+                ChatMessageWriteDenial::ActionUnavailable => 403,
                 ChatMessageWriteDenial::Unavailable, ChatMessageWriteDenial::SequenceUnavailable => 503,
             }, 'Chat message unavailable.');
         } catch (ChatCryptoUnavailable) {

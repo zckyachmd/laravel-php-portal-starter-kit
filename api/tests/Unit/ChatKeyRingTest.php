@@ -102,3 +102,23 @@ it('rejects mismatched scope and invalid message counters before encryption', fu
     expect(fn () => ChatCipherContext::message(TeamsMode::TeamWorkspace, null, chatTestUuid(), chatTestUuid(), chatTestUuid(), 1, 1, 1))->toThrow(InvalidArgumentException::class);
     expect(fn () => ChatCipherContext::message(TeamsMode::SingleWorkspace, null, chatTestUuid(), chatTestUuid(), chatTestUuid(), 0, 1, 1))->toThrow(InvalidArgumentException::class);
 });
+
+it('binds protected operation fingerprints to purpose, action, operation ID and exact expected/result versions', function (): void {
+    $ring = ChatKeyRing::fromSecretSource(chatTestUuid(), 'chat-v1', ['chat-v1' => chatTestKey()]);
+    $conversation = chatTestUuid();
+    $message = chatTestUuid();
+    $author = chatTestUuid();
+    $operation = chatTestUuid();
+    $context = ChatCipherContext::messageOperation(TeamsMode::SingleWorkspace, null, $conversation, $message, $author, 1, $operation, 'edit', 1, 2);
+    $fingerprint = hash('sha256', 'Synthetic operation');
+    $encrypted = $ring->encrypt($context, $fingerprint);
+    expect($ring->decrypt($context, $encrypted))->toBe($fingerprint);
+    foreach ([
+        ChatCipherContext::message(TeamsMode::SingleWorkspace, null, $conversation, $message, $author, 1, 1, 2),
+        ChatCipherContext::messageOperation(TeamsMode::SingleWorkspace, null, $conversation, $message, $author, 1, $operation, 'delete', 1, 2),
+        ChatCipherContext::messageOperation(TeamsMode::SingleWorkspace, null, $conversation, $message, $author, 1, chatTestUuid(), 'edit', 1, 2),
+        ChatCipherContext::messageOperation(TeamsMode::SingleWorkspace, null, $conversation, $message, $author, 1, $operation, 'edit', 2, 3),
+    ] as $wrong) {
+        expect(fn () => $ring->decrypt($wrong, $encrypted))->toThrow(ChatCryptoUnavailable::class);
+    }
+});

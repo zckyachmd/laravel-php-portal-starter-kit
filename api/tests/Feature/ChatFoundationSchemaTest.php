@@ -38,7 +38,7 @@ it('installs only inert chat settings and mode-specific empty core tables', func
         ->and($settings->team_channels_enabled)->toBe($mode === TeamsMode::TeamWorkspace)
         ->and(app(RuntimeSettings::class)->revision('chat')['version'])->toBe(1);
 
-    foreach (['chat_conversations', 'chat_participants', 'chat_messages', 'chat_mentions'] as $table) {
+    foreach (['chat_conversations', 'chat_participants', 'chat_messages', 'chat_message_operations', 'chat_mentions'] as $table) {
         expect(Schema::hasTable($table))->toBeTrue();
         expect(DB::table($table)->count())->toBe(0);
     }
@@ -55,7 +55,7 @@ it('installs only inert chat settings and mode-specific empty core tables', func
         ->and(DB::table('permissions')->whereIn('name', $reserved)->exists())->toBeFalse();
     $routes = collect(Route::getRoutes()->getRoutes())->map(fn ($route) => $route->uri());
     $chatRoutes = $routes->filter(fn (string $uri): bool => str_contains($uri, '/chat/direct-conversations'));
-    expect($chatRoutes->count())->toBe(3)->and($chatRoutes->every(fn (string $uri): bool => str_contains($uri, '/workspace/') === ($mode === TeamsMode::TeamWorkspace)))->toBeTrue();
+    expect($chatRoutes->count())->toBe(5)->and($chatRoutes->every(fn (string $uri): bool => str_contains($uri, '/workspace/') === ($mode === TeamsMode::TeamWorkspace)))->toBeTrue();
     expect(app(AddonPermissions::class)->registered(AddonKey::Chat))->toBeFalse();
 });
 
@@ -188,6 +188,18 @@ it('enforces conversation shape, canonical pair and participant/message row boun
     $reject('chat_messages', [...$message, 'encrypted_body' => null]);
     $reject('chat_messages', [...$message, 'body_key_version' => null]);
     DB::table('chat_messages')->insert($message);
+    $operation = [
+        'conversation_id' => $base['id'], 'message_id' => $message['id'], 'author_participant_id' => $participant['id'], 'author_epoch' => 1,
+        'client_operation_id' => $message['client_operation_id'], 'action' => 'create', 'expected_version' => 0, 'result_version' => 1,
+        'encrypted_fingerprint' => 'synthetic-fingerprint', 'fingerprint_key_version' => 'fixture', 'created_at' => now(), 'expires_at' => now()->addMinutes(10),
+    ];
+    $reject('chat_message_operations', [...$operation, 'author_participant_id' => (string) Str::uuid7()]);
+    $reject('chat_message_operations', [...$operation, 'author_epoch' => 0]);
+    $reject('chat_message_operations', [...$operation, 'result_version' => 2]);
+    $reject('chat_message_operations', [...$operation, 'encrypted_fingerprint' => '']);
+    $reject('chat_message_operations', [...$operation, 'expires_at' => now()->subMinute()]);
+    DB::table('chat_message_operations')->insert($operation);
+
     expect(fn () => DB::transaction(fn () => DB::table('chat_messages')->where('id', $message['id'])->update(['state' => 'deleted'])))->toThrow(QueryException::class);
     DB::table('chat_messages')->where('id', $message['id'])->update([
         'state' => 'deleted', 'encrypted_body' => null, 'body_key_version' => null, 'deleted_at' => now(),

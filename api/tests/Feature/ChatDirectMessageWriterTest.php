@@ -160,7 +160,7 @@ it('rejects expired operation IDs, invalid text, stale participant epochs and re
     $op = (string) Str::uuid7(now());
     $created = chatWriterLocked(fn () => $store->createLocked($actor, $conversation, 1, 1, $op, 'Synthetic body', $limits));
     DB::table('chat_messages')->where('id', $created->messageId)->update(['version' => 2]);
-    expectChatWriteDenied(fn () => chatWriterLocked(fn () => $store->createLocked($actor, $conversation, 1, 1, $op, 'Synthetic body', $limits)), ChatMessageWriteDenial::OperationConflict);
+    expect(chatWriterLocked(fn () => $store->createLocked($actor, $conversation, 1, 1, $op, 'Synthetic body', $limits))->replayed)->toBeTrue();
     DB::table('portal_settings_revisions')->where('domain', 'chat')->increment('version');
     try {
         chatWriterLocked(fn () => $store->createLocked($actor, $conversation, 1, 1, (string) Str::uuid7(now()), 'Synthetic body', $limits));
