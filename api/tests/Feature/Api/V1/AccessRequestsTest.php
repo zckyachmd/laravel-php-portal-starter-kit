@@ -157,7 +157,7 @@ it('projects own access requests without reviewer identity or reason and keeps m
     $team = $teams ? Team::create(['name' => 'Synthetic requests open', 'active' => true, 'access_requests_open' => true]) : null;
     $otherTeam = $teams ? Team::create(['name' => 'Synthetic requests closed', 'active' => true, 'access_requests_open' => false]) : null;
     $target = admissionUser();
-    $manager = admissionUser([PortalSession::ENTRY_PERMISSION, ...($teams ? ['teams.view', 'teams.members.manage', 'teams.requests.manage'] : ['users.view', 'users.requests.manage'])]);
+    $manager = admissionUser([PortalSession::ENTRY_PERMISSION, ...($teams ? ['teams.view', 'teams.members.manage', 'teams.requests.manage'] : ['users.view', 'users.assign', 'users.requests.manage'])]);
     $ordinary = admissionUser([PortalSession::ENTRY_PERMISSION]);
     $this->actingAs($target, 'web')->withSession(admissionSession($target));
     $this->getJson('/api/v1/access/request')->assertOk()->assertExactJson(['request' => null]);
@@ -174,7 +174,7 @@ it('projects own access requests without reviewer identity or reason and keeps m
     $path = $teams ? '/api/v1/teams/'.$team->id.'/access-requests' : '/api/v1/users/access-requests';
     $this->actingAs($ordinary, 'web')->withSession(admissionSession($ordinary));
     $this->getJson('/api/v1/access/request')->assertOk()->assertExactJson(['request' => null]);
-    $this->getJson($path)->assertForbidden();
+    $this->getJson($path)->assertStatus($teams ? 404 : 403);
     $this->actingAs($manager, 'web')->withSession(admissionSession($manager));
     $managerExpected = [...$expected, 'user_name' => $target->name, 'user_email' => $target->email, 'review_reason' => null];
     $this->getJson($path)->assertOk()->assertExactJson(['data' => [$managerExpected], 'current_page' => 1, 'last_page' => 1, 'per_page' => 30, 'total' => 1]);
