@@ -159,6 +159,10 @@ function PolicyEditor({
     options.data?.passkeys_enabled === true &&
     !!passkeys.data?.passkeys.length &&
     devicePasskeysSupported
+  const proofPending =
+    security.isPending ||
+    options.isPending ||
+    (options.data?.passkeys_enabled === true && passkeys.isPending)
   const [draft, setDraft] = useState<AccessRegistrationSettings | null>(null)
   const [stale, setStale] = useState(false)
   const [confirm, setConfirm] = useState(false)
@@ -300,7 +304,7 @@ function PolicyEditor({
             {t('Discard', 'Buang')}
           </Button>
           <Button
-            disabled={!dirty || authorityPending || conflict || action.busy}
+            disabled={!dirty || conflict || action.busy}
             onClick={() => {
               setPassword('')
               action.clear()
@@ -374,12 +378,14 @@ function PolicyEditor({
                 id={flag}
                 aria-describedby={flag + '-help'}
                 checked={viewValue[flag]}
-                disabled={
-                  !canManage || authorityPending || conflict || action.busy
-                }
+                // Editing a local draft is safe during a background authority
+                // refresh. Submission remains disabled until that refresh succeeds.
+                disabled={!canManage || conflict || action.busy}
                 onCheckedChange={(checked) => {
                   action.clear()
-                  setDraft(updateAccessDraft(draft, current, flag, checked))
+                  setDraft((previous) =>
+                    updateAccessDraft(previous, current, flag, checked),
+                  )
                 }}
               />
             </div>
@@ -504,6 +510,25 @@ function PolicyEditor({
               </AlertDescription>
             </Alert>
           )}
+          {conflict && (
+            <Alert variant="destructive">
+              <ShieldAlert aria-hidden="true" />
+              <AlertDescription>
+                {t(
+                  'The policy changed. Cancel and reload the latest policy before saving.',
+                  'Kebijakan berubah. Batal dan muat ulang kebijakan terbaru sebelum menyimpan.',
+                )}
+              </AlertDescription>
+            </Alert>
+          )}
+          {authorityPending && !conflict && (
+            <p role="status" className="text-sm text-muted-foreground">
+              {t(
+                'Checking the latest policy. Verification and saving will be available when the check succeeds.',
+                'Memeriksa kebijakan terbaru. Verifikasi dan penyimpanan tersedia setelah pemeriksaan berhasil.',
+              )}
+            </p>
+          )}
           {passwordEligible && (
             <form
               className="space-y-3"
@@ -542,11 +567,16 @@ function PolicyEditor({
             </WorkingButton>
           )}
           {!passwordEligible && !passkeyEligible && (
-            <p className="text-sm text-muted-foreground">
-              {t(
-                'A supported confirmation method is not available on this session.',
-                'Metode konfirmasi yang didukung tidak tersedia pada sesi ini.',
-              )}
+            <p role="status" className="text-sm text-muted-foreground">
+              {proofPending
+                ? t(
+                    'Checking available confirmation methods.',
+                    'Memeriksa metode konfirmasi yang tersedia.',
+                  )
+                : t(
+                    'A supported confirmation method is not available on this session.',
+                    'Metode konfirmasi yang didukung tidak tersedia pada sesi ini.',
+                  )}
             </p>
           )}
           {proofMethod === 'passkey' ? (
