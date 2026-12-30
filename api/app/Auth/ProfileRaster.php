@@ -20,6 +20,7 @@ final class ProfileRaster
             $kind = $field === 'cover.image' ? 'cover' : 'avatar';
             throw ValidationException::withMessages([$field => ["Use a valid {$width} × {$height} JPEG, PNG or WebP {$kind} image within the size limit."]]);
         };
+
         return RasterNormalizer::normalize($encoded, $width, $height, $maxBytes, $maxBase64, 'image/jpeg', 86, $invalid);
     }
 }

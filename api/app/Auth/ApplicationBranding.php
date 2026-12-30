@@ -91,6 +91,7 @@ final class ApplicationBranding
     {
         abort_unless(($enabled ?? $this->canUpload()) && $this->capable(), 403, 'Brand image uploads are unavailable.');
         [$width, $height, $mime] = self::SPECS[$kind];
+
         return RasterNormalizer::normalize(
             $encoded, $width, $height, self::MAX_BYTES, self::MAX_BASE64, $mime,
             $mime === 'image/png' ? 6 : 82, fn (): never => $this->invalid($kind),
