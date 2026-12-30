@@ -1,8 +1,8 @@
 # Portal performance standard
 
-This is a release acceptance contract for a real administrative portal, not a Lighthouse claim for the current starter scaffold. Keep the UI useful while data loads, control client and API latency together, and measure the same workflow before and after a change. Do not replace a realistic dashboard or filtered list with empty data simply to improve a score.
+Measure real portal workflows with representative data.
 
-## Targets and acceptance evidence
+## Acceptance targets
 
 | Measure                            | Initial quality target                                                                                                       | Method                                                                                                                                                                                                                                                                                                                                            |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -18,17 +18,13 @@ The Lighthouse performance score is a weighted lab metric, not a production SLA 
 
 ## Representative scenario
 
-Once authenticated routes exist, use a repeatable synthetic seed: e.g. 10,000 users, 100 teams, representative roles and permission matrices, 100,000 activity and audit rows, and 25–100 records per page. Include a long label, archived state, empty filter result, disabled or forbidden operation, and a reasonable distribution of records. Use the same permitted test account, dataset, route, API image and production build; ensure that team/user permissions are enforced on the server. Do not send or publish any sensitive or real customer data as part of performance QA.
+Use a repeatable synthetic dataset with 10,000 users, 100 teams, representative roles and 100,000 events.
 
 - Cold dashboard and Users/Teams/Roles list entry; sort, search, apply multiple facets, paginate, reveal mobile row details, open read-only inspector and form, and open notification/command overlays. Record real browser loading and interaction outcomes, layout stability and errors. Include keyboard-only and compact viewport checks.
 - Warm API tests for authorization, filtered/paginated reads, specific record details and representative writes. Start with 20 concurrent virtual users for 5 minutes after warm-up; document the request mix, hardware/image/DB version, concurrency, p50/p95/p99, error rate, and query count. Tune the workload to reflect the actual deployment rather than claiming local lab latency maps to production traffic. Inspect SQL plans and indexes for the validated filter/sort patterns, prevent N+1 and unbounded list reads, and queue exports/backup/large operations with owner and policy checks.
-- Investigate regressions before loosening targets. Capture trace/request_id and relevant logs where applicable; report actual measurements, baseline/commit, target, and remaining gap. No test can claim a feature is production-ready solely because the scaffold built successfully.
 
-## Current measured baseline (23 December 2026)
-
-- `npm run quality` passes 37/37; production build succeeds. F5 production main JS 358.05 kB raw / 112.30 kB gzip; CSS 257.96 kB raw / 38.57 kB gzip. The F4 main JS was 358.03 kB / 112.30 kB gzip. F5 demo-only overlay and shell showcase is lazy and development-gated, and its JavaScript is not emitted as a production chunk. The small shared CSS/primitive delta does not represent authenticated route loading. F6 sizing follow-up retains JS 358.05 kB raw / 112.30 kB gzip and CSS 261.05 kB raw / 39.03 kB gzip; 37/37 tests and build pass. F7 separates real application routes from the dev preview: actual route chunks lazy-loaded. Production entry 361.13 kB raw / 113.50 kB gzip; shared card chunk 17.07 kB gzip, starter route 2.04 kB and health page 1.41 kB; sum of all production JS 134.02 kB gzip (a conservative upper bound on initial route JS). CSS 250.16 kB raw / 37.30 kB gzip after the page gallery utility additions. 40/40 unit tests and artifact guard pass. Preview-only JS absent and build guard automated.
-- Foundation development Components uses synthetic data. Actual authenticated dashboards, lists, real data, deployment traffic, Lighthouse 5-run benchmark, field CWV percentiles and API latency/load benchmarks are **not measured or implemented yet**. The numeric values above are future acceptance targets, not test results. The only backend contract sample is GET `/api/v1/health`; it is not a performance proxy for authorized queries or writes.
+Compare measurements against the targets using the same dataset, device and network. Investigate regressions with traces and request IDs.
 
 ## Regression gate
 
-Every shared UI or API change runs the existing quality gates and measures affected entry points. Track built entry/route assets when dependencies or shared primitives change. For any substantial route or deployment optimization, use the pinned scenario before/after, attach reports and explain failures or unmeasured dimensions. Performance work must preserve authorization, accessibility, quality and functionality. See [Development](DEVELOPMENT.md), [Design](../web/DESIGN.md), and the [Phase 01 evidence](PHASE-01-FOUNDATION.md).
+Every shared UI or API change runs the existing quality gates and measures affected entry points. Track built entry/route assets when dependencies or shared primitives change. For any substantial route or deployment optimization, use the pinned scenario before/after, attach reports and explain failures or unmeasured dimensions. Performance work must preserve authorization, accessibility, quality and functionality. See [Development](DEVELOPMENT.md), [Design](../web/DESIGN.md)

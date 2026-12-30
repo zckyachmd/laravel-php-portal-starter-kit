@@ -1,35 +1,39 @@
-# Contributing
+# Development standards
 
-## Change workflow
+## Code standards
 
-1. Read [AGENTS.md](../AGENTS.md), [ARCHITECTURE.md](ARCHITECTURE.md), and the local docs for the area being changed. Read [DESIGN.md](../web/DESIGN.md) for UI work and use an approved Stitch/Figma/FigCraft flow for product screens and the [primitive coverage gate](PRIMITIVE-COVERAGE.md) for new registry families.
-2. Check `git status --short --branch` first. Use an isolated branch or worktree when a parallel task could overlap. Never overwrite unrelated changes, remove another worktree, or reset a user's files to clean your diff.
-3. Keep changes focused. For UI, apply the required [shadcn-first behavior workflow](DEVELOPMENT.md#shadcn-first-ui-development-workflow-required): preserve the registry interaction contract; adapt presentation; justify shared custom composition. Include relevant tests or explain why no test applies; update the affected contract/docs if behavior changes. Review manifest or lockfile changes and keep credentials, test secrets, local databases, caches, and build output out of tracked changes.
-4. Before committing, review staged files, run `git diff --cached --check`, and run the affected [quality gates](DEVELOPMENT.md): `composer quality` for API, `npm run quality` plus `npm run build` for web, both for shared-contract changes. Fix formatting with the project formatter rather than hand-restyling unrelated files. If a check cannot run, state the blocker and do not represent it as passing.
-5. Before merge, review the diff and user workflow. UI changes need visual QA at the relevant sizes; permission changes need server-side positive and negative tests. Do not merge when required checks fail or product UI has not passed its approval gate. These are project rules; this document does not imply CI, hook, or branch-protection enforcement is already installed.
+- **API:** Follow Laravel conventions. Keep controllers focused on HTTP, validate substantial input with Form Requests and enforce authorization with policies. Use API Resources for reusable response mappings. Keep business rules out of routes.
+- **Web:** Keep product logic in its feature. Separate transport, generated types, shared UI and registry primitives. Reuse shadcn behavior and follow the [design standard](../web/DESIGN.md).
+- **Contracts:** Update OpenAPI and Laravel together. Regenerate web types from the contract. Keep Composer and npm dependencies separate.
+- **Formatting:** Use Pint for PHP and Prettier for web files. Fix the cause of lint and type errors before submission.
+
+## Quality checks
+
+| Area | Required checks |
+| --- | --- |
+| API | Run `composer quality` in `api/`. |
+| Web | Run `npm run quality` and `npm run build` in `web/`. |
+| API contract | [Regenerate types](DEVELOPMENT.md#api-contract-and-same-origin-development) and run both sets of checks. |
+| UI | Follow the [design standard](../web/DESIGN.md) and [primitive review](PRIMITIVE-COVERAGE.md). Verify real workflows at relevant screen sizes. |
+| Shared features | Check [performance targets](PERFORMANCE.md) and update affected [Guide topics](GUIDE-STANDARDS.md). |
+
+Review the staged changes and run `git diff --cached --check`. Exclude secrets, local databases, caches and build output. Preserve unrelated work.
 
 ## When to write a test
 
-Choose evidence that catches a realistic regression. Do not require a test for every file, chase a coverage percentage, or test framework internals.
-
-- **Bug fix:** when reproducible, add the smallest failing regression test before changing behavior. Verify it fails for the original reason, then make it pass and simplify. If reproducing it in automation is impractical, record the manual steps and expected result.
-- **API/auth/data:** use Pest feature or contract tests for changed HTTP responses, permission or team boundaries, validation/failure paths, and destructive or persistent changes. Assert the observable result and data/side effects that must or must not happen.
-- **Web logic:** test meaningful interactions, state transitions, response decoders, or error/empty behavior at the closest reliable level. Add one integration or browser smoke test for a critical path when separate unit checks cannot prove the wiring.
-- **Visual or copy-only change:** use a targeted browser/manual check when it gives stronger evidence. State the criterion (for example: no overflow on mobile, focus returns to the trigger, text fits the dialog) and the environment checked.
-
-For behavior with clear risks, work failing test → implementation → optional refactor. In the delivery note, name the tests run or manual evidence, and explain any important gap. Passing lint, formatting, static analysis, or a build is not proof of the affected behavior.
+- **Bug fixes:** reproduce the failure and verify the fix with a focused regression test.
+- **API and data:** use Pest feature tests for validation, allowed and denied access, scope isolation and persistent effects.
+- **Web:** test meaningful interactions, state transitions, response decoding and errors. Use a browser for critical end-to-end paths.
+- **Visual or copy changes:** check layout, text fit, keyboard focus and responsive behavior in the browser.
 
 ## Commit messages
 
-Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) with a scope: `type(scope): imperative summary`.
-
-- Common types: `feat`, `fix`, `docs`, `refactor`, `test`, `build`, `ci`, `perf`, `chore`. Use the type that reflects the change, not the file extension.
-- Use a scope such as `api`, `web`, `design`, or `docs`; use `repo` for changes that genuinely span the root/workspace. Avoid mixing unrelated changes into one commit.
-- Keep the summary short, lower-case and imperative; omit a trailing period. Add a body for intent, tradeoffs, or migration notes. Mark a breaking change with `!` and add a `BREAKING CHANGE:` footer that explains the consumer action.
+Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) with a scope. Write a short lowercase imperative summary without a trailing period.
 
 ```text
-feat(web): add a theme preset switcher
 fix(api): reject cross-team role updates
-docs(design): document the portal token contract
-test(api): cover denied workspace access
+feat(web): add workspace switching
+docs(repo): document deployment prerequisites
 ```
+
+Choose the type by intent (`feat`, `fix`, `refactor`, `test`, `docs`, `build`, `ci`, `perf` or `chore`). Use `repo` for changes across applications. Explain migration requirements in the body. Mark breaking changes with `!` and a `BREAKING CHANGE:` footer describing the required action.

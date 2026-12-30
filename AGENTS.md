@@ -32,7 +32,8 @@ If the user is adopting a fresh install or clone for a new product and [PRODUCT.
 - [Architecture](docs/ARCHITECTURE.md) defines intended API and SPA boundaries.
 - [Development guide](docs/DEVELOPMENT.md) defines setup, available verification commands, and QA expectations.
 - [Performance standard](docs/PERFORMANCE.md) defines acceptance targets, representative workflow benchmarks, asset budgets, and evidence requirements. Track real measurements separately from targets; lazy-load feature and development-only surfaces.
-- [Contribution guide](docs/CONTRIBUTING.md) defines worktree hygiene, merge gates, and Conventional Commits. Choose tests and manual evidence using its [risk-based testing standard](docs/CONTRIBUTING.md#when-to-write-a-test).
+- [Development standards](docs/CONTRIBUTING.md) define code quality, commit conventions and [risk-based testing](docs/CONTRIBUTING.md#when-to-write-a-test).
+- [Deployment guide](docs/DEPLOYMENT.md) covers production requirements and release checks. Finalize it after all PRs are complete.
 - [Design standard](web/DESIGN.md) defines shadcn/ui, theming, reference evidence, and editable-design gates.
 - [Guide content standard](docs/GUIDE-STANDARDS.md) defines user-facing explanation, source verification, bilingual parity, permission scope, and article acceptance checks; update affected Guide topics when product behavior changes.
 

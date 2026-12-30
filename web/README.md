@@ -13,16 +13,6 @@ npm ci
 npm run dev
 ```
 
-Vite akan menampilkan alamat server pengembangan di terminal. Konfigurasi akses
-API, termasuk URL dan autentikasi, dapat ditambahkan sesuai kebutuhan backend.
+Vite meneruskan permintaan API ke Laravel. Lihat [panduan pengembangan](../docs/DEVELOPMENT.md#web) dan [standar desain](DESIGN.md).
 
-## Perintah
-
-- `npm run build` — memeriksa TypeScript dan membuat build produksi di `dist`.
-- `npm run preview` — melihat hasil build secara lokal.
-- `npm run typecheck` — memeriksa TypeScript.
-- `npm run lint` — menjalankan Oxlint.
-- `npm run format` / `npm run format:check` — memformat atau memeriksa format Prettier.
-
-Tambahkan rute pada `src/router.tsx`. `QueryClientProvider` dipasang pada
-`src/main.tsx` sehingga TanStack Query tersedia untuk seluruh aplikasi.
+Jalankan `npm run quality` dan `npm run build` sebelum mengirim perubahan. Rute berada di [router.tsx](src/app/router.tsx) dan provider di [providers.tsx](src/app/providers.tsx).
