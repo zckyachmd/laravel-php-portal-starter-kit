@@ -401,3 +401,29 @@ it('preserves join-code registry state precedence, literal filters and exact tea
     $this->getJson($path.'?state=unknown')->assertUnprocessable()->assertJsonValidationErrors('state');
     $this->getJson($path)->assertForbidden();
 });
+
+it('retains fresh proof after a denied or stale join-code operation and consumes it only after a committed exact-team change', function (): void {
+    joinMode();
+    $team = Team::create(['name' => 'Synthetic issuer proof team', 'active' => true]);
+    $other = Team::create(['name' => 'Synthetic other issuer team', 'active' => true]);
+    $role = joinTeamRole($team);
+    $otherRole = joinTeamRole($other);
+    $issuer = joinIssuer();
+    $base = '/api/v1/teams/'.$team->id.'/join-codes';
+    $otherBase = '/api/v1/teams/'.$other->id.'/join-codes';
+    $this->actingAs($issuer, 'web')->withSession(joinSession($issuer));
+    $this->postJson($base, joinInput($otherRole))->assertNotFound();
+    $this->postJson($base, joinInput($role, extra: ['role_definition_version' => 2]))->assertConflict();
+    $this->assertDatabaseCount('portal_team_join_codes', 0);
+    $issued = $this->postJson($base, joinInput($role))->assertCreated()->json();
+    $id = $issued['join_code']['id'];
+    $this->postJson($base, joinInput($role))->assertStatus(423);
+    $this->postJson($base.'/'.$id.'/rotate', ['version' => 1])->assertStatus(423);
+    $this->withSession(joinSession($issuer));
+    $this->postJson($otherBase.'/'.$id.'/rotate', ['version' => 1])->assertNotFound();
+    $this->postJson($base.'/'.$id.'/rotate', ['version' => 2])->assertConflict();
+    $this->assertDatabaseHas('portal_team_join_codes', ['id' => $id, 'team_id' => $team->id, 'version' => 1, 'generation' => 1]);
+    $this->postJson($base.'/'.$id.'/rotate', ['version' => 1])->assertOk()->assertJsonPath('join_code.version', 2);
+    $this->postJson($base.'/'.$id.'/rotate', ['version' => 2])->assertStatus(423);
+    $this->assertDatabaseHas('portal_team_join_codes', ['id' => $id, 'team_id' => $team->id, 'version' => 2, 'generation' => 2, 'used_count' => 0]);
+});
