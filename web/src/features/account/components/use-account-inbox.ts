@@ -11,7 +11,12 @@ import {
 import type { PortalInbox } from '@/components/shared/portal-shell'
 import { notifyPortal } from '@/components/shared/notify-portal'
 import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
-import { authBoundaryIdentity } from '@/features/auth/api/session-state'
+import {
+  authBoundaryIdentity,
+  sessionKey,
+  type Session,
+} from '@/features/auth/api/session-state'
+import { notificationAction } from '../api/notification-action-state'
 import {
   accountInboxPrefix,
   useAccountInboxPages,
@@ -187,39 +192,71 @@ export function useAccountInbox(
     'account.export_ready': Download,
   }
   return {
-    items: records.map((item) => ({
-      id: item.id,
-      title: labels[item.type][0],
-      description:
-        item.type === 'account.export_ready' && item.download_available !== true
-          ? t(
-              'This export is no longer available for download.',
-              'Ekspor ini tidak lagi tersedia untuk diunduh.',
-            )
-          : labels[item.type][1],
-      ...(item.type === 'account.export_ready' &&
-      item.download_available === true &&
-      !query.isError &&
-      feedback?.available
-        ? {
-            action: {
-              label: t('Download', 'Unduh'),
-              onSelect: () => feedback.download(item.id),
-            },
+    items: records.map((item) => {
+      const identity = authBoundaryIdentity(session)
+      const admitted = !query.isError && feedback?.available === true
+      const action = notificationAction(item, admitted)
+      const current = () =>
+        activeIdentity.current === accountId &&
+        authBoundaryIdentity(client.getQueryData<Session>(sessionKey)) ===
+          identity
+      return {
+        id: item.id,
+        title: labels[item.type][0],
+        description:
+          item.type === 'account.export_ready' && action !== 'download'
+            ? t(
+                'This export is no longer available for download.',
+                'Ekspor ini tidak lagi tersedia untuk diunduh.',
+              )
+            : labels[item.type][1],
+        actionDisabled: !admitted,
+        actionLabel: !admitted
+          ? undefined
+          : action === 'download'
+            ? t('Download', 'Unduh')
+            : action === 'security'
+              ? t('Review account security', 'Tinjau keamanan akun')
+              : item.read_at === null
+                ? t('Mark as read', 'Tandai dibaca')
+                : t('View status', 'Lihat status'),
+        time: relative(item.created_at),
+        timeLabel: format(item.created_at),
+        icon: icons[item.type],
+        unread: item.read_at === null,
+        onOpen: async () => {
+          if (!current() || !admitted) return false
+          if (action === 'download') return feedback?.download(item.id) ?? false
+          if (item.read_at === null && !(await mark(item.id))) return false
+          if (!current()) return false
+          if (action === 'security') {
+            navigate()
+            return true
           }
-        : {}),
-      time: relative(item.created_at),
-      timeLabel: format(item.created_at),
-      icon: icons[item.type],
-      unread: item.read_at === null,
-      onOpen: async () => {
-        if (item.read_at === null && !(await mark(item.id))) return false
-        if (activeIdentity.current !== accountId) return false
-        if (item.type === 'account.export_ready') return false
-        if (item.type !== 'account.push_test') navigate()
-        return true
-      },
-    })),
+          // Test/expired notices have no destination; acknowledgment leaves the inbox visible.
+          if (item.read_at !== null)
+            notifyPortal({
+              title:
+                action === 'acknowledge'
+                  ? labels[item.type][0]
+                  : t(
+                      'Export no longer available',
+                      'Ekspor tidak lagi tersedia',
+                    ),
+              description:
+                action === 'acknowledge'
+                  ? labels[item.type][1]
+                  : t(
+                      'It may have expired or your access may have changed.',
+                      'Ekspor mungkin kedaluwarsa atau akses Anda berubah.',
+                    ),
+              variant: 'info',
+              operationId: 'account.notification-status:' + item.id,
+            })
+          return false
+        },
+      }
+    }),
     unreadCount: query.isError ? undefined : query.data?.pages[0]?.unread_count,
     unreadOnly,
     onFilterChange: setUnreadOnly,

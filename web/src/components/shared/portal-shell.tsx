@@ -104,7 +104,8 @@ export interface PortalNotice {
   icon?: LucideIcon
   unread: boolean
   onOpen: () => void | Promise<boolean>
-  action?: { label: string; onSelect: () => void | Promise<boolean> }
+  actionLabel?: string
+  actionDisabled?: boolean
 }
 export interface PortalInbox {
   items: readonly PortalNotice[]
@@ -620,6 +621,8 @@ function NotificationMenu({
   const t = translate ?? ((en: string) => en)
   const [previewUnreadOnly, setPreviewUnreadOnly] = useState(false)
   const [open, setOpen] = useState(false)
+  const openingNotice = useRef<string | null>(null)
+  const [noticePending, setNoticePending] = useState<string | null>(null)
   const [controlsReadyOnOpen, setControlsReadyOnOpen] = useState(false)
   const visibleControls = controlsReadyOnOpen ? controls : null
   const focusedEnable = useRef(false)
@@ -841,81 +844,74 @@ function NotificationMenu({
         </div>
       ) : visible.length ? (
         visible.map((notice) => (
-          <div
+          <button
             key={notice.id}
+            type="button"
             className={cn(
-              'portal-inbox-entry',
-              notice.action && 'portal-inbox-action-entry',
+              'portal-inbox-row portal-inbox-entry',
               notice.unread && 'portal-inbox-unread',
             )}
+            aria-disabled={
+              inbox?.busy || noticePending !== null || notice.actionDisabled
+            }
+            aria-busy={noticePending === notice.id}
+            onClick={() => {
+              if (
+                openingNotice.current !== null ||
+                inbox?.busy ||
+                notice.actionDisabled
+              )
+                return
+              openingNotice.current = notice.id
+              setNoticePending(notice.id)
+              void Promise.resolve()
+                .then<boolean | void>(() => notice.onOpen())
+                .then((result) => {
+                  if (result !== false) setOpen(false)
+                })
+                .catch(() => {})
+                .finally(() => {
+                  openingNotice.current = null
+                  setNoticePending(null)
+                })
+            }}
           >
-            <button
-              type="button"
-              className={cn(
-                'portal-inbox-row',
-                notice.unread && 'portal-inbox-unread',
+            <span className="portal-inbox-event-icon">
+              {notice.icon ? (
+                <notice.icon aria-hidden="true" />
+              ) : (
+                <ShieldCheck aria-hidden="true" />
               )}
-              disabled={inbox?.busy}
-              onClick={() => {
-                void Promise.resolve(notice.onOpen())
-                  .then((result) => {
-                    if (result !== false) setOpen(false)
-                  })
-                  .catch(() => {})
-              }}
-            >
-              <span className="portal-inbox-event-icon">
-                {notice.icon ? (
-                  <notice.icon aria-hidden="true" />
-                ) : (
-                  <ShieldCheck aria-hidden="true" />
-                )}
-              </span>
-              <span className="min-w-0 flex-1 space-y-1">
-                <span className="flex min-w-0 items-start gap-2 justify-between">
-                  <strong className="min-w-0 text-sm font-medium">
-                    {notice.title}
-                  </strong>
-                  <span
-                    className="shrink-0 text-[11px] text-muted-foreground"
-                    title={notice.timeLabel}
-                    aria-label={notice.timeLabel}
-                  >
-                    {notice.time}
-                  </span>
-                </span>
-                <span className="block text-xs leading-relaxed text-muted-foreground">
-                  {notice.description}
-                </span>
-              </span>
-              <span
-                className={cn(
-                  'portal-notice-dot',
-                  !notice.unread && 'invisible',
-                )}
-                aria-label={
-                  notice.unread ? t('Unread', 'Belum dibaca') : undefined
-                }
-              />
-            </button>
-            {notice.action && (
-              <div className="portal-inbox-notice-action">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="min-h-11 sm:min-h-8"
-                  disabled={inbox?.busy}
-                  onClick={() =>
-                    void Promise.resolve(notice.action?.onSelect()).catch(
-                      () => {},
-                    )
-                  }
+            </span>
+            <span className="min-w-0 flex-1 space-y-1">
+              <span className="flex min-w-0 items-start gap-2 justify-between">
+                <strong className="min-w-0 text-sm font-medium">
+                  {notice.title}
+                </strong>
+                <span
+                  className="shrink-0 text-[11px] text-muted-foreground"
+                  title={notice.timeLabel}
+                  aria-label={notice.timeLabel}
                 >
-                  {notice.action.label}
-                </Button>
-              </div>
-            )}
-          </div>
+                  {notice.time}
+                </span>
+              </span>
+              <span className="block text-xs leading-relaxed text-muted-foreground">
+                {notice.description}
+              </span>
+              {notice.actionLabel && (
+                <span className="portal-inbox-action-hint">
+                  {notice.actionLabel}
+                </span>
+              )}
+            </span>
+            <span
+              className={cn('portal-notice-dot', !notice.unread && 'invisible')}
+              aria-label={
+                notice.unread ? t('Unread', 'Belum dibaca') : undefined
+              }
+            />
+          </button>
         ))
       ) : (
         !inbox?.failed && (
