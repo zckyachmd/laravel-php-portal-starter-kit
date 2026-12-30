@@ -8,9 +8,11 @@ use App\Inbox\Push\PushSubscriptions;
 use App\Jobs\SendAccountPushTest;
 use App\Models\User;
 use GuzzleHttp\Client;
+use GuzzleHttp\Handler\CurlFactory;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
+use GuzzleHttp\Promise\FulfilledPromise;
 use GuzzleHttp\Psr7\HttpFactory;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -106,6 +108,28 @@ it('allows only valid vendor endpoints and globally routable IPv4 addresses', fu
     expect(PushEndpoint::publicIpv4('10.0.0.1'))->toBeFalse();
     expect(PushEndpoint::publicIpv4('192.0.2.1'))->toBeFalse();
     expect(PushEndpoint::publicIpv4('8.8.8.8'))->toBeTrue();
+});
+
+it('prepares the production Guzzle cURL transport without contacting the provider', function (): void {
+    $client = (new ReflectionMethod(BrowserPushDelivery::class, 'client'))->invoke(null, 'fcm.googleapis.com', '192.0.2.1');
+    $stack = $client->getConfig('handler');
+    $factory = new CurlFactory(0);
+    $prepared = false;
+    // Run Guzzle's real option validation and handle setup, but never execute cURL.
+    $stack->setHandler(function ($request, array $options) use ($factory, &$prepared): FulfilledPromise {
+        expect($options['proxy'])->toBe('');
+        expect($options['verify'])->toBeTrue();
+        expect($options['curl'])->toBe([CURLOPT_RESOLVE => ['fcm.googleapis.com:443:192.0.2.1']]);
+        $handle = $factory->create($request, $options);
+        $factory->release($handle);
+        $prepared = true;
+
+        return new FulfilledPromise(new Response(201));
+    });
+    expect($client->getConfig('allow_redirects'))->toBeFalse();
+    $response = $client->sendRequest(new GuzzleHttp\Psr7\Request('POST', 'https://fcm.googleapis.com/fcm/send/fixture-no-network'));
+    expect($response->getStatusCode())->toBe(201);
+    expect($prepared)->toBeTrue();
 });
 
 it('classifies only the provider response class and prepares encrypted test traffic using a mock PSR client', function (): void {

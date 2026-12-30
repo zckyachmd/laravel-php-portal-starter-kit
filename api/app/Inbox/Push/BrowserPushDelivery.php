@@ -29,15 +29,7 @@ final class BrowserPushDelivery implements PushDelivery
                 return 'dns_unavailable';
             }
             $stage = 'configuration_unavailable';
-            $client = new Client([
-                'handler' => HandlerStack::create(new CurlHandler),
-                'connect_timeout' => 3,
-                'timeout' => 5,
-                'allow_redirects' => false,
-                'verify' => true,
-                'proxy' => '',
-                'curl' => [CURLOPT_RESOLVE => [$host.':443:'.$addresses[0]], CURLOPT_PROXY => ''],
-            ]);
+            $client = self::client($host, $addresses[0]);
             $factory = new HttpFactory;
             $push = new WebPush(['VAPID' => $credentials], ['TTL' => $test ? 60 : 0, 'urgency' => 'normal', 'topic' => $test ? 'portal-test' : 'portal-notices'], $client, $factory, $factory, logger: new NullLogger);
             $stage = 'preparation_unavailable';
@@ -49,6 +41,19 @@ final class BrowserPushDelivery implements PushDelivery
             // credentials must never be attached to logs or failed queue payloads.
             return $stage;
         }
+    }
+
+    private static function client(string $host, string $address): Client
+    {
+        return new Client([
+            'handler' => HandlerStack::create(new CurlHandler),
+            'connect_timeout' => 3,
+            'timeout' => 5,
+            'allow_redirects' => false,
+            'verify' => true,
+            'proxy' => '',
+            'curl' => [CURLOPT_RESOLVE => [$host.':443:'.$address]],
+        ]);
     }
 
     /**
