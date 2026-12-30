@@ -3,13 +3,14 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Access\AccessRequestService;
+use App\Actions\Admissions\MutateAccessRequest;
 use App\Queries\Admissions\AccessRequestQuery;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 final class AccessRequestController
 {
-    public function __construct(private readonly AccessRequestService $requests, private readonly AccessRequestQuery $read) {}
+    public function __construct(private readonly AccessRequestService $requests, private readonly AccessRequestQuery $read, private readonly MutateAccessRequest $mutations) {}
 
     public function own(Request $request): JsonResponse
     {
@@ -27,14 +28,14 @@ final class AccessRequestController
             'team_id' => ['nullable', 'uuid'], 'reason' => ['nullable', 'string', 'max:500'],
         ]);
 
-        return response()->json($this->requests->create($request, $input['team_id'] ?? null, $input['reason'] ?? null), 201);
+        return response()->json($this->mutations->create($request, $input['team_id'] ?? null, $input['reason'] ?? null), 201);
     }
 
     public function cancel(Request $request, string $id): JsonResponse
     {
         $input = $request->validate(['version' => ['required', 'integer:strict', 'min:1', 'max:9007199254740990']]);
 
-        return response()->json($this->requests->cancel($request, $id, $input['version']));
+        return response()->json($this->mutations->cancel($request, $id, $input['version']));
     }
 
     public function appIndex(Request $request): JsonResponse
@@ -91,6 +92,6 @@ final class AccessRequestController
             'reason' => ['required_if:decision,reject', 'nullable', 'string', 'max:500'],
         ]);
 
-        return response()->json($this->requests->review($request, $team, $id, $input['version'], $input['decision'] === 'approve', $input['role_id'] ?? null, $input['role_version'] ?? null, $input['reason'] ?? null));
+        return response()->json($this->mutations->review($request, $team, $id, $input['version'], $input['decision'] === 'approve', $input['role_id'] ?? null, $input['role_version'] ?? null, $input['reason'] ?? null));
     }
 }
