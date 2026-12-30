@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Realtime\Presence;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -69,6 +70,50 @@ final class UserDirectoryQuery
         }
 
         return $query->orderBy('users.id');
+    }
+
+    /**
+     * @param  array<string,mixed>  $filters
+     * @return array{rows:Collection<int,\stdClass>,meta:array{current_page:int,per_page:int,total:int,last_page:int}}
+     */
+    public function page(array $filters): array
+    {
+        $query = $this->filtered($filters);
+        $total = (clone $query)->count();
+        $perPage = (int) ($filters['per_page'] ?? 20);
+        $lastPage = max(1, (int) ceil($total / $perPage));
+        $page = min((int) ($filters['page'] ?? 1), $lastPage);
+        $rows = $this->ordered($query, $filters)->forPage($page, $perPage)->get($this->summaryColumns());
+
+        return ['rows' => $rows, 'meta' => ['current_page' => $page, 'per_page' => $perPage, 'total' => $total, 'last_page' => $lastPage]];
+    }
+
+    /** @return array{total:int,active:int,inactive:int} */
+    public function statistics(): array
+    {
+        $counts = DB::table('users')->useWritePdo()->selectRaw('COUNT(*) AS total, COUNT(deactivated_at) AS inactive')->first();
+        abort_unless($counts !== null, 503);
+
+        return ['total' => (int) $counts->total, 'active' => (int) $counts->total - (int) $counts->inactive, 'inactive' => (int) $counts->inactive];
+    }
+
+    /** @return array{role_filters:list<array{id:string,name:string}>,role_filters_truncated:bool} */
+    public function roleFilters(string $roleSearch): array
+    {
+        $roleOptions = DB::table('roles')->useWritePdo()
+            ->join('app_role_definitions as definition', 'definition.role_id', '=', 'roles.id')
+            ->where('roles.guard_name', 'web')->whereNull('definition.archived_at');
+        if ($roleSearch !== '') {
+            $like = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], Str::lower($roleSearch)).'%';
+            $roleOptions->whereRaw("LOWER(roles.name) LIKE ? ESCAPE '!'", [$like]);
+        }
+        $roleRows = $roleOptions->orderByRaw('LOWER(roles.name)')->orderBy('roles.id')
+            ->limit(101)->get(['roles.id', 'roles.name']);
+
+        return [
+            'role_filters' => $roleRows->take(100)->map(fn ($role) => ['id' => (string) $role->id, 'name' => (string) $role->name])->values()->all(),
+            'role_filters_truncated' => $roleRows->count() > 100,
+        ];
     }
 
     /** @return list<string> */

@@ -48,12 +48,8 @@ final class UsersController
             'page' => ['sometimes', 'integer', 'min:1', 'max:1000000'],
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
         ]);
-        $query = $this->directory->filtered($filters);
-        $total = (clone $query)->count();
-        $perPage = (int) ($filters['per_page'] ?? 20);
-        $lastPage = max(1, (int) ceil($total / $perPage));
-        $page = min((int) ($filters['page'] ?? 1), $lastPage);
-        $rows = $this->directory->ordered($query, $filters)->forPage($page, $perPage)->get($this->directory->summaryColumns());
+        $directoryPage = $this->directory->page($filters);
+        $rows = $directoryPage['rows'];
         $summaries = $this->directory->summaries($rows->all(), includePresence: true);
         $actions = $this->actions($actor);
         $targets = ($actions['can_manage'] || $actions['can_assign'] || $actions['can_recover_security'])
@@ -65,26 +61,15 @@ final class UsersController
 
             return [...$summary, ...$this->accountActions($actor, $target, $actions, $protected)];
         }, $summaries);
-        $counts = DB::table('users')->useWritePdo()->selectRaw('COUNT(*) AS total, COUNT(deactivated_at) AS inactive')->first();
-        abort_unless($counts !== null, 503);
-        $roleOptions = DB::table('roles')->useWritePdo()
-            ->join('app_role_definitions as definition', 'definition.role_id', '=', 'roles.id')
-            ->where('roles.guard_name', 'web')->whereNull('definition.archived_at');
-        $roleSearch = trim($filters['role_q'] ?? '');
-        if ($roleSearch !== '') {
-            $like = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], Str::lower($roleSearch)).'%';
-            $roleOptions->whereRaw("LOWER(roles.name) LIKE ? ESCAPE '!'", [$like]);
-        }
-        $roleRows = $roleOptions->orderByRaw('LOWER(roles.name)')->orderBy('roles.id')
-            ->limit(101)->get(['roles.id', 'roles.name']);
+        $stats = $this->directory->statistics();
+        $roleFilters = $this->directory->roleFilters(trim($filters['role_q'] ?? ''));
 
         return response()->json([
             'data' => $summaries,
-            'meta' => ['current_page' => $page, 'per_page' => $perPage, 'total' => $total, 'last_page' => $lastPage],
-            'stats' => ['total' => (int) $counts->total, 'active' => (int) $counts->total - (int) $counts->inactive, 'inactive' => (int) $counts->inactive],
+            'meta' => $directoryPage['meta'],
+            'stats' => $stats,
             'teams_enabled' => $this->profile->verifyMarker() === TeamsMode::TeamWorkspace,
-            'role_filters' => $roleRows->take(100)->map(fn ($role) => ['id' => (string) $role->id, 'name' => (string) $role->name])->values()->all(),
-            'role_filters_truncated' => $roleRows->count() > 100,
+            ...$roleFilters,
             ...$this->actions($actor),
         ]);
     }

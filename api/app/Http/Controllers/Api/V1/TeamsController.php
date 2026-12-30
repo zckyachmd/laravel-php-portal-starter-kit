@@ -115,13 +115,7 @@ final class TeamsController
         [$search, $page] = $this->searchPage($request);
         $input = $request->validate(['status' => ['sometimes', 'in:active,archived,all'], 'sort' => ['sometimes', 'in:name'], 'direction' => ['sometimes', 'in:asc,desc']]);
         $result = $this->read->roles(null, $page, $search, $input['status'] ?? 'all', $input['direction'] ?? 'asc');
-        $grantable = array_keys(array_filter(PermissionCatalog::availableTeam(), fn (array $entry) => $this->access->global($actor, $entry['delegate'])));
-        $result['items'] = array_map(fn ($role) => [
-            ...$role,
-            'can_manage' => $role['team_active'] && array_diff($role['permissions'], $grantable) === [],
-        ], $result['items']);
-
-        return $this->json($result);
+        return $this->json($this->read->globalRoleReadResult($actor, $result));
     }
 
     public function roles(Request $request, string $team): JsonResponse
@@ -133,7 +127,7 @@ final class TeamsController
         $input = $request->validate(['status' => ['sometimes', 'in:active,archived,all'], 'sort' => ['sometimes', 'in:name'], 'direction' => ['sometimes', 'in:asc,desc']]);
         $result = $this->read->roles($record, $page, $search, $input['status'] ?? 'all', $input['direction'] ?? 'asc');
 
-        return $this->json($this->roleReadResult($actor, $record, $result, TeamWorkspaceAccess::scopedRequest($request)));
+        return $this->json($this->read->roleReadResult($actor, $record, $result, TeamWorkspaceAccess::scopedRequest($request)));
     }
 
     public function showRole(Request $request, string $team, string $role): JsonResponse
@@ -141,40 +135,10 @@ final class TeamsController
         $actor = $this->actor($request);
         $record = $this->team($team);
         $this->access->authorize($actor, $record, 'view_roles');
-        $result = $this->roleReadResult($actor, $record, $this->read->roles($record, 1, roleId: $role), false);
+        $result = $this->read->roleReadResult($actor, $record, $this->read->roles($record, 1, roleId: $role), false);
         abort_unless(count($result['items']) === 1, 404);
 
         return $this->json(['team_id' => (string) $record->getKey(), 'team_version' => $record->version, 'role' => $result['items'][0], 'permission_catalog' => $result['permission_catalog']]);
-    }
-
-    /** @param array<string,mixed> $result
-     * @return array<string,mixed>
-     */
-    private function roleReadResult(User $actor, Team $record, array $result, bool $workspace): array
-    {
-        $caps = $this->access->capabilities($actor, $record, $workspace);
-        $grantKeys = [
-            'can_assign' => $caps['manage_members'] ? $this->access->grantableRoleKeys($actor, $record, TeamAccess::MEMBERS, $workspace) : null,
-            'can_invite' => $caps['manage_invitations'] ? $this->access->grantableRoleKeys($actor, $record, TeamAccess::INVITATIONS, $workspace) : null,
-            'can_approve' => $caps['manage_requests'] ? $this->access->grantableRoleKeys($actor, $record, TeamAccess::REQUESTS, $workspace) : null,
-        ];
-        $result['items'] = array_map(function ($role) use ($grantKeys): array {
-            foreach ($grantKeys as $key => $keys) {
-                $role[$key] = $role['active'] && $keys !== null && array_diff($role['permissions'], $keys) === [];
-            }
-
-            return $role;
-        }, $result['items']);
-        if ($this->access->capabilities($actor, $record, $workspace)['manage_roles']) {
-            $result['permission_catalog'] = array_map(fn ($key, $entry) => [
-                'key' => $key, 'label_en' => $entry['label_en'], 'label_id' => $entry['label_id'],
-                'requires' => $entry['requires'], 'grantable' => $this->access->global($actor, $entry['delegate']),
-            ], array_keys(PermissionCatalog::availableTeam()), array_values(PermissionCatalog::availableTeam()));
-        } else {
-            $result['permission_catalog'] = [];
-        }
-
-        return $result;
     }
 
     public function roleOptions(Request $request, string $team): JsonResponse
