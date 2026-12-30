@@ -2290,6 +2290,127 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/modules/addons:
+    get:
+      operationId: getOptionalAddons
+      summary: Read explicitly registered optional add-ons
+      description: Requires modules.view. Readiness and policy version are authoritative; missing adapters and unregistered add-ons are omitted. Navigation visibility is not activation.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Current add-on descriptors.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OptionalAddonList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/modules/addons/{addon}/activation/review:
+    post:
+      operationId: reviewOptionalAddonActivation
+      summary: Review a requested change to one add-on activation policy
+      description: Exact settings view and activate capabilities required. Review token is session-bound, expires after five minutes, and requires fresh identity proof after review. No activation occurs here.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: addon
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [announcements, chat]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OptionalAddonActivationInput"
+      responses:
+        "200":
+          description: Reviewed change token; never persist or log it.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OptionalAddonActivationReview"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/modules/addons/{addon}/activation/commit:
+    post:
+      operationId: commitOptionalAddonActivation
+      summary: Commit the reviewed add-on activation policy atomically
+      description: Modules and Settings share this exact mutation. Requires current explicit activation authority, fresh identity proof after review, exact policy version and one-use review token. Never grants roles or permissions.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: addon
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [announcements, chat]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OptionalAddonActivationCommit"
+      responses:
+        "200":
+          description: Authoritative resulting policy/version/readiness.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OptionalAddonPolicy"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "423":
+          $ref: "#/components/responses/PasswordProofRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /api/v1/modules/navigation:
     patch:
       operationId: updateModulesNavigation
@@ -5128,6 +5249,94 @@ components:
           schema:
             $ref: "#/components/schemas/AuthError"
   schemas:
+    OptionalAddonDescriptor:
+      type: object
+      additionalProperties: false
+      required: [key, state, policy_version, deployment_available, can_activate, can_view_settings, settings_route_key]
+      properties:
+        key:
+          type: string
+          enum: [announcements, chat]
+        state:
+          type: string
+          enum: [enabled, disabled, unavailable]
+        policy_version:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 9007199254740990
+        deployment_available:
+          type: boolean
+        can_activate:
+          type: boolean
+        can_view_settings:
+          type: boolean
+        settings_route_key:
+          type: [string, "null"]
+          enum: [settings-modules-news, settings-modules-chat, null]
+    OptionalAddonList:
+      type: object
+      additionalProperties: false
+      required: [addons]
+      properties:
+        addons:
+          type: array
+          maxItems: 2
+          items:
+            $ref: "#/components/schemas/OptionalAddonDescriptor"
+    OptionalAddonActivationInput:
+      type: object
+      additionalProperties: false
+      required: [enabled, policy_version]
+      properties:
+        enabled:
+          type: boolean
+        policy_version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+    OptionalAddonActivationReview:
+      type: object
+      additionalProperties: false
+      required: [token, enabled, policy_version]
+      properties:
+        token:
+          type: string
+          minLength: 64
+          maxLength: 64
+        enabled:
+          type: boolean
+        policy_version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+    OptionalAddonActivationCommit:
+      type: object
+      additionalProperties: false
+      required: [enabled, policy_version, review_token]
+      properties:
+        enabled:
+          type: boolean
+        policy_version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+        review_token:
+          type: string
+          minLength: 64
+          maxLength: 64
+    OptionalAddonPolicy:
+      type: object
+      additionalProperties: false
+      required: [enabled, policy_version, deployment_available]
+      properties:
+        enabled:
+          type: boolean
+        policy_version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+        deployment_available:
+          type: boolean
     OperationsLogRecord: {"type":"object","additionalProperties":false,"required":["id","time","module","action","action_label","target","actor","scope","outcome","can_detail"],"properties":{"id":{"type":"string"},"time":{"type":"string","format":"date-time"},"module":{"type":"string"},"action":{"type":"string"},"action_label":{"type":"string"},"target":{"type":"object","additionalProperties":false,"required":["type","label"],"properties":{"type":{"type":"string"},"label":{"type":"string"}}},"actor":{"type":"object","additionalProperties":false,"required":["kind","label"],"properties":{"kind":{"type":"string","enum":["account","system"]},"label":{"type":"string"}}},"scope":{"type":"object","additionalProperties":false,"required":["kind","id","label"],"properties":{"kind":{"type":"string","enum":["app","team"]},"id":{"type":["string","null"]},"label":{"type":"string"}}},"outcome":{"type":["string","null"],"enum":["succeeded","failed","queued","cancelled",null]},"can_detail":{"type":"boolean","description":"Current exact scope and projection detail authorization; the server rechecks."}}}
     OperationsEntityDestination: {"oneOf":[{"type":"object","additionalProperties":false,"required":["kind","user_id"],"properties":{"kind":{"type":"string","enum":["user"]},"user_id":{"type":"string","pattern":"^[1-9][0-9]{0,18}$"}}},{"type":"object","additionalProperties":false,"required":["kind","team_id","context"],"properties":{"kind":{"type":"string","enum":["team"]},"team_id":{"type":"string","format":"uuid"},"context":{"type":"string","enum":["app","workspace"]}}},{"type":"object","additionalProperties":false,"required":["kind","team_id","membership_id","context"],"properties":{"kind":{"type":"string","enum":["team_member"]},"team_id":{"type":"string","format":"uuid"},"membership_id":{"type":"string","format":"uuid"},"context":{"type":"string","enum":["app","workspace"]}}}]}
     OperationsLogDetail: {"type":"object","additionalProperties":false,"required":["id","time","module","action","action_label","target","actor","scope","outcome","changes","references","details_available","actor_destination","target_destination","can_detail"],"properties":{"id":{"type":"string"},"time":{"type":"string","format":"date-time"},"module":{"type":"string"},"action":{"type":"string"},"action_label":{"type":"string"},"target":{"type":"object","additionalProperties":false,"required":["type","label"],"properties":{"type":{"type":"string"},"label":{"type":"string"}}},"actor":{"type":"object","additionalProperties":false,"required":["kind","label"],"properties":{"kind":{"type":"string","enum":["account","system"]},"label":{"type":"string"}}},"scope":{"type":"object","additionalProperties":false,"required":["kind","id","label"],"properties":{"kind":{"type":"string","enum":["app","team"]},"id":{"type":["string","null"]},"label":{"type":"string"}}},"outcome":{"type":["string","null"],"enum":["succeeded","failed","queued","cancelled",null]},"changes":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["field","before","after"],"properties":{"field":{"type":"string"},"before":{"type":["string","null"]},"after":{"type":["string","null"]}}}},"references":{"type":["object","null"],"additionalProperties":false,"required":["event_id","version"],"properties":{"event_id":{"type":"string"},"version":{"type":["integer","null"],"minimum":0}}},"details_available":{"type":"boolean"},"actor_destination":{"oneOf":[{"$ref":"#/components/schemas/OperationsEntityDestination"},{"type":"null"}]},"target_destination":{"oneOf":[{"$ref":"#/components/schemas/OperationsEntityDestination"},{"type":"null"}]},"can_detail":{"type":"boolean","description":"Current exact scope and projection detail authorization; the server rechecks."}}}
