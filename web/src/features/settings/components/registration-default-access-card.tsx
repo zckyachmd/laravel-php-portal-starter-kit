@@ -25,7 +25,7 @@ import {
 } from '@/components/ui/dialog'
 import { SearchableOptionSelect } from '@/components/shared/option-select'
 import { AccessProofDialog } from '@/features/access-management/components/access-proof-dialog'
-import { useDebouncedSearch } from '@/features/access-management/api/use-access-list'
+import { useFilteredQuery } from '@/hooks/use-filtered-query'
 import { useAuthLanguage } from '@/features/auth'
 import { notifyPortal } from '@/components/shared/notify-portal'
 import { ApiHttpError } from '@/services/api/client'
@@ -173,12 +173,12 @@ export function RegistrationDefaultAccessCard({
   const [draft, setDraft] = useState<Draft | null>(null)
   const [teamSearch, setTeamSearch] = useState('')
   const [roleSearch, setRoleSearch] = useState('')
-  const teamQuery = useDebouncedSearch(teamSearch, 300)
-  const roleQuery = useDebouncedSearch(roleSearch, 300)
   const mode = data?.mode ?? 'app'
-  const teams = useQuery({
-    queryKey: [...key, 'teams', teamQuery],
-    queryFn: ({ signal }) => getDefaultAccessTargets(null, teamQuery, signal),
+  const teams = useFilteredQuery({
+    filterScope: [...key, 'teams'],
+    filterDelay: 300,
+    queryKey: [...key, 'teams', teamSearch],
+    queryFn: ({ signal }) => getDefaultAccessTargets(null, teamSearch, signal),
     enabled:
       stage === 'edit' &&
       draft?.enabled === true &&
@@ -186,10 +186,12 @@ export function RegistrationDefaultAccessCard({
       mode === 'team',
     retry: false,
   })
-  const roles = useQuery({
-    queryKey: [...key, 'roles', draft?.team?.id ?? null, roleQuery],
+  const roles = useFilteredQuery({
+    filterScope: [...key, 'roles', draft?.team?.id ?? null],
+    filterDelay: 300,
+    queryKey: [...key, 'roles', draft?.team?.id ?? null, roleSearch],
     queryFn: ({ signal }) =>
-      getDefaultAccessTargets(draft?.team?.id ?? null, roleQuery, signal),
+      getDefaultAccessTargets(draft?.team?.id ?? null, roleSearch, signal),
     enabled:
       stage === 'edit' &&
       draft?.enabled === true &&
@@ -411,7 +413,7 @@ export function RegistrationDefaultAccessCard({
                       }}
                       remoteSearch={{
                         onQueryChange: setTeamSearch,
-                        pending: teams.isFetching || teamSearch !== teamQuery,
+                        pending: teams.isFetching,
                         selectedOption: draft.team
                           ? { value: draft.team.id, label: draft.team.name }
                           : undefined,
@@ -496,7 +498,7 @@ export function RegistrationDefaultAccessCard({
                         searchable
                         remoteSearch={{
                           onQueryChange: setRoleSearch,
-                          pending: roles.isFetching || roleSearch !== roleQuery,
+                          pending: roles.isFetching,
                           loadingLabel: t(
                             'Loading eligible roles',
                             'Memuat peran yang memenuhi syarat',
