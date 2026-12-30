@@ -73,6 +73,27 @@ it('gates Teams by installed mode and explicit global directory capability', fun
     $this->getJson('/api/v1/teams')->assertForbidden();
 });
 
+it('preserves team directory validation precedence and installed-mode concealment', function (): void {
+    $invalid = '/api/v1/teams?page=0&sort=unknown';
+    $this->getJson($invalid)->assertUnauthorized();
+    $ordinary = teamApiActor();
+    $this->actingAs($ordinary, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($ordinary)]);
+    $enabled = ProductProfile::TEAMS_MODE === TeamsMode::TeamWorkspace;
+    $this->getJson($invalid)->assertStatus($enabled ? 403 : 404);
+
+    $reader = teamApiActor([TeamAccess::VIEW]);
+    $this->actingAs($reader, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($reader)]);
+    if (! $enabled) {
+        $this->getJson($invalid)->assertNotFound();
+
+        return;
+    }
+    $this->getJson($invalid)->assertUnprocessable()->assertJsonValidationErrors(['page', 'sort']);
+    $this->getJson('/api/v1/teams?search=nonexistent-directory-filter&page=999')->assertOk()
+        ->assertHeader('Cache-Control', 'no-store, private')->assertJsonPath('page', 1)
+        ->assertJsonPath('total', 0)->assertJsonPath('items', []);
+});
+
 it('lists all team roles only for global role managers and paginates exact team identities', function (): void {
     if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
         $this->markTestSkipped('TeamWorkspace required.');

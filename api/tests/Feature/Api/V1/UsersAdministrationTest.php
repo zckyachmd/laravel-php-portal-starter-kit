@@ -75,6 +75,35 @@ it('restricts user directory and detail to exact global readers and projects onl
     $this->patchJson('/api/v1/users/'.$target->id.'/status', ['version' => 1, 'active' => false, 'reason' => 'Example'])->assertForbidden();
 });
 
+it('preserves directory validation precedence and clamped literal filters', function (): void {
+    $invalid = '/api/v1/users?page=0&sort=unknown&per_page=101';
+    $this->getJson($invalid)->assertUnauthorized();
+    $ordinary = usersActor();
+    $this->actingAs($ordinary, 'web')->withSession(usersLogin($ordinary))->getJson($invalid)->assertForbidden();
+    $reader = usersActor(['users.view']);
+    $this->actingAs($reader, 'web')->withSession(usersLogin($reader));
+    $this->getJson($invalid)->assertUnprocessable()->assertJsonValidationErrors(['page', 'sort', 'per_page']);
+
+    $role = usersRole('Literal 100% Reader', []);
+    usersRole('Literal 100X Reader', []);
+    $archived = usersRole('Archived 100% Reader', []);
+    DB::table('app_role_definitions')->where('role_id', $archived->id)->update(['archived_at' => now()]);
+    $target = User::factory()->create(['name' => 'Directory filter target']);
+    $target->assignRole($role);
+
+    $this->getJson('/api/v1/users?page=999&per_page=1&role_id='.$role->id.'&role_q=%25')
+        ->assertOk()->assertHeader('Cache-Control', 'no-store, private')
+        ->assertJsonPath('meta', ['current_page' => 1, 'per_page' => 1, 'total' => 1, 'last_page' => 1])
+        ->assertJsonPath('data.0.id', (string) $target->id)
+        ->assertJsonPath('role_filters', [['id' => (string) $role->id, 'name' => 'Literal 100% Reader']])
+        ->assertJsonPath('role_filters_truncated', false)
+        ->assertJsonPath('stats.total', User::query()->count());
+
+    $this->getJson('/api/v1/users?q=nonexistent-directory-filter&page=999&per_page=1')->assertOk()
+        ->assertJsonPath('meta', ['current_page' => 1, 'per_page' => 1, 'total' => 0, 'last_page' => 1])
+        ->assertJsonPath('data', []);
+});
+
 it('assigns app roles only through fresh delegated versioned changes and denies protected target operations', function (): void {
     $actor = usersActor(['users.view', 'users.assign', 'modules.view']);
     $target = User::factory()->create();
