@@ -29,7 +29,7 @@ final class NewsReader
     ) {}
 
     /** @return list<array<string,mixed>> */
-    public function listing(Request $request, int $limit = 20, string $search = '', string $audience = 'all'): array
+    public function listing(Request $request, int $limit = 20, string $search = '', string $audience = 'all', bool $unread = false): array
     {
         abort_unless($limit >= 1 && $limit <= 50, 422);
         [$query, $context] = $this->authorizedQuery($request);
@@ -38,6 +38,9 @@ final class NewsReader
         }
         if (in_array($audience, ['global', 'teams'], true)) {
             $query->where('announcement.scope_kind', $audience);
+        }
+        if ($unread) {
+            $query->whereNotNull('owned_notice.id')->whereNull('owned_notice.read_at');
         }
         $rows = $query->orderByDesc('announcement.pinned')->orderByDesc('announcement.published_at')
             ->orderBy('announcement.id')->limit($limit)->get()

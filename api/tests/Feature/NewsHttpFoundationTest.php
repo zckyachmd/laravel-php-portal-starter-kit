@@ -81,7 +81,9 @@ test('synthetic ready News HTTP vertical slice reviews activation and publish be
     $notice = DB::table('portal_news_notice_sources')->where('announcement_id', $id)->first();
     expect($notice)->not->toBeNull();
     $this->getJson('/api/v1/account/notifications')->assertOk()->assertJsonPath('items.0.type', 'account.news_published')->assertJsonPath('items.0.news_available', true)->assertJsonPath('items.0.news_announcement_id', $id)->assertJsonMissingPath('items.0.body_markdown');
+    $this->getJson('/api/v1/news?unread=1')->assertOk()->assertJsonPath('data.0.id', $id);
     $this->postJson('/api/v1/news/read', ['ids' => [$id]])->assertNoContent();
+    $this->getJson('/api/v1/news?unread=1')->assertOk()->assertJsonCount(0, 'data');
     $this->getJson('/api/v1/news/dashboard')->assertOk()->assertJsonPath('data.0.unread', false);
     expect(DB::table('portal_news_events')->where('announcement_id', $id)->where('action', 'published')->count())->toBe(1);
 

@@ -60,7 +60,15 @@ export function NewsFeed({
     item.scope.kind === 'global' ? t('Global', 'Global') : item.scope.label
   const items =
     view.kind === 'ready' ? visibleNewsItems(view.data, context, now) : []
-  const selected = items.find((i) => i.id === selectedId && i.canDetail)
+  // A direct link may target an authorized item outside the bounded list. Only the exact fresh detail response is accepted.
+  const direct =
+    detail?.kind === 'ready' &&
+    detail.data.id === selectedId &&
+    detail.data.canDetail
+      ? visibleNewsItems([detail.data], context, now)[0]
+      : undefined
+  const selected =
+    items.find((i) => i.id === selectedId && i.canDetail) ?? direct
   const authorizedDetail = authorizedNewsDetail(selected, detail, context, now)
   const available = view.kind === 'ready'
   const unread = items.filter((i) => i.unread)
@@ -182,7 +190,7 @@ export function NewsFeed({
           }
         />
       </div>
-      {items.length === 0 ? (
+      {items.length === 0 && !selectedId ? (
         <Card className="min-h-40 items-center justify-center p-5 text-center">
           <Megaphone aria-hidden className="size-6 text-muted-foreground" />
           <p className="font-medium">
@@ -199,7 +207,7 @@ export function NewsFeed({
         <div className="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
           <Card
             className={
-              'min-w-0 gap-0 py-0 ' + (selected ? 'hidden lg:flex' : '')
+              'min-w-0 gap-0 py-0 ' + (selectedId ? 'hidden lg:flex' : '')
             }
           >
             <CardSectionHeader className="flex flex-wrap items-center justify-between gap-1">
@@ -277,7 +285,7 @@ export function NewsFeed({
           </Card>
           <Card
             className={
-              'min-w-0 gap-0 py-0 ' + (!selected ? 'hidden lg:flex' : '')
+              'min-w-0 gap-0 py-0 ' + (!selectedId ? 'hidden lg:flex' : '')
             }
           >
             <CardSectionHeader className="flex min-w-0 flex-wrap items-center gap-2">
@@ -326,15 +334,25 @@ export function NewsFeed({
                     )}
                   </div>
                   <NewsMarkdown value={authorizedDetail.body_markdown} />
+                  {authorizedDetail.unread &&
+                    canMarkVisibleRead &&
+                    onMarkVisibleRead && (
+                      <Button
+                        variant="outline"
+                        onClick={() => onMarkVisibleRead([authorizedDetail.id])}
+                      >
+                        {t('Mark as read', 'Tandai dibaca')}
+                      </Button>
+                    )}
                 </>
-              ) : selected && detail?.kind === 'loading' ? (
+              ) : selectedId && detail?.kind === 'loading' ? (
                 <>
                   <Skeleton className="h-6 w-4/5" />
                   <Skeleton className="h-32 w-full" />
                 </>
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  {selected
+                  {selectedId
                     ? t(
                         'Announcement unavailable.',
                         'Pengumuman tidak tersedia.',

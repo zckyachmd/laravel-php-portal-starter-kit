@@ -1,3 +1,4 @@
+import { useNavigate } from '@tanstack/react-router'
 import {
   exportExpiryState,
   formatExportExpiry,
@@ -38,6 +39,7 @@ export function useAccountInbox(
 ): PortalInbox {
   const { t, language } = useAuthLanguage()
   const client = useQueryClient()
+  const navigateNews = useNavigate()
   const [unreadOnly, setUnreadOnly] = useState(false)
   const [busy, setBusy] = useState(false)
   const running = useRef(false)
@@ -271,9 +273,12 @@ export function useAccountInbox(
             ? t('Download', 'Unduh')
             : action === 'security'
               ? t('Review account security', 'Tinjau keamanan akun')
-              : item.read_at === null
-                ? t('Mark as read', 'Tandai dibaca')
-                : t('View status', 'Lihat status'),
+              : item.type === 'account.news_published' &&
+                  item.news_available === true
+                ? t('Read announcement', 'Baca pengumuman')
+                : item.read_at === null
+                  ? t('Mark as read', 'Tandai dibaca')
+                  : t('View status', 'Lihat status'),
         time: relative(item.created_at),
         timeLabel: format(item.created_at),
         icon: icons[item.type],
@@ -283,6 +288,25 @@ export function useAccountInbox(
           if (action === 'download') return feedback?.download(item.id) ?? false
           if (item.read_at === null && !(await mark(item.id))) return false
           if (!current()) return false
+          if (
+            item.type === 'account.news_published' &&
+            item.news_available === true &&
+            item.news_announcement_id
+          ) {
+            if (item.news_team_id)
+              void navigateNews({
+                to: '/workspace/$teamId/news',
+                params: { teamId: item.news_team_id },
+                search: { id: item.news_announcement_id },
+              })
+            else if (session.state === 'authenticated')
+              void navigateNews({
+                to: '/news',
+                search: { id: item.news_announcement_id },
+              })
+            else return false
+            return true
+          }
           if (action === 'security') {
             navigate()
             return true

@@ -20,9 +20,9 @@ final class NewsController
 
     public function index(Request $request): JsonResponse
     {
-        $data = $request->validate(['limit' => ['sometimes', 'integer', 'min:1', 'max:50'], 'search' => ['sometimes', 'string', 'max:120'], 'audience' => ['sometimes', 'in:all,global,teams']]);
+        $data = $request->validate(['limit' => ['sometimes', 'integer', 'min:1', 'max:50'], 'search' => ['sometimes', 'string', 'max:120'], 'audience' => ['sometimes', 'in:all,global,teams'], 'unread' => ['sometimes', 'boolean']]);
 
-        return response()->json(['data' => $this->reader->listing($request, (int) ($data['limit'] ?? 20), $data['search'] ?? '', $data['audience'] ?? 'all')]);
+        return response()->json(['data' => $this->reader->listing($request, (int) ($data['limit'] ?? 20), $data['search'] ?? '', $data['audience'] ?? 'all', (bool) ($data['unread'] ?? false))]);
     }
 
     public function markRead(Request $request): Response

@@ -1,3 +1,4 @@
+import { ConnectedNewsDashboard } from '@/features/news/components/news-dashboard-connected'
 import { useQuery } from '@tanstack/react-query'
 import { Activity, ArrowRight, UsersRound } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
@@ -68,6 +69,9 @@ export function TeamDashboardContent({
   return (
     <div className="min-w-0 space-y-4">
       <DashboardHeader {...identity} />
+      <ConnectedNewsDashboard
+        context={{ kind: 'team', teamId: team.id, teamName: team.name }}
+      />
       <Card className="min-w-0 gap-0 py-0">
         <CardContent className="flex min-w-0 flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
           <div className="flex min-w-0 items-center gap-3">

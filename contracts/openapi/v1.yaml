@@ -5166,7 +5166,7 @@ paths:
       operationId: getNewsFeed
       summary: "List current eligible published announcements"
       security: [{"sessionCookie":[]}]
-      parameters: [{"name":"limit","in":"query","required":false,"schema":{"type":"integer","minimum":1,"maximum":50}},{"name":"search","in":"query","required":false,"schema":{"type":"string","maxLength":120}},{"name":"audience","in":"query","required":false,"schema":{"type":"string","enum":["all","global","teams"]}}]
+      parameters: [{"name":"limit","in":"query","required":false,"schema":{"type":"integer","minimum":1,"maximum":50}},{"name":"search","in":"query","required":false,"schema":{"type":"string","maxLength":120}},{"name":"audience","in":"query","required":false,"schema":{"type":"string","enum":["all","global","teams"]}},{"name":"unread","in":"query","required":false,"schema":{"type":"boolean"}}]
       responses:
         "200":
           description: "Authorized private News response."
@@ -5403,7 +5403,7 @@ paths:
       operationId: getWorkspaceNewsFeed
       summary: "List current eligible published announcements"
       security: [{"sessionCookie":[]}]
-      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"limit","in":"query","required":false,"schema":{"type":"integer","minimum":1,"maximum":50}},{"name":"search","in":"query","required":false,"schema":{"type":"string","maxLength":120}},{"name":"audience","in":"query","required":false,"schema":{"type":"string","enum":["all","global","teams"]}}]
+      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"limit","in":"query","required":false,"schema":{"type":"integer","minimum":1,"maximum":50}},{"name":"search","in":"query","required":false,"schema":{"type":"string","maxLength":120}},{"name":"audience","in":"query","required":false,"schema":{"type":"string","enum":["all","global","teams"]}},{"name":"unread","in":"query","required":false,"schema":{"type":"boolean"}}]
       responses:
         "200":
           description: "Authorized private News response."

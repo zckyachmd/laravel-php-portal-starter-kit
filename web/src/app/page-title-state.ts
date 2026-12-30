@@ -26,6 +26,7 @@ const labels: Record<string, Label> = {
   '/access-request': ['Request access', 'Ajukan akses'],
   '/invitation': ['Invitation', 'Undangan'],
   '/dashboard': ['Dashboard', 'Dasbor'],
+  '/news': ['News & Announcements', 'Berita & Pengumuman'],
   '/logs': ['Logs', 'Log'],
   '/analytics': ['Analytics', 'Analitik'],
   '/modules': ['Modules', 'Modul'],
@@ -67,6 +68,8 @@ export function pageTitle(
   let label = labels[normalized]
   if (/^\/teams\/[^/]+$/.test(normalized))
     label = ['Team details', 'Detail tim']
+  if (/^\/workspace\/[^/]+\/news$/.test(normalized))
+    label = ['News & Announcements', 'Berita & Pengumuman']
   if (/^\/workspace\/[^/]+$/.test(normalized))
     label = ['Team workspace', 'Ruang kerja tim']
   if (normalized === '/preview' || normalized.startsWith('/preview/'))

@@ -1,3 +1,4 @@
+import { ConnectedNewsDashboard } from '@/features/news/components/news-dashboard-connected'
 import { useEffect } from 'react'
 import { useLoaderData } from '@tanstack/react-router'
 import { ShieldCheck } from 'lucide-react'
@@ -101,10 +102,15 @@ export function DashboardPage() {
           </Alert>
         )
       ) : access.isSuccess ? (
-        <AdminDashboardContent
-          access={access.data.capabilities}
-          preparedNavigation={prepared?.navigation}
-        />
+        <>
+          <ConnectedNewsDashboard
+            context={{ kind: 'console', teamsEnabled: false }}
+          />
+          <AdminDashboardContent
+            access={access.data.capabilities}
+            preparedNavigation={prepared?.navigation}
+          />
+        </>
       ) : null}
     </div>
   )
