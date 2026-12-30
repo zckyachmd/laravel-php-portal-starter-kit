@@ -296,6 +296,16 @@ test('PWA emits exact absolute prefix, static fallback brand and isolated cache 
   )!
   assert.equal(await request(new URL(reload).pathname), cached.get(reload))
   assert.equal(cached.size, 3)
+  // If the validated script was evicted, an altered response still cannot run or enter cache.
+  fail = false
+  status = 200
+  cached.delete(reload)
+  wrongReload = true
+  assert.equal((await request(new URL(reload).pathname))?.type, 'error')
+  assert.equal(cached.has(reload), false)
+  wrongReload = false
+  assert.equal((await request(new URL(reload).pathname))?.status, 200)
+  assert.equal(cached.size, 3)
 })
 
 test('offline fallback has one copy, exact local reload and browser-localized script without account state', () => {
