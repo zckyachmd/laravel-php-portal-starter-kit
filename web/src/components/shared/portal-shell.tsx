@@ -5,6 +5,7 @@ import {
   useCallback,
   useImperativeHandle,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -16,7 +17,6 @@ import {
   ChevronDown,
   ChevronsUpDown,
   Layers,
-  Keyboard,
   Menu,
   Moon,
   PanelLeft,
@@ -36,6 +36,8 @@ import { revealAppearance } from '@/lib/appearance-transition'
 import { PortalCommand } from './portal-command'
 import {
   bareShortcut,
+  contextSearchTarget,
+  globalShortcutId,
   hasOwnedLayer,
   isEditableShortcutTarget,
   isPaletteShortcut,
@@ -1094,7 +1096,6 @@ export function PortalShell(props: PortalShellProps) {
   }
   const [mobileOpen, setMobileOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
-  const [shortcutMode, setShortcutMode] = useState(false)
   const [focusMode, setFocusMode] = useState(false)
   const appFullscreen = useRef(false)
   const [fullscreen, setFullscreen] = useState(
@@ -1137,14 +1138,10 @@ export function PortalShell(props: PortalShellProps) {
       ) ?? []),
     ].filter((el) => !el.disabled && !!el.getClientRects().length)
   }, [])
-  const openCommand = useCallback(
-    (mode = false) => {
-      setTableSearchAvailable(searchFields().length === 1)
-      setShortcutMode(mode)
-      setSearchOpen(true)
-    },
-    [searchFields],
-  )
+  const openCommand = useCallback(() => {
+    setTableSearchAvailable(searchFields().length === 1)
+    setSearchOpen(true)
+  }, [searchFields])
   const exitFocusMode = useCallback(() => {
     setFocusMode(false)
     requestAnimationFrame(() => {
@@ -1302,6 +1299,12 @@ export function PortalShell(props: PortalShellProps) {
         ]
       : []),
   ]
+  const invokeGlobalShortcut = useEffectEvent((id: ShellCommand['id']) => {
+    const command = commands.find((item) => item.id === id)
+    if (!command) return false
+    command.run()
+    return true
+  })
   useEffect(() => {
     const blocked = new WeakSet<KeyboardEvent>()
     function capture(event: KeyboardEvent) {
@@ -1331,7 +1334,20 @@ export function PortalShell(props: PortalShellProps) {
       if (shortcutsEnabled && isPaletteShortcut(event, modifier)) {
         event.preventDefault()
         openCommand()
-      } else if (
+      } else if (shortcutsEnabled) {
+        const id = globalShortcutId(event, modifier)
+        if (id && invokeGlobalShortcut(id)) {
+          event.preventDefault()
+          return
+        }
+        const target = contextSearchTarget(event, modifier)
+        if (target) {
+          event.preventDefault()
+          target.focus({ preventScroll: false })
+          return
+        }
+      }
+      if (
         event.key === 'Escape' &&
         bareShortcut(event) &&
         !hasOwnedLayer(document)
@@ -1576,14 +1592,6 @@ export function PortalShell(props: PortalShellProps) {
                   </span>
                   <span className="min-w-0 truncate">{props.account.name}</span>
                 </DropdownMenuLabel>
-                <DropdownMenuItem
-                  onSelect={() =>
-                    requestAnimationFrame(() => openCommand(true))
-                  }
-                >
-                  <Keyboard aria-hidden="true" />
-                  {t('Keyboard shortcuts', 'Pintasan keyboard')}
-                </DropdownMenuItem>
                 {props.account.actions.map((action) => {
                   const Icon = action.icon
                   return (
@@ -1628,8 +1636,6 @@ export function PortalShell(props: PortalShellProps) {
         modifier={modifier}
         shortcutsEnabled={shortcutsEnabled}
         onShortcutsEnabled={updateShortcuts}
-        mode={shortcutMode}
-        onModeChange={setShortcutMode}
       />
     </div>
   )

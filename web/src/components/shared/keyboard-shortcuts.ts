@@ -1,6 +1,7 @@
 export const shellShortcuts = [
   {
     id: 'sidebar',
+    windowsKey: '1',
     key: 'S',
     label: ['Toggle sidebar', 'Alihkan navigasi'],
     detail: [
@@ -10,6 +11,7 @@ export const shellShortcuts = [
   },
   {
     id: 'fullscreen',
+    windowsKey: '2',
     key: 'F',
     label: ['Toggle fullscreen', 'Alihkan layar penuh'],
     detail: [
@@ -19,6 +21,7 @@ export const shellShortcuts = [
   },
   {
     id: 'focus',
+    windowsKey: '3',
     key: 'K',
     label: ['Toggle focus mode (kiosk)', 'Alihkan mode fokus (kiosk)'],
     detail: [
@@ -28,6 +31,7 @@ export const shellShortcuts = [
   },
   {
     id: 'appearance',
+    windowsKey: '4',
     key: 'A',
     label: ['Toggle appearance', 'Alihkan tampilan'],
     detail: [
@@ -37,6 +41,7 @@ export const shellShortcuts = [
   },
   {
     id: 'notifications',
+    windowsKey: '5',
     key: 'N',
     label: ['Open notifications', 'Buka notifikasi'],
     detail: [
@@ -46,6 +51,7 @@ export const shellShortcuts = [
   },
   {
     id: 'search-table',
+    windowsKey: '7',
     key: 'T',
     label: ['Search this table', 'Cari pada tabel ini'],
     detail: [
@@ -55,6 +61,7 @@ export const shellShortcuts = [
   },
   {
     id: 'help',
+    windowsKey: '6',
     key: 'H',
     label: ['Keyboard shortcuts guide', 'Panduan pintasan keyboard'],
     detail: [
@@ -110,6 +117,72 @@ export function isPaletteShortcut(event: ShortcutKey, modifier: string) {
       : event.ctrlKey && !event.metaKey) &&
     event.key.toLowerCase() === 'k'
   )
+}
+function combinationKey(
+  event: ShortcutKey &
+    Pick<KeyboardEvent, 'code'> & {
+      getModifierState?: (key: string) => boolean
+    },
+): boolean {
+  if (
+    event.defaultPrevented ||
+    event.repeat ||
+    event.isComposing ||
+    event.key === 'Process' ||
+    event.key === 'Dead' ||
+    event.metaKey ||
+    event.altKey ||
+    !event.ctrlKey ||
+    !event.shiftKey ||
+    event.getModifierState?.('AltGraph')
+  )
+    return false
+  return true
+}
+
+export function globalShortcutId(
+  event: ShortcutKey &
+    Pick<KeyboardEvent, 'code'> & {
+      getModifierState?: (key: string) => boolean
+    },
+  modifier: string,
+): ShellShortcutId | undefined {
+  if (!combinationKey(event)) return
+  const item = shellShortcuts.find(
+    (item) =>
+      item.id !== 'search-table' &&
+      (modifier === '⌘'
+        ? event.key.toUpperCase() === item.key
+        : event.code === 'Digit' + item.windowsKey),
+  )
+  return item?.id
+}
+export function globalShortcutLabel(
+  item: ShellShortcut,
+  modifier: string,
+  aria = false,
+) {
+  const key = modifier === '⌘' ? item.key : item.windowsKey
+  return (aria ? 'Control+Shift+' : 'Ctrl + Shift + ') + key
+}
+export function contextSearchTarget(event: KeyboardEvent, modifier: string) {
+  if (
+    !combinationKey(event) ||
+    (modifier === '⌘'
+      ? event.key.toUpperCase() !== 'T'
+      : event.code !== 'Digit7') ||
+    !(event.target instanceof Element) ||
+    isEditableShortcutTarget(event.target)
+  )
+    return
+  const scope = event.target.closest('[data-portal-shortcut-context]')
+  if (!scope) return
+  const targets = [
+    ...scope.querySelectorAll<HTMLInputElement>(
+      '[data-portal-shortcut-search]',
+    ),
+  ].filter((el) => !el.disabled && !!el.getClientRects().length)
+  return targets.length === 1 ? targets[0] : undefined
 }
 export function isEditableShortcutTarget(target: EventTarget | null) {
   return (
