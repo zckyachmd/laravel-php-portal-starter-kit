@@ -85,6 +85,7 @@ import {
   type ModuleRecord,
 } from '../api/modules-client'
 import { NavigationOrganizer } from '../components/navigation-organizer'
+import { ModuleAddonsPanel } from '../components/module-addons-panel'
 import { ModuleIconPicker } from '../components/module-icon-picker'
 import { ModuleIcon } from '../components/module-icons'
 import { canonicalIconName } from '../icon-search'
@@ -550,6 +551,11 @@ function RegistryEditor({
         />
       ) : (
         <div className="min-w-0 space-y-3">
+          <ModuleAddonsPanel
+            authorityReady={
+              authorityReady && !busy && !dirty && !conflict && !selected
+            }
+          />
           <AccessToolbar
             search={search}
             onSearch={(search) =>
