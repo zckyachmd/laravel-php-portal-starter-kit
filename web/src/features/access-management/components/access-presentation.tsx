@@ -244,9 +244,9 @@ export function AccessIdentity({
                 aria-label={administratorLabel}
                 tabIndex={compact ? undefined : 0}
                 data-row-action-ignore
-                className="absolute top-0 left-0 grid size-4 place-items-center rounded-full border border-background bg-card text-foreground shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                className="absolute -top-0.5 -left-0.5 grid size-4 place-items-center text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
-                <Crown aria-hidden className="size-3 -rotate-12" />
+                <Crown aria-hidden className="size-3.5 -rotate-12" />
               </span>
             </TooltipTrigger>
             <TooltipContent>{administratorLabel}</TooltipContent>
