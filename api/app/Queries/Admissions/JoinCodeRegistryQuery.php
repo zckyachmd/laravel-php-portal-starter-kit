@@ -3,7 +3,7 @@
 namespace App\Queries\Admissions;
 
 use App\Access\AppAdminInvariant;
-use App\Access\PermissionCatalog;
+use App\Access\RuntimePermissionCatalog;
 use App\Auth\PortalSession;
 use App\Teams\TeamAccess;
 use Illuminate\Database\Query\Builder;
@@ -44,7 +44,7 @@ final class JoinCodeRegistryQuery
     /** The listing's provider-native status and the redemption gate use the same issuer eligibility and permission edges. */
     private function eligibleIssuerQuery(): Builder
     {
-        $definitions = array_diff_key(PermissionCatalog::availableTeam(), ['team.join_codes.manage' => true]);
+        $definitions = array_diff_key(RuntimePermissionCatalog::team(), ['team.join_codes.manage' => true]);
         $issuer = AppAdminInvariant::eligibleVerifiedAccounts()->selectRaw('1')->whereColumn('users.id', 'portal_team_join_codes.issuer_user_id');
         $issuer->whereNotExists(fn (Builder $q) => $q->selectRaw('1')->from('team_role_permissions as offered_permission')
             ->whereColumn('offered_permission.team_id', 'portal_team_join_codes.team_id')->whereColumn('offered_permission.team_role_id', 'portal_team_join_codes.team_role_id')->whereNotIn('offered_permission.permission_key', array_keys($definitions)));

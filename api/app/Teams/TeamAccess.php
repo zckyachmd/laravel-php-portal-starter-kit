@@ -3,6 +3,7 @@
 namespace App\Teams;
 
 use App\Access\PermissionCatalog;
+use App\Access\RuntimePermissionCatalog;
 use App\Auth\PortalSession;
 use App\Installation\InstallationProfile;
 use App\Installation\TeamsMode;
@@ -84,7 +85,7 @@ final class TeamAccess
             ->where('assignment.team_id', $team->getKey())->where('assignment.membership_id', $membership->id)
             ->where('role.active', true)->distinct()->orderBy('permission.permission_key')->pluck('permission.permission_key')->all();
 
-        return ['member' => true, 'admin' => (bool) $membership->team_admin, 'permissions' => array_values(array_intersect($keys, array_keys(PermissionCatalog::availableTeam())))];
+        return ['member' => true, 'admin' => (bool) $membership->team_admin, 'permissions' => array_values(array_intersect($keys, array_keys(RuntimePermissionCatalog::team())))];
     }
 
     /** @return array<string,bool> */
@@ -163,7 +164,7 @@ final class TeamAccess
             return null;
         }
         if (! $workspace && $this->global($actor, $action)) {
-            return array_keys(array_filter(PermissionCatalog::availableTeam(), fn (array $definition) => $this->global($actor, $definition['delegate'])));
+            return array_keys(array_filter(RuntimePermissionCatalog::team(), fn (array $definition, string $key): bool => $this->global($actor, $definition['delegate']) && RuntimePermissionCatalog::canDelegateTeam($actor, $key), ARRAY_FILTER_USE_BOTH));
         }
         $scope = $this->scoped($actor, $team);
 

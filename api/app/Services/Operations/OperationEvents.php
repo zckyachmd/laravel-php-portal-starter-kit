@@ -19,6 +19,7 @@ final class OperationEvents
             'role_removed' => ['Role removed', 'succeeded', true, true],
             'system_role_designated' => ['Protected role designated', 'succeeded', true, true],
             'system_role_reconciled' => ['Protected role reconciled', 'succeeded', true, true],
+            'system_role_addon_permissions_updated' => ['Protected add-on permissions updated', 'succeeded', true, true],
         ],
         'user' => [
             'account_activated' => ['Account activated', 'succeeded', true, true],

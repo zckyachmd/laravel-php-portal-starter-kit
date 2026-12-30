@@ -83,6 +83,8 @@ const groupNames = {
   activity: ['Activity', 'Aktivitas'],
   audit: ['Audit', 'Audit'],
   analytics: ['Analytics', 'Analitik'],
+  chat: ['Chat', 'Chat'],
+  announcements: ['News', 'Berita'],
   other: ['Team permissions', 'Izin tim'],
 } as const
 function teamGroups(catalog: readonly RolePermission[]): PermissionGroup[] {
@@ -92,7 +94,11 @@ function teamGroups(catalog: readonly RolePermission[]): PermissionGroup[] {
     const groupKey =
       key === 'members' || key === 'join_codes'
         ? 'administration'
-        : key === 'activity' || key === 'audit' || key === 'analytics'
+        : key === 'activity' ||
+            key === 'audit' ||
+            key === 'analytics' ||
+            key === 'chat' ||
+            key === 'announcements'
           ? key
           : 'other'
     let group = groups.get(groupKey)

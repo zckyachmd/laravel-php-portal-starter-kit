@@ -3,6 +3,7 @@
 namespace App\Services\Operations;
 
 use App\Access\PermissionCatalog;
+use App\Access\RuntimePermissionCatalog;
 use App\Auth\PortalSession;
 use App\Models\Team;
 use App\Models\User;
@@ -341,13 +342,13 @@ final class OperationsLogs
                 // Never expose free-text description or raw snapshots. Display audited permission changes only from the registered catalogue.
                 $append('Name changed', null, isset($before['name'], $after['name']) && $before['name'] !== $after['name'] ? 'Changed' : null);
                 $append('Description changed', null, array_key_exists('description', $before) && array_key_exists('description', $after) && $before['description'] !== $after['description'] ? 'Changed' : null);
-                $this->permissions($before['permissions'] ?? [], $after['permissions'] ?? [], array_keys(PermissionCatalog::global()), $append);
+                $this->permissions($before['permissions'] ?? [], $after['permissions'] ?? [], array_keys(PermissionCatalog::global() + RuntimePermissionCatalog::global()), $append);
             }
         } elseif ($event->source === 'team') {
             $row = DB::table('team_events')->useWritePdo()->where('id', $id)->first();
             if ($row !== null) {
                 $details = $decode($row->details);
-                $this->permissions($details['previous_permissions'] ?? [], $details['permissions'] ?? [], array_keys(PermissionCatalog::team()), $append);
+                $this->permissions($details['previous_permissions'] ?? [], $details['permissions'] ?? [], array_keys(PermissionCatalog::team() + RuntimePermissionCatalog::team()), $append);
                 if ($row->action === 'team.created') {
                     $append('Team icon', null, TeamIcon::normalize($details['icon'] ?? null));
                 } elseif ($row->action === 'team.updated' && is_array($details['before'] ?? null) && is_array($details['after'] ?? null)) {

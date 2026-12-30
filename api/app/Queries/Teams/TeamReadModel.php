@@ -3,7 +3,7 @@
 namespace App\Queries\Teams;
 
 use App\Access\AppAdminInvariant;
-use App\Access\PermissionCatalog;
+use App\Access\RuntimePermissionCatalog;
 use App\Models\Team;
 use App\Models\User;
 use App\Realtime\Presence;
@@ -216,7 +216,7 @@ final class TeamReadModel
      */
     public function globalRoleReadResult(User $actor, array $result): array
     {
-        $grantable = array_keys(array_filter(PermissionCatalog::availableTeam(), fn (array $entry) => $this->access->global($actor, $entry['delegate'])));
+        $grantable = array_keys(array_filter(RuntimePermissionCatalog::team(), fn (array $entry, string $key): bool => $this->access->global($actor, $entry['delegate']) && RuntimePermissionCatalog::canDelegateTeam($actor, $key), ARRAY_FILTER_USE_BOTH));
         $result['items'] = array_map(fn ($role) => [
             ...$role,
             'can_manage' => $role['team_active'] && array_diff($role['permissions'], $grantable) === [],
@@ -246,8 +246,8 @@ final class TeamReadModel
         if ($this->access->capabilities($actor, $record, $workspace)['manage_roles']) {
             $result['permission_catalog'] = array_map(fn ($key, $entry) => [
                 'key' => $key, 'label_en' => $entry['label_en'], 'label_id' => $entry['label_id'],
-                'requires' => $entry['requires'], 'grantable' => $this->access->global($actor, $entry['delegate']),
-            ], array_keys(PermissionCatalog::availableTeam()), array_values(PermissionCatalog::availableTeam()));
+                'requires' => $entry['requires'], 'grantable' => $this->access->global($actor, $entry['delegate']) && RuntimePermissionCatalog::canDelegateTeam($actor, $key),
+            ], array_keys(RuntimePermissionCatalog::team()), array_values(RuntimePermissionCatalog::team()));
         } else {
             $result['permission_catalog'] = [];
         }

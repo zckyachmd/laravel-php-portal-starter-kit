@@ -7,7 +7,7 @@ use App\Access\AccessRequestService;
 use App\Access\AppAdminInvariant;
 use App\Access\AppRoleDirectory;
 use App\Access\InvitationService;
-use App\Access\PermissionCatalog;
+use App\Access\RuntimePermissionCatalog;
 use App\Access\UserAdministrationAccess;
 use App\Auth\DatabaseSessions;
 use App\Auth\PasskeyAvailability;
@@ -378,12 +378,12 @@ final class UsersController
                 ->orderBy('roles.name')->get(['roles.id', 'roles.name']);
             $byRole = DB::table('role_has_permissions')->useWritePdo()->join('permissions', 'permissions.id', '=', 'role_has_permissions.permission_id')
                 ->whereIn('role_has_permissions.role_id', $candidates->pluck('id'))->get(['role_has_permissions.role_id', 'permissions.name'])->groupBy('role_id');
+            $catalog = RuntimePermissionCatalog::global();
             foreach ($candidates as $role) {
                 $keys = ($byRole->get($role->id) ?? collect())->pluck('name')->all();
-                $catalog = PermissionCatalog::availableGlobal();
                 $valid = array_diff($keys, $permissions) === [] && array_diff($keys, array_keys($catalog)) === [];
                 foreach ($keys as $key) {
-                    $valid = $valid && isset($catalog[$key]) && array_diff($catalog[$key]['requires'], $keys) === [];
+                    $valid = $valid && isset($catalog[$key]) && array_diff($catalog[$key]['requires'], $keys) === [] && RuntimePermissionCatalog::canDelegateGlobal($actor, $key);
                 }
                 if ($valid) {
                     $assignable[] = ['id' => (string) $role->id, 'name' => (string) $role->name];

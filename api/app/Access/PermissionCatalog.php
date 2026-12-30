@@ -97,22 +97,22 @@ final class PermissionCatalog
     public static function assertDelegable(User $actor, array $keys, string $scope = 'global'): void
     {
         abort_unless($scope === 'global' && $actor->deactivated_at === null && $actor->hasVerifiedEmail(), 403);
-        $definitions = self::availableGlobal();
+        $definitions = RuntimePermissionCatalog::global();
         self::assertSelected($keys, $definitions);
         $granted = app(PortalSession::class)->grantedCapabilities($actor);
-        abort_if(array_diff($keys, $granted) !== [], 403, 'You cannot delegate these permissions.');
+        abort_if(array_diff($keys, $granted) !== [] || array_filter($keys, fn (string $key): bool => ! RuntimePermissionCatalog::canDelegateGlobal($actor, $key)) !== [], 403, 'You cannot delegate these permissions.');
     }
 
     /** @param list<string> $keys */
     public static function assertTeamRolePermissions(User $actor, array $keys): void
     {
         abort_unless($actor->deactivated_at === null && $actor->hasVerifiedEmail() && app(InstallationProfile::class)->verifyMarker() === TeamsMode::TeamWorkspace, 403);
-        $definitions = self::availableTeam();
+        $definitions = RuntimePermissionCatalog::team();
         self::assertSelected($keys, $definitions);
         $granted = app(PortalSession::class)->grantedCapabilities($actor);
         abort_unless(in_array('teams.roles.manage', $granted, true) && in_array('teams.view', $granted, true), 403);
         $delegation = array_map(fn (string $key): string => $definitions[$key]['delegate'], $keys);
-        abort_if(array_diff($delegation, $granted) !== [], 403, 'You cannot delegate these team permissions.');
+        abort_if(array_diff($delegation, $granted) !== [] || array_filter($keys, fn (string $key): bool => ! RuntimePermissionCatalog::canDelegateTeam($actor, $key)) !== [], 403, 'You cannot delegate these team permissions.');
     }
 
     /**
@@ -143,13 +143,15 @@ final class PermissionCatalog
             'teams' => ['Teams', 'Tim'],
             'settings' => ['Settings', 'Pengaturan'],
             'operations' => ['Operations', 'Operasi'],
+            'chat' => ['Chat', 'Chat'],
+            'announcements' => ['News', 'Berita'],
         ];
         $capabilities = app(PortalSession::class)->grantedCapabilities($actor);
         $groups = [];
-        foreach (self::availableGlobal() as $key => $definition) {
+        foreach (RuntimePermissionCatalog::global() as $key => $definition) {
             $group = $definition['group'];
             $groups[$group] ??= ['key' => $group, 'label_en' => $labels[$group][0], 'label_id' => $labels[$group][1], 'permissions' => []];
-            $groups[$group]['permissions'][] = ['key' => $key, 'label_en' => $definition['label_en'], 'label_id' => $definition['label_id'], 'requires' => $definition['requires'], 'grantable' => in_array($key, $capabilities, true) && array_diff($definition['requires'], $capabilities) === []];
+            $groups[$group]['permissions'][] = ['key' => $key, 'label_en' => $definition['label_en'], 'label_id' => $definition['label_id'], 'requires' => $definition['requires'], 'grantable' => in_array($key, $capabilities, true) && array_diff($definition['requires'], $capabilities) === [] && RuntimePermissionCatalog::canDelegateGlobal($actor, $key)];
         }
 
         return array_values($groups);
