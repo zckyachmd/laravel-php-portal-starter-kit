@@ -208,12 +208,21 @@ it('redirects browser verification failures safely but keeps JSON errors', funct
 it('keeps versioned API paths unique and separates stateless from cookie routes', function (): void {
     $routes = collect(app('router')->getRoutes()->getRoutes());
     $api = $routes->filter(fn ($route) => str_starts_with($route->uri(), 'api/'));
-    expect($api->count())->toBe(193);
+    expect($api->count())->toBe(194);
     expect($api->where('uri', 'api/v1/teams/{team}/roles/{role}')->count())->toBe(2);
-    expect($api->pluck('uri')->unique()->count())->toBe(164);
+    expect($api->pluck('uri')->unique()->count())->toBe(165);
     expect($api->where('uri', 'api/v1/users/invitations/export')->count())->toBe(1);
     expect($api->where('uri', 'api/v1/realtime/presence')->count())->toBe(1);
     expect($api->where('uri', 'api/v1/account/profile/avatar')->count())->toBe(1);
+    $pushTest = $api->where('uri', 'api/v1/account/web-push/test');
+    expect($pushTest->count())->toBe(1);
+    expect($pushTest->first()->methods())->toBe(['POST']);
+    expect($pushTest->first()->middleware())->toContain(
+        App\Http\Middleware\PortalAuthBoundary::class,
+        'auth:sanctum',
+        App\Http\Middleware\RequireAccountAccess::class,
+        'throttle:3,1,account-web-push-test',
+    );
     expect($api->every(fn ($route) => str_starts_with($route->uri(), 'api/v1/')))->toBeTrue();
     $health = $api->first(fn ($route) => $route->uri() === 'api/v1/health');
     expect($health->middleware())->toContain('api')->not->toContain('web', 'api.session');
@@ -277,6 +286,7 @@ it('requires genuine CSRF tokens on session API mutations and accepts a direct s
         $this->withSession(['_token' => $token]);
         $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'original-password-test'])->assertStatus(419);
         $this->patchJson('/api/v1/account/profile', ['name' => 'Invalid CSRF'])->assertStatus(419);
+        $this->postJson('/api/v1/account/web-push/test', ['account_id' => (string) $user->id])->assertStatus(419);
         $this->withHeader('X-CSRF-TOKEN', $token)->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'original-password-test'])->assertOk();
         $this->flushHeaders();
         $signed = URL::temporarySignedRoute('verification.verify', now()->addMinutes(5), ['id' => $user->id, 'hash' => sha1($user->email)], absolute: false);

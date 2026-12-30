@@ -281,3 +281,36 @@ it('atomically records an own test notice and encrypted database job without exe
     $this->assertDatabaseCount('account_notices', 1);
     $this->assertDatabaseCount('jobs', 1);
 });
+
+it('rejects queued test delivery when the exact account credential or authorization changes', function (string $change): void {
+    pushConfiguration();
+    Queue::fake([SendAccountPushTest::class]);
+    $actor = pushActor();
+    $session = pushSession($actor);
+    $service = app(PushSubscriptions::class);
+    $service->register($actor, pushRequest($actor, $session), pushSubscription('revocation-test'));
+    $service->queueTest($actor, pushRequest($actor, $session));
+    $notice = DB::table('account_notices')->where('type', 'account.push_test')->value('id');
+    $registration = DB::table('portal_push_subscriptions')->where('user_id', $actor->id)->value('id');
+
+    if ($change === 'access_revision') {
+        $actor->increment('access_revision');
+    } elseif ($change === 'credential') {
+        $actor->increment('auth_security_version');
+    } else {
+        $actor->revokePermissionTo(PortalSession::ENTRY_PERMISSION);
+    }
+    $delivery = new class implements PushDelivery
+    {
+        public int $calls = 0;
+
+        public function send(array $subscription, array $credentials): string
+        {
+            $this->calls++;
+
+            return 'accepted';
+        }
+    };
+    $service->deliverTest($notice, $registration, $delivery);
+    expect($delivery->calls)->toBe(0);
+})->with(['access_revision', 'credential', 'entry_permission']);
