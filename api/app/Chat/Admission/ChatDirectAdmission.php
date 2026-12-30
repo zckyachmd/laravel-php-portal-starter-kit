@@ -5,6 +5,7 @@ namespace App\Chat\Admission;
 use App\Access\AccessMutationLock;
 use App\Chat\ChatConversationKind;
 use App\Chat\ChatScope;
+use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -16,12 +17,29 @@ final class ChatDirectAdmission
 
     public function admit(Request $request, ChatScope $scope, string $conversationId): ChatParticipantWindowRecord
     {
+        return $this->resolve($request, $scope, fn (ChatParticipantIdentity $actor): ChatParticipantWindowRecord => $this->windows->admitDirectLocked($actor, $conversationId));
+    }
+
+    public function current(Request $request, ChatScope $scope, string $conversationId, int $expectedEpoch): ChatParticipantWindowRecord
+    {
+        return $this->resolve($request, $scope, fn (ChatParticipantIdentity $actor): ChatParticipantWindowRecord => $this->windows->currentDirectLocked($actor, $conversationId, $expectedEpoch));
+    }
+
+    /** Future explicitly confirmed readmission command only; never invoked from a GET/read. */
+    public function readmit(Request $request, ChatScope $scope, string $conversationId, int $expectedEpoch): ChatParticipantWindowRecord
+    {
+        return $this->resolve($request, $scope, fn (ChatParticipantIdentity $actor): ChatParticipantWindowRecord => $this->windows->readmitDirectLocked($actor, $conversationId, $expectedEpoch));
+    }
+
+    /** @param Closure(ChatParticipantIdentity): ChatParticipantWindowRecord $operation */
+    private function resolve(Request $request, ChatScope $scope, Closure $operation): ChatParticipantWindowRecord
+    {
         try {
-            return DB::transaction(function () use ($request, $scope, $conversationId): ChatParticipantWindowRecord {
+            return DB::transaction(function () use ($request, $scope, $operation): ChatParticipantWindowRecord {
                 AccessMutationLock::acquire();
                 $actor = $this->authority->requireLocked($request, $scope, ChatConversationKind::Direct);
 
-                return $this->windows->admitDirectLocked($actor, $conversationId);
+                return $operation($actor);
             });
         } catch (ChatAdmissionDenied $denied) {
             throw $denied;

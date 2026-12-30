@@ -52,7 +52,7 @@ final class ChatCurrentAuthority
 
             // Only the current authenticated session, refreshed from primary, can supply identity.
             $sessionUser = $this->session->user();
-            $actor = $sessionUser === null ? null : User::query()->useWritePdo()->find($sessionUser->getKey());
+            $actor = $sessionUser === null ? null : User::query()->useWritePdo()->lockForUpdate()->find($sessionUser->getKey());
             if ($actor === null || ! $actor->isActive() || ! $actor->hasVerifiedEmail()) {
                 throw new ChatAdmissionDenied(ChatAdmissionDenial::ScopeDenied);
             }

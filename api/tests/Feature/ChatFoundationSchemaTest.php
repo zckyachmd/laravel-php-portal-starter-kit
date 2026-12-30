@@ -19,6 +19,12 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 
 uses(RefreshDatabase::class);
 
+/** Synthetic valid generation metadata, not an admission proof. */
+function chatFoundationGenerationFixture(): array
+{
+    return ['admitted_access_revision' => 1, 'admitted_auth_policy_version' => 1, 'admitted_chat_policy_version' => 1, 'admitted_security_version' => 0];
+}
+
 it('installs only inert chat settings and mode-specific empty core tables', function (): void {
     $mode = app(InstallationProfile::class)->verify();
     $settings = app(RuntimeSettings::class)->read(ChatSettings::class);
@@ -80,7 +86,7 @@ it('rejects a cross-team participant with schema foreign keys in team mode', fun
         'created_at' => now(), 'updated_at' => now(),
     ]);
     expect(fn () => DB::transaction(fn () => DB::table('chat_participants')->insert([
-        'id' => (string) Str::uuid7(), 'conversation_id' => $conversation,
+        ...chatFoundationGenerationFixture(), 'id' => (string) Str::uuid7(), 'conversation_id' => $conversation,
         'team_id' => $first->id, 'membership_id' => $other->id, 'joined_at' => now(),
         'created_at' => now(), 'updated_at' => now(),
     ])))->toThrow(QueryException::class);
@@ -101,8 +107,8 @@ it('rejects a cross-team participant with schema foreign keys in team mode', fun
         'channel_name_index' => str_repeat('a', 64), 'created_at' => now(), 'updated_at' => now(),
     ]);
     DB::table('chat_participants')->insert([
-        ['id' => $localParticipant, 'conversation_id' => $conversation, 'team_id' => $first->id, 'membership_id' => $member->id, 'joined_at' => now()],
-        ['id' => $remoteParticipant, 'conversation_id' => $remoteConversation, 'team_id' => $second->id, 'membership_id' => $other->id, 'joined_at' => now()],
+        [...chatFoundationGenerationFixture(), 'id' => $localParticipant, 'conversation_id' => $conversation, 'team_id' => $first->id, 'membership_id' => $member->id, 'joined_at' => now()],
+        [...chatFoundationGenerationFixture(), 'id' => $remoteParticipant, 'conversation_id' => $remoteConversation, 'team_id' => $second->id, 'membership_id' => $other->id, 'joined_at' => now()],
     ]);
     $message = ['id' => (string) Str::uuid7(), 'conversation_id' => $conversation, 'author_participant_id' => $remoteParticipant,
         'author_epoch' => 1, 'client_operation_id' => (string) Str::uuid7(), 'sequence' => 1, 'state' => 'active',
@@ -148,10 +154,17 @@ it('enforces conversation shape, canonical pair and participant/message row boun
     $reject('chat_conversations', [...$base, 'version' => 0]);
     DB::table('chat_conversations')->insert($base);
     $participant = [
-        ...$scope, 'id' => (string) Str::uuid7(), 'conversation_id' => $base['id'], $suffix => $a,
+        ...$scope, ...chatFoundationGenerationFixture(), 'id' => (string) Str::uuid7(), 'conversation_id' => $base['id'], $suffix => $a,
         'joined_at' => now(), 'created_at' => now(), 'updated_at' => now(),
     ];
     $reject('chat_participants', [...$participant, 'epoch' => 0]);
+    $reject('chat_participants', array_diff_key($participant, ['admitted_access_revision' => true]));
+    foreach (['admitted_access_revision', 'admitted_auth_policy_version', 'admitted_chat_policy_version'] as $field) {
+        $reject('chat_participants', [...$participant, $field => 0]);
+        $reject('chat_participants', [...$participant, $field => 9007199254740991]);
+    }
+    $reject('chat_participants', [...$participant, 'admitted_security_version' => -1]);
+    $reject('chat_participants', [...$participant, 'admitted_security_version' => 9007199254740991]);
     $reject('chat_participants', [...$participant, 'joined_after_sequence' => 4, 'last_read_sequence' => 3]);
     DB::table('chat_participants')->insert($participant);
     $message = [

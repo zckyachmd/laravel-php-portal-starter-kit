@@ -8,5 +8,6 @@ enum ChatAdmissionDenial: string
     case ScopeDenied = 'scope_denied';
     case ContinuityUnproven = 'continuity_unproven';
     case StaleEpoch = 'stale_epoch';
+    case ReadmissionNotNeeded = 'readmission_not_needed';
     case InvalidWindow = 'invalid_window';
 }

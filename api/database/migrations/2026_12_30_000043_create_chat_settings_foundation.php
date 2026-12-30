@@ -115,6 +115,11 @@ return new class extends Migration
             $table->unsignedBigInteger('epoch')->default(1);
             $table->unsignedBigInteger('joined_after_sequence')->default(0);
             $table->unsignedBigInteger('last_read_sequence')->default(0);
+            // Server-selected admission generations; no default that can fabricate continuity.
+            $table->unsignedBigInteger('admitted_access_revision');
+            $table->unsignedBigInteger('admitted_auth_policy_version');
+            $table->unsignedBigInteger('admitted_chat_policy_version');
+            $table->unsignedBigInteger('admitted_security_version');
             $table->timestamp('joined_at');
             $table->timestamp('left_at')->nullable();
             $table->boolean('muted')->default(false);
@@ -182,6 +187,7 @@ return new class extends Migration
             $shape .= " OR ({row}kind = 'channel' AND {$channel})";
         }
         $this->check('chat_conversations', 'chat_conversation_shape', "({$shape}) AND {row}version BETWEEN 1 AND {$max} AND {row}last_sequence BETWEEN 0 AND {$max}");
+        $this->check('chat_participants', 'chat_participant_generations', "{row}admitted_access_revision BETWEEN 1 AND {$max} AND {row}admitted_auth_policy_version BETWEEN 1 AND {$max} AND {row}admitted_chat_policy_version BETWEEN 1 AND {$max} AND {row}admitted_security_version BETWEEN 0 AND {$max}");
         $this->check('chat_participants', 'chat_participant_window', "{row}epoch BETWEEN 1 AND {$max} AND {row}joined_after_sequence BETWEEN 0 AND {$max} AND {row}last_read_sequence BETWEEN {row}joined_after_sequence AND {$max} AND ({row}left_at IS NULL OR {row}left_at >= {row}joined_at)");
         $this->check('chat_messages', 'chat_message_shape', "{row}author_epoch BETWEEN 1 AND {$max} AND {row}sequence BETWEEN 1 AND {$max} AND {row}version BETWEEN 1 AND {$max} AND {row}expires_at > {row}created_at AND ({row}edited_at IS NULL OR {row}edited_at >= {row}created_at) AND (({row}state = 'active' AND {row}encrypted_body IS NOT NULL AND length({row}encrypted_body) > 0 AND {row}body_key_version IS NOT NULL AND length({row}body_key_version) BETWEEN 1 AND 64 AND {row}deleted_at IS NULL) OR ({row}state = 'deleted' AND {row}encrypted_body IS NULL AND {row}body_key_version IS NULL AND {row}deleted_at IS NOT NULL AND {row}deleted_at >= {row}created_at))");
         $this->check('chat_mentions', 'chat_mention_epoch', "{row}participant_epoch BETWEEN 1 AND {$max}");
