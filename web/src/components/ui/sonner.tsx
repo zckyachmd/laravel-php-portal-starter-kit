@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import './sonner.css'
+import { buttonVariants } from './button-variants'
 import { useTheme } from '@/lib/theme-context'
 import { Toaster as Sonner, type ToasterProps } from 'sonner'
 import {
@@ -54,6 +55,8 @@ const Toaster = ({
       toastOptions={{
         classNames: {
           toast: 'cn-toast',
+          actionButton: buttonVariants({ size: 'xs' }),
+          cancelButton: buttonVariants({ variant: 'text', size: 'xs' }),
         },
       }}
       {...props}

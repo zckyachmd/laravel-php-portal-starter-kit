@@ -49,39 +49,31 @@
   line-height: 1.5;
   color: var(--muted-foreground);
 }
-/* An action pair belongs together below the message, never a distributed 50/50 grid. */
-.toaster
-  [data-sonner-toast][data-styled='true']:has([data-button])
-  [data-content] {
-  flex: 1 1 calc(100% - 24px);
-}
-.toaster
-  [data-sonner-toast][data-styled='true']:has([data-button]):not(
-    :has([data-icon])
-  )
-  [data-content] {
-  flex-basis: 100%;
+/* Use native Sonner's inline layout with the shared compact button variants. */
+.toaster [data-sonner-toast][data-styled='true']:has([data-button]) {
+  flex-wrap: nowrap;
+  column-gap: 6px;
 }
 .toaster [data-sonner-toast][data-styled='true'] [data-button] {
+  align-self: center;
   justify-content: center;
+  min-width: 44px;
   margin: 0;
-  min-height: 32px;
+  min-height: var(--portal-control-height-xs);
   height: auto;
-  max-width: 100%;
-  padding: 6px 12px;
+  max-width: 8rem;
+  padding: 4px 8px;
   border-radius: 6px;
   font-size: 12px;
-  line-height: 1.3;
-  font-weight: 500;
   white-space: normal;
+  overflow-wrap: anywhere;
   text-align: center;
   box-shadow: none;
 }
-.toaster [data-sonner-toast][data-styled='true'] [data-cancel],
 .toaster
-  [data-sonner-toast][data-styled='true']:not(:has([data-cancel]))
-  [data-action] {
-  margin-inline-start: auto;
+  [data-sonner-toast][data-styled='true']:has([data-cancel])
+  [data-button] {
+  max-width: 6.5rem;
 }
 .toaster [data-sonner-toast][data-styled='true'] [data-cancel] {
   color: var(--muted-foreground);
@@ -92,10 +84,41 @@
   background: var(--primary);
 }
 .toaster [data-sonner-toast][data-styled='true'] [data-action]:hover {
-  background: color-mix(in srgb, var(--primary) 88%, var(--card));
+  background: color-mix(in srgb, var(--primary) 80%, transparent);
 }
 .toaster [data-sonner-toast][data-styled='true'] [data-cancel]:hover {
   color: var(--foreground);
+}
+/* At the narrowest rail, a pair wraps together instead of squeezing the copy. */
+@media (max-width: 359px) {
+  .toaster
+    [data-sonner-toast][data-styled='true']:has([data-action]):has(
+      [data-cancel]
+    ) {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .toaster
+    [data-sonner-toast][data-styled='true']:has([data-action]):has(
+      [data-cancel]
+    )
+    [data-content] {
+    flex-basis: calc(100% - 24px);
+  }
+  .toaster
+    [data-sonner-toast][data-styled='true']:has([data-action]):has(
+      [data-cancel]
+    ):not(:has([data-icon]))
+    [data-content] {
+    flex-basis: 100%;
+  }
+  .toaster
+    [data-sonner-toast][data-styled='true']:has([data-action]):has(
+      [data-cancel]
+    )
+    [data-cancel] {
+    margin-inline-start: auto;
+  }
 }
 .toaster [data-sonner-toast][data-styled='true'] [data-button]:focus-visible,
 .toaster
