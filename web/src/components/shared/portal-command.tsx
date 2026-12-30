@@ -93,6 +93,15 @@ export function PortalCommand({
   onShortcutsEnabled: (enabled: boolean) => void
 }) {
   const t = translate ?? ((en: string) => en)
+  const shortcutToggleLabel = shortcutsEnabled
+    ? t(
+        'Disable keyboard shortcuts on this device',
+        'Nonaktifkan pintasan keyboard di perangkat ini',
+      )
+    : t(
+        'Enable keyboard shortcuts on this device',
+        'Aktifkan pintasan keyboard di perangkat ini',
+      )
   const [query, setQuery] = useState('')
   const deferred = useRef<(() => void) | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -281,7 +290,7 @@ export function PortalCommand({
                   />
                   <span className="min-w-0 flex-1">{command.label}</span>
                   {shortcutsEnabled && (
-                    <kbd>
+                    <kbd className="shrink-0 text-xs">
                       {globalShortcutLabel(
                         shellShortcuts.find((item) => item.id === command.id)!,
                         modifier,
@@ -294,25 +303,18 @@ export function PortalCommand({
                 </CommandItem>
               ))}
               <CommandItem
-                value="keyboard-shortcuts-toggle"
-                keywords={[t('Keyboard shortcuts', 'Pintasan keyboard')]}
+                value={'keyboard-shortcuts-toggle ' + shortcutToggleLabel}
+                keywords={[
+                  shortcutToggleLabel,
+                  t('Keyboard shortcuts', 'Pintasan keyboard'),
+                ]}
                 onSelect={() => onShortcutsEnabled(!shortcutsEnabled)}
               >
                 <Keyboard
                   aria-hidden
                   className="size-4 text-muted-foreground"
                 />
-                <span>
-                  {shortcutsEnabled
-                    ? t(
-                        'Disable keyboard shortcuts on this device',
-                        'Nonaktifkan pintasan keyboard di perangkat ini',
-                      )
-                    : t(
-                        'Enable keyboard shortcuts on this device',
-                        'Aktifkan pintasan keyboard di perangkat ini',
-                      )}
-                </span>
+                <span className="min-w-0">{shortcutToggleLabel}</span>
               </CommandItem>
             </CommandGroup>
           </CommandList>
