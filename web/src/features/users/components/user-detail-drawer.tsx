@@ -4,6 +4,7 @@ import {
 } from '@/components/shared/page-loading-skeleton'
 import {
   canAssignUserAccess,
+  canRecoverUserFactor,
   canRunUserShortcut,
   type UserShortcutAction,
 } from '../user-action-availability'
@@ -14,6 +15,8 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import {
   ChevronRight,
+  ShieldAlert,
+  KeyRound,
   LogOut,
   Plus,
   UserRoundCheck,
@@ -224,6 +227,55 @@ function UserDetailContent({
               ]}
             />
           </section>
+          {session.capabilities.includes('users.security.recover') && (
+            <section className="space-y-3 rounded-xl border bg-card p-3">
+              <div className="space-y-1">
+                <h3 className="text-sm font-medium">
+                  {t('Security recovery', 'Pemulihan keamanan')}
+                </h3>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  {t(
+                    'An independent enrolled authentication factor must remain. Protected accounts and the last factor cannot be reset here.',
+                    'Faktor autentikasi independen yang terdaftar harus tetap tersedia. Akun terlindungi dan faktor terakhir tidak dapat direset di sini.',
+                  )}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {canRecoverUserFactor(
+                  'reset-totp',
+                  user,
+                  accountId,
+                  session.capabilities,
+                ) && (
+                  <Button
+                    variant="outline"
+                    className="min-h-11 whitespace-normal text-destructive hover:text-destructive"
+                    disabled={!authorityReady}
+                    onClick={() => setAction('reset-totp')}
+                  >
+                    <ShieldAlert aria-hidden />
+                    {t('Reset authenticator', 'Reset autentikator')}
+                  </Button>
+                )}
+                {canRecoverUserFactor(
+                  'remove-passkeys',
+                  user,
+                  accountId,
+                  session.capabilities,
+                ) && (
+                  <Button
+                    variant="outline"
+                    className="min-h-11 whitespace-normal text-destructive hover:text-destructive"
+                    disabled={!authorityReady}
+                    onClick={() => setAction('remove-passkeys')}
+                  >
+                    <KeyRound aria-hidden />
+                    {t('Remove passkeys', 'Hapus passkey')}
+                  </Button>
+                )}
+              </div>
+            </section>
+          )}
           {manage && (
             <section className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-3">
               <div className="min-w-0 flex-[1_1_12rem] space-y-1">

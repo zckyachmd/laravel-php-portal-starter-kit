@@ -12,4 +12,6 @@ export const AccountNotificationType = {
   accountauthenticator_activated: 'account.authenticator_activated',
   accountrecovery_codes_replaced: 'account.recovery_codes_replaced',
   accountpassword_changed: 'account.password_changed',
+  accountauthenticator_reset_by_admin: 'account.authenticator_reset_by_admin',
+  accountpasskeys_removed_by_admin: 'account.passkeys_removed_by_admin',
 } as const;

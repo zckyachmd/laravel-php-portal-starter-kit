@@ -78,6 +78,26 @@ export function useAccountInbox(
         'Kode pemulihan akun Anda diperbarui.',
       ),
     ],
+    'account.authenticator_reset_by_admin': [
+      t(
+        'Authenticator reset by administrator',
+        'Autentikator direset oleh administrator',
+      ),
+      t(
+        'Your authenticator was reset and sessions ended. Sign in with your retained passkey and review account security.',
+        'Autentikator Anda direset dan sesi diakhiri. Masuk dengan passkey yang dipertahankan dan tinjau keamanan akun.',
+      ),
+    ],
+    'account.passkeys_removed_by_admin': [
+      t(
+        'Passkeys removed by administrator',
+        'Passkey dihapus oleh administrator',
+      ),
+      t(
+        'Your passkeys were removed and sessions ended. Sign in with your password and authenticator.',
+        'Passkey Anda dihapus dan sesi diakhiri. Masuk dengan kata sandi dan autentikator.',
+      ),
+    ],
     'account.password_changed': [
       t('Password changed', 'Kata sandi diubah'),
       t(

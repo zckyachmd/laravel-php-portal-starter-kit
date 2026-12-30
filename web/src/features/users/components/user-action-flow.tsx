@@ -6,6 +6,7 @@ import {
   type UserDetail,
 } from '../api/users-client'
 import type { UserShortcutAction } from '../user-action-availability'
+import { UserSecurityRecoveryFlow } from './user-security-recovery-flow'
 import { UserAccessAssignFlow } from './user-access-assign-flow'
 
 export function UserActionFlow({
@@ -31,6 +32,17 @@ export function UserActionFlow({
         accountId={accountId}
         authorityReady={authorityReady}
         detail={detail}
+        onClose={onClose}
+        onSaved={onSaved}
+      />
+    )
+  }
+  if (action === 'reset-totp' || action === 'remove-passkeys') {
+    return (
+      <UserSecurityRecoveryFlow
+        action={action}
+        detail={detail}
+        authorityReady={authorityReady}
         onClose={onClose}
         onSaved={onSaved}
       />

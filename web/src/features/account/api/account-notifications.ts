@@ -11,6 +11,8 @@ const types = [
   'account.authenticator_activated',
   'account.recovery_codes_replaced',
   'account.password_changed',
+  'account.authenticator_reset_by_admin',
+  'account.passkeys_removed_by_admin',
 ] as const
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 function id(value: unknown): value is string {

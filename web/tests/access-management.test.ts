@@ -84,6 +84,8 @@ const user = {
   team_count: null,
   can_manage: false,
   can_assign: false,
+  can_reset_totp: false,
+  can_remove_passkeys: false,
 }
 test('unknown presence stays unknown and invalid user stats do not display', () => {
   assert.equal(decodeUserSummary(user).presence, 'unknown')
@@ -93,6 +95,7 @@ test('unknown presence stays unknown and invalid user stats do not display', () 
     stats: { total: 1, active: 1, inactive: 0 },
     can_manage: false,
     can_assign: false,
+    can_recover_security: false,
     teams_enabled: false,
     role_filters: [{ id: '3', name: 'Viewer' }],
     role_filters_truncated: false,

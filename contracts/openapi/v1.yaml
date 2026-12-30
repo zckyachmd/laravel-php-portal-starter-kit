@@ -2469,6 +2469,60 @@ paths:
         "503": {"$ref": "#/components/responses/ServiceUnavailable"}
         "423":
           description: "Fresh identity confirmation required."
+  /api/v1/users/{user}/reset-authenticator:
+    post:
+      operationId: "resetUserAuthenticator"
+      summary: "Reset an authorized account authenticator while retaining an independent factor"
+      security: [{"sessionCookie": []}]
+      parameters: [{"$ref": "#/components/parameters/CsrfHeader"}, {"name": "user", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/UserSecurityRecoveryInput"}
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/UserDetailResult"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "419": {"$ref": "#/components/responses/CsrfExpired"}
+        "429": {"$ref": "#/components/responses/RateLimited"}
+        "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/users/{user}/remove-passkeys:
+    post:
+      operationId: "removeUserPasskeys"
+      summary: "Remove authorized account passkeys while retaining an independent factor"
+      security: [{"sessionCookie": []}]
+      parameters: [{"$ref": "#/components/parameters/CsrfHeader"}, {"name": "user", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/UserSecurityRecoveryInput"}
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/UserDetailResult"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
+        "409": {"$ref": "#/components/responses/Conflict"}
+        "419": {"$ref": "#/components/responses/CsrfExpired"}
+        "429": {"$ref": "#/components/responses/RateLimited"}
+        "503": {"$ref": "#/components/responses/ServiceUnavailable"}
   /api/v1/teams:
     get:
       operationId: "listTeams"
@@ -4900,7 +4954,7 @@ components:
     UserSummary:
       type: "object"
       additionalProperties: false
-      required: ["id", "name", "username", "email", "email_verified", "status", "last_sign_in_at", "presence", "access_revision", "app_roles", "team_count", "can_manage", "can_assign"]
+      required: ["id", "name", "username", "email", "email_verified", "status", "last_sign_in_at", "presence", "access_revision", "app_roles", "team_count", "can_manage", "can_assign", "can_reset_totp", "can_remove_passkeys"]
       properties:
         id: {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}
         name: {"type": "string"}
@@ -4915,10 +4969,12 @@ components:
         team_count: {"type": ["integer", "null"], "minimum": 0}
         can_manage: {"type": "boolean"}
         can_assign: {"type": "boolean"}
+        can_reset_totp: {"type": "boolean"}
+        can_remove_passkeys: {"type": "boolean"}
     UserDetail:
       type: "object"
       additionalProperties: false
-      required: ["id", "name", "username", "email", "email_verified", "status", "last_sign_in_at", "presence", "access_revision", "app_roles", "team_count", "can_manage", "can_assign", "created_at", "memberships", "security"]
+      required: ["id", "name", "username", "email", "email_verified", "status", "last_sign_in_at", "presence", "access_revision", "app_roles", "team_count", "can_manage", "can_assign", "can_reset_totp", "can_remove_passkeys", "created_at", "memberships", "security"]
       properties:
         id: {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}
         name: {"type": "string"}
@@ -4933,6 +4989,8 @@ components:
         team_count: {"type": ["integer", "null"], "minimum": 0}
         can_manage: {"type": "boolean"}
         can_assign: {"type": "boolean"}
+        can_reset_totp: {"type": "boolean"}
+        can_remove_passkeys: {"type": "boolean"}
         created_at: {"type": ["string", "null"], "format": "date-time"}
         memberships: {"type": "array", "items": {"$ref": "#/components/schemas/UserMembershipSummary"}}
         security: {"$ref": "#/components/schemas/UserSecuritySummary"}
@@ -4946,24 +5004,27 @@ components:
     UsersPage:
       type: "object"
       additionalProperties: false
-      required: ["data", "meta", "stats", "can_manage", "can_assign", "teams_enabled", "role_filters", "role_filters_truncated"]
+      required: ["data", "meta", "stats", "can_manage", "can_assign", "can_recover_security", "teams_enabled", "role_filters", "role_filters_truncated"]
       properties:
         data: {"type": "array", "items": {"$ref": "#/components/schemas/UserSummary"}}
         meta: {"type": "object", "additionalProperties": false, "required": ["current_page", "per_page", "total", "last_page"], "properties": {"current_page": {"type": "integer", "minimum": 1}, "per_page": {"type": "integer", "minimum": 1}, "total": {"type": "integer", "minimum": 0}, "last_page": {"type": "integer", "minimum": 1}}}
         stats: {"type": "object", "additionalProperties": false, "required": ["total", "active", "inactive"], "properties": {"total": {"type": "integer", "minimum": 0}, "active": {"type": "integer", "minimum": 0}, "inactive": {"type": "integer", "minimum": 0}}}
         can_manage: {"type": "boolean"}
         can_assign: {"type": "boolean"}
+        can_recover_security: {"type": "boolean"}
         teams_enabled: {"type": "boolean"}
         role_filters: {"type": "array", "items": {"$ref": "#/components/schemas/AssignableAppRole"}, "maxItems": 100}
         role_filters_truncated: {"type": "boolean"}
     UserDetailResult:
       type: "object"
       additionalProperties: false
-      required: ["user", "can_manage", "can_assign", "assignable_app_roles"]
+      required: ["user", "can_manage", "can_assign", "can_reset_totp", "can_remove_passkeys", "assignable_app_roles"]
       properties:
         user: {"$ref": "#/components/schemas/UserDetail"}
         can_manage: {"type": "boolean"}
         can_assign: {"type": "boolean"}
+        can_reset_totp: {"type": "boolean"}
+        can_remove_passkeys: {"type": "boolean"}
         assignable_app_roles: {"type": "array", "items": {"$ref": "#/components/schemas/AssignableAppRole"}}
     UserAppRolesInput:
       type: "object"
@@ -4980,6 +5041,14 @@ components:
         version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
         active: {"type": "boolean"}
         reason: {"type": "string", "maxLength": 500}
+    UserSecurityRecoveryInput:
+      type: "object"
+      additionalProperties: false
+      required: ["version", "reason", "current_password"]
+      properties:
+        version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
+        reason: {"type": "string", "maxLength": 500}
+        current_password: {"type": "string", "format": "password", "writeOnly": true, "minLength": 1, "maxLength": 72}
     UserRevokeSessionsInput:
       type: "object"
       additionalProperties: false
@@ -6585,7 +6654,7 @@ components:
           format: uuid
         type:
           type: string
-          enum: [account.authenticator_activated, account.recovery_codes_replaced, account.password_changed]
+          enum: [account.authenticator_activated, account.recovery_codes_replaced, account.password_changed, account.authenticator_reset_by_admin, account.passkeys_removed_by_admin]
         created_at:
           type: string
           format: date-time

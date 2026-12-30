@@ -21,6 +21,7 @@ final class PermissionCatalog
             'roles.manage' => ['Manage role definitions', 'Kelola definisi peran', 'roles', ['roles.view']],
             'users.view' => ['View users', 'Lihat pengguna', 'users', []],
             'users.export' => ['Export user directory', 'Ekspor direktori pengguna', 'users', ['users.view']],
+            'users.security.recover' => ['Recover user authentication factors', 'Pulihkan faktor autentikasi pengguna', 'users', ['users.view']],
             'users.manage' => ['Manage user accounts', 'Kelola akun pengguna', 'users', ['users.view']],
             'users.assign' => ['Manage role assignments', 'Kelola penetapan peran', 'users', ['users.view']],
             'users.invitations.manage' => ['Manage account invitations', 'Kelola undangan akun', 'users', ['users.view']],

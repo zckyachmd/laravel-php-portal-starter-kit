@@ -50,6 +50,8 @@ export function decodeUserSummary(value: unknown): UserSummary {
     team_count: r.team_count === null ? null : int(r.team_count),
     can_manage: bool(r.can_manage),
     can_assign: bool(r.can_assign),
+    can_reset_totp: bool(r.can_reset_totp),
+    can_remove_passkeys: bool(r.can_remove_passkeys),
   }
 }
 export function decodeUserDetail(value: unknown): UserDetail {
@@ -75,6 +77,8 @@ export function decodeUserDetail(value: unknown): UserDetail {
     },
     can_manage: bool(r.can_manage),
     can_assign: bool(r.can_assign),
+    can_reset_totp: bool(r.can_reset_totp),
+    can_remove_passkeys: bool(r.can_remove_passkeys),
     assignable_app_roles: list(r.assignable_app_roles, (x) => {
       const role = record(x)
       return { id: string(role.id), name: string(role.name) }
@@ -113,6 +117,7 @@ export function decodeUsers(value: unknown) {
     stats: { total: all, active, inactive },
     can_manage: bool(r.can_manage),
     can_assign: bool(r.can_assign),
+    can_recover_security: bool(r.can_recover_security),
     teams_enabled: bool(r.teams_enabled),
     role_filters: list(r.role_filters, (x) => {
       const role = record(x)
@@ -167,3 +172,17 @@ export function revokeUserSessions(
 }
 
 export type { UserDirectoryExportInput } from '@/services/api/generated/userDirectoryExportInput'
+
+export function recoverUserSecurity(
+  id: string,
+  action: 'reset-totp' | 'remove-passkeys',
+  input: { version: number; reason: string; current_password: string },
+) {
+  return accessMutate(
+    `${userPath(id)}/${action === 'reset-totp' ? 'reset-authenticator' : 'remove-passkeys'}`,
+    'POST',
+    input,
+    decodeUserDetail,
+    [200],
+  )
+}

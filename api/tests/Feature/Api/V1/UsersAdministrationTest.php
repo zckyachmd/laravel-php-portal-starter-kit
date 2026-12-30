@@ -206,3 +206,83 @@ it('projects exact row shortcut authority without granting broader access', func
         expect($byId->get((string) $target->id)['can_assign'])->toBeFalse();
     }
 });
+
+it('keeps an independently enrolled authentication factor during authorized recovery', function (): void {
+    setRuntimeFixture('authentication', ['passkeys_enabled' => true]);
+    config(['portal.passkeys_capable' => true, 'app.url' => 'https://portal.example.test',
+        'passkeys.relying_party_id' => 'portal.example.test', 'passkeys.allowed_origins' => ['https://portal.example.test']]);
+    $actor = usersActor(['users.view', 'users.security.recover']);
+    $target = User::factory()->create([
+        'two_factor_secret' => encrypt('synthetic-totp-factor'),
+        'two_factor_recovery_codes' => encrypt(json_encode(['synthetic-recovery-code'])),
+        'two_factor_confirmed_at' => now(),
+    ]);
+    $target->passkeys()->create(['name' => 'Synthetic enrolled passkey', 'credential_id' => Str::random(32), 'credential' => []]);
+    $this->withSession(usersLogin($actor))->actingAs($actor, 'web');
+    $this->getJson('/api/v1/users/'.$target->id)->assertOk()->assertJsonPath('can_reset_totp', true)->assertJsonPath('can_remove_passkeys', true);
+    $this->getJson('/api/v1/users?q='.urlencode($target->email))->assertOk()->assertJsonPath('data.0.can_reset_totp', true)->assertJsonPath('data.0.can_remove_passkeys', true);
+    $this->postJson('/api/v1/users/'.$target->id.'/reset-authenticator', [
+        'version' => 1, 'reason' => 'Synthetic recovery fixture', 'current_password' => 'password',
+    ])->assertOk()->assertJsonPath('user.security.mfa_enrolled', false)->assertJsonPath('user.security.passkey_count', 1)
+        ->assertJsonPath('can_remove_passkeys', false)->assertJsonPath('user.access_revision', 2);
+    expect($target->fresh()->passkey_factor_required)->toBeTrue();
+    expect($target->fresh()->two_factor_recovery_codes)->toBeNull();
+    $this->assertDatabaseHas('user_admin_events', ['actor_user_id' => $actor->id, 'target_user_id' => $target->id, 'event' => 'account_authenticator_reset', 'reason' => 'Synthetic recovery fixture']);
+    $this->assertDatabaseHas('account_notices', ['user_id' => $target->id, 'type' => 'account.authenticator_reset_by_admin']);
+    $this->postJson('/api/v1/users/'.$target->id.'/remove-passkeys', [
+        'version' => 2, 'reason' => 'Synthetic recovery fixture', 'current_password' => 'password',
+    ])->assertConflict();
+    expect($target->passkeys()->count())->toBe(1);
+});
+
+it('requires an operator password and preserves the enrolled authenticator during passkey recovery', function (): void {
+    $actor = usersActor(['users.view', 'users.security.recover']);
+    $target = User::factory()->create([
+        'two_factor_secret' => encrypt('synthetic-factor'),
+        'two_factor_recovery_codes' => encrypt(json_encode(['synthetic-recovery-code'])),
+        'two_factor_confirmed_at' => now(),
+    ]);
+    $target->passkeys()->create(['name' => 'Synthetic enrolled passkey', 'credential_id' => Str::random(32), 'credential' => []]);
+    $this->withSession(usersLogin($actor))->actingAs($actor, 'web')
+        ->postJson('/api/v1/users/'.$target->id.'/remove-passkeys', ['version' => 1, 'reason' => 'Synthetic support request', 'current_password' => 'wrong-test-password'])
+        ->assertUnprocessable()->assertJsonValidationErrors('current_password');
+    expect($target->passkeys()->count())->toBe(1);
+    $this->postJson('/api/v1/users/'.$target->id.'/remove-passkeys', ['version' => 1, 'reason' => 'Synthetic support request', 'current_password' => 'password'])
+        ->assertOk()->assertJsonPath('user.security.mfa_enrolled', true)->assertJsonPath('user.security.passkey_count', 0)
+        ->assertJsonPath('can_reset_totp', false);
+    $this->assertDatabaseHas('account_notices', ['user_id' => $target->id, 'type' => 'account.passkeys_removed_by_admin']);
+    expect($target->fresh()->auth_security_version)->toBeGreaterThan(0);
+});
+
+it('does not grant administrative security recovery from general user management permission', function (): void {
+    $actor = usersActor(['users.view', 'users.manage']);
+    $target = User::factory()->create();
+    $this->withSession(usersLogin($actor))->actingAs($actor, 'web')->getJson('/api/v1/users/'.$target->id)
+        ->assertOk()->assertJsonPath('can_reset_totp', false)->assertJsonPath('can_remove_passkeys', false);
+    $this->postJson('/api/v1/users/'.$target->id.'/reset-authenticator', ['version' => 1, 'reason' => 'Synthetic support request', 'current_password' => 'password'])->assertForbidden();
+    $this->assertDatabaseCount('user_admin_events', 0);
+});
+
+it('keeps protected targets outside authorized security recovery', function (): void {
+    $actor = usersActor(['users.view', 'users.security.recover']);
+    $target = User::factory()->create([
+        'two_factor_secret' => encrypt('synthetic-factor'),
+        'two_factor_confirmed_at' => now(),
+    ]);
+    $target->passkeys()->create(['name' => 'Synthetic enrolled passkey', 'credential_id' => Str::random(32), 'credential' => []]);
+    $target->assignRole(usersRole('Protected Security Fixture', [], 'super_admin'));
+    $this->withSession(usersLogin($actor))->actingAs($actor, 'web')->getJson('/api/v1/users/'.$target->id)
+        ->assertOk()->assertJsonPath('can_remove_passkeys', false);
+    $this->postJson('/api/v1/users/'.$target->id.'/remove-passkeys', ['version' => 1, 'reason' => 'Synthetic support request', 'current_password' => 'password'])->assertForbidden();
+    expect($target->passkeys()->count())->toBe(1);
+    $this->assertDatabaseCount('user_admin_events', 0);
+});
+
+it('requires a recorded reason for recovery and rejects outdated account versions', function (): void {
+    $actor = usersActor(['users.view', 'users.security.recover']);
+    $target = User::factory()->create(['access_revision' => 2]);
+    $this->withSession(usersLogin($actor))->actingAs($actor, 'web');
+    $this->postJson('/api/v1/users/'.$target->id.'/remove-passkeys', ['version' => 2, 'reason' => '  ', 'current_password' => 'password'])->assertUnprocessable()->assertJsonValidationErrors('reason');
+    $this->postJson('/api/v1/users/'.$target->id.'/remove-passkeys', ['version' => 1, 'reason' => 'Synthetic support request', 'current_password' => 'password'])->assertConflict();
+    $this->assertDatabaseCount('user_admin_events', 0);
+});

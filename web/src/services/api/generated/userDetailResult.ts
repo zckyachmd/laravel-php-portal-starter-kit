@@ -11,5 +11,7 @@ export interface UserDetailResult {
   user: UserDetail;
   can_manage: boolean;
   can_assign: boolean;
+  can_reset_totp: boolean;
+  can_remove_passkeys: boolean;
   assignable_app_roles: AssignableAppRole[];
 }

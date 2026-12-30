@@ -10,8 +10,11 @@ use App\Access\InvitationService;
 use App\Access\PermissionCatalog;
 use App\Access\UserDirectoryQuery;
 use App\Auth\DatabaseSessions;
+use App\Auth\PasskeyAvailability;
 use App\Auth\PortalSession;
 use App\Auth\RecoveryCodeRotation;
+use App\Inbox\AccountInbox;
+use App\Inbox\AccountNoticeType;
 use App\Installation\InstallationProfile;
 use App\Installation\TeamsMode;
 use App\Models\User;
@@ -21,8 +24,11 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Laravel\Fortify\Actions\DisableTwoFactorAuthentication;
+use Laravel\Passkeys\Actions\DeletePasskey;
 
 final class UsersController
 {
@@ -51,8 +57,8 @@ final class UsersController
         $rows = $this->directory->ordered($query, $filters)->forPage($page, $perPage)->get($this->directory->summaryColumns());
         $summaries = $this->directory->summaries($rows->all(), includePresence: true);
         $actions = $this->actions($actor);
-        $targets = ($actions['can_manage'] || $actions['can_assign'])
-            ? User::query()->useWritePdo()->with(['roles.permissions', 'permissions'])->whereIn('id', $rows->pluck('id'))->get()->keyBy('id')
+        $targets = ($actions['can_manage'] || $actions['can_assign'] || $actions['can_recover_security'])
+            ? User::query()->useWritePdo()->with(['roles.permissions', 'permissions'])->withCount('passkeys')->whereIn('id', $rows->pluck('id'))->get()->keyBy('id')
             : collect();
         $protected = $this->protectedAccounts([$actor->getKey(), ...$rows->pluck('id')->all()]);
         $summaries = array_map(function (array $summary) use ($actor, $actions, $targets, $protected): array {
@@ -193,8 +199,60 @@ final class UsersController
         return $this->detail($id, $actor);
     }
 
+    public function resetAuthenticator(Request $request, string $user): JsonResponse
+    {
+        return $this->recoverSecurity($request, $user, 'authenticator');
+    }
+
+    public function removePasskeys(Request $request, string $user): JsonResponse
+    {
+        return $this->recoverSecurity($request, $user, 'passkeys');
+    }
+
+    private function recoverSecurity(Request $request, string $user, string $factor): JsonResponse
+    {
+        $actor = $this->authorize($request, 'users.security.recover');
+        $id = $this->numericId($user);
+        abort_unless($request->isJson() && $request->query->count() === 0, 422);
+        $this->assertFields($request, ['version', 'reason', 'current_password']);
+        $validated = $request->validate([
+            'version' => ['required', 'integer:strict', 'min:1', 'max:9007199254740990'],
+            'reason' => ['required', 'string', 'max:500'],
+            'current_password' => ['required', 'string', 'regex:/\\A[^\\x00]{1,72}\\z/'],
+        ]);
+        $reason = $this->reason($validated['reason']);
+        DB::transaction(function () use ($request, $actor, $id, $validated, $reason, $factor): void {
+            [$lockedActor, $target] = $this->lockMutation($request, $actor, $id, $validated['version'], 'users.security.recover', $validated['current_password']);
+            $this->assertAccountAuthority($lockedActor, $target);
+            abort_if(isset($this->protectedAccounts([$target->getKey()])[(string) $target->getKey()]), 403, 'Protected accounts cannot be recovered by an administrator.');
+            abort_unless($target->isActive() && $target->hasVerifiedEmail(), 409, 'The target must be an active verified account.');
+            $eligible = $this->securityEligibility($target);
+            $allowed = $factor === 'authenticator' ? $eligible['can_reset_totp'] : $eligible['can_remove_passkeys'];
+            abort_unless($allowed, 409, 'Keep a usable independent enrolled authentication factor. Use verified identity recovery if the last factor is unavailable.');
+            // Retain strong authentication; an administrative operation must not turn an MFA account into a password-only account.
+            $this->revokeSessionsLocked($target);
+            if ($factor === 'authenticator') {
+                $target->forceFill(['passkey_factor_required' => true])->save();
+                app(DisableTwoFactorAuthentication::class)($target);
+                $target->forceFill(['two_factor_recovery_code_total' => null, 'two_factor_enrollment_owner' => null, 'two_factor_enrollment_verified_at' => null])->save();
+            } else {
+                $delete = app(DeletePasskey::class);
+                foreach ($target->passkeys()->lockForUpdate()->get() as $passkey) {
+                    $delete($target, $passkey);
+                }
+                $target->forceFill(['passkey_factor_required' => false])->save();
+            }
+            $this->bumpRevision($target);
+            $this->record($lockedActor, $target, $factor === 'authenticator' ? 'account_authenticator_reset' : 'account_passkeys_removed', $reason);
+            app(AccountInbox::class)->record($target, $factor === 'authenticator' ? AccountNoticeType::AuthenticatorResetByAdmin : AccountNoticeType::PasskeysRemovedByAdmin);
+        });
+        $request->session()->forget(['auth.password_confirmed_at', 'portal.passkey_confirmed_at']);
+
+        return $this->detail($id, $actor);
+    }
+
     /** @return array{User,User} */
-    private function lockMutation(Request $request, User $actor, int $id, int $version, string $permission): array
+    private function lockMutation(Request $request, User $actor, int $id, int $version, string $permission, ?string $password = null): array
     {
         AccessMutationLock::acquire();
         $lockedActor = User::query()->whereKey($actor->getKey())->lockForUpdate()->firstOrFail();
@@ -202,9 +260,16 @@ final class UsersController
         $actor->unsetRelations();
         $this->authorize($request, $permission);
         abort_unless($lockedActor->isActive() && hash_equals($this->portal->credentialFingerprint($lockedActor), (string) $request->session()->get('portal.credential_proof')), 403);
-        $confirmed = $request->session()->get('auth.password_confirmed_at');
-        $now = now()->timestamp;
-        abort_unless(is_int($confirmed) && $confirmed <= $now && $now - $confirmed < 300, 423, 'Fresh identity verification is required.');
+        if ($password !== null) {
+            abort_unless(filled($lockedActor->getAuthPassword()), 403, 'Password confirmation is unavailable.');
+            if (! Hash::check($password, $lockedActor->getAuthPassword())) {
+                throw ValidationException::withMessages(['current_password' => ['The current password is incorrect.']]);
+            }
+        } else {
+            $confirmed = $request->session()->get('auth.password_confirmed_at');
+            $now = now()->timestamp;
+            abort_unless(is_int($confirmed) && $confirmed <= $now && $now - $confirmed < 300, 423, 'Fresh identity verification is required.');
+        }
         $target = User::query()->whereKey($id)->lockForUpdate()->firstOrFail();
         abort_if($lockedActor->is($target), 403, 'Manage your own account from My account.');
         abort_unless((int) $target->access_revision === $version, 409, 'The account changed. Reload its current access.');
@@ -238,14 +303,34 @@ final class UsersController
         return ! isset($protected[(string) $target->getKey()]) || isset($protected[(string) $actor->getKey()]);
     }
 
-    /** @return array{can_manage:bool,can_assign:bool} */
+    /** @return array{can_reset_totp:bool,can_remove_passkeys:bool} */
+    private function securityEligibility(User $target): array
+    {
+        $totp = $this->portal->hasConfirmedFactor($target);
+        $passkeys = $target->getAttribute('passkeys_count') ?? $target->passkeys()->count();
+        $pending = filled($target->two_factor_enrollment_owner) || $target->two_factor_enrollment_verified_at !== null;
+
+        return [
+            'can_reset_totp' => ! $pending && $totp && $passkeys > 0 && app(PasskeyAvailability::class)->enabled(),
+            'can_remove_passkeys' => ! $pending && $totp && $passkeys > 0 && filled($target->getAuthPassword()),
+        ];
+    }
+
+    /** @return array{can_manage:bool,can_assign:bool,can_reset_totp:bool,can_remove_passkeys:bool} */
     private function accountActions(User $actor, ?User $target, array $actions, ?array $protected = null): array
     {
         $authority = $target !== null && ! $actor->is($target)
-            && ($actions['can_manage'] || $actions['can_assign'])
+            && ($actions['can_manage'] || $actions['can_assign'] || $actions['can_recover_security'])
             && $this->hasAccountAuthority($actor, $target, $protected);
+        $security = ['can_reset_totp' => false, 'can_remove_passkeys' => false];
+        if ($authority && $actions['can_recover_security'] && $target->isActive() && $target->hasVerifiedEmail()) {
+            $protected ??= $this->protectedAccounts([$target->getKey()]);
+            if (! isset($protected[(string) $target->getKey()])) {
+                $security = $this->securityEligibility($target);
+            }
+        }
 
-        return ['can_manage' => $actions['can_manage'] && $authority, 'can_assign' => $actions['can_assign'] && $authority];
+        return ['can_manage' => $actions['can_manage'] && $authority, 'can_assign' => $actions['can_assign'] && $authority, ...$security];
     }
 
     private function revokeSessionsLocked(User $target): void
@@ -333,12 +418,12 @@ final class UsersController
         ]);
     }
 
-    /** @return array{can_manage:bool,can_assign:bool} */
+    /** @return array{can_manage:bool,can_assign:bool,can_recover_security:bool} */
     private function actions(User $actor): array
     {
         $permissions = $this->portal->grantedCapabilities($actor);
 
-        return ['can_manage' => in_array('users.manage', $permissions, true), 'can_assign' => in_array('users.assign', $permissions, true)];
+        return ['can_manage' => in_array('users.manage', $permissions, true), 'can_assign' => in_array('users.assign', $permissions, true), 'can_recover_security' => in_array('users.security.recover', $permissions, true) && filled($actor->getAuthPassword())];
     }
 
     private function authorize(Request $request, ?string $permission = null): User

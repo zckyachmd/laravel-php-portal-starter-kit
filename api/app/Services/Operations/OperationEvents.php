@@ -20,6 +20,8 @@ final class OperationEvents
         'user' => [
             'account_activated' => ['Account activated', 'succeeded', true, true],
             'account_deactivated' => ['Account deactivated', 'succeeded', true, true],
+            'account_authenticator_reset' => ['Authenticator reset by administrator', 'succeeded', true, true],
+            'account_passkeys_removed' => ['Passkeys removed by administrator', 'succeeded', true, true],
             'account_sessions_revoked' => ['Sessions revoked', 'succeeded', true, true],
         ],
         'account' => [

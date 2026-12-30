@@ -15,6 +15,7 @@ export interface UsersPage {
   stats: UsersPageStats;
   can_manage: boolean;
   can_assign: boolean;
+  can_recover_security: boolean;
   teams_enabled: boolean;
   /** @maxItems 100 */
   role_filters: AssignableAppRole[];

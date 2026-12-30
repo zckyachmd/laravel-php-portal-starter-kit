@@ -87,3 +87,20 @@ test('team-only assignment shortcut retains exact existing global eligibility', 
     false,
   )
 })
+
+test('security recovery uses separately granted current target eligibility', () => {
+  const detail = fixture()
+  detail.user.can_reset_totp = true
+  detail.user.can_remove_passkeys = false
+  const caps = ['users.view', 'users.security.recover']
+  assert.equal(canRunUserShortcut('reset-totp', detail, '1', caps), true)
+  assert.equal(canRunUserShortcut('remove-passkeys', detail, '1', caps), false)
+  assert.equal(canRunUserShortcut('reset-totp', detail, '42', caps), false)
+  assert.equal(
+    canRunUserShortcut('reset-totp', detail, '1', [
+      'users.view',
+      'users.manage',
+    ]),
+    false,
+  )
+})

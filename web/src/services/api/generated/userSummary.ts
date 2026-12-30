@@ -32,4 +32,6 @@ export interface UserSummary {
   team_count: number | null;
   can_manage: boolean;
   can_assign: boolean;
+  can_reset_totp: boolean;
+  can_remove_passkeys: boolean;
 }

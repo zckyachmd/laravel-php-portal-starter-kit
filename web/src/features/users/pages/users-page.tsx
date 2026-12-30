@@ -1,5 +1,13 @@
 import { useFilteredQuery } from '@/hooks/use-filtered-query'
-import { Eye, Plus, LogOut, UserRoundCheck, UserRoundX } from 'lucide-react'
+import {
+  Eye,
+  Plus,
+  LogOut,
+  UserRoundCheck,
+  UserRoundX,
+  ShieldAlert,
+  KeyRound,
+} from 'lucide-react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { MailPlus } from 'lucide-react'
@@ -33,6 +41,7 @@ import { UserShortcutDialog } from '../components/user-shortcut-dialog'
 import {
   type UserShortcutAction,
   canAssignUserAccess,
+  canRecoverUserFactor,
 } from '../user-action-availability'
 import { safeUserColumns } from '@/features/access-management/route-state'
 import type {
@@ -383,6 +392,32 @@ export function UsersPage({
         session.capabilities.includes('users.manage') &&
         row.status === 'active',
       onSelect: (row) => shortcutFor(row.id, 'deactivate'),
+    },
+    {
+      label: t('Reset authenticator', 'Reset autentikator'),
+      icon: ShieldAlert,
+      destructive: true,
+      available: (row) =>
+        canRecoverUserFactor(
+          'reset-totp',
+          row,
+          accountId,
+          session.capabilities,
+        ),
+      onSelect: (row) => shortcutFor(row.id, 'reset-totp'),
+    },
+    {
+      label: t('Remove passkeys', 'Hapus passkey'),
+      icon: KeyRound,
+      destructive: true,
+      available: (row) =>
+        canRecoverUserFactor(
+          'remove-passkeys',
+          row,
+          accountId,
+          session.capabilities,
+        ),
+      onSelect: (row) => shortcutFor(row.id, 'remove-passkeys'),
     },
     {
       label: t('Revoke sessions', 'Cabut sesi'),
