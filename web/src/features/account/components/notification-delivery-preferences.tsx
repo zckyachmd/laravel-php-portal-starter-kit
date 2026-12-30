@@ -147,7 +147,8 @@ function DeliveryPreferences({
         </h3>
         {prefs?.categories.some((category) =>
           category.channels.some(
-            (channel) => channel.configurable && (channel.available || channel.enabled),
+            (channel) =>
+              channel.configurable && (channel.available || channel.enabled),
           ),
         ) && (
           <span className="hidden text-xs font-medium text-muted-foreground sm:inline">

@@ -40,8 +40,7 @@ final class ExportNoticeDelivery
     {
         try {
             return $this->allowed($user, $noticeId)
-                && Cache::store('database')->add('portal:export-notice:'.$noticeId.':'.$endpointHash, true, 600)
-                && $this->allowed($user, $noticeId);
+                && Cache::store('database')->add('portal:export-notice:'.$noticeId.':'.$endpointHash, true, 600);
         } catch (Throwable) {
             // The cache claim outlives the five-minute notice window. No retry after an ambiguous send.
             return false;

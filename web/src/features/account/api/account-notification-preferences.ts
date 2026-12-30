@@ -48,7 +48,9 @@ export function decodeNotificationPreferences(
           (category.key !== 'export_jobs' ||
             channel.key !== 'browser_push' ||
             (!channel.available && !channel.enabled))) ||
-        (category.key === 'account_security' && channel.key === 'browser_push' && !channel.enabled) ||
+        (category.key === 'account_security' &&
+          channel.key === 'browser_push' &&
+          !channel.enabled) ||
         (channel.key === 'in_app' &&
           (!channel.enabled || !channel.available || channel.configurable))
       )

@@ -117,11 +117,19 @@ test('an unavailable retained opt-in can be revoked but cannot be newly enabled'
     ...exports,
     channels: [
       inbox,
-      { key: 'browser_push', enabled: true, configurable: true, available: false },
+      {
+        key: 'browser_push',
+        enabled: true,
+        configurable: true,
+        available: false,
+      },
     ],
   }
   assert.deepEqual(
-    decodeNotificationPreferences({ ...result, categories: [security, unavailable] }),
+    decodeNotificationPreferences({
+      ...result,
+      categories: [security, unavailable],
+    }),
     { ...result, categories: [security, unavailable] },
   )
   assert.throws(() => decodeNotificationPreferences({ ...result, version: 0 }))
