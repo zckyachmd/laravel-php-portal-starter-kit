@@ -1,0 +1,166 @@
+<?php
+
+use App\Access\PermissionCatalog;
+use App\Auth\PortalSession;
+use App\Chat\Crypto\ChatFileKeySource;
+use App\Chat\Crypto\ChatKeyRing;
+use App\Chat\Crypto\ChatKeySource;
+use App\Installation\InstallationProfile;
+use App\Installation\TeamsMode;
+use App\Models\Team;
+use App\Models\TeamMembership;
+use App\Models\TeamRole;
+use App\Models\User;
+use App\Modules\Addons\AddonKey;
+use App\Modules\Addons\AddonPermissions;
+use Illuminate\Encryption\Encrypter;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function (): void {
+    setForceMfaFixture(false);
+    config(['chat.key_file' => null, 'realtime.enabled' => false, 'webpush.enabled' => false]);
+});
+
+function chatHttpFixtureRing(): ChatKeyRing
+{
+    return ChatKeyRing::fromSecretSource((string) Str::uuid7(), 'chat-test-v1', ['chat-test-v1' => base64_encode(Encrypter::generateKey('aes-256-gcm'))]);
+}
+
+function chatHttpSession(User $user): array
+{
+    return ['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user)];
+}
+
+function chatHttpManager(): User
+{
+    $user = User::factory()->create(['password' => Hash::make('Synthetic-chat-only-42')]);
+    $user->givePermissionTo([PortalSession::ENTRY_PERMISSION, 'modules.view', 'settings.chat.view', 'settings.chat.manage', 'settings.chat.activate']);
+
+    return $user->refresh();
+}
+
+/** Synthetic explicit participant grants only, never an actual product grant workflow. */
+function chatHttpParticipant(User $user, ?Team $team, bool $send): string
+{
+    if ($team === null) {
+        $user->givePermissionTo([PortalSession::ENTRY_PERMISSION, 'chat.view', ...($send ? ['chat.send', 'chat.dm.create'] : [])]);
+
+        return (string) $user->id;
+    }
+    $member = TeamMembership::create(['team_id' => $team->id, 'user_id' => $user->id, 'active' => true, 'team_admin' => false]);
+    $role = TeamRole::create(['team_id' => $team->id, 'name' => 'Synthetic chat '.$user->id, 'active' => true]);
+    DB::table('team_role_assignments')->insert(['id' => (string) Str::uuid7(), 'team_id' => $team->id, 'membership_id' => $member->id, 'team_role_id' => $role->id, 'created_at' => now(), 'updated_at' => now()]);
+    foreach (['team.chat.view', ...($send ? ['team.chat.send', 'team.chat.dm.create'] : [])] as $permission) {
+        DB::table('team_role_permissions')->insert(['team_id' => $team->id, 'team_role_id' => $role->id, 'permission_key' => $permission]);
+    }
+
+    return (string) $member->id;
+}
+
+it('only registers supported permission definitions explicitly, leaves historical catalog and assignments untouched, and unavailable key blocks activation', function (): void {
+    $legacy = array_keys(PermissionCatalog::availableGlobal());
+    $direct = DB::table('model_has_permissions')->count();
+    $roleGrants = DB::table('role_has_permissions')->count();
+    $this->artisan('app:chat:register-permissions')->assertFailed();
+    expect(app(AddonPermissions::class)->registered(AddonKey::Chat))->toBeFalse();
+    $this->artisan('app:chat:register-permissions', ['--confirm' => true])->assertSuccessful();
+    $this->artisan('app:chat:register-permissions', ['--confirm' => true])->assertSuccessful();
+    $definitions = app(AddonPermissions::class)->application(AddonKey::Chat);
+    expect(app(AddonPermissions::class)->registered(AddonKey::Chat))->toBeTrue()
+        ->and(array_keys(PermissionCatalog::availableGlobal()))->toBe($legacy)
+        ->and(DB::table('model_has_permissions')->count())->toBe($direct)->and(DB::table('role_has_permissions')->count())->toBe($roleGrants)
+        ->and($definitions)->not->toContain('chat.oversight.content', 'teams.chat.channels.manage');
+    $manager = chatHttpManager();
+    $this->actingAs($manager, 'web')->withSession(chatHttpSession($manager));
+    $this->getJson('/api/v1/modules/addons')->assertOk()->assertJsonPath('addons.0.key', 'chat')->assertJsonPath('addons.0.state', 'disabled')
+        ->assertJsonPath('addons.0.deployment_available', false)->assertJsonPath('addons.0.can_activate', false);
+    $this->postJson('/api/v1/modules/addons/chat/activation/review', ['enabled' => true, 'policy_version' => 1])->assertUnprocessable();
+});
+
+it('uses actual canonical review and fresh proof for synthetic direct HTTP flows, denies unrelated peers, stale cursors and revoked policy', function (): void {
+    $source = new class(chatHttpFixtureRing()) implements ChatKeySource
+    {
+        public function __construct(public ?ChatKeyRing $current) {}
+
+        public function ring(): ?ChatKeyRing
+        {
+            return $this->current;
+        }
+    };
+    $this->app->instance(ChatKeySource::class, $source);
+    $this->artisan('app:chat:register-permissions', ['--confirm' => true])->assertSuccessful();
+    $manager = chatHttpManager();
+    $this->actingAs($manager, 'web')->withSession(chatHttpSession($manager));
+    $this->getJson('/api/v1/modules/addons')->assertOk()->assertJsonPath('addons.0.state', 'disabled')->assertJsonPath('addons.0.deployment_available', true);
+    $review = $this->postJson('/api/v1/modules/addons/chat/activation/review', ['enabled' => true, 'policy_version' => 1])->assertOk()->json('token');
+    $input = ['enabled' => true, 'policy_version' => 1, 'review_token' => $review];
+    $this->postJson('/api/v1/modules/addons/chat/activation/commit', $input)->assertStatus(423);
+    $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'Synthetic-chat-only-42'])->assertCreated();
+    $this->postJson('/api/v1/modules/addons/chat/activation/commit', $input)->assertOk()->assertJsonPath('enabled', true)->assertJsonPath('policy_version', 2);
+    $this->postJson('/api/v1/modules/addons/chat/activation/commit', $input)->assertConflict();
+    $team = app(InstallationProfile::class)->verifyMarker() === TeamsMode::TeamWorkspace ? Team::create(['name' => 'Synthetic chat HTTP', 'description' => 'Fixture']) : null;
+    $base = $team === null ? '/api/v1/chat' : '/api/v1/workspace/'.$team->id.'/chat';
+    $actor = User::factory()->create();
+    $peer = User::factory()->create();
+    $outside = User::factory()->create();
+    $actorId = chatHttpParticipant($actor, $team, true);
+    $peerId = chatHttpParticipant($peer, $team, false);
+    chatHttpParticipant($outside, $team, false);
+    $this->actingAs($actor->refresh(), 'web')->withSession(chatHttpSession($actor));
+    $this->postJson($base.'/direct-conversations', ['peer_identity' => $actorId])->assertNotFound();
+    $created = $this->postJson($base.'/direct-conversations', ['peer_identity' => $peerId])->assertCreated()->assertHeader('Cache-Control', 'no-store, private')->json();
+    $conversation = $created['conversation_id'];
+    $path = $base.'/direct-conversations/'.$conversation.'/messages';
+    $this->postJson($base.'/direct-conversations', ['peer_identity' => $peerId])->assertOk()->assertJsonPath('conversation_id', $conversation)->assertJsonPath('created', false);
+    $message = ['epoch' => 1, 'operation_id' => (string) Str::uuid7(now()), 'body' => '  Synthetic HTTP text  '];
+    $receipt = $this->postJson($path, $message)->assertCreated()->assertJsonPath('sequence', 1)->json();
+    $this->postJson($path, $message)->assertOk()->assertJsonPath('replayed', true)->assertJsonPath('message_id', $receipt['message_id']);
+    $this->postJson($path, [...$message, 'body' => 'Different'])->assertConflict();
+    $this->postJson($path, ['epoch' => 1, 'operation_id' => (string) Str::uuid7(now()), 'body' => 'Synthetic next'])->assertCreated();
+    $page = $this->getJson($path.'?epoch=1&limit=1')->assertOk()->assertHeader('Cache-Control', 'no-store, private')->assertJsonPath('messages.0.body', 'Synthetic next')->json();
+    $this->getJson($path.'?'.http_build_query(['epoch' => 1, 'limit' => 1, 'cursor' => $page['next_cursor']]))->assertOk()->assertJsonPath('messages.0.body', '  Synthetic HTTP text  ');
+    $this->actingAs($peer->refresh(), 'web')->withSession(chatHttpSession($peer));
+    $this->getJson($path.'?epoch=1')->assertOk()->assertJsonCount(2, 'messages');
+    $this->getJson($path.'?'.http_build_query(['epoch' => 1, 'cursor' => $page['next_cursor']]))->assertUnprocessable();
+    $this->postJson($path, ['epoch' => 1, 'operation_id' => (string) Str::uuid7(now()), 'body' => 'Cannot send'])->assertNotFound();
+    $this->actingAs($outside->refresh(), 'web')->withSession(chatHttpSession($outside));
+    $this->getJson($path.'?epoch=1')->assertNotFound();
+    expect(DB::table('chat_messages')->count())->toBe(2);
+    // Loss of configured key makes an otherwise enabled direct runtime unavailable, no plaintext fallback.
+    $source->current = null;
+    $this->actingAs($actor->refresh(), 'web')->withSession(chatHttpSession($actor));
+    $this->getJson($path.'?epoch=1')->assertNotFound();
+    $this->actingAs($manager->refresh(), 'web')->withSession(chatHttpSession($manager));
+    $this->getJson('/api/v1/modules/addons')->assertOk()->assertJsonPath('addons.0.deployment_available', false)->assertJsonPath('addons.0.can_activate', true);
+    $disable = $this->postJson('/api/v1/modules/addons/chat/activation/review', ['enabled' => false, 'policy_version' => 2])->assertOk()->json('token');
+    $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'Synthetic-chat-only-42'])->assertCreated();
+    $this->postJson('/api/v1/modules/addons/chat/activation/commit', ['enabled' => false, 'policy_version' => 2, 'review_token' => $disable])->assertOk()->assertJsonPath('enabled', false);
+    expect(DB::table('chat_messages')->count())->toBe(2);
+});
+
+it('accepts only a protected external synthetic key file and fails closed on exposed mode or malformed material', function (): void {
+    $file = tempnam(sys_get_temp_dir(), 'chat-key-fixture-');
+    $path = realpath($file);
+    try {
+        file_put_contents($path, json_encode(['namespace' => (string) Str::uuid7(), 'active_key_version' => 'fixture-key', 'keys' => ['fixture-key' => base64_encode(Encrypter::generateKey('aes-256-gcm'))]], JSON_THROW_ON_ERROR));
+        chmod($path, 0600);
+        clearstatcache(true, $path);
+        config(['chat.key_file' => $path]);
+        $source = new ChatFileKeySource;
+        expect($source->ring()?->activeKeyVersion())->toBe('fixture-key');
+        chmod($path, 0644);
+        clearstatcache(true, $path);
+        expect($source->ring())->toBeNull();
+        chmod($path, 0600);
+        file_put_contents($path, 'invalid synthetic key file');
+        clearstatcache(true, $path);
+        expect($source->ring())->toBeNull();
+    } finally {
+        unlink($path);
+    }
+});

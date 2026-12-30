@@ -1,0 +1,24 @@
+<?php
+
+use App\Http\Controllers\Api\V1\ChatDirectController;
+use App\Http\Middleware\PortalAuthBoundary;
+use App\Http\Middleware\RequirePortalAccess;
+use App\Http\Middleware\RequireTeamWorkspace;
+use App\Installation\ProductProfile;
+use App\Installation\TeamsMode;
+use Illuminate\Support\Facades\Route;
+
+// Routes are source-registered for the immutable install mode only. Canonical AddonPolicy denies OFF/unready.
+if (ProductProfile::TEAMS_MODE === TeamsMode::SingleWorkspace) {
+    Route::middleware([PortalAuthBoundary::class, 'auth:sanctum', RequirePortalAccess::class])->prefix('chat')->name('api.v1.chat.')->group(function (): void {
+        Route::post('/direct-conversations', [ChatDirectController::class, 'createApp'])->middleware('throttle:12,1,chat-create')->block(10, 10)->name('direct.create');
+        Route::get('/direct-conversations/{conversation}/messages', [ChatDirectController::class, 'readApp'])->whereUuid('conversation')->middleware('throttle:30,1,chat-history')->name('messages.index');
+        Route::post('/direct-conversations/{conversation}/messages', [ChatDirectController::class, 'sendApp'])->whereUuid('conversation')->middleware('throttle:60,1,chat-send')->block(10, 10)->name('messages.store');
+    });
+} else {
+    Route::middleware([PortalAuthBoundary::class, 'auth:sanctum', RequireTeamWorkspace::class])->prefix('workspace/{team}/chat')->whereUuid('team')->name('api.v1.workspace.chat.')->group(function (): void {
+        Route::post('/direct-conversations', [ChatDirectController::class, 'createTeam'])->middleware('throttle:12,1,chat-create')->block(10, 10)->name('direct.create');
+        Route::get('/direct-conversations/{conversation}/messages', [ChatDirectController::class, 'readTeam'])->whereUuid('conversation')->middleware('throttle:30,1,chat-history')->name('messages.index');
+        Route::post('/direct-conversations/{conversation}/messages', [ChatDirectController::class, 'sendTeam'])->whereUuid('conversation')->middleware('throttle:60,1,chat-send')->block(10, 10)->name('messages.store');
+    });
+}

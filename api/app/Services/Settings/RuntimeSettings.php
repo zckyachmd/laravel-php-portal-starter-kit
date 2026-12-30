@@ -112,8 +112,9 @@ final class RuntimeSettings
             abort_unless($settings->username_allowed_separators === UsernamePolicy::separators($settings->username_pattern, $settings->username_allowed_separators), 503, 'Runtime settings are unavailable.');
         }
         if ($settings instanceof ChatSettings) {
-            // This foundation has no active routes, content writer, key service or delivery.
-            abort_unless(! $settings->enabled && ! $settings->oversight_enabled
+            // Direct runtime availability is checked by the shared AddonPolicy and concrete adapter.
+            // Unimplemented oversight and delivery flags remain hard fenced.
+            abort_unless(! $settings->oversight_enabled
                 && ! $settings->push_allowed && ! $settings->email_allowed
                 && $settings->recipient_policy === 'all_eligible'
                 && in_array($settings->notification_category, ['dm_mentions', 'all_messages'], true)

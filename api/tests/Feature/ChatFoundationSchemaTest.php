@@ -7,6 +7,9 @@ use App\Installation\TeamsMode;
 use App\Models\Team;
 use App\Models\TeamMembership;
 use App\Models\User;
+use App\Modules\Addons\AddonKey;
+use App\Modules\Addons\AddonPermissions;
+use App\Modules\Addons\AddonPolicy;
 use App\Services\Settings\RuntimeSettings;
 use App\Settings\ChatSettings;
 use Illuminate\Database\QueryException;
@@ -51,11 +54,16 @@ it('installs only inert chat settings and mode-specific empty core tables', func
     expect(array_intersect($reserved, array_keys(PermissionCatalog::availableGlobal())))->toBe([])
         ->and(DB::table('permissions')->whereIn('name', $reserved)->exists())->toBeFalse();
     $routes = collect(Route::getRoutes()->getRoutes())->map(fn ($route) => $route->uri());
-    expect($routes->contains(fn (string $uri): bool => str_contains($uri, '/chat')))->toBeFalse();
+    $chatRoutes = $routes->filter(fn (string $uri): bool => str_contains($uri, '/chat/direct-conversations'));
+    expect($chatRoutes->count())->toBe(3)->and($chatRoutes->every(fn (string $uri): bool => str_contains($uri, '/workspace/') === ($mode === TeamsMode::TeamWorkspace)))->toBeTrue();
+    expect(app(AddonPermissions::class)->registered(AddonKey::Chat))->toBeFalse();
 });
 
-it('fails closed on unapproved feature and delivery flags even after a raw fixture mutation', function (): void {
-    foreach (['enabled', 'oversight_enabled', 'push_allowed', 'email_allowed'] as $flag) {
+it('fails closed on unregistered activation and unapproved delivery flags even after a raw fixture mutation', function (): void {
+    setRuntimeFixture('chat', ['enabled' => true]);
+    expect(fn () => app(AddonPolicy::class)->requireEnabled(AddonKey::Chat))->toThrow(HttpException::class);
+    setRuntimeFixture('chat', ['enabled' => false]);
+    foreach (['oversight_enabled', 'push_allowed', 'email_allowed'] as $flag) {
         setRuntimeFixture('chat', [$flag => true]);
         expect(fn () => app(RuntimeSettings::class)->read(ChatSettings::class))
             ->toThrow(HttpException::class, 'Chat settings are unavailable.');
