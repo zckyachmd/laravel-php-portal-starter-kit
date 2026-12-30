@@ -172,15 +172,24 @@ function PolicyEditor({
   const viewValue = draft ?? current
   const visibleFlags = accessFlagKeys.filter((flag) =>
     section === 'registration'
-      ? flag === 'registration_enabled'
-      : flag !== 'registration_enabled',
+      ? flag === 'registration_enabled' || flag === 'invitation_enabled'
+      : flag === 'forgot_password_enabled' || flag === 'reset_email_enabled',
   )
+  const disablingInvitations =
+    current.invitation_enabled && draft?.invitation_enabled === false
   const flags = {
     registration_enabled: {
       label: t('Public registration page', 'Halaman pendaftaran publik'),
       description: t(
         'Allow self-service account registration. No role or team is assigned automatically.',
         'Izinkan pendaftaran akun mandiri. Tidak ada peran atau tim yang diberikan otomatis.',
+      ),
+    },
+    invitation_enabled: {
+      label: t('User invitations', 'Undangan pengguna'),
+      description: t(
+        'Allow account and team invitations, including team join codes where supported. Disabling this policy invalidates pending invitations and join codes. Re-enabling does not restore them.',
+        'Izinkan undangan akun dan tim, termasuk kode bergabung tim jika tersedia. Menonaktifkan kebijakan ini membatalkan undangan dan kode bergabung yang tertunda. Mengaktifkan kembali tidak memulihkannya.',
       ),
     },
     forgot_password_enabled: {
@@ -330,8 +339,8 @@ function PolicyEditor({
               <CardDescription>
                 {section === 'registration'
                   ? t(
-                      'Control how users create accounts.',
-                      'Atur cara pengguna membuat akun.',
+                      'Control public registration and invitation-based account entry independently.',
+                      'Atur pendaftaran publik dan masuk akun melalui undangan secara terpisah.',
                     )
                   : t(
                       'Control self-service recovery and reset email independently.',
@@ -389,18 +398,22 @@ function PolicyEditor({
               </AlertDescription>
             </Alert>
           )}
-          {section === 'registration' && (
-            <div className="rounded-lg border p-3 bg-muted/30">
-              <p className="font-medium">
-                {t('User invitations', 'Undangan pengguna')}
-              </p>
-              <p className="text-sm text-muted-foreground">
+          {section === 'registration' && disablingInvitations && (
+            <Alert variant="destructive">
+              <ShieldAlert aria-hidden="true" />
+              <AlertTitle>
                 {t(
-                  'Invitation management and default access assignment are not available yet. No access is granted by these account entry settings.',
-                  'Pengelolaan undangan dan penetapan akses default belum tersedia. Tidak ada pemberian akses melalui pengaturan masuk akun ini.',
+                  'Pending invitations will be invalidated',
+                  'Undangan tertunda akan dibatalkan',
                 )}
-              </p>
-            </div>
+              </AlertTitle>
+              <AlertDescription>
+                {t(
+                  'Existing pending invitations and team join codes cannot be used again after you save, even if you re-enable the policy. Existing memberships and roles are unaffected.',
+                  'Undangan tertunda dan kode bergabung tim yang ada tidak dapat digunakan lagi setelah disimpan, meskipun kebijakan diaktifkan kembali. Keanggotaan dan peran yang sudah ada tidak terpengaruh.',
+                )}
+              </AlertDescription>
+            </Alert>
           )}
           {!canManage && (
             <p className="text-sm text-muted-foreground">
@@ -480,6 +493,17 @@ function PolicyEditor({
                 </div>
               ))}
           </div>
+          {disablingInvitations && (
+            <Alert variant="destructive">
+              <ShieldAlert aria-hidden="true" />
+              <AlertDescription>
+                {t(
+                  'Saving permanently invalidates all pending invitations and team join codes. Re-enabling will not revive them.',
+                  'Menyimpan akan membatalkan secara permanen semua undangan tertunda dan kode bergabung tim. Mengaktifkan kembali tidak akan memulihkannya.',
+                )}
+              </AlertDescription>
+            </Alert>
+          )}
           {passwordEligible && (
             <form
               className="space-y-3"

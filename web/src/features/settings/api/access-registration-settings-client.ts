@@ -8,6 +8,7 @@ import type { AccessRegistrationSettings } from '@/services/api/generated/access
 
 export const accessFlagKeys = [
   'registration_enabled',
+  'invitation_enabled',
   'forgot_password_enabled',
   'reset_email_enabled',
 ] as const

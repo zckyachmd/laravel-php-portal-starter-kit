@@ -251,12 +251,6 @@ export function SettingsLoadingSkeleton({
               <ToggleRow />
               <ToggleRow />
             </div>
-            {variant === 'registration' && (
-              <div className="space-y-2 rounded-lg border p-3">
-                <Line className="h-4 w-36" />
-                <Line className="h-3 w-4/5" />
-              </div>
-            )}
           </Panel>
         )}
       </Loading>

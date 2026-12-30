@@ -56,6 +56,30 @@ test('preserves one revision for all changes and only discards an identical draf
     null,
   )
 })
+test('invitation toggle is an independent draft and contributes to dirty state', () => {
+  const invitation = updateAccessDraft(
+    null,
+    baseline,
+    'invitation_enabled',
+    true,
+  )
+  assert.deepEqual(invitation, { ...baseline, invitation_enabled: true })
+  assert.equal(
+    updateAccessDraft(invitation, baseline, 'invitation_enabled', false),
+    null,
+  )
+  const registration = updateAccessDraft(
+    invitation,
+    baseline,
+    'registration_enabled',
+    false,
+  )
+  assert.deepEqual(registration, {
+    ...baseline,
+    invitation_enabled: true,
+    registration_enabled: false,
+  })
+})
 test('recovery initiation requires both flags; existing link redemption requires only reset email', () => {
   const live = {
     isFetching: false,
