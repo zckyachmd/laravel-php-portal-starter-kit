@@ -188,6 +188,7 @@ function AnalyticsWorkspace({
   return (
     <div className="min-w-0 space-y-4">
       <AccessPageHeader
+        compactActions
         title={moduleTitle ?? t('Analytics', 'Analitik')}
         back={
           filters.module && (
@@ -213,13 +214,16 @@ function AnalyticsWorkspace({
               )
         }
         actions={
-          <>
-            {current ? (
-              <CollectionBadge status={current.collection_status} />
-            ) : (
-              <Skeleton className="h-6 w-24" />
-            )}
-          </>
+          current ? (
+            <CollectionBadge
+              key={current.collection_status}
+              status={current.collection_status}
+            />
+          ) : (
+            <div className="flex min-h-11 items-center">
+              <Skeleton className="h-5 w-28" />
+            </div>
+          )
         }
       />
       <Card className="min-w-0 gap-0 py-0">

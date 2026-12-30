@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { BarChart3, ChevronRight, Info } from 'lucide-react'
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from 'recharts'
 import {
@@ -7,6 +8,12 @@ import {
 } from '@/components/ui/chart'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import {
   Table,
   TableBody,
@@ -33,26 +40,81 @@ export function CollectionBadge({
   status: Analytics['collection_status']
 }) {
   const { t } = useAuthLanguage()
-  const label =
-    status === 'collecting'
-      ? t('Collecting', 'Mengumpulkan')
-      : status === 'disabled'
-        ? t('Not collecting', 'Tidak mengumpulkan')
-        : status === 'no_samples'
-          ? t('No samples', 'Belum ada sampel')
-          : t('Unavailable', 'Tidak tersedia')
+  const [open, setOpen] = useState(false)
+  const [label, explanation] = {
+    collecting: [
+      t('Collecting', 'Mengumpulkan'),
+      t(
+        'Telemetry collection is enabled and samples exist for the selected scope and period. This does not indicate real-time activity or service health.',
+        'Pengumpulan telemetri aktif dan ada sampel pada cakupan dan periode terpilih. Ini bukan indikator aktivitas real-time atau kesehatan layanan.',
+      ),
+    ],
+    disabled: [
+      t('Not collecting', 'Tidak mengumpulkan'),
+      t(
+        'Telemetry collection is disabled. Usage and performance metrics are not available.',
+        'Pengumpulan telemetri nonaktif. Metrik penggunaan dan performa tidak tersedia.',
+      ),
+    ],
+    no_samples: [
+      t('No samples', 'Belum ada sampel'),
+      t(
+        'Telemetry collection is enabled, but no samples exist for the selected scope and period.',
+        'Pengumpulan telemetri aktif, tetapi belum ada sampel pada cakupan dan periode terpilih.',
+      ),
+    ],
+    unavailable: [
+      t('Unavailable', 'Tidak tersedia'),
+      t(
+        'Telemetry is enabled, but verified measurements cannot currently be retrieved.',
+        'Telemetri aktif, tetapi pengukuran terverifikasi saat ini tidak dapat diambil.',
+      ),
+    ],
+  }[status]
   return (
-    <Badge
-      variant="outline"
-      className={
-        status === 'collecting'
-          ? 'border-emerald-600/35 text-emerald-700 dark:text-emerald-300'
-          : 'text-muted-foreground'
-      }
-    >
-      <span className="size-2 rounded-full bg-current" aria-hidden />
-      {label}
-    </Badge>
+    <TooltipProvider delayDuration={150}>
+      <Tooltip open={open} onOpenChange={setOpen}>
+        <TooltipTrigger asChild>
+          <Button
+            type="button"
+            variant="text"
+            size="sm"
+            className="min-h-11 max-w-full px-0"
+            onClick={(event) => {
+              // Radix closes on activation by default. Tapping this explanatory
+              // control must instead expose the same tooltip as keyboard focus.
+              event.preventDefault()
+              setOpen(true)
+            }}
+          >
+            <Badge
+              variant="outline"
+              className={
+                status === 'collecting'
+                  ? 'border-emerald-600/35 text-emerald-700 dark:text-emerald-300'
+                  : 'text-muted-foreground'
+              }
+            >
+              <span className="size-2 rounded-full bg-current" aria-hidden />
+              {label}
+              <Info aria-hidden="true" />
+            </Badge>
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent
+          side="bottom"
+          sideOffset={6}
+          collisionPadding={12}
+          className="max-w-[min(20rem,calc(100vw-24px))]"
+        >
+          {explanation}{' '}
+          {t(
+            'Authorized administrators can configure collection in Settings → Operations → Analytics.',
+            'Administrator berwenang dapat mengatur pengumpulan di Pengaturan → Operasi → Analitik.',
+          )}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   )
 }
 export function AnalyticsEmpty({
@@ -66,8 +128,8 @@ export function AnalyticsEmpty({
       ? [
           t('No telemetry collected yet', 'Belum ada telemetri'),
           t(
-            'Collection has not been configured. Usage and latency are unavailable, not zero.',
-            'Pengumpulan belum dikonfigurasi. Penggunaan dan latensi belum tersedia, bukan nol.',
+            'Telemetry collection is disabled. Usage and latency are unavailable, not zero.',
+            'Pengumpulan telemetri nonaktif. Penggunaan dan latensi belum tersedia, bukan nol.',
           ),
         ]
       : status === 'unavailable'
