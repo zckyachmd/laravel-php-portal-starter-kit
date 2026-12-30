@@ -107,6 +107,16 @@ final class NewsManagement
             $projection = $this->row($context, $grants, $row);
             abort_unless($action === NewsMutation::Publish ? $projection['capabilities']['canPublish'] : $projection['capabilities']['canArchive'], 409);
             $draft = new NewsDraft($row->title, $row->body_markdown, NewsScope::from($row->scope_kind), $this->teamIds($context->mode, $id), (int) $row->expiry_days, (bool) $row->pinned);
+            if ($action === NewsMutation::Publish) {
+                $active = $context->mode === TeamsMode::TeamWorkspace && $draft->scope === NewsScope::Teams
+                    ? DB::table('teams')->useWritePdo()->whereIn('id', $draft->teamIds)->where('active', true)->orderBy('id')->lockForUpdate()->pluck('id')->all()
+                    : [];
+                try {
+                    $draft->assertAudience($context->mode, $active, $context->ownTeamId);
+                } catch (\InvalidArgumentException) {
+                    abort(409, 'Announcement audience is unavailable.');
+                }
+            }
             $this->gate->assertScope($context, $draft, $action);
             $count = $action === NewsMutation::Publish
                 ? NewsRecipientSelection::query($context, $draft, $this->gate->recipientUserIds($context, $draft))->count()

@@ -5161,6 +5161,553 @@ paths:
   /api/v1/workspace/{team}/join-codes/{id}/revoke:
     post: {"operationId":"revokeWorkspaceJoinCode","summary":"revokeWorkspaceJoinCode","security":[{"sessionCookie":[]}],"parameters":[{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"$ref":"#/components/parameters/CsrfHeader"}],"responses":{"200":{"description":"Authorized team join-code response. No secret except immediate issue or rotate receipt.","content":{"application/json":{"schema":{"$ref":"#/components/schemas/JoinCodeEnvelope"}}}},"401":{"$ref":"#/components/responses/Unauthenticated"},"403":{"$ref":"#/components/responses/Forbidden"},"404":{"$ref":"#/components/responses/NotFound"},"422":{"$ref":"#/components/responses/Invalid"},"409":{"$ref":"#/components/responses/Conflict"},"419":{"$ref":"#/components/responses/CsrfExpired"},"423":{"$ref":"#/components/responses/PasswordProofRequired"},"429":{"$ref":"#/components/responses/RateLimited"}},"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/JoinCodeRevokeInput"}}}}}
 
+  /api/v1/news:
+    get:
+      operationId: getNewsFeed
+      summary: "List current eligible published announcements"
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"limit","in":"query","required":false,"schema":{"type":"integer","minimum":1,"maximum":50}},{"name":"search","in":"query","required":false,"schema":{"type":"string","maxLength":120}},{"name":"audience","in":"query","required":false,"schema":{"type":"string","enum":["all","global","teams"]}}]
+      responses:
+        "200":
+          description: "Authorized private News response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/NewsReaderList"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/news/dashboard:
+    get:
+      operationId: getNewsDashboard
+      summary: "Read at most three pinned/latest authorized announcements"
+      security: [{"sessionCookie":[]}]
+      responses:
+        "200":
+          description: "Authorized private News response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/NewsReaderList"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/news/{id}:
+    get:
+      operationId: getNewsDetail
+      summary: "Read exact authorized announcement detail"
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}]
+      responses:
+        "200":
+          description: "Authorized private News response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/NewsReaderDetail"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/news/manage:
+    get:
+      operationId: getNewsManagement
+      summary: "List authorized managed announcements"
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"page","in":"query","required":false,"schema":{"type":"integer","minimum":1,"maximum":1000}},{"name":"page_size","in":"query","required":false,"schema":{"type":"integer","minimum":1,"maximum":50}},{"name":"search","in":"query","required":false,"schema":{"type":"string","maxLength":120}},{"name":"status","in":"query","required":false,"schema":{"type":"string","enum":["all","draft","published","expired","archived"]}},{"name":"audience","in":"query","required":false,"schema":{"type":"string","enum":["all","global","teams"]}}]
+      responses:
+        "200":
+          description: "Authorized private News response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/NewsManagementList"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+    post:
+      operationId: createNewsDraft
+      summary: "Create a scoped draft without publication"
+      security: [{"sessionCookie":[]}]
+      parameters: [{"$ref":"#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/NewsDraftInput"}
+      responses:
+        "201":
+          description: "Authorized private News response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/NewsMutationResult"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "423": {"$ref":"#/components/responses/PasswordProofRequired"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/news/manage/options:
+    get:
+      operationId: getNewsAudienceOptions
+      summary: "Find active eligible team targets"
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"search","in":"query","required":false,"schema":{"type":"string","maxLength":120}}]
+      responses:
+        "200":
+          description: "Authorized private News response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/NewsAudienceOptions"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/news/manage/{id}:
+    get:
+      operationId: getNewsManagementDetail
+      summary: "Read authorized management detail"
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}]
+      responses:
+        "200":
+          description: "Authorized private News response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/NewsManagementDetail"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+    patch:
+      operationId: updateNewsDraft
+      summary: "Update exact current draft or published content"
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"$ref":"#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/NewsUpdateInput"}
+      responses:
+        "200":
+          description: "Authorized private News response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/NewsMutationResult"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "423": {"$ref":"#/components/responses/PasswordProofRequired"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/news/manage/{id}/{action}/review:
+    post:
+      operationId: reviewNewsMutation
+      summary: "Review publish or archive; review token is tied to current scope and revision"
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"action","in":"path","required":true,"schema":{"type":"string","enum":["publish","archive"]}},{"$ref":"#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/NewsReviewInput"}
+      responses:
+        "200":
+          description: "Authorized private News response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/NewsMutationReview"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "423": {"$ref":"#/components/responses/PasswordProofRequired"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/news/manage/{id}/{action}/commit:
+    post:
+      operationId: commitNewsMutation
+      summary: "Commit reviewed change with current capability, fresh proof and exact revision"
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"action","in":"path","required":true,"schema":{"type":"string","enum":["publish","archive"]}},{"$ref":"#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/NewsCommitInput"}
+      responses:
+        "200":
+          description: "Authorized private News response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/NewsMutationResult"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "423": {"$ref":"#/components/responses/PasswordProofRequired"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/workspace/{team}/news:
+    get:
+      operationId: getWorkspaceNewsFeed
+      summary: "List current eligible published announcements"
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"limit","in":"query","required":false,"schema":{"type":"integer","minimum":1,"maximum":50}},{"name":"search","in":"query","required":false,"schema":{"type":"string","maxLength":120}},{"name":"audience","in":"query","required":false,"schema":{"type":"string","enum":["all","global","teams"]}}]
+      responses:
+        "200":
+          description: "Authorized private News response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/NewsReaderList"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/workspace/{team}/news/dashboard:
+    get:
+      operationId: getWorkspaceNewsDashboard
+      summary: "Read at most three pinned/latest authorized announcements"
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}]
+      responses:
+        "200":
+          description: "Authorized private News response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/NewsReaderList"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/workspace/{team}/news/{id}:
+    get:
+      operationId: getWorkspaceNewsDetail
+      summary: "Read exact authorized announcement detail"
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}]
+      responses:
+        "200":
+          description: "Authorized private News response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/NewsReaderDetail"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/workspace/{team}/news/manage:
+    get:
+      operationId: getWorkspaceNewsManagement
+      summary: "List authorized managed announcements"
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"page","in":"query","required":false,"schema":{"type":"integer","minimum":1,"maximum":1000}},{"name":"page_size","in":"query","required":false,"schema":{"type":"integer","minimum":1,"maximum":50}},{"name":"search","in":"query","required":false,"schema":{"type":"string","maxLength":120}},{"name":"status","in":"query","required":false,"schema":{"type":"string","enum":["all","draft","published","expired","archived"]}},{"name":"audience","in":"query","required":false,"schema":{"type":"string","enum":["all","global","teams"]}}]
+      responses:
+        "200":
+          description: "Authorized private News response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/NewsManagementList"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+    post:
+      operationId: createWorkspaceNewsDraft
+      summary: "Create a scoped draft without publication"
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"$ref":"#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/NewsDraftInput"}
+      responses:
+        "201":
+          description: "Authorized private News response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/NewsMutationResult"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "423": {"$ref":"#/components/responses/PasswordProofRequired"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/workspace/{team}/news/manage/options:
+    get:
+      operationId: getWorkspaceNewsAudienceOptions
+      summary: "Find active eligible team targets"
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"search","in":"query","required":false,"schema":{"type":"string","maxLength":120}}]
+      responses:
+        "200":
+          description: "Authorized private News response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/NewsAudienceOptions"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/workspace/{team}/news/manage/{id}:
+    get:
+      operationId: getWorkspaceNewsManagementDetail
+      summary: "Read authorized management detail"
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}]
+      responses:
+        "200":
+          description: "Authorized private News response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/NewsManagementDetail"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+    patch:
+      operationId: updateWorkspaceNewsDraft
+      summary: "Update exact current draft or published content"
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"$ref":"#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/NewsUpdateInput"}
+      responses:
+        "200":
+          description: "Authorized private News response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/NewsMutationResult"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "423": {"$ref":"#/components/responses/PasswordProofRequired"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/workspace/{team}/news/manage/{id}/{action}/review:
+    post:
+      operationId: reviewWorkspaceNewsMutation
+      summary: "Review publish or archive; review token is tied to current scope and revision"
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"action","in":"path","required":true,"schema":{"type":"string","enum":["publish","archive"]}},{"$ref":"#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/NewsReviewInput"}
+      responses:
+        "200":
+          description: "Authorized private News response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/NewsMutationReview"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "423": {"$ref":"#/components/responses/PasswordProofRequired"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/workspace/{team}/news/manage/{id}/{action}/commit:
+    post:
+      operationId: commitWorkspaceNewsMutation
+      summary: "Commit reviewed change with current capability, fresh proof and exact revision"
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"action","in":"path","required":true,"schema":{"type":"string","enum":["publish","archive"]}},{"$ref":"#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/NewsCommitInput"}
+      responses:
+        "200":
+          description: "Authorized private News response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/NewsMutationResult"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "423": {"$ref":"#/components/responses/PasswordProofRequired"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/settings/modules/news:
+    get:
+      operationId: getNewsSettings
+      summary: "Read nested News policy with exact settings view grant"
+      security: [{"sessionCookie":[]}]
+      responses:
+        "200":
+          description: "Authorized private News response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/NewsSettingsProjection"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/settings/modules/news/review:
+    post:
+      operationId: reviewNewsSettings
+      summary: "Review expiry and archive retention changes; activation is a separate shared command"
+      security: [{"sessionCookie":[]}]
+      parameters: [{"$ref":"#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/NewsSettingsInput"}
+      responses:
+        "200":
+          description: "Authorized private News response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/NewsSettingsReview"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "423": {"$ref":"#/components/responses/PasswordProofRequired"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/settings/modules/news/commit:
+    post:
+      operationId: commitNewsSettings
+      summary: "Commit reviewed News policy defaults with exact manage grant and fresh proof"
+      security: [{"sessionCookie":[]}]
+      parameters: [{"$ref":"#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/NewsSettingsCommitInput"}
+      responses:
+        "200":
+          description: "Authorized private News response."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/NewsSettingsProjection"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "423": {"$ref":"#/components/responses/PasswordProofRequired"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
 components:
   securitySchemes:
     sessionCookie:
@@ -7698,3 +8245,21 @@ components:
             type: array
             items:
               type: string
+
+    NewsReaderItem: {"type":"object","required":["id","title","excerpt","scope","pinned","published_at","updated_at","expires_at","actorLabel","canDetail"],"additionalProperties":false,"properties":{"id":{"type":"string","format":"uuid"},"title":{"type":"string","minLength":1,"maxLength":120},"excerpt":{"type":"string","maxLength":240},"scope":{"oneOf":[{"type":"object","required":["kind"],"additionalProperties":false,"properties":{"kind":{"const":"global"}}},{"type":"object","required":["kind","teamId","label"],"additionalProperties":false,"properties":{"kind":{"const":"team"},"teamId":{"type":"string","format":"uuid"},"label":{"type":"string"}}}]},"pinned":{"type":"boolean"},"published_at":{"type":"string","format":"date-time"},"updated_at":{"type":"string","format":"date-time"},"expires_at":{"type":"string","format":"date-time"},"actorLabel":{"type":["string","null"]},"canDetail":{"type":"boolean"}}}
+    NewsReaderDetail: {"type":"object","required":["id","title","excerpt","scope","pinned","published_at","updated_at","expires_at","actorLabel","canDetail","body_markdown"],"additionalProperties":false,"properties":{"id":{"type":"string","format":"uuid"},"title":{"type":"string","minLength":1,"maxLength":120},"excerpt":{"type":"string","maxLength":240},"scope":{"oneOf":[{"type":"object","required":["kind"],"additionalProperties":false,"properties":{"kind":{"const":"global"}}},{"type":"object","required":["kind","teamId","label"],"additionalProperties":false,"properties":{"kind":{"const":"team"},"teamId":{"type":"string","format":"uuid"},"label":{"type":"string"}}}]},"pinned":{"type":"boolean"},"published_at":{"type":"string","format":"date-time"},"updated_at":{"type":"string","format":"date-time"},"expires_at":{"type":"string","format":"date-time"},"actorLabel":{"type":["string","null"]},"canDetail":{"type":"boolean"},"body_markdown":{"type":"string","minLength":1,"maxLength":12000}}}
+    NewsReaderList: {"type":"object","required":["data"],"additionalProperties":false,"properties":{"data":{"type":"array","items":{"$ref":"#/components/schemas/NewsReaderItem"}}}}
+    NewsManagementRow: {"type":"object","required":["id","title","status","scope_kind","audienceLabel","updated_at","published_at","archived_at","revision","publish_generation","expiry_days","expires_at","updatedAfterPublish","capabilities"],"additionalProperties":false,"properties":{"id":{"type":"string","format":"uuid"},"title":{"type":"string","minLength":1,"maxLength":120},"status":{"type":"string","enum":["draft","published","expired","archived"]},"scope_kind":{"type":"string","enum":["global","teams"]},"audienceLabel":{"type":"string"},"updated_at":{"type":["string","null"],"format":"date-time"},"published_at":{"type":["string","null"],"format":"date-time"},"archived_at":{"type":["string","null"],"format":"date-time"},"revision":{"type":"integer","minimum":1,"maximum":9007199254740990},"publish_generation":{"type":"integer","enum":[0,1]},"expiry_days":{"type":"integer","minimum":1,"maximum":365},"expires_at":{"type":["string","null"],"format":"date-time"},"updatedAfterPublish":{"type":"boolean"},"capabilities":{"type":"object","required":["canDetail","canEdit","canPublish","canArchive","canViewDelivery"],"additionalProperties":false,"properties":{"canDetail":{"type":"boolean"},"canEdit":{"type":"boolean"},"canPublish":{"type":"boolean"},"canArchive":{"type":"boolean"},"canViewDelivery":{"type":"boolean"}}}}}
+    NewsManagementDetail: {"type":"object","required":["id","title","status","scope_kind","audienceLabel","updated_at","published_at","archived_at","revision","publish_generation","expiry_days","expires_at","updatedAfterPublish","capabilities","body_markdown","team_ids","pinned"],"additionalProperties":false,"properties":{"id":{"type":"string","format":"uuid"},"title":{"type":"string","minLength":1,"maxLength":120},"status":{"type":"string","enum":["draft","published","expired","archived"]},"scope_kind":{"type":"string","enum":["global","teams"]},"audienceLabel":{"type":"string"},"updated_at":{"type":["string","null"],"format":"date-time"},"published_at":{"type":["string","null"],"format":"date-time"},"archived_at":{"type":["string","null"],"format":"date-time"},"revision":{"type":"integer","minimum":1,"maximum":9007199254740990},"publish_generation":{"type":"integer","enum":[0,1]},"expiry_days":{"type":"integer","minimum":1,"maximum":365},"expires_at":{"type":["string","null"],"format":"date-time"},"updatedAfterPublish":{"type":"boolean"},"capabilities":{"type":"object","required":["canDetail","canEdit","canPublish","canArchive","canViewDelivery"],"additionalProperties":false,"properties":{"canDetail":{"type":"boolean"},"canEdit":{"type":"boolean"},"canPublish":{"type":"boolean"},"canArchive":{"type":"boolean"},"canViewDelivery":{"type":"boolean"}}},"body_markdown":{"type":"string","minLength":1,"maxLength":12000},"team_ids":{"type":"array","maxItems":50,"uniqueItems":true,"items":{"type":"string","format":"uuid"}},"pinned":{"type":"boolean"}}}
+    NewsManagementList: {"type":"object","required":["data","page","page_size","total","policy_version"],"additionalProperties":false,"properties":{"data":{"type":"array","items":{"$ref":"#/components/schemas/NewsManagementRow"}},"page":{"type":"integer","minimum":1},"page_size":{"type":"integer","minimum":1,"maximum":50},"total":{"type":"integer","minimum":0},"policy_version":{"type":"integer","minimum":1,"maximum":9007199254740990}}}
+    NewsAudienceOptions: {"type":"object","required":["data","teams_enabled","own_team_id"],"additionalProperties":false,"properties":{"data":{"type":"array","items":{"type":"object","required":["id","name","active"],"additionalProperties":false,"properties":{"id":{"type":"string","format":"uuid"},"name":{"type":"string"},"active":{"type":"boolean"}}}},"teams_enabled":{"type":"boolean"},"own_team_id":{"type":["string","null"],"format":"uuid"}}}
+    NewsDraftInput: {"type":"object","required":["policy_version","scope_kind","team_ids","title","body_markdown","expiry_days","pinned"],"additionalProperties":false,"properties":{"policy_version":{"type":"integer","minimum":1,"maximum":9007199254740990},"scope_kind":{"type":"string","enum":["global","teams"]},"team_ids":{"type":"array","maxItems":50,"uniqueItems":true,"items":{"type":"string","format":"uuid"}},"title":{"type":"string","minLength":1,"maxLength":120},"body_markdown":{"type":"string","minLength":1,"maxLength":12000},"expiry_days":{"type":"integer","minimum":1,"maximum":365},"pinned":{"type":"boolean"}}}
+    NewsUpdateInput: {"type":"object","required":["policy_version","scope_kind","team_ids","title","body_markdown","expiry_days","pinned","revision"],"additionalProperties":false,"properties":{"policy_version":{"type":"integer","minimum":1,"maximum":9007199254740990},"scope_kind":{"type":"string","enum":["global","teams"]},"team_ids":{"type":"array","maxItems":50,"uniqueItems":true,"items":{"type":"string","format":"uuid"}},"title":{"type":"string","minLength":1,"maxLength":120},"body_markdown":{"type":"string","minLength":1,"maxLength":12000},"expiry_days":{"type":"integer","minimum":1,"maximum":365},"pinned":{"type":"boolean"},"revision":{"type":"integer","minimum":1,"maximum":9007199254740990}}}
+    NewsReviewInput: {"type":"object","required":["revision","policy_version"],"additionalProperties":false,"properties":{"revision":{"type":"integer","minimum":1,"maximum":9007199254740990},"policy_version":{"type":"integer","minimum":1,"maximum":9007199254740990}}}
+    NewsCommitInput: {"type":"object","required":["revision","policy_version","review_token"],"additionalProperties":false,"properties":{"revision":{"type":"integer","minimum":1,"maximum":9007199254740990},"policy_version":{"type":"integer","minimum":1,"maximum":9007199254740990},"review_token":{"type":"string","minLength":64,"maxLength":64}}}
+    NewsMutationResult: {"type":"object","required":["id","revision","status","publish_generation"],"additionalProperties":false,"properties":{"id":{"type":"string","format":"uuid"},"revision":{"type":"integer","minimum":1,"maximum":9007199254740990},"status":{"type":"string","enum":["draft","published","archived"]},"publish_generation":{"type":"integer","enum":[0,1]}}}
+    NewsMutationReview: {"type":"object","required":["token","id","revision","policy_version","publish_generation","title","audienceLabel","eligibleAccounts","expiresAt","delivery"],"additionalProperties":false,"properties":{"token":{"type":"string","minLength":64,"maxLength":64},"id":{"type":"string","format":"uuid"},"revision":{"type":"integer","minimum":1,"maximum":9007199254740990},"policy_version":{"type":"integer","minimum":1,"maximum":9007199254740990},"publish_generation":{"type":"integer","enum":[0,1]},"title":{"type":"string","minLength":1,"maxLength":120},"audienceLabel":{"type":"string"},"eligibleAccounts":{"type":["integer","null"],"minimum":0},"expiresAt":{"type":["string","null"],"format":"date-time"},"delivery":{"type":"object","required":["push","email"],"additionalProperties":false,"properties":{"push":{"type":"string","enum":["unavailable"]},"email":{"type":"string","enum":["off"]}}}}}
+    NewsSettingsProjection: {"type":"object","required":["version","default_expiry_days","archive_retention_days","enabled","push_enabled","email_enabled","deployment_available","capabilities","delivery"],"additionalProperties":false,"properties":{"version":{"type":"integer","minimum":1,"maximum":9007199254740990},"default_expiry_days":{"type":"integer","minimum":1,"maximum":365},"archive_retention_days":{"type":"integer","minimum":30,"maximum":365},"enabled":{"type":"boolean"},"push_enabled":{"type":"boolean"},"email_enabled":{"type":"boolean"},"deployment_available":{"type":"boolean"},"capabilities":{"type":"object","required":["canView","canManage","canActivate"],"additionalProperties":false,"properties":{"canView":{"type":"boolean"},"canManage":{"type":"boolean"},"canActivate":{"type":"boolean"}}},"delivery":{"type":"object","required":["push","email"],"additionalProperties":false,"properties":{"push":{"type":"string","enum":["unavailable"]},"email":{"type":"string","enum":["off"]}}}}}
+    NewsSettingsInput: {"type":"object","required":["version","default_expiry_days","archive_retention_days"],"additionalProperties":false,"properties":{"version":{"type":"integer","minimum":1,"maximum":9007199254740990},"default_expiry_days":{"type":"integer","minimum":1,"maximum":365},"archive_retention_days":{"type":"integer","minimum":30,"maximum":365}}}
+    NewsSettingsReview: {"type":"object","required":["version","default_expiry_days","archive_retention_days","token"],"additionalProperties":false,"properties":{"version":{"type":"integer","minimum":1,"maximum":9007199254740990},"default_expiry_days":{"type":"integer","minimum":1,"maximum":365},"archive_retention_days":{"type":"integer","minimum":30,"maximum":365},"token":{"type":"string","minLength":64,"maxLength":64}}}
+    NewsSettingsCommitInput: {"type":"object","required":["version","default_expiry_days","archive_retention_days","review_token"],"additionalProperties":false,"properties":{"version":{"type":"integer","minimum":1,"maximum":9007199254740990},"default_expiry_days":{"type":"integer","minimum":1,"maximum":365},"archive_retention_days":{"type":"integer","minimum":30,"maximum":365},"review_token":{"type":"string","minLength":64,"maxLength":64}}}

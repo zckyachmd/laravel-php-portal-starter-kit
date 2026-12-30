@@ -10,7 +10,6 @@ use App\News\NewsScope;
 use App\News\NewsWriteContext;
 use App\News\NewsWriteGate;
 use App\News\NewsWriter;
-use Illuminate\Contracts\Container\BindingResolutionException;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
@@ -76,8 +75,9 @@ function syntheticNewsTeam(User $member): string
     return $id;
 }
 
-test('production cannot resolve a news writer while runtime authority is unbound', function () {
-    expect(fn () => app(NewsWriter::class))->toThrow(BindingResolutionException::class);
+test('production writer refuses an unregistered disabled News runtime', function () {
+    $request = Request::create('/synthetic-only');
+    expect(fn () => app(NewsWriter::class)->create($request, syntheticNewsDraft(), 1))->toThrow(HttpException::class);
     expect(DB::table('portal_announcements')->count())->toBe(0);
 });
 
