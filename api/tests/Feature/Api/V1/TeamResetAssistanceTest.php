@@ -2,6 +2,7 @@
 
 use App\Access\PermissionCatalog;
 use App\Access\TeamResetAssistance;
+use App\Auth\AccessSettings;
 use App\Auth\PortalSession;
 use App\Installation\ProductProfile;
 use App\Installation\TeamsMode;
@@ -47,9 +48,31 @@ it('only queues ordinary reset mail for exact scoped administrator and rechecks 
     $this->postJson($path)->assertForbidden(); // Team Admin alone does not suffice.
     DB::table('team_role_assignments')->insert(['id' => (string) Str::uuid7(), 'team_id' => $team->id, 'membership_id' => $actorMember->id, 'team_role_id' => $role->id, 'created_at' => now(), 'updated_at' => now()]);
     if (! array_key_exists('team.members.reset_email', PermissionCatalog::availableTeam())) {
+        $this->withSession(['auth.password_confirmed_at' => null]);
+        $this->postJson($path)->assertStatus(423);
+        $this->withSession(['auth.password_confirmed_at' => now()->timestamp + 60]);
+        $this->postJson($path)->assertStatus(423);
+        $this->withSession(['auth.password_confirmed_at' => now()->timestamp - 300]);
+        $this->postJson($path)->assertStatus(423);
+        $this->withSession(['auth.password_confirmed_at' => now()->timestamp]);
         $this->postJson($path)->assertForbidden();
+        $this->postJson($path)->assertForbidden(); // Denial must not consume fresh proof.
         Queue::assertNothingPushed();
         Notification::assertNothingSent();
+        $policy = app(AccessSettings::class)->current();
+        $actor->refresh();
+        $target->refresh();
+        $portal = app(PortalSession::class);
+        (new SendTeamPasswordResetAssistance(
+            (string) $team->id, (string) $actor->id, (string) $target->id,
+            $portal->credentialFingerprint($actor), $portal->credentialFingerprint($target),
+            $policy['recovery_epoch'], (int) $actor->access_revision, (int) $target->access_revision,
+        ))->handle(app(TeamResetAssistance::class));
+        Queue::assertNothingPushed();
+        Notification::assertNothingSent();
+        $this->assertDatabaseMissing('password_reset_tokens', ['email' => $target->email]);
+        $this->assertDatabaseMissing('team_events', ['team_id' => $team->id, 'action' => 'member.reset_email_queued']);
+        $this->assertDatabaseMissing('team_events', ['team_id' => $team->id, 'action' => 'member.reset_email_sent']);
 
         return;
     }
