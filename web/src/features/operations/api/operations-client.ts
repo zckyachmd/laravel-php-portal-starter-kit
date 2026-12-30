@@ -27,7 +27,11 @@ import type { OperationsExportInput } from '../../../services/api/generated/oper
 import type { OperationsExportInputColumnsItem } from '../../../services/api/generated/operationsExportInputColumnsItem.ts'
 
 export type Projection = 'activity' | 'audit'
-export type OperationsScope = { teamId: string; teamName: string } | null
+export type OperationsScope = {
+  teamId: string
+  teamName: string
+  context: 'console' | 'workspace'
+} | null
 export type Outcome = NonNullable<OperationsLogRecord['outcome']>
 export type Option = OperationsLogPage['filters']['modules'][number]
 export type ScopeOption = OperationsScopeDescriptor['scopes'][number]
@@ -113,6 +117,7 @@ export function decodeLogRow(value: unknown): LogRow {
     invalid()
   return {
     id: string(v.id),
+    can_detail: bool(v.can_detail),
     time: timestamp(v.time),
     module: string(v.module),
     action: string(v.action),
@@ -182,7 +187,11 @@ export function decodeEntityDestination(
   if (value === null) return null
   const v = record(value)
   if (v.kind === 'user') {
-    if (scope || !validUserId(v.user_id) || Object.keys(v).length !== 2)
+    if (
+      scope?.context === 'workspace' ||
+      !validUserId(v.user_id) ||
+      Object.keys(v).length !== 2
+    )
       invalid()
     return { kind: 'user', user_id: v.user_id }
   }
@@ -191,13 +200,36 @@ export function decodeEntityDestination(
       !validTeamId(v.team_id) ||
       Object.keys(v).length !== 3 ||
       (v.context !== 'app' && v.context !== 'workspace') ||
-      (scope && (v.context !== 'workspace' || scope.teamId !== v.team_id)) ||
+      (scope &&
+        (v.context !== (scope.context === 'console' ? 'app' : 'workspace') ||
+          scope.teamId !== v.team_id)) ||
       (!scope && v.context !== 'app') ||
       eventScope.kind !== 'team' ||
       eventScope.id !== v.team_id
     )
       invalid()
     return { kind: 'team', team_id: v.team_id, context: v.context }
+  }
+  if (v.kind === 'team_member') {
+    if (
+      !validTeamId(v.team_id) ||
+      !validTeamId(v.membership_id) ||
+      Object.keys(v).length !== 4 ||
+      (v.context !== 'app' && v.context !== 'workspace') ||
+      (scope &&
+        (scope.teamId !== v.team_id ||
+          v.context !== (scope.context === 'console' ? 'app' : 'workspace'))) ||
+      (!scope && v.context !== 'app') ||
+      eventScope.kind !== 'team' ||
+      eventScope.id !== v.team_id
+    )
+      invalid()
+    return {
+      kind: 'team_member',
+      team_id: v.team_id,
+      membership_id: v.membership_id,
+      context: v.context,
+    }
   }
   return invalid()
 }
@@ -211,7 +243,7 @@ export function decodeLogDetail(
 ): LogDetail {
   const v = record(value),
     row = decodeLogRow(v)
-  if (row.id !== expected) invalid()
+  if (row.id !== expected || !row.can_detail) invalid()
   assertScope(row, scope, selected)
   const available = bool(v.details_available)
   // Activity may not surface audit fields even if a malformed response includes them.
@@ -355,7 +387,7 @@ export function decodeAnalytics(
 function base(scope: OperationsScope): `/api/v1/${string}` {
   if (scope && !validTeamId(scope.teamId)) invalid()
   return scope
-    ? `/api/v1/workspace/${accessSegment(scope.teamId)}/operations`
+    ? `/api/v1/${scope.context === 'console' ? 'teams' : 'workspace'}/${accessSegment(scope.teamId)}/operations`
     : '/api/v1/operations'
 }
 function logPath(
@@ -365,7 +397,11 @@ function logPath(
   return `${base(scope)}/logs/${kind}`
 }
 export const operationsKey = (accountId: string, scope: OperationsScope) =>
-  ['operations', accountId, scope?.teamId ?? 'console'] as const
+  [
+    'operations',
+    accountId,
+    scope ? scope.context + ':' + scope.teamId : 'console',
+  ] as const
 export function getLogs(
   scope: OperationsScope,
   kind: Projection,
@@ -479,6 +515,8 @@ export function decodeOperationsAccess(
     scopes,
     can_activity,
     can_audit,
+    can_activity_detail: can_activity && bool(v.can_activity_detail),
+    can_audit_detail: can_audit && bool(v.can_audit_detail),
     can_analytics: bool(v.can_analytics),
     can_activity_export: can_activity && bool(v.can_activity_export),
     can_audit_export: can_audit && bool(v.can_audit_export),

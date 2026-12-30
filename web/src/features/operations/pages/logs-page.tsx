@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, Info } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -152,10 +152,12 @@ export function LogsPanel({
   kind,
   scope,
   scopes = [],
+  detailAllowed = true,
 }: {
   kind: Projection
   scope: OperationsScope
   scopes?: ScopeOption[]
+  detailAllowed?: boolean
 }) {
   const { timezone, error, retry } = useOperationsTimezone(),
     { t } = useAuthLanguage(),
@@ -183,7 +185,7 @@ export function LogsPanel({
       key={
         session.user?.id +
         ':' +
-        (scope?.teamId ?? 'console') +
+        (scope ? scope.context + ':' + scope.teamId : 'console') +
         ':' +
         kind +
         ':' +
@@ -197,8 +199,10 @@ export function LogsPanel({
       timezone={timezone}
       scopes={scopes}
       exportPermission={
-        scope !== null || session.capabilities.includes(kind + '.export')
+        scope?.context === 'workspace' ||
+        (!scope && session.capabilities.includes(kind + '.export'))
       }
+      detailAllowed={detailAllowed}
     />
   )
 }
@@ -209,6 +213,7 @@ function LogsTable({
   timezone,
   scopes,
   exportPermission,
+  detailAllowed,
 }: {
   accountId: string
   kind: Projection
@@ -216,6 +221,7 @@ function LogsTable({
   timezone: string
   scopes: ScopeOption[]
   exportPermission: boolean
+  detailAllowed: boolean
 }) {
   const { t, language } = useAuthLanguage()
   const today = useOperationsDay(timezone)
@@ -251,6 +257,16 @@ function LogsTable({
   const denied = accessDenied(q.error),
     busy = pendingSearch || q.isPending || q.isFetching || q.isPlaceholderData,
     close = useCallback(() => setSelected(null), [])
+  useEffect(() => {
+    if (
+      selected &&
+      (!detailAllowed ||
+        (q.isSuccess &&
+          !q.isFetching &&
+          !q.data.data.some((row) => row.id === selected.id && row.can_detail)))
+    )
+      close()
+  }, [selected, detailAllowed, q.isSuccess, q.isFetching, q.data, close])
   if (denied) {
     // A denied list cannot retain a selection for a later reauthorization.
     if (selected !== null) setSelected(null)
@@ -310,14 +326,18 @@ function LogsTable({
       required: true,
       cell: (r) => (
         <div>
-          <button
-            type="button"
-            className="text-left font-medium break-words hover:underline"
-            disabled={busy}
-            onClick={() => setSelected(r)}
-          >
-            {r.action_label}
-          </button>
+          {detailAllowed && r.can_detail ? (
+            <button
+              type="button"
+              className="text-left font-medium break-words hover:underline"
+              disabled={busy}
+              onClick={() => setSelected(r)}
+            >
+              {r.action_label}
+            </button>
+          ) : (
+            <span className="font-medium break-words">{r.action_label}</span>
+          )}
           {kind === 'activity' && (
             <p className="text-xs text-muted-foreground">
               {displayActor(r, t)}
@@ -344,26 +364,31 @@ function LogsTable({
     ...(kind === 'activity'
       ? [{ id: 'outcome', label: t('Outcome', 'Hasil'), cell: outcome }]
       : []),
-    {
-      id: 'inspect',
-      label: t('Details', 'Detail'),
-      required: true,
-      cell: (r) => (
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={
-            t('View event details', 'Lihat detail peristiwa') +
-            ': ' +
-            r.action_label
-          }
-          disabled={busy}
-          onClick={() => setSelected(r)}
-        >
-          <ChevronRight aria-hidden />
-        </Button>
-      ),
-    },
+    ...(detailAllowed
+      ? [
+          {
+            id: 'inspect',
+            label: t('Details', 'Detail'),
+            required: true,
+            cell: (r) =>
+              detailAllowed && r.can_detail ? (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={
+                    t('View event details', 'Lihat detail peristiwa') +
+                    ': ' +
+                    r.action_label
+                  }
+                  disabled={busy}
+                  onClick={() => setSelected(r)}
+                >
+                  <ChevronRight aria-hidden />
+                </Button>
+              ) : null,
+          } satisfies DataColumn<LogRow>,
+        ]
+      : []),
   ]
   const options = (o: Option[] | undefined, label: string) => [
     { value: 'all', label },
@@ -522,13 +547,8 @@ function LogsTable({
         locale={language}
         compactMobile={{
           orderInToolbar: true,
-          identity: (r) => (
-            <button
-              className="w-full min-w-0 text-left"
-              type="button"
-              disabled={busy}
-              onClick={() => setSelected(r)}
-            >
+          identity: (r) => {
+            const identity = (
               <AccessIdentity
                 compact
                 name={r.action_label}
@@ -542,8 +562,20 @@ function LogsTable({
                   .filter(Boolean)
                   .join(' · ')}
               />
-            </button>
-          ),
+            )
+            return detailAllowed && r.can_detail ? (
+              <button
+                className="w-full min-w-0 text-left"
+                type="button"
+                disabled={busy}
+                onClick={() => setSelected(r)}
+              >
+                {identity}
+              </button>
+            ) : (
+              identity
+            )
+          },
           sortLabel: t('Order', 'Urutan'),
           ascendingLabel: t('Ascending', 'Naik'),
           descendingLabel: t('Descending', 'Turun'),
@@ -587,17 +619,20 @@ function LogsTable({
               'Hasil operasional bermakna, bukan setiap kunjungan atau klik.',
             )}
       </p>
-      {selected && !q.isError && (
-        <LogDetail
-          key={selected.id}
-          accountId={accountId}
-          scope={scope}
-          kind={kind}
-          row={selected}
-          timezone={timezone}
-          onClose={close}
-        />
-      )}
+      {selected &&
+        detailAllowed &&
+        !q.isError &&
+        data?.data.some((row) => row.id === selected.id && row.can_detail) && (
+          <LogDetail
+            key={selected.id}
+            accountId={accountId}
+            scope={scope}
+            kind={kind}
+            row={selected}
+            timezone={timezone}
+            onClose={close}
+          />
+        )}
     </div>
   )
 }

@@ -1,3 +1,4 @@
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import { Eye, Mail, Pencil, UserMinus } from 'lucide-react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -47,8 +48,23 @@ export function TeamMembersPanel({
   const session = useSessionIdentity()
   const panel = useRef<HTMLElement>(null)
   const focusMember = useRef<string | null>(null)
-  const [selectedMember, setSelectedMember] = useState<string | null>(null)
-  const closeMember = useCallback(() => setSelectedMember(null), [])
+  const [localSelectedMember, setSelectedMember] = useState<string | null>(null)
+  const navigate = useNavigate()
+  const routeSearch = useSearch({ strict: false })
+  const linkedMember =
+    routeSearch.tab === 'members' ? routeSearch.member : undefined
+  const selectedMember = linkedMember ?? localSelectedMember
+  const closeMember = useCallback(() => {
+    setSelectedMember(null)
+    if (linkedMember)
+      void navigate({
+        to: scope === 'console' ? '/teams/$teamId' : '/workspace/$teamId',
+        params: { teamId: team.id },
+        search: { tab: 'members' },
+        replace: true,
+        resetScroll: false,
+      })
+  }, [linkedMember, navigate, scope, team.id])
   const restoreFocus = useCallback(() => {
     const rows = Array.from(
       panel.current?.querySelectorAll<HTMLElement>('[data-row-id]') ?? [],
@@ -71,7 +87,14 @@ export function TeamMembersPanel({
   }, [])
   function inspectMember(row: TeamMember) {
     focusMember.current = row.id
-    setSelectedMember(row.id)
+    if (linkedMember)
+      void navigate({
+        to: scope === 'console' ? '/teams/$teamId' : '/workspace/$teamId',
+        params: { teamId: team.id },
+        search: { tab: 'members', member: row.id },
+        resetScroll: false,
+      })
+    else setSelectedMember(row.id)
   }
   const [search, setSearch] = useState(''),
     [status, setStatus] = useState('all'),

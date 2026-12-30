@@ -29,4 +29,6 @@ export interface OperationsLogDetail {
   details_available: boolean;
   actor_destination: OperationsEntityDestination | null;
   target_destination: OperationsEntityDestination | null;
+  /** Current exact scope and projection detail authorization; the server rechecks. */
+  can_detail: boolean;
 }

@@ -20,4 +20,6 @@ export interface OperationsLogRecord {
   scope: OperationsLogRecordScope;
   /** @nullable */
   outcome: OperationsLogRecordOutcome;
+  /** Current exact scope and projection detail authorization; the server rechecks. */
+  can_detail: boolean;
 }

@@ -22,15 +22,18 @@ final class OperationsController
     {
         $actor = $this->access->actor($request);
         $team = $this->team($request);
-        $activity = $this->access->can($actor, 'activity', $team);
-        $audit = $this->access->can($actor, 'audit', $team);
-        $analytics = $this->access->can($actor, 'analytics', $team);
+        $consoleTeam = $this->consoleTeam($request);
+        $activity = $this->access->can($actor, 'activity', $team, consoleTeam: $consoleTeam);
+        $audit = $this->access->can($actor, 'audit', $team, consoleTeam: $consoleTeam);
+        $analytics = $this->access->can($actor, 'analytics', $team, consoleTeam: $consoleTeam);
 
         return response()->json([
             'scopes' => $activity || $audit || $analytics ? $this->access->scopes($actor, $team) : [],
             'can_activity' => $activity, 'can_audit' => $audit, 'can_analytics' => $analytics,
-            'can_activity_export' => $activity && $this->exports->available() && $this->access->can($actor, 'activity', $team, export: true),
-            'can_audit_export' => $audit && $this->exports->available() && $this->access->can($actor, 'audit', $team, export: true),
+            'can_activity_detail' => $activity && $this->access->canDetail($actor, 'activity', $team, $consoleTeam),
+            'can_audit_detail' => $audit && $this->access->canDetail($actor, 'audit', $team, $consoleTeam),
+            'can_activity_export' => $activity && $this->exports->available() && $this->access->can($actor, 'activity', $team, export: true, consoleTeam: $consoleTeam),
+            'can_audit_export' => $audit && $this->exports->available() && $this->access->can($actor, 'audit', $team, export: true, consoleTeam: $consoleTeam),
         ]);
     }
 
@@ -39,15 +42,16 @@ final class OperationsController
         $actor = $this->access->actor($request);
         $projection = $this->projection($request);
         $team = $this->team($request);
-        abort_unless($this->access->can($actor, $projection, $team), 403);
+        $consoleTeam = $this->consoleTeam($request);
+        abort_unless($this->access->can($actor, $projection, $team, consoleTeam: $consoleTeam), 403);
         $filters = $this->validated($request->query(), $this->rules($projection, paginated: true));
 
-        return response()->json($this->logs->listing($actor, $projection, $team, $filters));
+        return response()->json($this->logs->listing($actor, $projection, $team, $filters, $consoleTeam));
     }
 
     public function show(Request $request): JsonResponse
     {
-        return response()->json($this->logs->detail($this->access->actor($request), $this->projection($request), $this->team($request), (string) $request->route('id')));
+        return response()->json($this->logs->detail($this->access->actor($request), $this->projection($request), $this->team($request), (string) $request->route('id'), $this->consoleTeam($request)));
     }
 
     public function analytics(Request $request): JsonResponse
@@ -95,6 +99,14 @@ final class OperationsController
         abort_unless(in_array($projection, ['activity', 'audit'], true), 404);
 
         return (string) $projection;
+    }
+
+    private function consoleTeam(Request $request): bool
+    {
+        $consoleTeam = str_starts_with((string) $request->route()->uri(), 'api/v1/teams/{team}/operations/');
+        abort_if($consoleTeam && ! $this->access->teamsInstalled(), 404);
+
+        return $consoleTeam;
     }
 
     private function team(Request $request): ?string

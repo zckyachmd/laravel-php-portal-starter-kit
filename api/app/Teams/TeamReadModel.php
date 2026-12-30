@@ -201,12 +201,11 @@ final class TeamReadModel
     /** @return array<string,mixed> */
     public function history(Team $team, bool $audit, int $page): array
     {
-        $query = DB::table('team_events')->useWritePdo()->where('team_id', $team->getKey())->orderByDesc('version');
+        $query = DB::table('team_events')->useWritePdo()->where('team_id', $team->getKey())->select(['id', 'action', 'version', 'created_at'])->orderByDesc('version');
         $result = $query->paginate(20, page: $page);
         $items = array_map(fn ($row) => [
             'id' => (string) $row->id, 'action' => $row->action, 'version' => (int) $row->version, 'created_at' => $this->timestamp($row->created_at),
-            ...($audit ? ['actor_user_id' => (string) $row->actor_user_id, 'target_id' => $row->target_id,
-                'details' => json_decode($row->details, true, 16, JSON_THROW_ON_ERROR)] : []),
+
         ], $result->items());
 
         return ['items' => $items, 'total' => $result->total(), 'page' => $result->currentPage(), 'per_page' => $result->perPage()];

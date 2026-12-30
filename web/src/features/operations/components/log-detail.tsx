@@ -80,6 +80,36 @@ function EntityName({
         {label}
       </Link>
     )
+  if (destination.kind === 'team_member') {
+    if (
+      destination.context === 'app' &&
+      session.capabilities.includes('teams.view')
+    )
+      return (
+        <Link
+          className={className}
+          to="/teams/$teamId"
+          params={{ teamId: destination.team_id }}
+          search={{ tab: 'members', member: destination.membership_id }}
+          onClick={click}
+        >
+          {label}
+        </Link>
+      )
+    if (destination.context === 'workspace')
+      return (
+        <Link
+          className={className}
+          to="/workspace/$teamId"
+          params={{ teamId: destination.team_id }}
+          search={{ tab: 'members', member: destination.membership_id }}
+          onClick={click}
+        >
+          {label}
+        </Link>
+      )
+    return <span>{label}</span>
+  }
   if (destination.kind === 'team') {
     if (
       destination.context === 'app' &&
@@ -131,6 +161,8 @@ export function LogDetail({
     queryFn: ({ signal }) => getLogDetail(scope, kind, row, signal),
     retry: false,
     staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: 'always',
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',
   })
@@ -139,7 +171,7 @@ export function LogDetail({
     if (denied) onClose()
   }, [denied, onClose])
   if (denied) return null
-  const event = q.isSuccess ? q.data : null
+  const event = q.isSuccess && q.isFetchedAfterMount ? q.data : null
   const fresh = !q.isFetching
   return (
     <Sheet

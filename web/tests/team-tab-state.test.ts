@@ -14,3 +14,18 @@ test('team tab search accepts only known tab identifiers and resolves against cu
   assert.equal(resolveTeamTab('activity', ['overview', 'activity']), 'activity')
   assert.equal(resolveTeamTab('roles', []), undefined)
 })
+
+test('member deep links are only valid within the members tab and exact UUID', () => {
+  const member = '019b1234-5678-7abc-8abc-123456789abc'
+  assert.deepEqual(validateTeamTabSearch({ tab: 'members', member }), {
+    tab: 'members',
+    member,
+  })
+  assert.deepEqual(validateTeamTabSearch({ tab: 'activity', member }), {
+    tab: 'activity',
+  })
+  assert.deepEqual(
+    validateTeamTabSearch({ tab: 'members', member: 'invalid' }),
+    { tab: 'members' },
+  )
+})

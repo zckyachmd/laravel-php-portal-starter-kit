@@ -104,7 +104,7 @@ it('keeps exact Team workspace Operations independent from global application gr
     }
     $member = operationsActor([], console: false);
     $global = operationsActor(['activity.view', 'audit.view']);
-    $reviewer = operationsActor(['activity.view', 'audit.view', 'teams.view']);
+    $reviewer = operationsActor(['activity.view', 'audit.view', 'teams.view', 'teams.audit.view']);
     $actor = User::factory()->create();
     $team = Team::create(['name' => 'Synthetic Team', 'active' => true]);
     $other = Team::create(['name' => 'Synthetic Other', 'active' => true]);
@@ -169,11 +169,11 @@ it('limits Team destination to its exact eligible context without leaking global
         $this->markTestSkipped('Team workspaces not installed.');
     }
     $member = operationsActor(['users.view', 'activity.view', 'teams.view']);
-    $reviewer = operationsActor(['activity.view', 'audit.view', 'teams.view', 'users.view']);
+    $reviewer = operationsActor(['activity.view', 'audit.view', 'teams.view', 'teams.activity.view', 'teams.activity.detail', 'users.view']);
     $team = Team::create(['name' => 'Link team', 'active' => true]);
     $other = Team::create(['name' => 'Other team', 'active' => true]);
     $actor = User::factory()->create();
-    operationsTeamMember($member, $team, ['team.activity.view', 'team.audit.view']);
+    operationsTeamMember($member, $team, ['team.activity.view', 'team.activity.detail', 'team.audit.view', 'team.audit.detail']);
     $event = (string) Str::uuid7();
     $otherEvent = (string) Str::uuid7();
     $malformed = (string) Str::uuid7();
@@ -187,7 +187,7 @@ it('limits Team destination to its exact eligible context without leaking global
     $this->getJson($workspace.'/audit/event/team:'.$malformed)->assertOk()->assertJsonPath('target_destination', null);
     $this->actingAs($reviewer, 'web')->withSession(operationsSession($reviewer));
     $base = '/api/v1/operations/logs';
-    $this->getJson($base.'/activity/event/team:'.$event)->assertOk()->assertJsonPath('actor_destination.user_id', (string) $actor->id)->assertJsonPath('target_destination', ['kind' => 'team', 'team_id' => (string) $team->id, 'context' => 'app']);
+    $this->getJson($base.'/activity/event/team:'.$event)->assertOk()->assertJsonPath('actor_destination', null)->assertJsonPath('target_destination', ['kind' => 'team', 'team_id' => (string) $team->id, 'context' => 'app']);
     $this->getJson('/api/v1/teams/'.$team->id)->assertOk();
     $reviewer->revokePermissionTo('teams.view');
     $fresh = $reviewer->fresh();
@@ -297,4 +297,119 @@ it('probes only opt-in local transport reachability and an actual queue heartbea
     } finally {
         fclose($socket);
     }
+});
+
+it('separates exact Team list and detail permissions across Console, Workspace, global Operations and legacy summaries', function (): void {
+    if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
+        $this->assertDatabaseMissing('permissions', ['name' => 'teams.activity.detail']);
+        $this->assertDatabaseMissing('permissions', ['name' => 'teams.audit.detail']);
+        $actor = operationsActor(['activity.view']);
+        $this->actingAs($actor, 'web')->withSession(operationsSession($actor));
+        $this->getJson('/api/v1/teams/'.Str::uuid7().'/operations/logs/scopes')->assertNotFound();
+
+        return;
+    }
+    foreach (['teams.activity.detail', 'teams.audit.detail'] as $key) {
+        $this->assertDatabaseHas('permissions', ['name' => $key]);
+        $permissionId = DB::table('permissions')->where('name', $key)->value('id');
+        $this->assertDatabaseMissing('role_has_permissions', ['permission_id' => $permissionId]);
+    }
+    $team = Team::create(['name' => 'Activity scope', 'active' => true]);
+    $other = Team::create(['name' => 'Private scope', 'active' => true]);
+    $actor = User::factory()->create(['name' => 'Synthetic operator']);
+    $person = User::factory()->create(['name' => 'Synthetic target']);
+    $actorMember = TeamMembership::create(['team_id' => $team->id, 'user_id' => $actor->id, 'active' => true, 'team_admin' => false]);
+    $targetMember = TeamMembership::create(['team_id' => $team->id, 'user_id' => $person->id, 'active' => true, 'team_admin' => false]);
+    $event = (string) Str::uuid7();
+    $foreign = (string) Str::uuid7();
+    DB::table('team_events')->insert([
+        ['id' => $event, 'team_id' => $team->id, 'actor_user_id' => $actor->id, 'version' => 1, 'action' => 'member.updated', 'target_id' => $targetMember->id, 'details' => json_encode(['previous_role_ids' => [], 'role_ids' => [(string) Str::uuid7()], 'team_admin' => false, 'reason' => 'PRIVATE_SYNTHETIC_REASON']), 'created_at' => now()],
+        ['id' => $foreign, 'team_id' => $other->id, 'actor_user_id' => $person->id, 'version' => 1, 'action' => 'team.updated', 'target_id' => $other->id, 'details' => '{}', 'created_at' => now()],
+    ]);
+    $console = operationsActor(['teams.view', 'teams.activity.view', 'teams.audit.view', 'activity.view', 'audit.view']);
+    $plain = operationsActor(['teams.view', 'activity.view', 'audit.view']);
+    $teamOnlyConsole = operationsActor(['teams.view', 'teams.audit.view', 'teams.audit.detail']);
+    $workspace = operationsActor([], console: false);
+    $admin = operationsActor([], console: false);
+    operationsTeamMember($workspace, $team, ['team.activity.view', 'team.audit.view', 'team.members.view']);
+    TeamMembership::create(['team_id' => $team->id, 'user_id' => $admin->id, 'active' => true, 'team_admin' => true]);
+    $consoleBase = '/api/v1/teams/'.$team->id.'/operations/logs';
+    $workspaceBase = '/api/v1/workspace/'.$team->id.'/operations/logs';
+    $global = '/api/v1/operations/logs';
+    $this->actingAs($plain, 'web')->withSession(operationsSession($plain));
+    $this->getJson($consoleBase.'/activity')->assertForbidden();
+    $this->getJson($global.'/activity?module=teams')->assertOk()->assertJsonCount(0, 'data');
+    $this->getJson($global.'/audit?scope='.$team->id)->assertNotFound();
+    $this->getJson($global.'/activity/event/team:'.$event)->assertNotFound();
+    $this->actingAs($teamOnlyConsole, 'web')->withSession(operationsSession($teamOnlyConsole));
+    $this->getJson($consoleBase.'/audit')->assertOk()->assertJsonPath('data.0.can_detail', true);
+    $this->getJson($consoleBase.'/audit/event/team:'.$event)->assertOk();
+    $this->getJson($global.'/audit')->assertForbidden();
+    $this->getJson($global.'/audit/event/team:'.$event)->assertForbidden();
+    $this->actingAs($console, 'web')->withSession(operationsSession($console));
+    $this->getJson($consoleBase.'/scopes')->assertOk()->assertJsonPath('can_activity', true)->assertJsonPath('can_activity_detail', false)->assertJsonPath('can_audit_detail', false)->assertJsonPath('can_activity_export', false);
+    $this->getJson($consoleBase.'/activity')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.actor.label', 'Synthetic operator')->assertJsonPath('data.0.target.label', 'Synthetic target')->assertJsonPath('data.0.can_detail', false)->assertJsonMissingPath('data.0.actor_destination');
+    $this->getJson($consoleBase.'/audit/event/team:'.$event)->assertForbidden();
+    $this->getJson($global.'/audit/event/team:'.$event)->assertForbidden();
+    $legacy = $this->getJson('/api/v1/teams/'.$team->id.'/audit')->assertOk()->assertJsonMissingPath('items.0.details')->assertJsonMissingPath('items.0.actor_user_id')->json();
+    expect(json_encode($legacy))->not->toContain('PRIVATE_SYNTHETIC_REASON');
+    $console->givePermissionTo('teams.audit.detail');
+    $this->actingAs($console->fresh(), 'web')->withSession(operationsSession($console->fresh()));
+    $this->getJson($consoleBase.'/audit?scope=app')->assertNotFound();
+    $this->getJson($consoleBase.'/audit')->assertOk()->assertJsonPath('data.0.can_detail', true);
+    $detail = $this->getJson($consoleBase.'/audit/event/team:'.$event)->assertOk()->assertJsonPath('can_detail', true)->assertJsonPath('actor_destination.kind', 'team_member')->assertJsonPath('actor_destination.membership_id', $actorMember->id)->assertJsonPath('target_destination.membership_id', $targetMember->id)->assertJsonPath('target_destination.context', 'app')->json();
+    expect(json_encode($detail))->not->toContain('PRIVATE_SYNTHETIC_REASON');
+    $this->getJson($consoleBase.'/audit/event/team:'.$foreign)->assertNotFound();
+    $this->getJson($consoleBase.'/activity/event/team:'.$event)->assertForbidden();
+    $this->getJson($global.'/audit/event/team:'.$event)->assertOk();
+    $console->revokePermissionTo('teams.audit.detail');
+    $this->actingAs($console->fresh(), 'web')->withSession(operationsSession($console->fresh()));
+    $this->getJson($global.'/audit/event/team:'.$event)->assertForbidden();
+    $this->actingAs($admin, 'web')->withSession(operationsSession($admin));
+    $this->getJson($workspaceBase.'/scopes')->assertOk()->assertJsonPath('can_activity', false)->assertJsonPath('can_audit', false);
+    $this->getJson($workspaceBase.'/activity')->assertForbidden();
+    $this->actingAs($workspace, 'web')->withSession(operationsSession($workspace));
+    $this->getJson($workspaceBase.'/activity')->assertOk()->assertJsonPath('data.0.can_detail', false);
+    $this->getJson($workspaceBase.'/activity/event/team:'.$event)->assertForbidden();
+    $this->getJson($consoleBase.'/activity')->assertForbidden();
+    $roleId = DB::table('team_role_assignments')->where('membership_id', TeamMembership::query()->where('user_id', $workspace->id)->value('id'))->value('team_role_id');
+    DB::table('team_role_permissions')->insert(['team_id' => $team->id, 'team_role_id' => $roleId, 'permission_key' => 'team.activity.detail']);
+    $this->getJson($workspaceBase.'/activity/event/team:'.$event)->assertOk()->assertJsonPath('actor_destination.kind', 'team_member')->assertJsonPath('actor_destination.context', 'workspace')->assertJsonPath('target_destination.membership_id', $targetMember->id);
+    $this->getJson($workspaceBase.'/activity/event/team:'.$foreign)->assertNotFound();
+    $this->getJson($workspaceBase.'/audit/event/team:'.$event)->assertForbidden();
+    DB::table('team_role_permissions')->where('team_role_id', $roleId)->where('permission_key', 'team.members.view')->delete();
+    $this->getJson($workspaceBase.'/activity/event/team:'.$event)->assertOk()->assertJsonPath('actor_destination', null)->assertJsonPath('target_destination', null);
+    DB::table('team_role_permissions')->where('team_role_id', $roleId)->where('permission_key', 'team.activity.detail')->delete();
+    $this->getJson($workspaceBase.'/activity/event/team:'.$event)->assertForbidden();
+});
+
+it('reauthorizes team-containing global exports at queue execution status and download without exposing prior bytes', function (): void {
+    if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
+        $this->markTestSkipped('Team workspaces not installed.');
+    }
+    Queue::fake();
+    $actor = operationsActor(['teams.view', 'teams.activity.view', 'activity.view', 'activity.export']);
+    $team = Team::create(['name' => 'Export private team', 'active' => true]);
+    DB::table('team_events')->insert(['id' => (string) Str::uuid7(), 'team_id' => $team->id, 'actor_user_id' => $actor->id, 'version' => 1, 'action' => 'team.updated', 'target_id' => $team->id, 'details' => '{}', 'created_at' => now()]);
+    $base = '/api/v1/operations/logs/activity/export';
+    $this->actingAs($actor, 'web')->withSession(operationsSession($actor));
+    $receipt = $this->postJson($base, ['filters' => ['scope' => 'all', 'module' => 'teams']])->assertStatus(202)->json();
+    $actor->revokePermissionTo('teams.activity.view');
+    $this->actingAs($actor->fresh(), 'web')->withSession(operationsSession($actor->fresh()));
+    $this->getJson($base.'/'.$receipt['id'])->assertForbidden();
+    app(OperationsExports::class)->generate($receipt['id']);
+    $this->assertDatabaseHas('portal_operations_exports', ['id' => $receipt['id'], 'state' => 'failed', 'encrypted_csv' => null]);
+    $actor->givePermissionTo('teams.activity.view');
+    $this->actingAs($actor->fresh(), 'web')->withSession(operationsSession($actor->fresh()));
+    $ready = $this->postJson($base, ['filters' => ['scope' => 'all', 'module' => 'teams']])->assertStatus(202)->json();
+    app(OperationsExports::class)->generate($ready['id']);
+    $this->getJson($base.'/'.$ready['id'])->assertOk()->assertJsonPath('state', 'ready');
+    $this->get($base.'/'.$ready['id'].'/download')->assertOk();
+    $actor->revokePermissionTo('teams.activity.view');
+    $this->actingAs($actor->fresh(), 'web')->withSession(operationsSession($actor->fresh()));
+    $this->getJson($base.'/'.$ready['id'])->assertForbidden();
+    $this->getJson($base.'/'.$ready['id'].'/download')->assertForbidden();
+    $this->postJson($base, ['filters' => ['scope' => $team->id]])->assertNotFound();
+    $app = $this->postJson($base, ['filters' => ['scope' => 'all', 'module' => 'teams']])->assertStatus(202)->json();
+    $this->assertDatabaseHas('portal_operations_exports', ['id' => $app['id'], 'scope_key' => 'app']);
 });

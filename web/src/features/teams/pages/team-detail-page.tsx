@@ -33,7 +33,11 @@ import { TeamEditFlow } from '../components/team-edit-flow'
 import { TeamStateFlow } from '../components/team-state-flow'
 import { TeamMembersPanel } from '../components/team-members-panel'
 import { TeamRolesPanel } from '../components/team-roles-panel'
-import { TeamHistoryPanel } from '../components/team-history-panel'
+import { LogsPanel } from '@/features/operations/pages/logs-page'
+import {
+  getOperationsAccess,
+  operationsKey,
+} from '@/features/operations/api/operations-client'
 import { TeamStatus } from './teams-page'
 export function TeamDetailPage({
   teamId,
@@ -114,6 +118,21 @@ function TeamDetailContent({
   const { t } = useAuthLanguage(),
     [action, setAction] = useState<'edit' | 'archive' | 'restore' | null>(null)
   const caps = team.capabilities
+  const opsScope = {
+    teamId: team.id,
+    teamName: team.name,
+    context: 'console' as const,
+  }
+  const opsAccess = useQuery({
+    queryKey: [...operationsKey(accountId, opsScope), 'access'],
+    queryFn: ({ signal }) => getOperationsAccess(opsScope, signal),
+    enabled: caps.view_activity || caps.view_audit,
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
+  })
+  const ops = opsAccess.isSuccess ? opsAccess.data : undefined
   const tabList = [
     ...(caps.view_members
       ? [
@@ -185,10 +204,10 @@ function TeamDetailContent({
             id: 'activity',
             label: t('Activity', 'Aktivitas'),
             body: (
-              <TeamHistoryPanel
-                accountId={accountId}
-                teamId={team.id}
+              <LogsPanel
                 kind="activity"
+                scope={opsScope}
+                detailAllowed={ops?.can_activity_detail === true}
               />
             ),
           },
@@ -200,10 +219,10 @@ function TeamDetailContent({
             id: 'audit',
             label: t('Audit', 'Audit'),
             body: (
-              <TeamHistoryPanel
-                accountId={accountId}
-                teamId={team.id}
+              <LogsPanel
                 kind="audit"
+                scope={opsScope}
+                detailAllowed={ops?.can_audit_detail === true}
               />
             ),
           },

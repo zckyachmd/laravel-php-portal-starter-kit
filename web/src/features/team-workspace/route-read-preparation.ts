@@ -187,7 +187,11 @@ export async function prepareWorkspaceRoute(
   const team =
     client.getQueryData<Awaited<ReturnType<Readers['detail']>>>(detailKey)
   if (!team || team.id !== teamId || !team.active) return result
-  const scope = { teamId: team.id, teamName: team.name }
+  const scope = {
+    teamId: team.id,
+    teamName: team.name,
+    context: 'workspace' as const,
+  }
   result.operations = await freshRead(
     client,
     [...operationsKey(accountId, scope), 'access'],

@@ -9,7 +9,6 @@ use App\Models\User;
 use App\Services\Settings\RuntimeSettings;
 use App\Settings\OperationsSettings;
 use App\Teams\TeamAccess;
-use App\Teams\TeamWorkspaceAccess;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -24,21 +23,28 @@ final class OperationsLogs
     public function __construct(private readonly OperationsAccess $access) {}
 
     /** @return array<string,mixed> */
-    public function listing(User $actor, string $projection, ?string $workspace, array $filters): array
+    public function listing(User $actor, string $projection, ?string $workspace, array $filters, bool $consoleTeam = false): array
     {
-        abort_unless($this->access->can($actor, $projection, $workspace), 403);
+        abort_unless($this->access->can($actor, $projection, $workspace, consoleTeam: $consoleTeam), 403);
         $query = $this->filtered($actor, $projection, $workspace, $filters);
         $perPage = (int) ($filters['per_page'] ?? 20);
         $total = $query->getCountForPagination();
         $page = $query->paginate($perPage, page: min((int) ($filters['page'] ?? 1), max(1, (int) ceil($total / $perPage))), total: $total);
 
+        $detailByScope = [];
+
         return [
-            'data' => array_map(fn (stdClass $row): array => $this->present($row, $projection), $page->items()),
+            'data' => array_map(function (stdClass $row) use ($actor, $projection, $workspace, $consoleTeam, &$detailByScope): array {
+                $key = $row->scope_id ?? 'app';
+                $canDetail = $detailByScope[$key] ??= $this->access->canEventDetail($actor, $projection, $workspace, $row->scope_id, $consoleTeam);
+
+                return [...$this->present($row, $projection), 'can_detail' => $canDetail];
+            }, $page->items()),
             'current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $total,
-            'can_export' => $this->access->can($actor, $projection, $workspace, export: true) && app(OperationsExports::class)->available(),
+            'can_export' => $this->access->can($actor, $projection, $workspace, export: true, consoleTeam: $consoleTeam) && app(OperationsExports::class)->available(),
             'filters' => ['modules' => OperationEvents::modules(), 'actions' => OperationEvents::actions($projection),
                 'outcomes' => array_map(fn (string $key) => ['key' => $key, 'label' => ucfirst($key)], ['succeeded', 'failed', 'queued', 'cancelled']),
-                'scopes' => $this->access->scopes($actor, $workspace)],
+                'scopes' => $this->access->scopes($actor, $workspace, $projection)],
         ];
     }
 
@@ -51,7 +57,7 @@ final class OperationsLogs
 
     public function filtered(User $actor, string $projection, ?string $workspace, array $filters): Builder
     {
-        $scope = $this->access->scope($actor, $workspace, $filters['scope'] ?? 'all');
+        $scope = $this->access->scope($actor, $workspace, $filters['scope'] ?? 'all', $projection);
         $range = $this->access->range($actor, $filters, self::visibilityDays($projection));
         $query = $this->query($projection, $scope, $range['start'], $range['end'], $filters['outcome'] ?? 'all');
         foreach (['module', 'action'] as $filter) {
@@ -71,20 +77,21 @@ final class OperationsLogs
     }
 
     /** @return array<string,mixed> */
-    public function detail(User $actor, string $projection, ?string $workspace, string $id): array
+    public function detail(User $actor, string $projection, ?string $workspace, string $id, bool $consoleTeam = false): array
     {
-        abort_unless($this->access->can($actor, $projection, $workspace), 403);
+        abort_unless($this->access->canDetail($actor, $projection, $workspace, $consoleTeam), 403);
         $days = self::visibilityDays($projection);
-        $scope = $this->access->scope($actor, $workspace, 'all');
+        $scope = $this->access->scope($actor, $workspace, 'all', $projection);
         $row = $this->query($projection, $scope, CarbonImmutable::now()->subDays($days), CarbonImmutable::now()->addSecond(), 'all', detail: true)->where('id', $id)->first();
         abort_unless($row !== null, 404);
+        abort_unless($this->access->canEventDetail($actor, $projection, $workspace, $row->scope_id, $consoleTeam), 403);
         $audit = $projection === 'audit';
         $changes = $audit ? $this->changes($row) : [];
 
-        return [...$this->present($row, $projection), 'changes' => $changes,
+        return [...$this->present($row, $projection), 'can_detail' => true, 'changes' => $changes,
             'references' => $audit ? ['event_id' => $row->id, 'version' => $row->version === null ? null : (int) $row->version] : null,
             'details_available' => $audit && $changes !== [],
-            ...$this->destinations($actor, $workspace, $row),
+            ...$this->destinations($actor, $workspace, $row, $consoleTeam),
         ];
     }
 
@@ -194,12 +201,27 @@ final class OperationsLogs
     }
 
     /** @return array{actor_destination:?array<string,string>,target_destination:?array<string,string>} */
-    private function destinations(User $actor, ?string $workspace, stdClass $event): array
+    private function destinations(User $actor, ?string $workspace, stdClass $event, bool $consoleTeam = false): array
     {
-        // A workspace log never becomes a gateway to the application-wide directory.
-        $canViewUsers = $workspace === null && in_array('users.view', app(PortalSession::class)->grantedCapabilities($actor), true);
-        $userDestination = static function (?string $id) use ($canViewUsers): ?array {
-            if (! $canViewUsers || $id === null || preg_match('/\A[1-9][0-9]{0,18}\z/', $id) !== 1 || (string) (int) $id !== $id) {
+        $scoped = $workspace !== null && ! $consoleTeam;
+        $teamId = $event->scope_id;
+        $team = $teamId !== null && $this->access->teamsInstalled()
+            ? Team::query()->useWritePdo()->whereKey($teamId)->first() : null;
+        $canViewMembers = $team !== null && app(TeamAccess::class)->capabilities($actor, $team, $scoped)['view_members'];
+        $userDestination = function (?string $id) use ($actor, $teamId, $canViewMembers, $scoped): ?array {
+            if ($id === null || preg_match('/\\A[1-9][0-9]{0,18}\\z/', $id) !== 1 || (string) (int) $id !== $id) {
+                return null;
+            }
+            if ($teamId !== null) {
+                // The event's exact team member inspector is the only account destination.
+                if (! $canViewMembers) {
+                    return null;
+                }
+                $membership = DB::table('team_memberships')->useWritePdo()->where('team_id', $teamId)->where('user_id', $id)->value('id');
+
+                return is_string($membership) ? ['kind' => 'team_member', 'team_id' => $teamId, 'membership_id' => $membership, 'context' => $scoped ? 'workspace' : 'app'] : null;
+            }
+            if ($scoped || ! in_array('users.view', app(PortalSession::class)->grantedCapabilities($actor), true)) {
                 return null;
             }
 
@@ -207,12 +229,9 @@ final class OperationsLogs
         };
         $actorDestination = $userDestination($event->linked_actor_id);
         $targetDestination = $userDestination($event->linked_target_user_id);
-        if ($event->linked_target_team_id !== null && $event->linked_target_team_id === $event->scope_id && $this->access->teamsInstalled()) {
-            $teamId = $event->linked_target_team_id;
-            $team = Team::query()->useWritePdo()->whereKey($teamId)->first();
-            if ($team !== null && ($workspace === null ? $this->access->canSeeApplicationTeams($actor) : ($workspace === $teamId && app(TeamWorkspaceAccess::class)->eligible($actor, $teamId))) && app(TeamAccess::class)->capabilities($actor, $team, $workspace !== null)['view']) {
-                $targetDestination = ['kind' => 'team', 'team_id' => $teamId, 'context' => $workspace === null ? 'app' : 'workspace'];
-            }
+        if ($team !== null && $event->linked_target_team_id === $teamId
+            && app(TeamAccess::class)->capabilities($actor, $team, $scoped)['view']) {
+            $targetDestination = ['kind' => 'team', 'team_id' => $teamId, 'context' => $scoped ? 'workspace' : 'app'];
         }
 
         return ['actor_destination' => $actorDestination, 'target_destination' => $targetDestination];

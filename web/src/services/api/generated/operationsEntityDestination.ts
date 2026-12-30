@@ -13,4 +13,9 @@ export type OperationsEntityDestination = {
   kind: 'team';
   team_id: string;
   context: 'app' | 'workspace';
+} | {
+  kind: 'team_member';
+  team_id: string;
+  membership_id: string;
+  context: 'app' | 'workspace';
 };

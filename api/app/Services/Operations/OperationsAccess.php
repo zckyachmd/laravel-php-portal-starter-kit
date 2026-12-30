@@ -41,7 +41,7 @@ final class OperationsAccess
         return $user;
     }
 
-    public function can(User $user, string $projection, ?string $team = null, bool $export = false): bool
+    public function can(User $user, string $projection, ?string $team = null, bool $export = false, bool $consoleTeam = false): bool
     {
         if (! $user->isActive() || ! $user->hasVerifiedEmail() || ! in_array($projection, ['activity', 'audit', 'analytics'], true)) {
             return false;
@@ -52,6 +52,10 @@ final class OperationsAccess
             $grants = $this->portal->grantedCapabilities($user);
 
             return array_diff([PortalSession::ENTRY_PERMISSION, $view, $permission], $grants) === [];
+        }
+        if ($consoleTeam) {
+            return ! $export && $projection !== 'analytics' && $this->canApplicationTeam($user, $projection)
+                && DB::table('teams')->useWritePdo()->where('id', $team)->exists();
         }
         if (! $this->teamsInstalled() || ! $this->workspace->eligible($user, $team)) {
             return false;
@@ -70,8 +74,57 @@ final class OperationsAccess
         return $this->teamsInstalled() && $this->teams->global($actor);
     }
 
+    private function canApplicationTeam(User $actor, string $projection, bool $detail = false): bool
+    {
+        return $this->canSeeApplicationTeams($actor)
+            && $this->teams->global($actor, 'teams.'.$projection.'.view')
+            && (! $detail || $this->teams->global($actor, 'teams.'.$projection.'.detail'));
+    }
+
+    public function canDetail(User $actor, string $projection, ?string $team, bool $consoleTeam = false): bool
+    {
+        if (! in_array($projection, ['activity', 'audit'], true) || ! $this->can($actor, $projection, $team, consoleTeam: $consoleTeam)) {
+            return false;
+        }
+        if ($team === null) {
+            // Application-only events retain the existing independent Operations grant.
+            return true;
+        }
+        if ($consoleTeam) {
+            return $this->canApplicationTeam($actor, $projection, detail: true);
+        }
+        $record = Team::query()->useWritePdo()->whereKey($team)->where('active', true)->first();
+
+        return $record !== null && in_array('team.'.$projection.'.detail', $this->teams->scoped($actor, $record)['permissions'], true)
+            && DB::table('permissions')->useWritePdo()->where('name', 'teams.'.$projection.'.detail')->where('guard_name', 'web')->exists();
+    }
+
+    public function canEventDetail(User $actor, string $projection, ?string $workspace, ?string $scopeId, bool $consoleTeam = false): bool
+    {
+        if ($workspace !== null) {
+            return $scopeId === $workspace && $this->canDetail($actor, $projection, $workspace, $consoleTeam);
+        }
+
+        return $this->canDetail($actor, $projection, null)
+            && ($scopeId === null || $this->canApplicationTeam($actor, $projection, detail: true));
+    }
+
+    private function canIncludeTeams(User $actor, ?string $projection): bool
+    {
+        if ($projection === 'analytics') {
+            return $this->canSeeApplicationTeams($actor);
+        }
+        if ($projection !== null) {
+            return $this->canApplicationTeam($actor, $projection);
+        }
+
+        return ($this->can($actor, 'activity') && $this->canApplicationTeam($actor, 'activity'))
+            || ($this->can($actor, 'audit') && $this->canApplicationTeam($actor, 'audit'))
+            || ($this->can($actor, 'analytics') && $this->canSeeApplicationTeams($actor));
+    }
+
     /** @return list<array{id:string,label:string}> */
-    public function scopes(User $actor, ?string $workspace): array
+    public function scopes(User $actor, ?string $workspace, ?string $projection = null): array
     {
         if ($workspace !== null) {
             $team = Team::query()->useWritePdo()->whereKey($workspace)->firstOrFail();
@@ -79,7 +132,7 @@ final class OperationsAccess
             return [['id' => (string) $team->getKey(), 'label' => $team->name]];
         }
         $items = [['id' => 'app', 'label' => 'Application']];
-        if ($this->canSeeApplicationTeams($actor)) {
+        if ($this->canIncludeTeams($actor, $projection)) {
             $items = [...$items, ...DB::table('teams')->useWritePdo()->orderBy('name')->orderBy('id')->limit(200)->get(['id', 'name'])
                 ->map(fn ($row) => ['id' => (string) $row->id, 'label' => (string) $row->name])->all()];
         }
@@ -87,7 +140,7 @@ final class OperationsAccess
         return $items;
     }
 
-    public function scope(User $actor, ?string $workspace, string $scope): string
+    public function scope(User $actor, ?string $workspace, string $scope, string $projection = 'analytics'): string
     {
         if ($workspace !== null) {
             if ($scope !== 'all' && $scope !== $workspace) {
@@ -97,12 +150,12 @@ final class OperationsAccess
             return $workspace;
         }
         if ($scope === 'all') {
-            return $this->canSeeApplicationTeams($actor) ? 'all' : 'app';
+            return $this->canIncludeTeams($actor, $projection) ? 'all' : 'app';
         }
         if ($scope === 'app') {
             return 'app';
         }
-        abort_unless(Str::isUuid($scope) && $this->canSeeApplicationTeams($actor) && DB::table('teams')->useWritePdo()->where('id', $scope)->exists(), 404);
+        abort_unless(Str::isUuid($scope) && $this->canIncludeTeams($actor, $projection) && DB::table('teams')->useWritePdo()->where('id', $scope)->exists(), 404);
 
         return $scope;
     }

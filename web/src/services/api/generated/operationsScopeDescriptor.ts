@@ -13,4 +13,6 @@ export interface OperationsScopeDescriptor {
   can_analytics: boolean;
   can_activity_export: boolean;
   can_audit_export: boolean;
+  can_activity_detail: boolean;
+  can_audit_detail: boolean;
 }

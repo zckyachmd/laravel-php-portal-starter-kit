@@ -20,3 +20,12 @@ $operations = static function (): void {
 
 Route::middleware([PortalAuthBoundary::class, 'auth:sanctum', RequirePortalAccess::class])->prefix('operations')->group($operations);
 Route::middleware([PortalAuthBoundary::class, 'auth:sanctum', RequireTeamWorkspace::class])->prefix('workspace/{team}/operations')->whereUuid('team')->group($operations);
+
+// App Console's exact Team logs do not inherit workspace membership permissions.
+Route::middleware([PortalAuthBoundary::class, 'auth:sanctum', RequirePortalAccess::class])->prefix('teams/{team}/operations')->whereUuid('team')->group(function (): void {
+    Route::get('/logs/scopes', [OperationsController::class, 'scopes']);
+    Route::prefix('logs/{projection}')->whereIn('projection', ['activity', 'audit'])->group(function (): void {
+        Route::get('/', [OperationsController::class, 'index'])->middleware('throttle:60,1,operations-logs');
+        Route::get('/event/{id}', [OperationsController::class, 'show'])->where('id', '[a-z_]+:[A-Za-z0-9-]+')->middleware('throttle:60,1,operations-detail');
+    });
+});

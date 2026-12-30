@@ -425,7 +425,11 @@ function WorkspaceContent({
   )
   const accountId = session.user?.id ?? ''
   const caps = team.capabilities
-  const opsScope = { teamId: team.id, teamName: team.name }
+  const opsScope = {
+    teamId: team.id,
+    teamName: team.name,
+    context: 'workspace' as const,
+  }
   const opsAccess = useQuery({
     queryKey: [...operationsKey(accountId, opsScope), 'access'],
     queryFn: ({ signal }) => getOperationsAccess(opsScope, signal),
@@ -525,7 +529,11 @@ function WorkspaceContent({
                   />
                 }
               >
-                <ScopedLogs kind="activity" scope={opsScope} />
+                <ScopedLogs
+                  kind="activity"
+                  scope={opsScope}
+                  detailAllowed={operations?.can_activity_detail === true}
+                />
               </Suspense>
             ),
           },
@@ -550,7 +558,11 @@ function WorkspaceContent({
                   />
                 }
               >
-                <ScopedLogs kind="audit" scope={opsScope} />
+                <ScopedLogs
+                  kind="audit"
+                  scope={opsScope}
+                  detailAllowed={operations?.can_audit_detail === true}
+                />
               </Suspense>
             ),
           },

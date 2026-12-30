@@ -4,7 +4,6 @@
  * Portal API
  * OpenAPI spec version: 1.0.0
  */
-import type { TeamAuditEventDetails } from './teamAuditEventDetails';
 
 export interface TeamAuditEvent {
   id: string;
@@ -16,9 +15,4 @@ export interface TeamAuditEvent {
   version: number;
   /** @nullable */
   created_at: string | null;
-  /** @pattern ^[1-9][0-9]{0,18}$ */
-  actor_user_id: string;
-  /** @nullable */
-  target_id: string | null;
-  details: TeamAuditEventDetails;
 }

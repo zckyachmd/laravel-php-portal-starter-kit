@@ -2808,6 +2808,8 @@ paths:
   /api/v1/teams/{team}/activity:
     get:
       operationId: "getTeamActivity"
+      deprecated: true
+      description: Legacy compact summary only; no raw audit details or actor/target IDs. Use normalized scoped Operations list and separately authorized event detail.
       summary: "Read scoped safe activity"
       security: [{"sessionCookie": []}]
       parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
@@ -2826,6 +2828,8 @@ paths:
   /api/v1/teams/{team}/audit:
     get:
       operationId: "getTeamAudit"
+      deprecated: true
+      description: Legacy compact summary only; no raw audit details or actor/target IDs. Use normalized scoped Operations list and separately authorized event detail.
       summary: "Read independently authorized team audit metadata"
       security: [{"sessionCookie": []}]
       parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
@@ -3872,8 +3876,9 @@ paths:
   /api/v1/workspace/{team}/activity:
     get:
       operationId: "workspaceGetTeamActivity"
+      deprecated: true
       summary: "Read scoped safe activity"
-      description: Exact current eligible membership and scoped Team role or independent Team Admin flag only. Existing global App Console grants never authorize this workspace action.
+      description: Legacy compact summary; exact current eligible membership and corresponding scoped view permission required. No raw audit details or actor/target IDs.
       security: [{"sessionCookie": []}]
       parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
       responses:
@@ -3891,8 +3896,9 @@ paths:
   /api/v1/workspace/{team}/audit:
     get:
       operationId: "workspaceGetTeamAudit"
+      deprecated: true
       summary: "Read independently authorized team audit metadata"
-      description: Exact current eligible membership and scoped Team role or independent Team Admin flag only. Existing global App Console grants never authorize this workspace action.
+      description: Legacy compact summary; exact current eligible membership and corresponding scoped view permission required. No raw audit details or actor/target IDs.
       security: [{"sessionCookie": []}]
       parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
       responses:
@@ -4284,6 +4290,75 @@ paths:
         "422": {"$ref":"#/components/responses/Invalid"}
         "429": {"$ref":"#/components/responses/RateLimited"}
         "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/teams/{team}/operations/logs/scopes:
+    get:
+      operationId: getConsoleTeamOperationsScopes
+      summary: "Exact App Console Team log capabilities; no workspace grant inheritance."
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"team","in":"path","schema":{"type":"string","format":"uuid"},"required":true}]
+      responses:
+        "200":
+          description: "Authorized scoped Operations result."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/OperationsScopeDescriptor"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/teams/{team}/operations/logs/{projection}:
+    get:
+      operationId: listConsoleTeamOperationsLogs
+      summary: "Normalized exact App Console Team log summaries; requires corresponding global team view."
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"team","in":"path","schema":{"type":"string","format":"uuid"},"required":true},{"name":"projection","in":"path","schema":{"type":"string","enum":["activity","audit"]},"required":true},{"name":"module","in":"query","schema":{"type":"string"}},{"name":"scope","in":"query","schema":{"type":"string"}},{"name":"from","in":"query","schema":{"type":"string","format":"date"}},{"name":"to","in":"query","schema":{"type":"string","format":"date"}},{"name":"search","in":"query","schema":{"type":"string"}},{"name":"action","in":"query","schema":{"type":"string"}},{"name":"outcome","in":"query","schema":{"type":"string","enum":["all","succeeded","failed","queued","cancelled"]}},{"name":"direction","in":"query","schema":{"type":"string","enum":["asc","desc"]}},{"name":"page","in":"query","schema":{"type":"integer","minimum":1,"maximum":10000}},{"name":"per_page","in":"query","schema":{"type":"integer","enum":[20,50,100]}}]
+      responses:
+        "200":
+          description: "Authorized scoped Operations result."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/OperationsLogPage"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/teams/{team}/operations/logs/{projection}/event/{id}:
+    get:
+      operationId: getConsoleTeamOperationsLogEvent
+      summary: "Read retained exact Team event; separate team detail and view permissions required."
+      security: [{"sessionCookie":[]}]
+      parameters: [{"name":"team","in":"path","schema":{"type":"string","format":"uuid"},"required":true},{"name":"projection","in":"path","schema":{"type":"string","enum":["activity","audit"]},"required":true},{"name":"id","in":"path","schema":{"type":"string","pattern":"^[a-z_]+:[A-Za-z0-9-]+$"},"required":true}]
+      responses:
+        "200":
+          description: "Authorized scoped Operations result."
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+          content:
+            application/json:
+              schema: {"$ref":"#/components/schemas/OperationsLogDetail"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "409": {"$ref":"#/components/responses/Conflict"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
   /api/v1/workspace/{team}/operations/logs/scopes:
     get:
       operationId: getWorkspaceOperationsScopes
@@ -4557,11 +4632,11 @@ components:
           schema:
             $ref: "#/components/schemas/AuthError"
   schemas:
-    OperationsLogRecord: {"type":"object","additionalProperties":false,"required":["id","time","module","action","action_label","target","actor","scope","outcome"],"properties":{"id":{"type":"string"},"time":{"type":"string","format":"date-time"},"module":{"type":"string"},"action":{"type":"string"},"action_label":{"type":"string"},"target":{"type":"object","additionalProperties":false,"required":["type","label"],"properties":{"type":{"type":"string"},"label":{"type":"string"}}},"actor":{"type":"object","additionalProperties":false,"required":["kind","label"],"properties":{"kind":{"type":"string","enum":["account","system"]},"label":{"type":"string"}}},"scope":{"type":"object","additionalProperties":false,"required":["kind","id","label"],"properties":{"kind":{"type":"string","enum":["app","team"]},"id":{"type":["string","null"]},"label":{"type":"string"}}},"outcome":{"type":["string","null"],"enum":["succeeded","failed","queued","cancelled",null]}}}
-    OperationsEntityDestination: {"oneOf":[{"type":"object","additionalProperties":false,"required":["kind","user_id"],"properties":{"kind":{"type":"string","enum":["user"]},"user_id":{"type":"string","pattern":"^[1-9][0-9]{0,18}$"}}},{"type":"object","additionalProperties":false,"required":["kind","team_id","context"],"properties":{"kind":{"type":"string","enum":["team"]},"team_id":{"type":"string","format":"uuid"},"context":{"type":"string","enum":["app","workspace"]}}}]}
-    OperationsLogDetail: {"type":"object","additionalProperties":false,"required":["id","time","module","action","action_label","target","actor","scope","outcome","changes","references","details_available","actor_destination","target_destination"],"properties":{"id":{"type":"string"},"time":{"type":"string","format":"date-time"},"module":{"type":"string"},"action":{"type":"string"},"action_label":{"type":"string"},"target":{"type":"object","additionalProperties":false,"required":["type","label"],"properties":{"type":{"type":"string"},"label":{"type":"string"}}},"actor":{"type":"object","additionalProperties":false,"required":["kind","label"],"properties":{"kind":{"type":"string","enum":["account","system"]},"label":{"type":"string"}}},"scope":{"type":"object","additionalProperties":false,"required":["kind","id","label"],"properties":{"kind":{"type":"string","enum":["app","team"]},"id":{"type":["string","null"]},"label":{"type":"string"}}},"outcome":{"type":["string","null"],"enum":["succeeded","failed","queued","cancelled",null]},"changes":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["field","before","after"],"properties":{"field":{"type":"string"},"before":{"type":["string","null"]},"after":{"type":["string","null"]}}}},"references":{"type":["object","null"],"additionalProperties":false,"required":["event_id","version"],"properties":{"event_id":{"type":"string"},"version":{"type":["integer","null"],"minimum":0}}},"details_available":{"type":"boolean"},"actor_destination":{"oneOf":[{"$ref":"#/components/schemas/OperationsEntityDestination"},{"type":"null"}]},"target_destination":{"oneOf":[{"$ref":"#/components/schemas/OperationsEntityDestination"},{"type":"null"}]}}}
+    OperationsLogRecord: {"type":"object","additionalProperties":false,"required":["id","time","module","action","action_label","target","actor","scope","outcome","can_detail"],"properties":{"id":{"type":"string"},"time":{"type":"string","format":"date-time"},"module":{"type":"string"},"action":{"type":"string"},"action_label":{"type":"string"},"target":{"type":"object","additionalProperties":false,"required":["type","label"],"properties":{"type":{"type":"string"},"label":{"type":"string"}}},"actor":{"type":"object","additionalProperties":false,"required":["kind","label"],"properties":{"kind":{"type":"string","enum":["account","system"]},"label":{"type":"string"}}},"scope":{"type":"object","additionalProperties":false,"required":["kind","id","label"],"properties":{"kind":{"type":"string","enum":["app","team"]},"id":{"type":["string","null"]},"label":{"type":"string"}}},"outcome":{"type":["string","null"],"enum":["succeeded","failed","queued","cancelled",null]},"can_detail":{"type":"boolean","description":"Current exact scope and projection detail authorization; the server rechecks."}}}
+    OperationsEntityDestination: {"oneOf":[{"type":"object","additionalProperties":false,"required":["kind","user_id"],"properties":{"kind":{"type":"string","enum":["user"]},"user_id":{"type":"string","pattern":"^[1-9][0-9]{0,18}$"}}},{"type":"object","additionalProperties":false,"required":["kind","team_id","context"],"properties":{"kind":{"type":"string","enum":["team"]},"team_id":{"type":"string","format":"uuid"},"context":{"type":"string","enum":["app","workspace"]}}},{"type":"object","additionalProperties":false,"required":["kind","team_id","membership_id","context"],"properties":{"kind":{"type":"string","enum":["team_member"]},"team_id":{"type":"string","format":"uuid"},"membership_id":{"type":"string","format":"uuid"},"context":{"type":"string","enum":["app","workspace"]}}}]}
+    OperationsLogDetail: {"type":"object","additionalProperties":false,"required":["id","time","module","action","action_label","target","actor","scope","outcome","changes","references","details_available","actor_destination","target_destination","can_detail"],"properties":{"id":{"type":"string"},"time":{"type":"string","format":"date-time"},"module":{"type":"string"},"action":{"type":"string"},"action_label":{"type":"string"},"target":{"type":"object","additionalProperties":false,"required":["type","label"],"properties":{"type":{"type":"string"},"label":{"type":"string"}}},"actor":{"type":"object","additionalProperties":false,"required":["kind","label"],"properties":{"kind":{"type":"string","enum":["account","system"]},"label":{"type":"string"}}},"scope":{"type":"object","additionalProperties":false,"required":["kind","id","label"],"properties":{"kind":{"type":"string","enum":["app","team"]},"id":{"type":["string","null"]},"label":{"type":"string"}}},"outcome":{"type":["string","null"],"enum":["succeeded","failed","queued","cancelled",null]},"changes":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["field","before","after"],"properties":{"field":{"type":"string"},"before":{"type":["string","null"]},"after":{"type":["string","null"]}}}},"references":{"type":["object","null"],"additionalProperties":false,"required":["event_id","version"],"properties":{"event_id":{"type":"string"},"version":{"type":["integer","null"],"minimum":0}}},"details_available":{"type":"boolean"},"actor_destination":{"oneOf":[{"$ref":"#/components/schemas/OperationsEntityDestination"},{"type":"null"}]},"target_destination":{"oneOf":[{"$ref":"#/components/schemas/OperationsEntityDestination"},{"type":"null"}]},"can_detail":{"type":"boolean","description":"Current exact scope and projection detail authorization; the server rechecks."}}}
     OperationsLogPage: {"type":"object","additionalProperties":false,"required":["data","current_page","last_page","per_page","total","can_export","filters"],"properties":{"data":{"type":"array","items":{"$ref":"#/components/schemas/OperationsLogRecord"}},"current_page":{"type":"integer","minimum":0},"last_page":{"type":"integer","minimum":0},"per_page":{"type":"integer","minimum":0},"total":{"type":"integer","minimum":0},"can_export":{"type":"boolean"},"filters":{"type":"object","additionalProperties":false,"required":["modules","actions","outcomes","scopes"],"properties":{"modules":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["key","label"],"properties":{"key":{"type":"string"},"label":{"type":"string"}}}},"actions":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["key","label"],"properties":{"key":{"type":"string"},"label":{"type":"string"}}}},"outcomes":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["key","label"],"properties":{"key":{"type":"string"},"label":{"type":"string"}}}},"scopes":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","label"],"properties":{"id":{"type":"string"},"label":{"type":"string"}}}}}}}}
-    OperationsScopeDescriptor: {"type":"object","additionalProperties":false,"required":["scopes","can_activity","can_audit","can_analytics","can_activity_export","can_audit_export"],"properties":{"scopes":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","label"],"properties":{"id":{"type":"string"},"label":{"type":"string"}}}},"can_activity":{"type":"boolean"},"can_audit":{"type":"boolean"},"can_analytics":{"type":"boolean"},"can_activity_export":{"type":"boolean"},"can_audit_export":{"type":"boolean"}}}
+    OperationsScopeDescriptor: {"type":"object","additionalProperties":false,"required":["scopes","can_activity","can_audit","can_analytics","can_activity_export","can_audit_export","can_activity_detail","can_audit_detail"],"properties":{"scopes":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","label"],"properties":{"id":{"type":"string"},"label":{"type":"string"}}}},"can_activity":{"type":"boolean"},"can_audit":{"type":"boolean"},"can_analytics":{"type":"boolean"},"can_activity_export":{"type":"boolean"},"can_audit_export":{"type":"boolean"},"can_activity_detail":{"type":"boolean"},"can_audit_detail":{"type":"boolean"}}}
     OperationsAnalytics: {"type":"object","additionalProperties":false,"required":["collection_status","from","to","timezone","updated_at","summary","trend","modules","operation_breakdown","request_categories","health","filters"],"properties":{"collection_status":{"type":"string","enum":["disabled","collecting","no_samples","unavailable"]},"from":{"type":"string","format":"date"},"to":{"type":"string","format":"date"},"timezone":{"type":"string"},"updated_at":{"type":["string","null"],"format":"date-time"},"summary":{"type":"object","additionalProperties":false,"required":["actions","p95_ms","error_rate","eligible_requests","active_accounts"],"properties":{"actions":{"type":["integer","null"],"minimum":0},"p95_ms":{"type":["integer","null"],"minimum":0},"error_rate":{"type":["number","null"]},"eligible_requests":{"type":["integer","null"],"minimum":0},"active_accounts":{"type":["integer","null"],"minimum":0}}},"trend":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["date","actions","eligible_requests"],"properties":{"date":{"type":"string"},"actions":{"type":"integer","minimum":0},"eligible_requests":{"type":"integer","minimum":0}}}},"modules":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["key","label","actions","p95_ms","error_rate","eligible_requests","share"],"properties":{"key":{"type":"string"},"label":{"type":"string"},"actions":{"type":["integer","null"],"minimum":0},"p95_ms":{"type":["integer","null"],"minimum":0},"error_rate":{"type":["number","null"]},"eligible_requests":{"type":["integer","null"],"minimum":0},"share":{"type":["number","null"]}}}},"operation_breakdown":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["key","label","actions","share"],"properties":{"key":{"type":"string"},"label":{"type":"string"},"actions":{"type":"integer","minimum":0},"share":{"type":["number","null"]}}}},"request_categories":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["key","label","p95_ms","error_rate","eligible_requests"],"properties":{"key":{"type":"string"},"label":{"type":"string"},"p95_ms":{"type":["integer","null"],"minimum":0},"error_rate":{"type":["number","null"]},"eligible_requests":{"type":"integer","minimum":0}}}},"health":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["service","status","checked_at"],"properties":{"service":{"type":"string"},"status":{"type":"string","enum":["available","healthy","degraded","not_configured","unavailable"]},"checked_at":{"type":["string","null"],"format":"date-time"}}}},"filters":{"type":"object","additionalProperties":false,"required":["modules","scopes"],"properties":{"modules":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["key","label"],"properties":{"key":{"type":"string"},"label":{"type":"string"}}}},"scopes":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","label"],"properties":{"id":{"type":"string"},"label":{"type":"string"}}}}}}}}
     OperationsExportInput: {"type":"object","additionalProperties":false,"required":["filters"],"properties":{"filters":{"type":"object","additionalProperties":false,"required":[],"properties":{"module":{"type":"string"},"scope":{"type":"string"},"from":{"type":"string","format":"date"},"to":{"type":"string","format":"date"},"search":{"type":"string"},"action":{"type":"string"},"outcome":{"type":"string","enum":["all","succeeded","failed","queued","cancelled"]},"direction":{"type":"string","enum":["asc","desc"]}}},"columns":{"type":"array","minItems":1,"maxItems":7,"uniqueItems":true,"items":{"type":"string","enum":["time","actor","action","target","module","scope","outcome"]}}}}
     OperationsExportStatus: {"type":"object","additionalProperties":false,"required":["id","state","expires_at"],"properties":{"id":{"type":"string","format":"uuid"},"state":{"type":"string","enum":["queued","ready","failed"]},"expires_at":{"type":"string","format":"date-time"}}}
@@ -5034,15 +5109,12 @@ components:
     TeamAuditEvent:
       type: "object"
       additionalProperties: false
-      required: ["id", "action", "version", "created_at", "actor_user_id", "target_id", "details"]
+      required: ["id", "action", "version", "created_at"]
       properties:
         id: {"type": "string", "format": "uuid"}
         action: {"type": "string"}
         version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
         created_at: {"type": ["string", "null"], "format": "date-time"}
-        actor_user_id: {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}
-        target_id: {"type": ["string", "null"]}
-        details: {"type": ["object", "array"], "additionalProperties": true}
     TeamActivityPage:
       type: "object"
       additionalProperties: false

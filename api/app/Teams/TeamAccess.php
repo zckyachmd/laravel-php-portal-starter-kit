@@ -92,8 +92,8 @@ final class TeamAccess
             'manage_join_codes' => $this->canManageJoinCodes($actor, $team, $workspace),
             'manage_invitations' => $active && isset(PermissionCatalog::availableGlobal()[self::INVITATIONS]) && (($global && $this->global($actor, self::INVITATIONS)) || $own['admin']),
             'manage_requests' => $active && (($global && $this->global($actor, self::REQUESTS) && $this->global($actor, self::MEMBERS)) || $own['admin']),
-            'view_activity' => ($global && $this->global($actor, self::ACTIVITY)) || in_array('team.activity.view', $own['permissions'], true),
-            'view_audit' => ($global && $this->global($actor, self::AUDIT)) || in_array('team.audit.view', $own['permissions'], true),
+            'view_activity' => $workspace ? in_array('team.activity.view', $own['permissions'], true) : ($global && $this->global($actor, self::ACTIVITY)),
+            'view_audit' => $workspace ? in_array('team.audit.view', $own['permissions'], true) : ($global && $this->global($actor, self::AUDIT)),
             'request_reset_email' => ! $workspace && $active && $own['admin'] && in_array('team.members.reset_email', $own['permissions'], true),
         ];
     }

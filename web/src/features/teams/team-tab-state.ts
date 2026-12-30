@@ -1,3 +1,4 @@
+import { validTeamId } from '../access-management/route-state.ts'
 const tabs = [
   'overview',
   'members',
@@ -11,10 +12,16 @@ const tabs = [
 export type TeamTab = (typeof tabs)[number]
 export function validateTeamTabSearch(search: Record<string, unknown>): {
   tab?: TeamTab
+  member?: string
 } {
   return typeof search.tab === 'string' &&
     tabs.some((tab) => tab === search.tab)
-    ? { tab: search.tab as TeamTab }
+    ? {
+        tab: search.tab as TeamTab,
+        ...(search.tab === 'members' && validTeamId(search.member)
+          ? { member: search.member }
+          : {}),
+      }
     : {}
 }
 export function resolveTeamTab(

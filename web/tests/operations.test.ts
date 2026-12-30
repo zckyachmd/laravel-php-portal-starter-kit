@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   decodeLogs,
   decodeLogDetail,
+  decodeEntityDestination,
   decodeAnalytics,
   decodeOperationsAccess,
   operationsKey,
@@ -28,8 +29,10 @@ import {
 const scope = {
   teamId: '019b1234-5678-7abc-8abc-123456789abc',
   teamName: 'Fixture Team',
+  context: 'workspace' as const,
 }
 const row = {
+  can_detail: true,
   id: 'role:1',
   time: '2026-12-29T01:42:18Z',
   module: 'roles',
@@ -146,6 +149,8 @@ test('authorization descriptor and analytics projection fail closed against wron
   const caps = {
     scopes: [{ id: scope.teamId, label: scope.teamName }],
     can_activity: true,
+    can_activity_detail: true,
+    can_audit_detail: true,
     can_audit: false,
     can_analytics: true,
     can_activity_export: false,
@@ -351,5 +356,45 @@ test('event summary does not describe a failed or queued action as completed', (
   assert.equal(
     operationEventSummary({ ...action, outcome: 'failed' }, (en) => en),
     'Fixture reviewer · Account deactivated · Fixture target',
+  )
+})
+
+test('Team log detail and member links are exact context-bound and independently authorized', () => {
+  const eventScope = {
+    kind: 'team' as const,
+    id: scope.teamId,
+    label: scope.teamName,
+  }
+  const membership = '019b1234-5678-7abc-8abc-123456789abd'
+  const destination = {
+    kind: 'team_member',
+    team_id: scope.teamId,
+    membership_id: membership,
+    context: 'workspace',
+  }
+  assert.deepEqual(
+    decodeEntityDestination(destination, scope, eventScope),
+    destination,
+  )
+  assert.throws(() =>
+    decodeEntityDestination(
+      { ...destination, context: 'app' },
+      scope,
+      eventScope,
+    ),
+  )
+  assert.throws(() =>
+    decodeEntityDestination(
+      { ...destination, membership_id: 'invalid' },
+      scope,
+      eventScope,
+    ),
+  )
+  assert.throws(() =>
+    decodeLogDetail({ ...row, can_detail: false }, 'activity', null, row.id),
+  )
+  assert.notDeepEqual(
+    operationsKey('fixture', scope),
+    operationsKey('fixture', { ...scope, context: 'console' }),
   )
 })

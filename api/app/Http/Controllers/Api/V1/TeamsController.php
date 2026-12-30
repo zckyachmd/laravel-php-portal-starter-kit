@@ -168,8 +168,10 @@ final class TeamsController
     private function history(Request $request, string $team, bool $audit): JsonResponse
     {
         $actor = $this->actor($request);
+        $workspace = TeamWorkspaceAccess::scopedRequest($request);
+        abort_unless($workspace || $this->access->global($actor, $audit ? TeamAccess::AUDIT : TeamAccess::ACTIVITY), 403);
         $record = $this->team($team);
-        $this->access->authorize($actor, $record, $audit ? 'view_audit' : 'view_activity', TeamWorkspaceAccess::scopedRequest($request));
+        $this->access->authorize($actor, $record, $audit ? 'view_audit' : 'view_activity', $workspace);
 
         return $this->json($this->read->history($record, $audit, $this->page($request)));
     }

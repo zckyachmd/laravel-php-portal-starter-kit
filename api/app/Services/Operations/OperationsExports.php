@@ -36,7 +36,7 @@ final class OperationsExports
     {
         abort_unless($this->available(), 503);
         abort_unless($this->access->can($actor, $projection, $workspace, export: true), 403);
-        $scope = $this->access->scope($actor, $workspace, $filters['scope'] ?? 'all');
+        $scope = $this->access->scope($actor, $workspace, $filters['scope'] ?? 'all', $projection);
         $range = $this->access->range($actor, $filters, OperationsLogs::visibilityDays($projection));
         $columns ??= $projection === 'audit' ? array_values(array_diff(self::COLUMNS, ['outcome'])) : self::COLUMNS;
         abort_if($projection === 'audit' && in_array('outcome', $columns, true), 422);
@@ -45,7 +45,7 @@ final class OperationsExports
             AccessMutationLock::acquire();
             abort_unless($this->available(), 503);
             $current = User::query()->whereKey($actor->getKey())->lockForUpdate()->firstOrFail();
-            abort_unless($this->access->can($current, $projection, $workspace, export: true) && $this->access->scope($current, $workspace, $scope) === $scope, 403);
+            abort_unless($this->access->can($current, $projection, $workspace, export: true) && $this->access->scope($current, $workspace, $scope, $projection) === $scope, 403);
             abort_if(DB::table('portal_operations_exports')->where('actor_user_id', $actor->getKey())->whereIn('state', ['queued', 'generating'])->where('expires_at', '>', now())->exists(), 409, 'A log export is already processing.');
             DB::table('portal_operations_exports')->insert([
                 'id' => $id, 'actor_user_id' => $actor->getKey(), 'projection' => $projection, 'workspace_team_id' => $workspace, 'scope_key' => $scope,
@@ -167,7 +167,7 @@ final class OperationsExports
     private function authorizeStored(User $actor, stdClass $row): void
     {
         abort_unless($this->available() && $this->access->can($actor, $row->projection, $row->workspace_team_id, export: true)
-            && $this->access->scope($actor, $row->workspace_team_id, $row->scope_key) === $row->scope_key, 403);
+            && $this->access->scope($actor, $row->workspace_team_id, $row->scope_key, $row->projection) === $row->scope_key, 403);
     }
 
     private function event(string $id, ?User $actor, string $scope, string $action, ?int $count = null): void
