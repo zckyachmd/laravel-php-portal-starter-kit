@@ -20,4 +20,5 @@ export interface ChatDirectDirectory {
   message_max_characters: number;
   markdown_enabled: boolean;
   links_enabled: boolean;
+  focused: ChatDirectDirectoryEntry | null;
 }

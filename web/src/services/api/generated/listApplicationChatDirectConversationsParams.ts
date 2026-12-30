@@ -13,4 +13,6 @@ export type ListApplicationChatDirectConversationsParams = {
    * @maximum 400
    */
   page?: number;
+  /** Optional exact currently eligible owned conversation outside current page; unauthorized or absent yields null. */
+  focus?: string;
 };
