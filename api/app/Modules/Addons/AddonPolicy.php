@@ -56,7 +56,7 @@ final class AddonPolicy
         $grants = $this->portal->grantedCapabilities($currentActor);
         abort_unless(in_array(PortalSession::ENTRY_PERMISSION, $grants, true), 403);
         $view = in_array($key->settingsPermission('view'), $grants, true);
-        $activate = $view && in_array($key->settingsPermission('activate'), $grants, true);
+        $activate = array_diff($this->activationPermissions($key), $grants) === [];
         $route = $adapter->settingsRouteKey();
         $route = $view && $route === $key->settingsRouteKey() ? $route : null;
         try {
@@ -138,9 +138,19 @@ final class AddonPolicy
         abort_unless($this->permissions->registered($key), 404);
         $actor = $this->admission->actor($request, manager: true, lock: $lock);
         $actor->unsetRelations();
-        abort_unless(array_diff([PortalSession::ENTRY_PERMISSION, $key->settingsPermission('view'), $key->settingsPermission('activate')], $this->portal->grantedCapabilities($actor)) === [], 403);
+        abort_unless(array_diff([PortalSession::ENTRY_PERMISSION, ...$this->activationPermissions($key)], $this->portal->grantedCapabilities($actor)) === [], 403);
 
         return $actor;
+    }
+
+    /** @return list<string> */
+    private function activationPermissions(AddonKey $key): array
+    {
+        $adapter = $this->registry->require($key);
+        $additional = $adapter instanceof AddonActivationRequirements ? $adapter->additionalActivationPermissions() : [];
+        throw_unless(array_diff($additional, $this->permissions->application($key)) === [], LogicException::class, 'Invalid add-on activation permission definition.');
+
+        return array_values(array_unique([$key->settingsPermission('view'), $key->settingsPermission('activate'), ...$additional]));
     }
 
     /** @return array{enabled:bool,policy_version:int,deployment_available:bool} */
