@@ -413,3 +413,89 @@ it('reauthorizes team-containing global exports at queue execution status and do
     $app = $this->postJson($base, ['filters' => ['scope' => 'all', 'module' => 'teams']])->assertStatus(202)->json();
     $this->assertDatabaseHas('portal_operations_exports', ['id' => $app['id'], 'scope_key' => 'app']);
 });
+
+it('counts activity summary from the same authorized filtered projection before pagination, neutralizing only outcome', function (): void {
+    $viewer = operationsActor(['activity.view']);
+    $actor = User::factory()->create(['name' => 'Facet activity fixture']);
+    $other = User::factory()->create(['name' => 'Unrelated actor']);
+    foreach ([...array_fill(0, 23, 'ready'), 'failed', 'failed', 'queued', 'downloaded'] as $action) {
+        DB::table('portal_operations_export_events')->insert([
+            'id' => (string) Str::uuid7(), 'team_id' => null, 'actor_user_id' => $actor->id,
+            'export_id' => (string) Str::uuid7(), 'action' => $action, 'created_at' => now(),
+        ]);
+    }
+    foreach ([[$actor, now()->subDays(30)], [$other, now()]] as [$source, $time]) {
+        DB::table('portal_operations_export_events')->insert([
+            'id' => (string) Str::uuid7(), 'team_id' => null, 'actor_user_id' => $source->id,
+            'export_id' => (string) Str::uuid7(), 'action' => 'ready', 'created_at' => $time,
+        ]);
+    }
+    operationsRoleEvent($actor, 'Facet role');
+    $this->actingAs($viewer, 'web')->withSession(operationsSession($viewer));
+    $base = '/api/v1/operations/logs/activity?search=Facet%20activity%20fixture&module=logs&scope=app';
+    $summary = ['total' => 26, 'outcomes' => ['succeeded' => 23, 'failed' => 2, 'queued' => 1, 'cancelled' => 0], 'scopes' => null];
+    $this->getJson($base.'&outcome=succeeded&page=2&per_page=20')->assertOk()->assertJsonPath('total', 23)->assertJsonCount(3, 'data')->assertJsonPath('current_page', 2)->assertJsonPath('summary', $summary);
+    $this->getJson($base.'&outcome=failed')->assertOk()->assertJsonPath('total', 2)->assertJsonPath('summary', $summary);
+    $this->getJson($base.'&outcome=queued')->assertOk()->assertJsonPath('total', 1)->assertJsonPath('summary', $summary);
+    $this->getJson($base.'&outcome=cancelled')->assertOk()->assertJsonPath('total', 0)->assertJsonPath('summary', $summary);
+    $this->getJson('/api/v1/operations/logs/activity?search=Facet%20activity%20fixture&module=roles')->assertOk()->assertJsonPath('summary.total', 1)->assertJsonPath('summary.outcomes.succeeded', 1);
+    setRuntimeFixture('operations', ['activity_visibility_days' => 2]);
+    $this->getJson('/api/v1/operations/logs/scopes')->assertOk()->assertJsonPath('log_options.activity.history_days', 2)->assertJsonPath('log_options.audit', null);
+    $this->getJson($base)->assertOk()->assertJsonPath('summary', $summary);
+});
+
+it('counts audit app and permitted Team scopes before pagination and uses the selected scope for list and export', function (): void {
+    $teams = ProductProfile::TEAMS_MODE === TeamsMode::TeamWorkspace;
+    $viewer = operationsActor(['audit.view', 'audit.export', ...($teams ? ['teams.view', 'teams.audit.view'] : [])]);
+    $appOnly = operationsActor(['audit.view']);
+    $actor = User::factory()->create(['name' => 'Facet audit fixture']);
+    operationsRoleEvent($actor, 'Audit fixture A');
+    operationsRoleEvent($actor, 'Audit fixture B');
+    $other = User::factory()->create(['name' => 'Unrelated actor']);
+    operationsRoleEvent($other, 'Unrelated role');
+    if ($teams) {
+        $team = Team::create(['name' => 'Facet Team', 'active' => true]);
+        $otherTeam = Team::create(['name' => 'Facet Other', 'active' => true]);
+        foreach ([$team, $team, $otherTeam] as $i => $record) {
+            DB::table('team_events')->insert([
+                'id' => (string) Str::uuid7(), 'team_id' => $record->id, 'actor_user_id' => $actor->id,
+                'version' => $i + 1, 'action' => 'team.updated', 'target_id' => $record->id, 'details' => '{}', 'created_at' => now(),
+            ]);
+        }
+        DB::table('team_events')->insert([
+            'id' => (string) Str::uuid7(), 'team_id' => $otherTeam->id, 'actor_user_id' => $other->id,
+            'version' => 9, 'action' => 'team.updated', 'target_id' => $otherTeam->id, 'details' => '{}', 'created_at' => now(),
+        ]);
+    }
+    $this->actingAs($viewer, 'web')->withSession(operationsSession($viewer));
+    $base = '/api/v1/operations/logs/audit?search=Facet%20audit%20fixture';
+    $summary = ['total' => $teams ? 5 : 2, 'outcomes' => null, 'scopes' => ['app' => 2, 'team' => $teams ? 3 : 0]];
+    $this->getJson($base.'&scope=app')->assertOk()->assertJsonPath('total', 2)->assertJsonPath('summary', $summary);
+    $this->getJson($base.'&scope=all')->assertOk()->assertJsonPath('total', $summary['total'])->assertJsonPath('summary', $summary);
+    if ($teams) {
+        $this->getJson('/api/v1/operations/logs/scopes')->assertOk()->assertJsonFragment(['id' => 'team', 'label' => 'Team scope']);
+        $group = $this->getJson($base.'&scope=team')->assertOk()->assertJsonPath('total', 3)->assertJsonPath('summary', $summary)->json('data');
+        expect(array_column($group, 'can_detail'))->toBe([false, false, false]);
+        foreach ($group as $event) {
+            expect($event['scope']['kind'])->toBe('team');
+        }
+        $this->getJson($base.'&scope='.$team->id)->assertOk()->assertJsonPath('total', 2)->assertJsonPath('summary', $summary);
+        $this->getJson($base.'&scope=team&module=teams')->assertOk()->assertJsonPath('summary.scopes.app', 0)->assertJsonPath('summary.scopes.team', 3);
+        $this->getJson('/api/v1/operations/logs/audit/event/'.$group[0]['id'])->assertForbidden();
+        Queue::fake();
+        $export = '/api/v1/operations/logs/audit/export';
+        $job = $this->postJson($export, ['filters' => ['scope' => 'team', 'search' => 'Facet audit fixture'], 'columns' => ['target', 'scope']])->assertStatus(202)->json();
+        app(OperationsExports::class)->generate($job['id']);
+        $csv = $this->get($export.'/'.$job['id'].'/download')->assertOk()->getContent();
+        expect($csv)->toContain('Facet Team', 'Facet Other')->not->toContain('Audit fixture A', 'Audit fixture B');
+        $this->assertDatabaseHas('portal_operations_exports', ['id' => $job['id'], 'scope_key' => 'team', 'row_count' => 3]);
+        $viewer->revokePermissionTo('teams.audit.view');
+        $this->actingAs($viewer->fresh(), 'web')->withSession(operationsSession($viewer->fresh()));
+        $this->getJson($export.'/'.$job['id'])->assertNotFound();
+    } else {
+        $this->getJson($base.'&scope=team')->assertNotFound();
+    }
+    $this->actingAs($appOnly, 'web')->withSession(operationsSession($appOnly));
+    $this->getJson($base.'&scope=all')->assertOk()->assertJsonPath('summary.scopes.app', 2)->assertJsonPath('summary.scopes.team', 0);
+    $this->getJson($base.'&scope=team')->assertNotFound();
+});

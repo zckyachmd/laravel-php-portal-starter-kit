@@ -1,3 +1,5 @@
+import { usePageFilters } from '@/hooks/use-page-filters'
+import { helpPageFilters, validateHelpSearch } from '../api/session-state'
 import { useApplicationDescriptor } from '@/features/settings/api/application-settings-client'
 import { useState, type ReactNode } from 'react'
 import { Link, useSearch } from '@tanstack/react-router'
@@ -268,10 +270,12 @@ function BackLink({
   children,
   to,
   topic,
+  query,
 }: {
   children: ReactNode
   to: '/help' | '/guide' | (typeof sessionRoutes)[keyof typeof sessionRoutes]
   topic?: HelpTopic
+  query?: string
 }) {
   return (
     <Button
@@ -280,7 +284,7 @@ function BackLink({
       className="min-h-11 min-w-0 justify-start gap-2 -ml-2 px-2"
     >
       {to === '/help' || to === '/guide' ? (
-        <Link to={to} search={{ topic }}>
+        <Link to={to} search={{ topic, q: query || undefined }}>
           <ArrowLeft aria-hidden="true" />
           {children}
         </Link>
@@ -495,7 +499,9 @@ function HelpContent({ guide }: { guide: boolean }) {
   const descriptor = useApplicationDescriptor()
   const session = useSessionIdentity()
   const { topic } = useSearch({ strict: false })
-  const [query, setQuery] = useState('')
+  const filters = usePageFilters(helpPageFilters, validateHelpSearch)
+  const query = filters.value.q
+  const setQuery = filters.bind('q').onChange
   const path = guide ? '/guide' : '/help'
   const restricted = session.state !== 'guest'
   const returnPath = sessionRoutes[session.state]
@@ -540,7 +546,7 @@ function HelpContent({ guide }: { guide: boolean }) {
     <Link
       key={item.key}
       to={path}
-      search={{ topic: item.key }}
+      search={{ topic: item.key, q: query || undefined }}
       className={cn(
         'group flex min-h-14 items-center gap-3 rounded-sm py-3 text-left hover:text-primary focus-visible:ring-2 focus-visible:ring-ring',
         featured
@@ -569,7 +575,7 @@ function HelpContent({ guide }: { guide: boolean }) {
     <div className="mx-auto w-full min-w-0 max-w-[1120px] px-4 py-5 sm:px-10 sm:py-9">
       {(!landing || !guide) && (
         <div className="mb-5">
-          <BackLink to={landing ? returnPath : path}>
+          <BackLink to={landing ? returnPath : path} query={query}>
             {landing ? returnLabel : backLabel}
           </BackLink>
         </div>
@@ -637,7 +643,7 @@ function HelpContent({ guide }: { guide: boolean }) {
               <div className="border-t pt-4">
                 <Link
                   to={path}
-                  search={{ topic: 'support' }}
+                  search={{ topic: 'support', q: query || undefined }}
                   className="inline-flex min-h-11 items-center gap-2 text-sm font-medium hover:underline"
                 >
                   {t('Still need help?', 'Masih perlu bantuan?')}
@@ -733,6 +739,7 @@ function HelpContent({ guide }: { guide: boolean }) {
                 placeholder={t('Search help…', 'Cari bantuan…')}
                 className="min-h-12 bg-card pl-10 pr-12"
                 value={query}
+                maxLength={120}
                 onChange={(event) => setQuery(event.target.value)}
               />
               {query && (
@@ -818,7 +825,7 @@ function HelpContent({ guide }: { guide: boolean }) {
               )}{' '}
               <Link
                 to={path}
-                search={{ topic: 'support' }}
+                search={{ topic: 'support', q: query || undefined }}
                 className="font-medium text-foreground underline decoration-border underline-offset-2"
               >
                 {t(

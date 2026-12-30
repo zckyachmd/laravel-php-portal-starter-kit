@@ -1,8 +1,9 @@
+import { validateTeamTabSearch } from '@/features/teams/team-tab-state'
+import { usePageRouteState } from '@/hooks/use-page-route-state'
 import { Ban, Eye, RefreshCw } from 'lucide-react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useSearch } from '@tanstack/react-router'
 import {
   teamInvitationListPatch,
   teamInvitationListSettings,
@@ -111,25 +112,11 @@ export function InvitationsPanel(scope: InvitationsPanelProps) {
   const { language, t } = useAuthLanguage()
   const session = useSessionIdentity()
   const accountId = session.user?.id ?? ''
-  const route = useSearch({ strict: false })
-  const navigate = useNavigate()
+  const { value: route, update } = usePageRouteState(validateTeamTabSearch)
   const mode = validateTeamOfferSearch(route).inviteMode ?? 'personal'
   function updateTeamFilters(patch: Record<string, unknown>, replace = false) {
-    if (scope.teamId === null) return
-    void navigate({
-      to:
-        scope.transport === 'workspace'
-          ? '/workspace/$teamId'
-          : '/teams/$teamId',
-      params: { teamId: scope.teamId },
-      search: (previous) => ({
-        ...previous,
-        tab: 'invitations',
-        ...validateTeamOfferSearch({ ...previous, ...patch }),
-      }),
-      replace,
-      resetScroll: false,
-    })
+    if (scope.teamId !== null)
+      update({ ...patch, tab: 'invitations' }, { replace })
   }
   const personal = scope.canPersonalInvitations !== false
   const join = scope.teamId !== null && scope.canJoinCodes === true

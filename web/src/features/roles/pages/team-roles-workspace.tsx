@@ -1,6 +1,8 @@
+import { validateRolesSearch } from '@/features/access-management/route-state'
+import { usePageRouteState } from '@/hooks/use-page-route-state'
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useBlocker, useNavigate, useSearch } from '@tanstack/react-router'
+import { useBlocker, useNavigate } from '@tanstack/react-router'
 import {
   Archive,
   ArchiveRestore,
@@ -215,7 +217,7 @@ export function TeamRolesWorkspace({
   appManage: boolean
 }) {
   const { t, language } = useAuthLanguage()
-  const route = useSearch({ from: '/auth-flow/roles' })
+  const { value: route, update } = usePageRouteState(validateRolesSearch)
   const navigate = useNavigate(),
     qc = useQueryClient(),
     refresh = useSessionRefresh()
@@ -461,19 +463,18 @@ export function TeamRolesWorkspace({
       queueMicrotask(() => setAction(null))
   }, [action, teamId, denied, detailQuery.error, lostAuthority])
   function filter(next: Partial<typeof filters>) {
-    void navigate({
-      to: '/roles',
-      search: (old) => ({
-        ...old,
+    const value = { ...filters, ...next }
+    update(
+      {
         tab: 'team',
-        ...filters,
-        ...next,
-        page: next.page ?? 1,
-        sort: 'name',
-      }),
-      replace: true,
-      resetScroll: false,
-    })
+        search: value.search || undefined,
+        status: value.status === 'all' ? undefined : value.status,
+        sort: undefined,
+        direction: value.direction === 'asc' ? undefined : value.direction,
+        page: (next.page ?? 1) > 1 ? next.page : undefined,
+      },
+      { replace: Object.keys(next).length === 1 && 'search' in next },
+    )
   }
   function directory() {
     setDraftState(null)
@@ -494,14 +495,14 @@ export function TeamRolesWorkspace({
   }
   function pickTeam(id: string) {
     if (id === teamId) return
-    void navigate({
-      to: '/roles',
-      search: {
+    update(
+      {
         tab: 'team',
         ...(id ? { team: id } : {}),
         ...(route.editor === 'create' ? { editor: 'create' } : {}),
       },
-    })
+      { reset: true, resetScroll: true },
+    )
   }
   function select(role: TeamRole, kind: Action['kind'] | 'edit') {
     if (!fresh || !team) return
@@ -679,7 +680,7 @@ export function TeamRolesWorkspace({
             appCreate={appManage}
             teamCreate
             onTabChange={(tab) =>
-              void navigate({ to: '/roles', search: { tab } })
+              update({ tab }, { reset: true, resetScroll: true })
             }
             onCreate={(kind) =>
               void navigate({

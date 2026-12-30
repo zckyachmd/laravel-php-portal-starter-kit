@@ -1,3 +1,4 @@
+import { operationsSettingsFilters } from '@/features/settings/operations-route-state'
 import { validateTeamTabSearch } from '@/features/teams/team-tab-state'
 import { validateAnalyticsSearch } from '@/features/operations/analytics-route-state'
 import {
@@ -27,6 +28,7 @@ import {
   validateRolesSearch,
 } from '@/features/access-management/route-state'
 import { validateAuthenticationSettingsSearch } from '@/features/settings/authentication-route-state'
+import { validateLogsSearch } from '@/features/operations/logs-route-state'
 import {
   initializeInvitationLinkCapture,
   validateInvitationContinuation,
@@ -237,6 +239,7 @@ const modulesRoute = createRoute({
 const logsRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/logs',
+  validateSearch: validateLogsSearch,
   component: lazyRouteComponent(
     () => import('@/features/operations/pages/logs-page'),
     'LogsPage',
@@ -323,16 +326,7 @@ const authenticationSettingsRoute = createRoute({
 const operationsSettingsRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/settings/operations',
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): { tab?: 'analytics' | 'logs' | 'exports' } => ({
-    tab:
-      search.tab === 'analytics' ||
-      search.tab === 'logs' ||
-      search.tab === 'exports'
-        ? search.tab
-        : undefined,
-  }),
+  validateSearch: operationsSettingsFilters.validate,
   component: lazyRouteComponent(
     () => import('@/features/settings/pages/operations-settings-page'),
     'OperationsSettingsPage',

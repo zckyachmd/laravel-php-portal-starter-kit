@@ -1,3 +1,5 @@
+import { validateRolesSearch } from '@/features/access-management/route-state'
+import { usePageRouteState } from '@/hooks/use-page-route-state'
 import {
   Archive,
   ArchiveRestore,
@@ -125,7 +127,7 @@ function RolesWorkspace({
     refresh = useSessionRefresh(),
     locale = t('en', 'id') as 'en' | 'id'
   const navigate = useNavigate()
-  const route = useSearch({ from: '/auth-flow/roles' })
+  const { value: route, update } = usePageRouteState(validateRolesSearch)
   const routeKey = route.editor ? route.editor + ':' + (route.role ?? '') : ''
   const focusAfterEditor = useRef(false)
   const directoryScroll = useRef(0)
@@ -373,18 +375,18 @@ function RolesWorkspace({
     !role.protected &&
     role.permissions.every((key) => catalog.get(key)?.grantable === true)
   function filter(next: Partial<RoleFilters>) {
-    void navigate({
-      to: '/roles',
-      search: (old) => ({
-        ...old,
+    const value = { ...filters, ...next }
+    update(
+      {
         tab: 'application',
-        ...filters,
-        ...next,
-        page: next.page ?? 1,
-      }),
-      replace: true,
-      resetScroll: false,
-    })
+        search: value.search || undefined,
+        status: value.status === 'all' ? undefined : value.status,
+        sort: value.sort === 'name' ? undefined : value.sort,
+        direction: value.direction === 'asc' ? undefined : value.direction,
+        page: (next.page ?? 1) > 1 ? next.page : undefined,
+      },
+      { replace: Object.keys(next).length === 1 && 'search' in next },
+    )
     setError(null)
   }
   function closeEditor() {
@@ -729,7 +731,7 @@ function RolesWorkspace({
             appCreate={canManage}
             teamCreate={teamVisible}
             onTabChange={(tab) =>
-              void navigate({ to: '/roles', search: { tab } })
+              update({ tab }, { reset: true, resetScroll: true })
             }
             onCreate={(kind) => {
               if (kind === 'application') openCreate()

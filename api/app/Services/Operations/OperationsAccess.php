@@ -133,6 +133,9 @@ final class OperationsAccess
         }
         $items = [['id' => 'app', 'label' => 'Application']];
         if ($this->canIncludeTeams($actor, $projection)) {
+            if ($projection === 'audit') {
+                $items[] = ['id' => 'team', 'label' => 'Team scope'];
+            }
             $items = [...$items, ...DB::table('teams')->useWritePdo()->orderBy('name')->orderBy('id')->limit(200)->get(['id', 'name'])
                 ->map(fn ($row) => ['id' => (string) $row->id, 'label' => (string) $row->name])->all()];
         }
@@ -155,6 +158,11 @@ final class OperationsAccess
         if ($scope === 'app') {
             return 'app';
         }
+        if ($scope === 'team') {
+            abort_unless($projection === 'audit' && $this->canIncludeTeams($actor, $projection), 404);
+
+            return 'team';
+        }
         abort_unless(Str::isUuid($scope) && $this->canIncludeTeams($actor, $projection) && DB::table('teams')->useWritePdo()->where('id', $scope)->exists(), 404);
 
         return $scope;
@@ -165,7 +173,7 @@ final class OperationsAccess
     {
         $timezone = $filters['_timezone'] ?? $this->preferences->effective($actor)['timezone'];
         $today = CarbonImmutable::now($timezone)->startOfDay();
-        $from = isset($filters['from']) ? CarbonImmutable::createFromFormat('!Y-m-d', $filters['from'], $timezone) : $today->subDays(6);
+        $from = isset($filters['from']) ? CarbonImmutable::createFromFormat('!Y-m-d', $filters['from'], $timezone) : $today->subDays(min(6, $days - 1));
         $to = isset($filters['to']) ? CarbonImmutable::createFromFormat('!Y-m-d', $filters['to'], $timezone) : $today;
         if (! $from instanceof CarbonImmutable || ! $to instanceof CarbonImmutable || $from->greaterThan($to) || $to->greaterThan($today) || $from->lessThan($today->subDays($days - 1))) {
             throw ValidationException::withMessages(['from' => ['Choose a date range inside the available history window.']]);

@@ -1,3 +1,4 @@
+import { usePageRouteState } from '@/hooks/use-page-route-state'
 import {
   Archive,
   ArchiveRestore,
@@ -7,7 +8,6 @@ import {
 } from 'lucide-react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useEffect, useState } from 'react'
-import { useNavigate, useSearch } from '@tanstack/react-router'
 import { validateTeamDirectorySearch } from '@/features/access-management/directory-filter-state'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
@@ -70,21 +70,16 @@ export function TeamsPage({
     manageTeam &&
     session.capabilities.includes('teams.admins.manage') &&
     session.capabilities.includes('teams.members.manage')
-  const route = useSearch({ from: '/auth-flow/teams' })
-  const navigate = useNavigate()
+  const { value: route, update } = usePageRouteState(
+    validateTeamDirectorySearch,
+  )
   const search = route.search ?? ''
   const status: TeamQuery['status'] = route.status ?? 'all'
   const sort = route.sort ?? 'name'
   const direction = route.direction ?? 'asc'
   const page = route.page ?? 1
   function updateFilters(patch: Record<string, unknown>, replace = false) {
-    void navigate({
-      to: '/teams',
-      search: (previous) =>
-        validateTeamDirectorySearch({ ...previous, ...patch }),
-      replace,
-      resetScroll: false,
-    })
+    update(patch, { replace })
   }
   const [create, setCreate] = useState(false),
     [rowMutation, setRowMutation] = useState<{

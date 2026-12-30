@@ -1,4 +1,6 @@
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { validateTeamTabSearch } from '../team-tab-state'
+import { usePageRouteState } from '@/hooks/use-page-route-state'
+import { useNavigate } from '@tanstack/react-router'
 import { validateTeamMemberSearch } from '@/features/access-management/directory-filter-state'
 import { Eye, Mail, Pencil, UserMinus } from 'lucide-react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
@@ -51,7 +53,9 @@ export function TeamMembersPanel({
   const focusMember = useRef<string | null>(null)
   const [localSelectedMember, setSelectedMember] = useState<string | null>(null)
   const navigate = useNavigate()
-  const routeSearch = useSearch({ strict: false })
+  const { value: routeSearch, update } = usePageRouteState(
+    validateTeamTabSearch,
+  )
   const linkedMember =
     routeSearch.tab === 'members' ? routeSearch.member : undefined
   const selectedMember = linkedMember ?? localSelectedMember
@@ -107,20 +111,9 @@ export function TeamMembersPanel({
   const roleId = memberFilters.memberRole ?? 'all'
   const page = memberFilters.memberPage ?? 1
   const updateFilters = useCallback(
-    (patch: Record<string, unknown>, replace = false) => {
-      void navigate({
-        to: scope === 'console' ? '/teams/$teamId' : '/workspace/$teamId',
-        params: { teamId: team.id },
-        search: (previous) => ({
-          ...previous,
-          tab: 'members',
-          ...validateTeamMemberSearch({ ...previous, ...patch }),
-        }),
-        replace,
-        resetScroll: false,
-      })
-    },
-    [navigate, scope, team.id],
+    (patch: Record<string, unknown>, replace = false) =>
+      update({ ...patch, tab: 'members' }, { replace }),
+    [update],
   )
   const [action, setAction] = useState<{
     kind: 'assign' | 'edit' | 'remove' | 'reset-email'

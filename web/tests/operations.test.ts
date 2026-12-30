@@ -17,6 +17,11 @@ import {
   operationEventSummary,
 } from '../src/features/operations/operations-format.ts'
 import {
+  validateLogsSearch,
+  resolveLogsSearch,
+  logsSearchFromFilters,
+} from '../src/features/operations/logs-route-state.ts'
+import {
   canNavigateRegisteredPath,
   decodeAuthorizedNavigation,
   projectAuthorizedNavigation,
@@ -52,6 +57,7 @@ const page = {
   total: 1,
   can_export: false,
   filters,
+  summary: { total: 1, outcomes: null, scopes: { app: 1, team: 0 } },
 }
 test('Logs capability is OR, Analytics independent, team-only session cannot open global routes', () => {
   for (const capability of ['activity.view', 'audit.view'])
@@ -112,7 +118,8 @@ test('exact scoped Logs reject application/cross-team events, duplicate IDs, and
     scope: { kind: 'team', id: scope.teamId, label: scope.teamName },
   }
   assert.equal(
-    decodeLogs({ ...page, data: [team] }, scope).data[0]?.scope.id,
+    decodeLogs({ ...page, data: [team], summary: null }, scope).data[0]?.scope
+      .id,
     scope.teamId,
   )
   assert.throws(() => decodeLogs({ ...page, data: [team] }, null, 'app'))
@@ -122,6 +129,7 @@ test('exact scoped Logs reject application/cross-team events, duplicate IDs, and
       {
         ...page,
         data: [team],
+        summary: null,
         filters: { ...filters, scopes: [{ id: 'app', label: 'Application' }] },
       },
       scope,
@@ -155,6 +163,15 @@ test('authorization descriptor and analytics projection fail closed against wron
     can_analytics: true,
     can_activity_export: false,
     can_audit_export: true,
+    log_options: {
+      activity: {
+        history_days: 90,
+        modules: [],
+        actions: [],
+        scopes: [{ id: scope.teamId, label: scope.teamName }],
+      },
+      audit: null,
+    },
   }
   assert.equal(decodeOperationsAccess(caps, scope).can_audit_export, false)
   assert.throws(() =>
@@ -396,5 +413,142 @@ test('Team log detail and member links are exact context-bound and independently
   assert.notDeepEqual(
     operationsKey('fixture', scope),
     operationsKey('fixture', { ...scope, context: 'console' }),
+  )
+})
+
+test('log summaries preserve authorized facets, reject malformed or wrong-scope counts', () => {
+  const activity = {
+    ...page,
+    data: [{ ...row, outcome: 'failed' }],
+    summary: {
+      total: 6,
+      outcomes: { succeeded: 3, failed: 1, queued: 2, cancelled: 0 },
+      scopes: null,
+    },
+  }
+  assert.equal(decodeLogs(activity, null, 'app', 'activity').summary?.total, 6)
+  assert.throws(() => decodeLogs(activity, null, 'app', 'audit'))
+  assert.throws(() =>
+    decodeLogs(
+      { ...activity, summary: { ...activity.summary, total: 7 } },
+      null,
+      'app',
+      'activity',
+    ),
+  )
+  const teamRow = {
+    ...row,
+    scope: { kind: 'team', id: scope.teamId, label: scope.teamName },
+  }
+  const group = {
+    ...page,
+    data: [teamRow],
+    summary: { total: 3, outcomes: null, scopes: { app: 1, team: 2 } },
+    filters: {
+      ...filters,
+      scopes: [
+        { id: 'app', label: 'App' },
+        { id: 'team', label: 'Team scope' },
+        { id: scope.teamId, label: 'Team' },
+      ],
+    },
+  }
+  assert.equal(
+    decodeLogs(group, null, 'team', 'audit').summary?.scopes?.team,
+    2,
+  )
+  assert.throws(() =>
+    decodeLogs({ ...group, data: [row] }, null, 'team', 'audit'),
+  )
+  assert.throws(() => decodeLogs({ ...group, filters }, null, 'team', 'audit'))
+  assert.throws(() =>
+    decodeLogs(
+      {
+        ...group,
+        data: [teamRow],
+        filters: {
+          ...filters,
+          scopes: [{ id: scope.teamId, label: scope.teamName }],
+        },
+      },
+      scope,
+    ),
+  )
+})
+test('global log URL validates actual authorized choices, configured dates, page size and optional columns', () => {
+  const options = {
+    history_days: 10,
+    scopes: [
+      { id: 'app', label: 'Application' },
+      { id: 'team', label: 'Team scope' },
+      { id: scope.teamId, label: scope.teamName },
+    ],
+    modules: [{ key: 'roles', label: 'Roles' }],
+    actions: [{ key: 'role.role_updated', label: 'Role updated' }],
+  }
+  const valid = validateLogsSearch({
+    tab: 'audit',
+    search: 'sample',
+    module: 'roles',
+    action: 'role.role_updated',
+    scope: 'team',
+    from: '2026-12-24',
+    to: '2026-12-29',
+    direction: 'asc',
+    page: '2',
+    per_page: '50',
+    columns: ['actor', 'outcome', 'time', 'target', 'target'],
+  })
+  const resolved = resolveLogsSearch(valid, 'audit', options, '2026-12-30')
+  assert.equal(resolved.filters.scope, 'team')
+  assert.equal(resolved.filters.action, 'role.role_updated')
+  assert.equal(resolved.filters.page, 2)
+  assert.equal(resolved.filters.per_page, 50)
+  assert.deepEqual(resolved.columns, ['actor', 'target'])
+  assert.deepEqual(
+    logsSearchFromFilters('audit', resolved.filters, resolved.columns),
+    resolved.route,
+  )
+  const invalid = resolveLogsSearch(
+    validateLogsSearch({
+      tab: 'activity',
+      module: 'nonexistent',
+      action: 'role.role_updated',
+      outcome: 'unknown',
+      scope: 'team',
+      from: '2026-01-01',
+      to: '2026-12-31',
+      page: 0,
+      per_page: 500,
+      columns: ['time', 'inspect', 'scope'],
+    }),
+    'activity',
+    {
+      ...options,
+      history_days: 2,
+      scopes: [{ id: 'app', label: 'Application' }],
+    },
+    '2026-12-30',
+  )
+  assert.deepEqual(invalid.filters, {
+    search: '',
+    direction: 'desc',
+    page: 1,
+    per_page: 20,
+    scope: 'all',
+    from: '2026-12-29',
+    to: '2026-12-30',
+    module: undefined,
+    action: undefined,
+    outcome: undefined,
+  })
+  assert.deepEqual(invalid.columns, [])
+  assert.equal(
+    validateLogsSearch({ search: 'x'.repeat(101), from: '2026-02-31' }).search,
+    undefined,
+  )
+  assert.equal(
+    validateLogsSearch({ search: 'x'.repeat(101), from: '2026-02-31' }).from,
+    undefined,
   )
 })

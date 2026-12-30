@@ -1,4 +1,9 @@
 import { validTeamId } from './route-state.ts'
+import {
+  filterChoice,
+  filterText,
+  pageFilterSchema,
+} from '../../lib/page-filter-schema.ts'
 
 function oneOf<const T extends string>(
   value: unknown,
@@ -26,14 +31,13 @@ function page(value: unknown) {
     ? n
     : undefined
 }
-export function validateModuleDirectorySearch(input: Record<string, unknown>) {
-  return {
-    search: text(input.search, 120),
-    availability: oneOf(input.availability, ['available', 'unavailable']),
-    scope: oneOf(input.scope, ['global', 'team_shared', 'own']),
-    sort: oneOf(input.sort, ['name-desc']),
-  }
-}
+export const moduleDirectoryFilters = pageFilterSchema({
+  search: filterText(120),
+  availability: filterChoice('all', ['all', 'available', 'unavailable']),
+  scope: filterChoice('all', ['all', 'global', 'team_shared', 'own']),
+  sort: filterChoice('name-asc', ['name-asc', 'name-desc']),
+})
+export const validateModuleDirectorySearch = moduleDirectoryFilters.validate
 export type ModuleDirectorySearch = ReturnType<
   typeof validateModuleDirectorySearch
 >

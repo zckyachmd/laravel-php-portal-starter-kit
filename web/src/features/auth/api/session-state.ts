@@ -1,3 +1,7 @@
+import {
+  filterText,
+  pageFilterSchema,
+} from '../../../lib/page-filter-schema.ts'
 import { validAvatarRevision } from '../../account/components/avatar-state.ts'
 import { isWorkspacePath } from '../../team-workspace/workspace-state.ts'
 import { isTeamDetailPath } from '../../access-management/route-state.ts'
@@ -247,10 +251,15 @@ export const helpTopics = [
 ] as const
 export type HelpTopic = (typeof helpTopics)[number]
 
+export const helpPageFilters = pageFilterSchema({ q: filterText(120) })
+
 export function validateHelpSearch(search: Record<string, unknown>): {
   topic?: HelpTopic
+  q?: string
 } {
+  const { q } = helpPageFilters.validate(search)
   return {
+    ...(q ? { q } : {}),
     topic:
       typeof search.topic === 'string' &&
       helpTopics.includes(search.topic as HelpTopic)

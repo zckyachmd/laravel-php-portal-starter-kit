@@ -1,5 +1,5 @@
+import { usePageRouteState } from '@/hooks/use-page-route-state'
 import { useEffect } from 'react'
-import { useNavigate, useSearch } from '@tanstack/react-router'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
 import {
@@ -15,8 +15,10 @@ import { AccessRegistrationPolicyPanel } from './access-registration-settings-pa
 export function UnifiedAuthenticationSettingsPage() {
   const { t } = useAuthLanguage()
   const session = useSessionIdentity()
-  const navigate = useNavigate()
-  const { tab: requested } = useSearch({ strict: false })
+  const {
+    value: { tab: requested },
+    update,
+  } = usePageRouteState(validateAuthenticationSettingsSearch)
   const allowed = availableAuthenticationSettingsTabs(session.capabilities)
   const tab = resolveAuthenticationSettingsTab(
     validateAuthenticationSettingsSearch({ tab: requested }).tab,
@@ -39,21 +41,14 @@ export function UnifiedAuthenticationSettingsPage() {
 
   useEffect(() => {
     if (tab && requested !== tab) {
-      void navigate({
-        to: '/settings/authentication',
-        search: { tab },
-        replace: true,
-      })
+      update({ tab }, { replace: true })
     }
-  }, [navigate, requested, tab])
+  }, [update, requested, tab])
 
   function change(next: string) {
     const candidate = validateAuthenticationSettingsSearch({ tab: next }).tab
     if (candidate && candidate !== tab && allowed.includes(candidate)) {
-      void navigate({
-        to: '/settings/authentication',
-        search: { tab: candidate },
-      })
+      update({ tab: candidate })
     }
   }
 

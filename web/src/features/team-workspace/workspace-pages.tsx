@@ -1,4 +1,8 @@
-import { resolveTeamTab, type TeamTab } from '@/features/teams/team-tab-state'
+import { usePageRouteState } from '@/hooks/use-page-route-state'
+import {
+  resolveTeamTab,
+  validateTeamTabSearch,
+} from '@/features/teams/team-tab-state'
 import { useCallback, useEffect, useState, lazy, Suspense } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -6,7 +10,6 @@ import {
   useLoaderData,
   useNavigate,
   useParams,
-  useSearch,
 } from '@tanstack/react-router'
 import {
   ChevronRight,
@@ -409,23 +412,14 @@ function WorkspaceContent({
 }) {
   const { t } = useAuthLanguage()
   const session = useSessionIdentity()
-  const navigate = useNavigate()
-  const { tab } = useSearch({ from: '/auth-flow/workspace/$teamId' })
+  const {
+    value: { tab },
+    update,
+  } = usePageRouteState(validateTeamTabSearch)
   const setTab = useCallback(
-    (value: string, replace = false) => {
-      void navigate({
-        to: '/workspace/$teamId',
-        params: { teamId: team.id },
-        search: (previous) => ({
-          ...previous,
-          tab: value as TeamTab,
-          member: undefined,
-        }),
-        replace,
-        resetScroll: false,
-      })
-    },
-    [navigate, team.id],
+    (value: string, replace = false) =>
+      update({ tab: value, member: undefined }, { replace }),
+    [update],
   )
   const accountId = session.user?.id ?? ''
   const caps = team.capabilities

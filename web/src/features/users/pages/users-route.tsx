@@ -1,4 +1,5 @@
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { usePageRouteState } from '@/hooks/use-page-route-state'
+import { useNavigate } from '@tanstack/react-router'
 import { useSessionIdentity } from '@/features/auth'
 import {
   validTeamId,
@@ -8,19 +9,13 @@ import {
 import { UsersPage } from './users-page'
 export function UsersRoutePage() {
   const navigate = useNavigate()
-  const search = useSearch({ from: '/auth-flow/users' })
+  const { value: search, update } = usePageRouteState(validateUsersSearch)
   const session = useSessionIdentity()
   return (
     <UsersPage
       requestedTab={search.tab}
       onTabChange={(tab, replace) =>
-        void navigate({
-          to: '/users',
-          search: (old) =>
-            validateUsersSearch({ ...old, tab, user: undefined }),
-          replace,
-          resetScroll: false,
-        })
+        update({ tab, user: undefined }, { replace })
       }
       invitationSettings={{
         inviteTeam: search.inviteTeam,
@@ -32,12 +27,7 @@ export function UsersRoutePage() {
         invitePage: search.invitePage,
       }}
       onInvitationSettingsChange={(settings, replace = false) =>
-        void navigate({
-          to: '/users',
-          search: (old) => validateUsersSearch({ ...old, ...settings }),
-          replace,
-          resetScroll: false,
-        })
+        update(settings, { replace })
       }
       directorySettings={{
         userQ: search.userQ,
@@ -50,26 +40,12 @@ export function UsersRoutePage() {
         userColumns: search.userColumns,
       }}
       onDirectorySettingsChange={(settings, replace = false) =>
-        void navigate({
-          to: '/users',
-          search: (old) => validateUsersSearch({ ...old, ...settings }),
-          replace,
-          resetScroll: false,
-        })
+        update(settings, { replace })
       }
       selectedUserId={validUserId(search.user) ? search.user : undefined}
       onSelectUser={(id) => {
         if (id === null || validUserId(id))
-          void navigate({
-            to: '/users',
-            search: (old) =>
-              validateUsersSearch({
-                ...old,
-                tab: 'users',
-                user: id ?? undefined,
-              }),
-            resetScroll: false,
-          })
+          update({ tab: 'users', user: id ?? undefined })
       }}
       onOpenTeam={
         session.capabilities.includes('teams.view')

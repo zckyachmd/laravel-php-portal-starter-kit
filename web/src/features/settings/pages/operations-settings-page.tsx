@@ -1,3 +1,5 @@
+import { usePageFilters } from '@/hooks/use-page-filters'
+import { operationsSettingsFilters } from '../operations-route-state'
 import {
   PageActionLayout,
   PageActionStatus,
@@ -8,7 +10,7 @@ import {
   pageActionDetail,
 } from '@/components/shared/page-action-dock-state'
 import { useState } from 'react'
-import { useBlocker, useNavigate, useSearch } from '@tanstack/react-router'
+import { useBlocker } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
@@ -122,10 +124,8 @@ function OperationsEditor({
   reload: () => Promise<void>
 }) {
   const { t } = useAuthLanguage()
-  const navigate = useNavigate()
-  const search = useSearch({ strict: false })
-  const tab =
-    search.tab === 'logs' || search.tab === 'exports' ? search.tab : 'analytics'
+  const filters = usePageFilters(operationsSettingsFilters)
+  const { tab } = filters.value
   const queryClient = useQueryClient()
   const refresh = useSessionRefresh()
   const [draft, setDraft] = useState<OperationsSettings | null>(null),
@@ -255,18 +255,7 @@ function OperationsEditor({
         </>
       }
     >
-      <Tabs
-        value={tab}
-        onValueChange={(next) => {
-          if (next === 'analytics' || next === 'logs' || next === 'exports')
-            void navigate({
-              to: '/settings/operations',
-              search: { tab: next },
-              resetScroll: false,
-            })
-        }}
-        className="min-w-0"
-      >
+      <Tabs {...filters.tab('tab')} className="min-w-0">
         <TabsList
           className="w-full justify-start gap-0 border-b p-0 sm:gap-5"
           variant="line"

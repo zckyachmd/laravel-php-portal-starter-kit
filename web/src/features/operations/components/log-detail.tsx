@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { Badge } from '@/components/ui/badge'
+import { LogOutcome } from './log-outcome'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { CollapsibleCard } from '@/components/shared/collapsible-card'
@@ -25,7 +25,6 @@ import {
 } from '../api/operations-client'
 import {
   operationDateTime,
-  outcomeLabel,
   displayActor,
   operationModuleLabel,
   operationEventSummary,
@@ -147,6 +146,7 @@ export function LogDetail({
   row,
   timezone,
   onClose,
+  onReturnFocus,
 }: {
   accountId: string
   scope: OperationsScope
@@ -154,6 +154,7 @@ export function LogDetail({
   row: LogRow
   timezone: string
   onClose: () => void
+  onReturnFocus?: () => void
 }) {
   const { t, language } = useAuthLanguage()
   const q = useQuery({
@@ -184,10 +185,18 @@ export function LogDetail({
         side="right"
         presentation="inspector"
         showCloseButton
+        onCloseAutoFocus={
+          onReturnFocus
+            ? (event) => {
+                event.preventDefault()
+                onReturnFocus()
+              }
+            : undefined
+        }
         className="flex w-full max-w-full flex-col gap-0 p-0 sm:max-w-[520px]"
       >
         <SheetHeader className="border-b p-5 pr-14">
-          <SheetTitle className="break-words">
+          <SheetTitle className="break-words text-lg font-semibold">
             {event?.action_label ?? t('Event details', 'Detail peristiwa')}
           </SheetTitle>
           <SheetDescription>
@@ -218,25 +227,15 @@ export function LogDetail({
           ) : (
             <>
               <section className="space-y-3 rounded-lg border bg-muted/25 p-3 sm:p-4">
-                {kind === 'activity' && event.outcome && (
-                  <Badge
-                    variant="outline"
-                    className={
-                      event.outcome === 'succeeded'
-                        ? 'border-success/30 bg-success-surface text-success'
-                        : event.outcome === 'failed'
-                          ? 'border-destructive/30 bg-destructive/10 text-destructive'
-                          : event.outcome === 'queued'
-                            ? 'border-warning/30 bg-warning-surface text-warning'
-                            : ''
-                    }
-                  >
-                    {outcomeLabel(event.outcome, t)}
-                  </Badge>
-                )}
-                <h3 className="text-sm font-semibold">
-                  {operationModuleLabel(event.module, t)} · {event.scope.label}
-                </h3>
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                  <h3 className="min-w-0 break-words text-sm font-semibold">
+                    {operationModuleLabel(event.module, t)}
+                    {!scope && ' · ' + event.scope.label}
+                  </h3>
+                  {kind === 'activity' && event.outcome && (
+                    <LogOutcome outcome={event.outcome} />
+                  )}
+                </div>
                 <p className="break-words text-sm text-foreground">
                   {operationEventSummary(event, t)}
                 </p>
@@ -283,14 +282,16 @@ export function LogDetail({
                       {operationModuleLabel(event.module, t)}
                     </dd>
                   </div>
-                  <div className="min-w-0">
-                    <dt className="text-xs text-muted-foreground">
-                      {t('Scope', 'Cakupan')}
-                    </dt>
-                    <dd className="mt-1 break-words font-medium">
-                      {event.scope.label}
-                    </dd>
-                  </div>
+                  {!scope && (
+                    <div className="min-w-0">
+                      <dt className="text-xs text-muted-foreground">
+                        {t('Scope', 'Cakupan')}
+                      </dt>
+                      <dd className="mt-1 break-words font-medium">
+                        {event.scope.label}
+                      </dd>
+                    </div>
+                  )}
                   <div className="col-span-2 min-w-0">
                     <dt className="text-xs text-muted-foreground">
                       {t('Occurred at', 'Terjadi pada')} · {timezone}
@@ -378,7 +379,7 @@ export function LogDetail({
             </>
           )}
         </div>
-        <SheetFooter className="border-t p-4">
+        <SheetFooter className="border-t p-4 sm:flex-row sm:justify-end">
           <Button
             className="min-h-11 w-full sm:w-auto"
             variant="outline"

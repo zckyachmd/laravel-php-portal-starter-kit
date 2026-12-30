@@ -4,6 +4,7 @@
  * Portal API
  * OpenAPI spec version: 1.0.0
  */
+import type { OperationsScopeDescriptorLogOptions } from './operationsScopeDescriptorLogOptions';
 import type { OperationsScopeDescriptorScopesItem } from './operationsScopeDescriptorScopesItem';
 
 export interface OperationsScopeDescriptor {
@@ -15,4 +16,5 @@ export interface OperationsScopeDescriptor {
   can_audit_export: boolean;
   can_activity_detail: boolean;
   can_audit_detail: boolean;
+  log_options: OperationsScopeDescriptorLogOptions;
 }

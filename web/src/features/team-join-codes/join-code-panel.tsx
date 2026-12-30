@@ -1,6 +1,7 @@
+import { validateTeamTabSearch } from '@/features/teams/team-tab-state'
+import { usePageRouteState } from '@/hooks/use-page-route-state'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useSearch } from '@tanstack/react-router'
 import { validateTeamOfferSearch } from '@/features/access-management/team-offer-filter-state'
 import { Ban, Copy, Eye, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -490,8 +491,7 @@ export function JoinCodesPanel({
     format = useAccessDate(),
     summary = useEligibilityLabel(),
     qc = useQueryClient()
-  const route = useSearch({ strict: false })
-  const navigate = useNavigate()
+  const { value: route, update } = usePageRouteState(validateTeamTabSearch)
   const settings = validateTeamOfferSearch(route)
   const search = settings.joinQ ?? ''
   const state: JoinCodeState | 'all' = settings.joinStatus ?? 'all'
@@ -499,24 +499,9 @@ export function JoinCodesPanel({
   const direction = settings.joinDirection ?? 'asc'
   const page = settings.joinPage ?? 1
   const updateFilters = useCallback(
-    (patch: Record<string, unknown>, replace = false) => {
-      void navigate({
-        to: transport === 'workspace' ? '/workspace/$teamId' : '/teams/$teamId',
-        params: { teamId },
-        search: (previous) => ({
-          ...previous,
-          tab: 'invitations',
-          ...validateTeamOfferSearch({
-            ...previous,
-            ...patch,
-            inviteMode: 'join',
-          }),
-        }),
-        replace,
-        resetScroll: false,
-      })
-    },
-    [navigate, teamId, transport],
+    (patch: Record<string, unknown>, replace = false) =>
+      update({ ...patch, tab: 'invitations', inviteMode: 'join' }, { replace }),
+    [update],
   )
   const [action, setAction] = useState<Action | null>(null),
     [result, setResult] = useState<JoinCodeRecord | null>(null),

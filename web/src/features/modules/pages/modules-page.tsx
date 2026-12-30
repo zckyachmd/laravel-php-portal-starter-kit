@@ -9,9 +9,10 @@ import { useRowPrimaryAction } from '@/components/shared/row-primary-action'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useRef, useState } from 'react'
 import './modules-layout.css'
+import { usePageFilters } from '@/hooks/use-page-filters'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useBlocker, useNavigate, useSearch } from '@tanstack/react-router'
-import { validateModuleDirectorySearch } from '@/features/access-management/directory-filter-state'
+import { useBlocker } from '@tanstack/react-router'
+import { moduleDirectoryFilters } from '@/features/access-management/directory-filter-state'
 import {
   SlidersHorizontal,
   Lock,
@@ -316,21 +317,14 @@ function RegistryEditor({
   const { t } = useAuthLanguage(),
     qc = useQueryClient(),
     locale = t('en', 'id') as 'en' | 'id'
-  const route = useSearch({ from: '/auth-flow/modules' })
-  const navigate = useNavigate()
-  const search = route.search ?? ''
-  const filter = route.availability ?? 'all'
-  const scopeFilter = route.scope ?? 'all'
-  const sort = route.sort ?? 'name-asc'
-  function updateFilters(patch: Record<string, unknown>, replace = false) {
-    void navigate({
-      to: '/modules',
-      search: (previous) =>
-        validateModuleDirectorySearch({ ...previous, ...patch }),
-      replace,
-      resetScroll: false,
-    })
-  }
+  const pageFilters = usePageFilters(moduleDirectoryFilters)
+  const {
+    search,
+    availability: filter,
+    scope: scopeFilter,
+    sort,
+  } = pageFilters.value
+  const updateFilters = pageFilters.update
   const [mode, setMode] = useState<'list' | 'organizer'>('list'),
     [selected, setSelected] = useState<string | null>(null)
   const [draft, setDraft] = useState<{
@@ -554,7 +548,7 @@ function RegistryEditor({
           <AccessToolbar
             search={search}
             onSearch={(search) =>
-              updateFilters({ search: search.slice(0, 120) }, true)
+              updateFilters({ search: search.slice(0, 120) })
             }
             placeholder={t('Search modules', 'Cari modul')}
             filters={[
@@ -570,7 +564,7 @@ function RegistryEditor({
                   },
                   { value: 'own', label: t('Own', 'Milik sendiri') },
                 ],
-                onChange: (scope) => updateFilters({ scope }),
+                onChange: pageFilters.bind('scope').onChange,
               },
               {
                 label: t('Availability filter', 'Filter ketersediaan'),
@@ -586,7 +580,7 @@ function RegistryEditor({
                     label: t('Unavailable', 'Belum tersedia'),
                   },
                 ],
-                onChange: (availability) => updateFilters({ availability }),
+                onChange: pageFilters.bind('availability').onChange,
               },
             ]}
             canClear={!!search || filter !== 'all' || scopeFilter !== 'all'}

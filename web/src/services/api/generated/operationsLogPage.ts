@@ -6,6 +6,7 @@
  */
 import type { OperationsLogPageFilters } from './operationsLogPageFilters';
 import type { OperationsLogRecord } from './operationsLogRecord';
+import type { OperationsLogSummary } from './operationsLogSummary';
 
 export interface OperationsLogPage {
   data: OperationsLogRecord[];
@@ -19,4 +20,6 @@ export interface OperationsLogPage {
   total: number;
   can_export: boolean;
   filters: OperationsLogPageFilters;
+  /** Global authorized event counts before pagination, neutralizing only the active summary facet. Null for exact team-scoped panels. */
+  summary: OperationsLogSummary | null;
 }

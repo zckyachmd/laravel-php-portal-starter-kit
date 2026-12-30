@@ -1,4 +1,6 @@
-import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { validateTeamTabSearch } from '../team-tab-state'
+import { usePageRouteState } from '@/hooks/use-page-route-state'
+import { useNavigate, useParams } from '@tanstack/react-router'
 import { useSessionIdentity } from '@/features/auth'
 import { SettingsError } from '@/features/settings/components/settings-error'
 import { decodeTeamDirectoryContext } from '@/features/access-management/directory-filter-state'
@@ -8,7 +10,7 @@ export function TeamDetailRoutePage() {
   const navigate = useNavigate()
   const params = useParams({ strict: false })
   const session = useSessionIdentity()
-  const search = useSearch({ from: '/auth-flow/teams/$teamId' })
+  const { value: search, update } = usePageRouteState(validateTeamTabSearch)
   if (!validTeamId(params.teamId)) return <SettingsError code={403} />
   return (
     <TeamDetailPage
@@ -16,13 +18,7 @@ export function TeamDetailRoutePage() {
       activeTab={search.tab}
       onTabChange={(tab, replace) => {
         if (!validTeamId(params.teamId)) return
-        void navigate({
-          to: '/teams/$teamId',
-          params: { teamId: params.teamId },
-          search: (previous) => ({ ...previous, tab, member: undefined }),
-          replace,
-          resetScroll: false,
-        })
+        update({ tab, member: undefined }, { replace })
       }}
       onBack={
         session.capabilities.includes('teams.view')

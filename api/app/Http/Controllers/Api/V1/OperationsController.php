@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Models\User;
 use App\Services\Operations\OperationEvents;
 use App\Services\Operations\OperationsAccess;
 use App\Services\Operations\OperationsAnalytics;
@@ -34,7 +35,22 @@ final class OperationsController
             'can_audit_detail' => $audit && $this->access->canDetail($actor, 'audit', $team, $consoleTeam),
             'can_activity_export' => $activity && $this->exports->available() && $this->access->can($actor, 'activity', $team, export: true, consoleTeam: $consoleTeam),
             'can_audit_export' => $audit && $this->exports->available() && $this->access->can($actor, 'audit', $team, export: true, consoleTeam: $consoleTeam),
+            'log_options' => [
+                'activity' => $activity ? $this->logOptions($actor, 'activity', $team) : null,
+                'audit' => $audit ? $this->logOptions($actor, 'audit', $team) : null,
+            ],
         ]);
+    }
+
+    /** Validated picker choices and date window, scoped to its authorized projection. */
+    private function logOptions(User $actor, string $projection, ?string $team): array
+    {
+        return [
+            'history_days' => OperationsLogs::visibilityDays($projection),
+            'modules' => OperationEvents::modules(),
+            'actions' => OperationEvents::actions($projection),
+            'scopes' => $this->access->scopes($actor, $team, $projection),
+        ];
     }
 
     public function index(Request $request): JsonResponse

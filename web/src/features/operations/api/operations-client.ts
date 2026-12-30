@@ -18,6 +18,8 @@ import {
 
 import type { OperationsLogRecord } from '../../../services/api/generated/operationsLogRecord.ts'
 import type { OperationsLogPage } from '../../../services/api/generated/operationsLogPage.ts'
+import type { OperationsLogOptions } from '../../../services/api/generated/operationsLogOptions.ts'
+import type { OperationsLogSummary } from '../../../services/api/generated/operationsLogSummary.ts'
 import type { OperationsEntityDestination } from '../../../services/api/generated/operationsEntityDestination.ts'
 import type { OperationsLogDetail } from '../../../services/api/generated/operationsLogDetail.ts'
 import type { OperationsAnalytics } from '../../../services/api/generated/operationsAnalytics.ts'
@@ -54,6 +56,8 @@ export type AnalyticsFilters = Pick<
 >
 export type LogRow = OperationsLogRecord
 export type LogPage = OperationsLogPage
+export type LogOptions = OperationsLogOptions
+export type LogSummary = OperationsLogSummary
 export type LogDetail = OperationsLogDetail
 export type EntityDestination = OperationsEntityDestination
 export type Analytics = OperationsAnalytics
@@ -89,10 +93,16 @@ function option(value: unknown): Option {
   const v = record(value)
   return { key: string(v.key), label: string(v.label) }
 }
-function scopeOption(value: unknown): ScopeOption {
+function scopeOption(value: unknown, allowTeam = false): ScopeOption {
   const v = record(value)
   const id = string(v.id)
-  if (id !== 'app' && id !== 'all' && !validTeamId(id)) invalid()
+  if (
+    id !== 'app' &&
+    id !== 'all' &&
+    !(allowTeam && id === 'team') &&
+    !validTeamId(id)
+  )
+    invalid()
   return { id, label: string(v.label) }
 }
 function assertScope(row: LogRow, scope: OperationsScope, selected?: string) {
@@ -102,7 +112,11 @@ function assertScope(row: LogRow, scope: OperationsScope, selected?: string) {
     !scope &&
     selected &&
     selected !== 'all' &&
-    (selected === 'app' ? row.scope.kind !== 'app' : row.scope.id !== selected)
+    (selected === 'app'
+      ? row.scope.kind !== 'app'
+      : selected === 'team'
+        ? row.scope.kind !== 'team'
+        : row.scope.id !== selected)
   )
     invalid()
 }
@@ -139,10 +153,39 @@ export function decodeLogRow(value: unknown): LogRow {
           ] as const),
   }
 }
+function decodeLogSummary(
+  value: unknown,
+  kind: Projection,
+  scope: OperationsScope,
+): LogSummary | null {
+  if (scope) return value === null ? null : invalid()
+  const v = record(value)
+  const total = int(v.total)
+  if (kind === 'activity') {
+    if (v.scopes !== null) invalid()
+    const o = record(v.outcomes)
+    const outcomes = {
+      succeeded: int(o.succeeded),
+      failed: int(o.failed),
+      queued: int(o.queued),
+      cancelled: int(o.cancelled),
+    }
+    if (Object.values(outcomes).reduce((sum, n) => sum + n, 0) !== total)
+      invalid()
+    return { total, outcomes, scopes: null }
+  }
+  if (v.outcomes !== null) invalid()
+  const s = record(v.scopes)
+  const scopes = { app: int(s.app), team: int(s.team) }
+  if (scopes.app + scopes.team !== total) invalid()
+  return { total, outcomes: null, scopes }
+}
+
 export function decodeLogs(
   value: unknown,
   scope: OperationsScope = null,
   selected?: string,
+  kind: Projection = 'audit',
 ): LogPage {
   const v = record(value),
     f = record(v.filters)
@@ -161,9 +204,17 @@ export function decodeLogs(
     new Set(data.map((row) => row.id)).size !== data.length
   )
     invalid()
-  data.forEach((row) => assertScope(row, scope, selected))
-  const scopes = list(f.scopes, scopeOption)
+  if (selected === 'team' && (scope || kind !== 'audit')) invalid()
+  data.forEach((row) => {
+    assertScope(row, scope, selected)
+    if ((kind === 'audit') !== (row.outcome === null)) invalid()
+  })
+  const scopes = list(f.scopes, (o) =>
+    scopeOption(o, !scope && kind === 'audit'),
+  )
   if (scope && scopes.some((o) => o.id !== scope.teamId)) invalid()
+  const summary = decodeLogSummary(v.summary, kind, scope)
+  if (summary?.scopes?.team && !scopes.some((o) => o.id === 'team')) invalid()
   return {
     data,
     current_page,
@@ -171,6 +222,7 @@ export function decodeLogs(
     per_page,
     total,
     can_export: bool(v.can_export),
+    summary,
     filters: {
       modules: list(f.modules, option),
       actions: list(f.actions, option),
@@ -338,7 +390,7 @@ export function decodeAnalytics(
       checked_at: nullableTime(p.checked_at),
     }
   })
-  const scopes = list(f.scopes, scopeOption)
+  const scopes = list(f.scopes, (o) => scopeOption(o))
   if (scope && (health.length || scopes.some((o) => o.id !== scope.teamId)))
     invalid()
   const operating = collection_status === 'collecting'
@@ -415,7 +467,7 @@ export function getLogs(
       action: kind === 'audit' ? filters.action : undefined,
       outcome: kind === 'activity' ? filters.outcome : undefined,
     }),
-    (v) => decodeLogs(v, scope, filters.scope),
+    (v) => decodeLogs(v, scope, filters.scope, kind),
     signal,
   )
 }
@@ -502,15 +554,45 @@ export function logExportDownload(
   return `${logPath(scope, kind)}/export/${accessSegment(id)}/download`
 }
 export type OperationsAccess = OperationsScopeDescriptor
+function decodeLogOptions(
+  value: unknown,
+  permitted: boolean,
+  kind: Projection,
+  scope: OperationsScope,
+): LogOptions | null {
+  if (!permitted) return value === null ? null : invalid()
+  const v = record(value)
+  const history_days = int(v.history_days)
+  if (history_days < 1 || history_days > (kind === 'audit' ? 365 : 90))
+    invalid()
+  const modules = list(v.modules, option),
+    actions = list(v.actions, option)
+  const scopes = list(v.scopes, (o) =>
+    scopeOption(o, !scope && kind === 'audit'),
+  )
+  if (
+    new Set(modules.map((o) => o.key)).size !== modules.length ||
+    new Set(actions.map((o) => o.key)).size !== actions.length ||
+    new Set(scopes.map((o) => o.id)).size !== scopes.length ||
+    scopes.some((o) => o.id === 'all') ||
+    (scope
+      ? scopes.length !== 1 || scopes[0]?.id !== scope.teamId
+      : !scopes.some((o) => o.id === 'app'))
+  )
+    invalid()
+  return { history_days, modules, actions, scopes }
+}
+
 export function decodeOperationsAccess(
   value: unknown,
   scope: OperationsScope,
 ): OperationsAccess {
   const v = record(value),
-    scopes = list(v.scopes, scopeOption)
+    scopes = list(v.scopes, (o) => scopeOption(o))
   if (scope && scopes.some((o) => o.id !== scope.teamId)) invalid()
   const can_activity = bool(v.can_activity),
     can_audit = bool(v.can_audit)
+  const options = record(v.log_options)
   return {
     scopes,
     can_activity,
@@ -520,6 +602,15 @@ export function decodeOperationsAccess(
     can_analytics: bool(v.can_analytics),
     can_activity_export: can_activity && bool(v.can_activity_export),
     can_audit_export: can_audit && bool(v.can_audit_export),
+    log_options: {
+      activity: decodeLogOptions(
+        options.activity,
+        can_activity,
+        'activity',
+        scope,
+      ),
+      audit: decodeLogOptions(options.audit, can_audit, 'audit', scope),
+    },
   }
 }
 export function getOperationsAccess(

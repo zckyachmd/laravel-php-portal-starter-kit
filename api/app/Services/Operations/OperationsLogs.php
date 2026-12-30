@@ -42,10 +42,35 @@ final class OperationsLogs
             }, $page->items()),
             'current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $total,
             'can_export' => $this->access->can($actor, $projection, $workspace, export: true, consoleTeam: $consoleTeam) && app(OperationsExports::class)->available(),
+            'summary' => $workspace === null ? $this->summary($actor, $projection, $filters) : null,
             'filters' => ['modules' => OperationEvents::modules(), 'actions' => OperationEvents::actions($projection),
                 'outcomes' => array_map(fn (string $key) => ['key' => $key, 'label' => ucfirst($key)], ['succeeded', 'failed', 'queued', 'cancelled']),
                 'scopes' => $this->access->scopes($actor, $workspace, $projection)],
         ];
+    }
+
+    /** Aggregate the same authorized filtered event projection before pagination, neutralizing only its own facet.
+     *
+     * @return array{total:int,outcomes:?array{succeeded:int,failed:int,queued:int,cancelled:int},scopes:?array{app:int,team:int}}
+     */
+    private function summary(User $actor, string $projection, array $filters): array
+    {
+        if ($projection === 'activity') {
+            $counts = $this->filtered($actor, $projection, null, [...$filters, 'outcome' => 'all'])
+                ->reorder()->selectRaw('outcome, COUNT(*) AS aggregate')->groupBy('outcome')->pluck('aggregate', 'outcome');
+            $outcomes = [
+                'succeeded' => (int) ($counts['succeeded'] ?? 0), 'failed' => (int) ($counts['failed'] ?? 0),
+                'queued' => (int) ($counts['queued'] ?? 0), 'cancelled' => (int) ($counts['cancelled'] ?? 0),
+            ];
+
+            return ['total' => array_sum($outcomes), 'outcomes' => $outcomes, 'scopes' => null];
+        }
+        $facet = "CASE WHEN scope_id IS NULL THEN 'app' ELSE 'team' END";
+        $counts = $this->filtered($actor, $projection, null, [...$filters, 'scope' => 'all'])
+            ->reorder()->selectRaw($facet.' AS facet, COUNT(*) AS aggregate')->groupByRaw($facet)->pluck('aggregate', 'facet');
+        $scopes = ['app' => (int) ($counts['app'] ?? 0), 'team' => (int) ($counts['team'] ?? 0)];
+
+        return ['total' => array_sum($scopes), 'outcomes' => null, 'scopes' => $scopes];
     }
 
     public static function visibilityDays(string $projection): int
@@ -134,6 +159,8 @@ final class OperationsLogs
             $query->where('e.created_at', '>=', $start)->where('e.created_at', '<', $end);
             if ($scope === 'app') {
                 $query->whereRaw("$scopeId IS NULL");
+            } elseif ($scope === 'team') {
+                $query->whereRaw("$scopeId IS NOT NULL");
             } elseif ($scope !== 'all') {
                 $query->whereRaw("CAST($scopeId AS TEXT) = ?", [$scope]);
             }

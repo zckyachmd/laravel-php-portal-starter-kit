@@ -1,4 +1,5 @@
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { validateTeamTabSearch } from '@/features/teams/team-tab-state'
+import { usePageRouteState } from '@/hooks/use-page-route-state'
 import { ChevronLeft } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
@@ -24,7 +25,6 @@ import {
   analyticsFiltersFromSearch,
   analyticsModuleLabels,
   validateAnalyticsSearch,
-  validateScopedAnalyticsSearch,
 } from '../analytics-route-state'
 import { OperationsDate } from '../components/operations-date'
 import {
@@ -126,8 +126,9 @@ function AnalyticsWorkspace({
 }) {
   const { t, language } = useAuthLanguage()
   const today = useOperationsDay(timezone)
-  const search = useSearch({ strict: false })
-  const navigate = useNavigate()
+  const { value: search, update: updateRoute } = usePageRouteState<
+    Record<string, unknown>
+  >(scope ? validateTeamTabSearch : validateAnalyticsSearch)
   const filters = analyticsFiltersFromSearch(search, today, scopes, !!scope)
   const requestedScope = validateAnalyticsSearch(search).scope
   const scopeUnavailable =
@@ -159,26 +160,14 @@ function AnalyticsWorkspace({
   function update(v: Partial<AnalyticsFilters>) {
     const next = { ...filters, ...v }
     if (scope) {
-      void navigate({
-        to: '/workspace/$teamId',
-        params: { teamId: scope.teamId },
-        search: (previous) => ({
-          ...previous,
-          tab: 'analytics',
-          ...validateScopedAnalyticsSearch({
-            analyticsFrom: next.from,
-            analyticsTo: next.to,
-            analyticsModule: next.module,
-          }),
-        }),
-        resetScroll: false,
+      updateRoute({
+        tab: 'analytics',
+        analyticsFrom: next.from,
+        analyticsTo: next.to,
+        analyticsModule: next.module,
       })
     } else {
-      void navigate({
-        to: '/analytics',
-        search: validateAnalyticsSearch(next),
-        resetScroll: false,
-      })
+      updateRoute(validateAnalyticsSearch(next))
     }
   }
   return (
