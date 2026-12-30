@@ -1,13 +1,13 @@
 <?php
 
 use App\Auth\PortalSession;
-use App\Auth\ProfileAvatar;
 use App\Installation\ProductProfile;
 use App\Installation\TeamsMode;
 use App\Models\Team;
 use App\Models\TeamMembership;
 use App\Models\User;
 use App\Models\UserProfileAvatar;
+use App\Services\Account\ProfileAvatar;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;

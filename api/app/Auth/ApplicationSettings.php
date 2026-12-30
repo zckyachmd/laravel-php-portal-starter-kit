@@ -5,6 +5,7 @@ namespace App\Auth;
 use App\Models\User;
 use App\Realtime\Invalidation;
 use App\Realtime\InvalidationTopic;
+use App\Services\Account\ProfileCover;
 use App\Services\Settings\RuntimeSettings;
 use App\Settings\ApplicationSettings as ApplicationPolicy;
 use App\Settings\BrandingSettings;

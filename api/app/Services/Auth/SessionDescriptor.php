@@ -5,7 +5,7 @@ namespace App\Services\Auth;
 use App\Access\RegistrationDefaultAccess;
 use App\Auth\PasswordLifecycle;
 use App\Auth\PortalSession;
-use App\Auth\ProfileAvatar;
+use App\Services\Account\ProfileAvatar;
 use Illuminate\Http\Request;
 
 final class SessionDescriptor

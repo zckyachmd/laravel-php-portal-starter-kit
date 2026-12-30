@@ -1,9 +1,9 @@
 <?php
 
 use App\Auth\PortalSession;
-use App\Auth\ProfileCover;
 use App\Models\User;
 use App\Models\UserProfileCover;
+use App\Services\Account\ProfileCover;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
