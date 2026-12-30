@@ -271,3 +271,27 @@ it('preserves exact role/list assignment projection, literal search and clamped 
     $this->getJson('/api/v1/roles/0'.$literal->id)->assertNotFound();
     $this->getJson('/api/v1/roles/0'.$literal->id.'/assignments')->assertNotFound();
 });
+
+it('preserves role mutation authorization-validation-proof precedence and consumes proof only after success', function (): void {
+    $actor = appRoleActor(['roles.view', 'modules.view']);
+    $this->actingAs($actor, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor)]);
+    $path = '/api/v1/roles';
+    $valid = ['name' => 'Synthetic boundary role', 'description' => null, 'permissions' => ['modules.view']];
+    $this->postJson($path, ['unexpected' => true])->assertForbidden();
+    $actor->givePermissionTo('roles.manage');
+    $actor->refresh();
+    $this->postJson($path, ['unexpected' => true])->assertUnprocessable()->assertJsonValidationErrors('role');
+    $this->postJson($path, $valid)->assertStatus(423);
+    $this->withSession(['auth.password_confirmed_at' => now()->timestamp + 60]);
+    $this->postJson($path, $valid)->assertStatus(423);
+    $this->withSession(['auth.password_confirmed_at' => now()->timestamp - 300]);
+    $this->postJson($path, $valid)->assertStatus(423);
+    $this->assertDatabaseCount('app_role_events', 0);
+    $this->withSession(['auth.password_confirmed_at' => now()->timestamp]);
+    $this->postJson($path, $valid)->assertCreated();
+    $this->postJson($path, [...$valid, 'name' => 'Synthetic boundary second'])->assertStatus(423);
+    $this->withSession(['auth.password_confirmed_at' => now()->timestamp]);
+    $this->postJson($path, $valid)->assertUnprocessable()->assertJsonValidationErrors('name');
+    $this->postJson($path, [...$valid, 'name' => 'Synthetic boundary second'])->assertCreated();
+    $this->assertDatabaseCount('app_role_events', 2);
+});
