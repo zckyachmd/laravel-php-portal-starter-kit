@@ -32,6 +32,7 @@ import { NavigationIcon } from './navigation-icon'
 import { showMarkAllAsRead } from './notification-menu-state'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Collapsible,
   CollapsibleTrigger,
@@ -770,9 +771,9 @@ function NotificationMenu({
           className="space-y-3 p-4"
           aria-label={t('Loading notifications', 'Memuat notifikasi')}
         >
-          <span className="block h-4 w-2/3 animate-pulse rounded bg-muted" />
-          <span className="block h-3 w-full animate-pulse rounded bg-muted" />
-          <span className="block h-3 w-1/3 animate-pulse rounded bg-muted" />
+          <Skeleton aria-hidden="true" className="h-4 w-2/3" />
+          <Skeleton aria-hidden="true" className="h-3 w-full" />
+          <Skeleton aria-hidden="true" className="h-3 w-1/3" />
         </div>
       ) : visible.length ? (
         visible.map((notice) => (
