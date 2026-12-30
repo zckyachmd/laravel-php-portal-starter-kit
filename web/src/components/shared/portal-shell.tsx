@@ -17,7 +17,6 @@ import {
   ChevronDown,
   ChevronsUpDown,
   Layers,
-  Keyboard,
   Menu,
   Moon,
   PanelLeft,
@@ -1084,7 +1083,6 @@ export function PortalShell(props: PortalShellProps) {
   }
   const [mobileOpen, setMobileOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
-  const [shortcutMode, setShortcutMode] = useState(false)
   const [focusMode, setFocusMode] = useState(false)
   const appFullscreen = useRef(false)
   const [fullscreen, setFullscreen] = useState(
@@ -1127,14 +1125,10 @@ export function PortalShell(props: PortalShellProps) {
       ) ?? []),
     ].filter((el) => !el.disabled && !!el.getClientRects().length)
   }, [])
-  const openCommand = useCallback(
-    (mode = false) => {
-      setTableSearchAvailable(searchFields().length === 1)
-      setShortcutMode(mode)
-      setSearchOpen(true)
-    },
-    [searchFields],
-  )
+  const openCommand = useCallback(() => {
+    setTableSearchAvailable(searchFields().length === 1)
+    setSearchOpen(true)
+  }, [searchFields])
   const exitFocusMode = useCallback(() => {
     setFocusMode(false)
     requestAnimationFrame(() => {
@@ -1337,7 +1331,7 @@ export function PortalShell(props: PortalShellProps) {
           event.preventDefault()
           return
         }
-        const target = contextSearchTarget(event)
+        const target = contextSearchTarget(event, modifier)
         if (target) {
           event.preventDefault()
           target.focus({ preventScroll: false })
@@ -1589,14 +1583,6 @@ export function PortalShell(props: PortalShellProps) {
                   </span>
                   <span className="min-w-0 truncate">{props.account.name}</span>
                 </DropdownMenuLabel>
-                <DropdownMenuItem
-                  onSelect={() =>
-                    requestAnimationFrame(() => openCommand(true))
-                  }
-                >
-                  <Keyboard aria-hidden="true" />
-                  {t('Keyboard shortcuts', 'Pintasan keyboard')}
-                </DropdownMenuItem>
                 {props.account.actions.map((action) => {
                   const Icon = action.icon
                   return (
@@ -1641,8 +1627,6 @@ export function PortalShell(props: PortalShellProps) {
         modifier={modifier}
         shortcutsEnabled={shortcutsEnabled}
         onShortcutsEnabled={updateShortcuts}
-        mode={shortcutMode}
-        onModeChange={setShortcutMode}
       />
     </div>
   )

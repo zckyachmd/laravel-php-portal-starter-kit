@@ -51,6 +51,7 @@ export const shellShortcuts = [
   },
   {
     id: 'search-table',
+    windowsKey: '7',
     key: 'T',
     label: ['Search this table', 'Cari pada tabel ini'],
     detail: [
@@ -117,13 +118,12 @@ export function isPaletteShortcut(event: ShortcutKey, modifier: string) {
     event.key.toLowerCase() === 'k'
   )
 }
-export function globalShortcutId(
+function combinationKey(
   event: ShortcutKey &
     Pick<KeyboardEvent, 'code'> & {
       getModifierState?: (key: string) => boolean
     },
-  modifier: string,
-): ShellShortcutId | undefined {
+): boolean {
   if (
     event.defaultPrevented ||
     event.repeat ||
@@ -136,10 +136,21 @@ export function globalShortcutId(
     !event.shiftKey ||
     event.getModifierState?.('AltGraph')
   )
-    return
+    return false
+  return true
+}
+
+export function globalShortcutId(
+  event: ShortcutKey &
+    Pick<KeyboardEvent, 'code'> & {
+      getModifierState?: (key: string) => boolean
+    },
+  modifier: string,
+): ShellShortcutId | undefined {
+  if (!combinationKey(event)) return
   const item = shellShortcuts.find(
     (item) =>
-      'windowsKey' in item &&
+      item.id !== 'search-table' &&
       (modifier === '⌘'
         ? event.key.toUpperCase() === item.key
         : event.code === 'Digit' + item.windowsKey),
@@ -151,14 +162,15 @@ export function globalShortcutLabel(
   modifier: string,
   aria = false,
 ) {
-  if (!('windowsKey' in item)) return undefined
   const key = modifier === '⌘' ? item.key : item.windowsKey
   return (aria ? 'Control+Shift+' : 'Ctrl + Shift + ') + key
 }
-export function contextSearchTarget(event: KeyboardEvent) {
+export function contextSearchTarget(event: KeyboardEvent, modifier: string) {
   if (
-    !bareShortcut(event) ||
-    event.key.toLowerCase() !== 't' ||
+    !combinationKey(event) ||
+    (modifier === '⌘'
+      ? event.key.toUpperCase() !== 'T'
+      : event.code !== 'Digit7') ||
     !(event.target instanceof Element) ||
     isEditableShortcutTarget(event.target)
   )

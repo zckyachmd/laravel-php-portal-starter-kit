@@ -145,6 +145,6 @@ test('global modifier combinations are exact, platform-aware and avoid reserved 
       shellShortcuts.find((x) => x.id === 'search-table')!,
       'Ctrl',
     ),
-    undefined,
+    'Ctrl + Shift + 7',
   )
 })

@@ -166,15 +166,15 @@ export function guideTopics(
             [
               ['Open command search', 'Buka pencarian perintah'],
               [
-                'Press Cmd+K on Mac or Ctrl+K on Windows/Linux when focus is in the app and not in an input. The browser may reserve this key; use the visible Search commands or account menu instead.',
-                'Tekan Cmd+K pada Mac atau Ctrl+K pada Windows/Linux saat fokus berada di aplikasi dan bukan input. Browser mungkin menggunakan tombol ini; gunakan Cari perintah atau menu akun.',
+                'Press Cmd+K on Mac or Ctrl+K on Windows/Linux when focus is in the app and not in an input. The browser may reserve this key; use the visible Search commands in navigation instead.',
+                'Tekan Cmd+K pada Mac atau Ctrl+K pada Windows/Linux saat fokus berada di aplikasi dan bukan input. Browser mungkin menggunakan tombol ini; gunakan Cari perintah pada navigasi.',
               ],
             ],
             [
               ['Direct combinations', 'Kombinasi langsung'],
               [
-                'Hold Ctrl and Shift together, then press the shown key. Mac uses letters; Windows/Linux uses number keys. Global commands never run while typing or when another dialog/menu owns focus. The shortcut list in the account menu shows only available actions and lets you disable shortcuts on this device.',
-                'Tahan Ctrl dan Shift bersamaan, lalu tekan tombol yang ditampilkan. Mac menggunakan huruf; Windows/Linux menggunakan angka. Perintah global tidak berjalan saat mengetik atau ketika dialog/menu lain menguasai fokus. Daftar pintasan di menu akun menampilkan tindakan yang tersedia dan memungkinkan Anda menonaktifkan pintasan pada perangkat ini.',
+                'Hold Ctrl and Shift together, then press the shown key. Mac uses letters; Windows/Linux uses number keys. Global commands never run while typing or when another dialog/menu owns focus. Command search shows available actions and lets you disable shortcuts on this device. Table search works only with focus inside the table toolbar.',
+                'Tahan Ctrl dan Shift bersamaan, lalu tekan tombol yang ditampilkan. Mac menggunakan huruf; Windows/Linux menggunakan angka. Perintah global tidak berjalan saat mengetik atau ketika dialog/menu lain menguasai fokus. Pencarian perintah menampilkan tindakan yang tersedia dan memungkinkan Anda menonaktifkan pintasan pada perangkat ini. Pencarian tabel hanya bekerja ketika fokus berada pada bilah alat tabel.',
               ],
             ],
           ],
@@ -185,24 +185,23 @@ export function guideTopics(
           'concepts',
           shellShortcuts.map((item) => [
             [
-              (globalShortcutLabel(item, '⌘')
-                ? globalShortcutLabel(item, '⌘') +
-                  ' (Mac) / ' +
-                  globalShortcutLabel(item, 'Ctrl') +
-                  ' (Windows/Linux)'
-                : 'T (focused table toolbar)') +
-                ' — ' +
+              globalShortcutLabel(item, '⌘') +
+                ' (Mac) / ' +
+                globalShortcutLabel(item, 'Ctrl') +
+                ' (Windows/Linux) — ' +
                 item.label[0],
-              (globalShortcutLabel(item, '⌘')
-                ? globalShortcutLabel(item, '⌘') +
-                  ' (Mac) / ' +
-                  globalShortcutLabel(item, 'Ctrl') +
-                  ' (Windows/Linux)'
-                : 'T (fokus bilah alat tabel)') +
-                ' — ' +
+              globalShortcutLabel(item, '⌘') +
+                ' (Mac) / ' +
+                globalShortcutLabel(item, 'Ctrl') +
+                ' (Windows/Linux) — ' +
                 item.label[1],
             ],
-            item.detail,
+            item.id === 'search-table'
+              ? [
+                  'Focus the table toolbar first, then use this combination to focus its existing search field.',
+                  'Fokuskan bilah alat tabel terlebih dahulu, lalu gunakan kombinasi ini untuk memfokuskan kolom pencariannya.',
+                ]
+              : item.detail,
           ]),
         ),
         section(
@@ -213,8 +212,8 @@ export function guideTopics(
             [
               ['Escape closes one layer', 'Escape menutup satu lapisan'],
               [
-                'Close the active menu, popup, dialog or shortcut mode before leaving fullscreen or focus mode. The browser itself may exit fullscreen first.',
-                'Tutup menu, popup, dialog, atau mode pintasan aktif sebelum keluar dari layar penuh atau mode fokus. Browser dapat keluar dari layar penuh terlebih dahulu.',
+                'Close the active menu, popup, or dialog before leaving fullscreen or focus mode. The browser itself may exit fullscreen first.',
+                'Tutup menu, popup, atau dialog aktif sebelum keluar dari layar penuh atau mode fokus. Browser dapat keluar dari layar penuh terlebih dahulu.',
               ],
             ],
             [
