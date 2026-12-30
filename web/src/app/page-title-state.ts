@@ -1,4 +1,5 @@
 type Language = 'en' | 'id'
+export const DEFAULT_APP_TITLE = 'Portal Starter Kit'
 type Label = readonly [string, string]
 const labels: Record<string, Label> = {
   '/': ['Sign in', 'Masuk'],
@@ -72,6 +73,21 @@ export function pageTitle(
   return (
     (tab ? title + ' / ' + tab[index] : title) +
     ' · ' +
-    (appName.trim() || 'Portal')
+    (appName.trim() || DEFAULT_APP_TITLE)
+  )
+}
+
+/** Leave the current title intact during initial route/branding resolution. */
+export function resolveDocumentTitle(
+  location: { pathname: string; search: Record<string, unknown> } | undefined,
+  language: Language,
+  descriptor: { name?: string; failed: boolean },
+): string | null {
+  if (!location || (!descriptor.name && !descriptor.failed)) return null
+  return pageTitle(
+    location.pathname,
+    location.search,
+    language,
+    descriptor.name ?? DEFAULT_APP_TITLE,
   )
 }

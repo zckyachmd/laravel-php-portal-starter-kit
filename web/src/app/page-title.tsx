@@ -2,24 +2,22 @@ import { useLayoutEffect } from 'react'
 import { useRouterState } from '@tanstack/react-router'
 import { useApplicationDescriptor } from '@/features/settings/api/application-settings-client'
 import { useDocumentLanguage } from './document-language'
-import { pageTitle } from './page-title-state'
+import { resolveDocumentTitle } from './page-title-state'
 import { router } from './router'
 
 export function PageTitle() {
   const location = useRouterState({
     router,
-    select: (state) => state.resolvedLocation ?? state.location,
+    select: (state) => state.resolvedLocation,
   })
   const language = useDocumentLanguage()
   const descriptor = useApplicationDescriptor()
-  const title = pageTitle(
-    location.pathname,
-    location.search,
-    language,
-    descriptor.data?.name ?? 'Portal',
-  )
+  const title = resolveDocumentTitle(location, language, {
+    name: descriptor.data?.name,
+    failed: descriptor.isError,
+  })
   useLayoutEffect(() => {
-    document.title = title
+    if (title !== null && document.title !== title) document.title = title
   }, [title])
   return null
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { pageTitle } from '../src/app/page-title-state.ts'
+import { pageTitle, resolveDocumentTitle } from '../src/app/page-title-state.ts'
 
 test('localized titles use the committed page and application display name', () => {
   assert.equal(pageTitle('/login', {}, 'en', 'Example'), 'Sign in · Example')
@@ -39,5 +39,26 @@ test('titles do not expose account, team, token, or unknown path details', () =>
       'Portal',
     ),
     'Authentication · Portal',
+  )
+})
+
+test('document title waits for the committed route and branding, never a speculative default', () => {
+  const route = { pathname: '/users', search: {} }
+  assert.equal(
+    resolveDocumentTitle(undefined, 'en', { name: 'Custom', failed: false }),
+    null,
+  )
+  assert.equal(resolveDocumentTitle(route, 'en', { failed: false }), null)
+  assert.equal(
+    resolveDocumentTitle(route, 'en', { name: 'Custom', failed: false }),
+    'Users · Custom',
+  )
+  assert.equal(
+    resolveDocumentTitle(route, 'en', { name: 'Custom', failed: true }),
+    'Users · Custom',
+  )
+  assert.equal(
+    resolveDocumentTitle(route, 'id', { failed: true }),
+    'Pengguna · Portal Starter Kit',
   )
 })
