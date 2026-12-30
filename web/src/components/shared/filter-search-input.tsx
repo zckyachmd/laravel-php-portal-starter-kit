@@ -36,6 +36,67 @@ export type SearchField<Key extends string> = {
   note?: string
 }
 
+function labelValue<Key extends string>(item: SearchField<Key>, value: string) {
+  return item.choices?.find((choice) => choice.key === value)?.label ?? value
+}
+
+export function AppliedSearchFilters<Key extends string>({
+  fields,
+  onConditionChange,
+  t,
+}: {
+  fields: readonly SearchField<Key>[]
+  onConditionChange: (key: Key, value: string | undefined) => void
+  t: (en: string, id: string) => string
+}) {
+  const active = fields.filter((field) => !!field.value)
+  if (!active.length) return null
+  return (
+    <div
+      role="group"
+      aria-label={t('Applied search filters', 'Filter pencarian aktif')}
+      className="flex min-w-0 basis-full flex-wrap items-center gap-1.5"
+      data-filter-search-applied
+    >
+      {active.map((item) => {
+        const value = item.value!
+        const label = labelValue(item, value)
+        return (
+          <div
+            key={item.key}
+            data-filter-condition={item.key}
+            className="flex min-w-0 max-w-full items-center gap-1 rounded-md border border-border bg-muted/40 pl-2 text-xs"
+          >
+            <span
+              className="min-w-0 truncate"
+              title={item.label + ': ' + label}
+            >
+              <span className="text-muted-foreground">{item.label}: </span>
+              <span className="font-medium">{label}</span>
+            </span>
+            <Button
+              type="button"
+              variant="text"
+              size="icon"
+              className="size-11 shrink-0 rounded-md md:size-7"
+              aria-label={
+                t('Remove filter', 'Hapus filter') +
+                ': ' +
+                item.label +
+                ' ' +
+                label
+              }
+              onClick={() => onConditionChange(item.key, undefined)}
+            >
+              <X aria-hidden className="size-3.5" />
+            </Button>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 export function FilterSearchInput<Key extends string>({
   fields,
   search,
@@ -171,60 +232,19 @@ export function FilterSearchInput<Key extends string>({
     changeOpen(false)
   }
 
-  function labelValue(item: SearchField<Key>, value: string) {
-    return item.choices?.find((choice) => choice.key === value)?.label ?? value
-  }
-
   return (
     <Popover open={open} onOpenChange={changeOpen}>
       <PopoverAnchor asChild>
         <div
           ref={anchor}
           data-filter-search
-          className="flex min-h-(--portal-control-height-sm) min-w-0 items-start gap-1 rounded-lg bg-card px-1 ring-1 ring-inset ring-input focus-within:ring-ring"
+          className="flex h-(--portal-control-height-sm) min-w-0 items-center gap-1 rounded-lg bg-card px-1 ring-1 ring-inset ring-input has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring"
         >
           <Search
             aria-hidden
-            className="mt-2.5 ml-1.5 size-4 shrink-0 text-muted-foreground max-md:mt-3.5"
+            className="ml-2 size-4 shrink-0 text-muted-foreground"
           />
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-            {active.map((item) => {
-              const value = item.value!
-              const label = labelValue(item, value)
-              return (
-                <div
-                  key={item.key}
-                  data-filter-condition={item.key}
-                  className="flex min-w-0 max-w-full items-center gap-1 rounded-md border bg-muted/45 pl-2 text-xs"
-                >
-                  <span
-                    className="min-w-0 truncate"
-                    title={item.label + ': ' + label}
-                  >
-                    <span className="text-muted-foreground">
-                      {item.label}:{' '}
-                    </span>
-                    <span className="font-medium">{label}</span>
-                  </span>
-                  <Button
-                    type="button"
-                    variant="text"
-                    size="icon"
-                    className="size-11 shrink-0 rounded-md sm:size-7"
-                    aria-label={
-                      t('Remove filter', 'Hapus filter') +
-                      ': ' +
-                      item.label +
-                      ' ' +
-                      label
-                    }
-                    onClick={() => onConditionChange(item.key, undefined)}
-                  >
-                    <X aria-hidden className="size-3.5" />
-                  </Button>
-                </div>
-              )
-            })}
+          <div className="flex h-full min-w-0 flex-1 items-center gap-1">
             <Input
               ref={input}
               controlSize="sm"
@@ -233,7 +253,7 @@ export function FilterSearchInput<Key extends string>({
               placeholder={placeholder}
               value={search}
 
-              className="min-h-(--portal-control-height-sm) min-w-[5.5rem] flex-[1_1_7rem] border-0 bg-transparent px-0 focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent"
+              className="h-full min-w-0 flex-1 border-0 bg-transparent px-0 focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent"
               onChange={(event) => {
                 if (open) changeOpen(false)
                 onTextChange(event.target.value)
@@ -255,7 +275,7 @@ export function FilterSearchInput<Key extends string>({
               )}
             </span>
           </div>
-          <div className="flex shrink-0 items-start">
+          <div className="flex h-full shrink-0 items-center">
             <PopoverTrigger asChild>
               <Button
                 type="button"

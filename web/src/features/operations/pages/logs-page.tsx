@@ -48,7 +48,11 @@ import {
   useOperationsTimezone,
 } from '../hooks/use-operations-time'
 import { LogDetail } from '../components/log-detail'
-import { LogSearchInput } from '../components/log-search-input'
+import { logSearchConfig } from '../components/log-search-input'
+import {
+  FilterSearchInput,
+  AppliedSearchFilters,
+} from '@/components/shared/filter-search-input'
 import { validateAdvancedLogFields } from '../log-advanced-fields'
 import { dateWindowValid } from '../operations-format'
 import { LogExport } from '../components/log-export'
@@ -623,6 +627,15 @@ function LogsTable({
           'Cari pelaku, tindakan, atau target…',
         )
       : t('Search events…', 'Cari peristiwa…')
+  const searchConfig = logSearchConfig({
+    kind,
+    filters,
+    actions: routeState?.options.actions ?? data?.filters.actions ?? [],
+    allowChanged,
+    shortRange: dateWindowValid(filters, 31, filters.to),
+    onApply: filter,
+    t,
+  })
   return (
     <div className="min-w-0 space-y-3">
       {globalRoute && (
@@ -643,19 +656,16 @@ function LogsTable({
         }
         placeholder={searchPlaceholder}
         searchControl={
-          <LogSearchInput
+          <FilterSearchInput
             key={kind + ':' + (scope?.teamId ?? 'console')}
-            kind={kind}
-            filters={filters}
-            actions={routeState?.options.actions ?? data?.filters.actions ?? []}
-            allowChanged={allowChanged}
-            shortRange={dateWindowValid(filters, 31, filters.to)}
+            {...searchConfig}
+            search={filters.search}
             placeholder={searchPlaceholder}
             canClear={canClear}
             onClear={clearFilters}
-            onApply={filter}
           />
         }
+        appliedFilters={<AppliedSearchFilters {...searchConfig} />}
         filters={[
           {
             label: t('Module filter', 'Filter modul'),

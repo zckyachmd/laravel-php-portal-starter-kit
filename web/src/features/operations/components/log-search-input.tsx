@@ -1,4 +1,3 @@
-import { useAuthLanguage } from '@/features/auth'
 import type { LogFilters, Option, Projection } from '../api/operations-client'
 import {
   clearLogConditions,
@@ -10,33 +9,25 @@ import {
   type LogConditionKey,
 } from '../log-advanced-fields'
 
-import {
-  FilterSearchInput,
-  type SearchField,
-} from '@/components/shared/filter-search-input'
+import { type SearchField } from '@/components/shared/filter-search-input'
 
-export function LogSearchInput({
+export function logSearchConfig({
   kind,
   filters,
   actions,
   allowChanged,
   shortRange,
-  placeholder,
-  canClear,
-  onClear,
   onApply,
+  t,
 }: {
   kind: Projection
   filters: LogFilters
   actions: Option[]
   allowChanged: boolean
   shortRange: boolean
-  placeholder: string
-  canClear: boolean
-  onClear: () => void
   onApply: (filters: Partial<LogFilters>) => void
+  t: (en: string, id: string) => string
 }) {
-  const { t } = useAuthLanguage()
   const choices = (keys: readonly string[]) =>
     keys.map((key) => ({ key, label: key.replaceAll('_', ' ') }))
   const fields: SearchField<LogConditionKey>[] = [
@@ -88,27 +79,20 @@ export function LogSearchInput({
       : []),
   ]
 
-  return (
-    <FilterSearchInput
-      fields={fields.map((field) => ({ ...field, value: filters[field.key] }))}
-      search={filters.search}
-      placeholder={placeholder}
-      canClear={canClear}
-      onClear={onClear}
-      onTextChange={(search) =>
-        onApply({ search: [...search].slice(0, 100).join('') })
-      }
-      onClearConditions={() => onApply(clearLogConditions())}
-      onConditionChange={(key, value) => {
-        const patch = logConditionPatch(
-          key,
-          value,
-          actions.map((action) => action.key),
-          kind === 'audit' && allowChanged && shortRange,
-        )
-        if (patch) onApply(patch)
-      }}
-      t={t}
-    />
-  )
+  return {
+    fields: fields.map((field) => ({ ...field, value: filters[field.key] })),
+    onTextChange: (search: string) =>
+      onApply({ search: [...search].slice(0, 100).join('') }),
+    onClearConditions: () => onApply(clearLogConditions()),
+    onConditionChange: (key: LogConditionKey, value: string | undefined) => {
+      const patch = logConditionPatch(
+        key,
+        value,
+        actions.map((action) => action.key),
+        kind === 'audit' && allowChanged && shortRange,
+      )
+      if (patch) onApply(patch)
+    },
+    t,
+  }
 }

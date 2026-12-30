@@ -374,6 +374,7 @@ export function AccessToolbar({
   order,
   groupMobileFilters = false,
   searchControl,
+  appliedFilters,
 }: {
   search: string
   onSearch: (value: string) => void
@@ -386,6 +387,7 @@ export function AccessToolbar({
   order?: ReactNode
   groupMobileFilters?: boolean
   searchControl?: ReactNode
+  appliedFilters?: ReactNode
 }) {
   const { t } = useAuthLanguage()
   const searchRef = useRef<HTMLInputElement>(null)
@@ -511,6 +513,7 @@ export function AccessToolbar({
           {actions}
         </div>
       )}
+      {appliedFilters}
     </div>
   )
 }
