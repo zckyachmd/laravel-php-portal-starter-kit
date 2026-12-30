@@ -151,3 +151,38 @@ it('requires verified gated application account and exact entry-capable role in 
     expect($target->fresh()->hasPermissionTo(PortalSession::ENTRY_PERMISSION))->toBeTrue();
     $this->assertDatabaseHas('portal_access_requests', ['id' => $id, 'pending_user_id' => null, 'app_role_id' => $role->id]);
 });
+
+it('projects own access requests without reviewer identity or reason and keeps manager rows exact to the installed scope', function (): void {
+    $teams = ProductProfile::TEAMS_MODE === TeamsMode::TeamWorkspace;
+    $team = $teams ? Team::create(['name' => 'Synthetic requests open', 'active' => true, 'access_requests_open' => true]) : null;
+    $otherTeam = $teams ? Team::create(['name' => 'Synthetic requests closed', 'active' => true, 'access_requests_open' => false]) : null;
+    $target = admissionUser();
+    $manager = admissionUser([PortalSession::ENTRY_PERMISSION, ...($teams ? ['teams.view', 'teams.members.manage', 'teams.requests.manage'] : ['users.view', 'users.requests.manage'])]);
+    $ordinary = admissionUser([PortalSession::ENTRY_PERMISSION]);
+    $this->actingAs($target, 'web')->withSession(admissionSession($target));
+    $this->getJson('/api/v1/access/request')->assertOk()->assertExactJson(['request' => null]);
+    $this->getJson('/api/v1/access/request/targets')->assertOk()->assertExactJson([
+        'scope' => $teams ? 'team' : 'app', 'teams' => $teams ? [['id' => (string) $team->id, 'name' => $team->name]] : [],
+    ]);
+    $created = $this->postJson('/api/v1/access/request', ['team_id' => $team?->id, 'reason' => 'Synthetic request reason'])->assertCreated()->json('request');
+    $expected = [
+        'id' => $created['id'], 'user_id' => (string) $target->id, 'scope' => $teams ? 'team' : 'app',
+        'team_id' => $team?->id, 'team_name' => $team?->name, 'state' => 'pending', 'role_id' => null, 'role_name' => null,
+        'request_reason' => 'Synthetic request reason', 'version' => 1, 'created_at' => $created['created_at'],
+    ];
+    $this->getJson('/api/v1/access/request')->assertOk()->assertExactJson(['request' => $expected]);
+    $path = $teams ? '/api/v1/teams/'.$team->id.'/access-requests' : '/api/v1/users/access-requests';
+    $this->actingAs($ordinary, 'web')->withSession(admissionSession($ordinary));
+    $this->getJson('/api/v1/access/request')->assertOk()->assertExactJson(['request' => null]);
+    $this->getJson($path)->assertForbidden();
+    $this->actingAs($manager, 'web')->withSession(admissionSession($manager));
+    $managerExpected = [...$expected, 'user_name' => $target->name, 'user_email' => $target->email, 'review_reason' => null];
+    $this->getJson($path)->assertOk()->assertExactJson(['data' => [$managerExpected], 'current_page' => 1, 'last_page' => 1, 'per_page' => 30, 'total' => 1]);
+    if ($teams) {
+        $this->getJson('/api/v1/teams/'.$otherTeam->id.'/access-requests')->assertOk()->assertJsonPath('total', 0);
+    }
+    $this->withSession(admissionSession($manager, true));
+    $this->postJson($path.'/'.$created['id'].'/review', ['version' => 1, 'decision' => 'reject', 'reason' => 'Synthetic private review'])->assertOk()->assertJsonPath('request.review_reason', 'Synthetic private review');
+    $this->actingAs($target, 'web')->withSession(admissionSession($target));
+    $this->getJson('/api/v1/access/request')->assertOk()->assertExactJson(['request' => [...$expected, 'state' => 'rejected', 'version' => 2]]);
+});
