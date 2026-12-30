@@ -5,10 +5,13 @@ namespace App\News;
 use App\Access\AccessMutationLock;
 use App\Access\AdmissionAccess;
 use App\Auth\PortalSession;
+use App\Inbox\Push\PushConfiguration;
 use App\Installation\InstallationProfile;
 use App\Installation\TeamsMode;
 use App\Modules\Addons\AddonKey;
 use App\Modules\Addons\AddonPolicy;
+use App\Services\Settings\RuntimeSettings;
+use App\Settings\NewsSettings;
 use App\Teams\TeamWorkspaceAccess;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
@@ -72,7 +75,7 @@ final class NewsManagement
         return $detail;
     }
 
-    /** @return array{data:list<array{id:string,name:string,active:bool}>,teams_enabled:bool,own_team_id:?string} */
+    /** @return array<string,mixed> */
     public function options(Request $request, string $search = ''): array
     {
         [, $context, $grants, $version] = $this->query($request);
@@ -88,9 +91,12 @@ final class NewsManagement
             $rows = $query->orderByRaw('LOWER(name)')->orderBy('id')->limit(50)->get(['id', 'name', 'active'])
                 ->map(fn ($team): array => ['id' => (string) $team->id, 'name' => $team->name, 'active' => true])->all();
         }
+        $defaultExpiry = app(RuntimeSettings::class)->read(NewsSettings::class)->default_expiry_days;
         $this->assertCurrent($request, $context, $grants, $version);
 
-        return ['data' => $rows, 'teams_enabled' => $context->mode === TeamsMode::TeamWorkspace, 'own_team_id' => $context->ownTeamId];
+        return ['data' => $rows, 'teams_enabled' => $context->mode === TeamsMode::TeamWorkspace, 'own_team_id' => $context->ownTeamId,
+            'policy_version' => $version, 'default_expiry_days' => $defaultExpiry,
+            'can_create' => true, 'can_publish' => in_array(($context->ownTeamId === null ? 'announcements.' : 'team.announcements.').'publish', $grants, true)];
     }
 
     /** @return array<string,mixed> */
@@ -131,7 +137,7 @@ final class NewsManagement
             return ['token' => $token, 'id' => $id, 'revision' => $revision, 'policy_version' => $policyVersion, 'publish_generation' => (int) $row->publish_generation,
                 'title' => $row->title, 'audienceLabel' => $projection['audienceLabel'], 'eligibleAccounts' => $count,
                 'expiresAt' => $action === NewsMutation::Publish ? now()->utc()->addDays($draft->expiryDays)->toIso8601String() : $projection['expires_at'],
-                'delivery' => ['push' => 'unavailable', 'email' => 'off']];
+                'delivery' => ['push' => app(RuntimeSettings::class)->read(NewsSettings::class)->push_enabled && app(PushConfiguration::class)->credentials() !== null ? 'available' : 'unavailable', 'email' => 'off']];
         });
 
         return $review;

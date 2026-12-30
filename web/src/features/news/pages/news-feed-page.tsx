@@ -1,4 +1,4 @@
-import { useParams } from '@tanstack/react-router'
+import { useNavigate, useParams } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   useAuthAction,
@@ -17,9 +17,15 @@ import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useWorkspaceList } from '@/features/team-workspace/workspace-queries'
 import { eligibleWorkspace } from '@/features/team-workspace/workspace-state'
 import { TeamContextShell } from '@/features/team-workspace/team-context-shell'
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { AuthOperationFeedback } from '@/features/auth'
-import { getNewsList, getNewsDetail, markNewsRead } from '../api/news-client'
+import {
+  getNewsList,
+  getNewsDetail,
+  markNewsRead,
+  getNewsOptions,
+} from '../api/news-client'
 import { NewsFeed, type NewsFeedFilters } from '../components/news-feed'
 import type { NewsContext, NewsView } from '../news-state'
 import { validateNewsSearch } from '../news-route-state'
@@ -47,7 +53,8 @@ function Feed({
 }) {
   const session = useSessionIdentity(),
     client = useQueryClient(),
-    { language } = useAuthLanguage(),
+    { language, t } = useAuthLanguage(),
+    navigate = useNavigate(),
     { timezone } = useDashboardIdentity(),
     action = useAuthAction()
   const identity = authBoundaryIdentity(session),
@@ -88,6 +95,31 @@ function Feed({
     ...settings,
     enabled: enabled && !!selected && !rows.isError,
   })
+  const management = useQuery({
+    queryKey: [...prefix, 'management-options'],
+    queryFn: ({ signal }) => getNewsOptions(team, signal),
+    ...settings,
+    enabled:
+      enabled &&
+      !rows.isError &&
+      (team ? true : session.capabilities.includes('announcements.manage')),
+  })
+  const managementAction =
+    management.isSuccess && !management.isError && enabled ? (
+      <Button
+        variant="outline"
+        onClick={() =>
+          team
+            ? void navigate({
+                to: '/workspace/$teamId/news/manage',
+                params: { teamId: team },
+              })
+            : void navigate({ to: '/news/manage' })
+        }
+      >
+        {t('Manage announcements', 'Kelola pengumuman')}
+      </Button>
+    ) : null
   const mark = (ids: string[]) =>
     void action.run(async () => {
       if (
@@ -109,6 +141,7 @@ function Feed({
   return (
     <>
       <NewsFeed
+        managementAction={managementAction}
         view={queryView(rows, enabled)}
         detail={selected ? queryView(detail, enabled && !rows.isError) : null}
         selectedId={selected}

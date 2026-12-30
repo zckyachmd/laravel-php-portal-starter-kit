@@ -205,3 +205,262 @@ export function commitNewsSettings(policy: NewsPolicy, token: string) {
     [200],
   )
 }
+
+import type {
+  NewsManagementRow,
+  NewsDraft,
+  NewsStatus,
+  NewsReview,
+  NewsTeamOption,
+} from '../news-state.ts'
+function status(value: unknown): NewsStatus {
+  if (
+    value !== 'draft' &&
+    value !== 'published' &&
+    value !== 'expired' &&
+    value !== 'archived'
+  )
+    throw new ApiResponseError('Invalid announcement status')
+  return value
+}
+function scopeKind(value: unknown): 'global' | 'teams' {
+  if (value !== 'global' && value !== 'teams')
+    throw new ApiResponseError('Invalid announcement audience')
+  return value
+}
+function version(value: unknown) {
+  const n = int(value)
+  if (n < 1 || n >= Number.MAX_SAFE_INTEGER)
+    throw new ApiResponseError('Invalid announcement version')
+  return n
+}
+function generation(value: unknown): 0 | 1 {
+  if (value !== 0 && value !== 1)
+    throw new ApiResponseError('Invalid publish generation')
+  return value
+}
+const nullableDate = (value: unknown) => (value === null ? null : date(value))
+function expiry(value: unknown) {
+  const n = int(value)
+  if (n < 1 || n > 365) throw new ApiResponseError('Invalid expiry')
+  return n
+}
+export function decodeNewsManagementRow(value: unknown): NewsManagementRow {
+  const r = record(value),
+    c = record(r.capabilities)
+  return {
+    id: identifier(r.id),
+    title: bounded(r.title, 120, 1),
+    status: status(r.status),
+    scope_kind: scopeKind(r.scope_kind),
+    audienceLabel: bounded(r.audienceLabel, 8000),
+    updated_at: date(r.updated_at),
+    published_at: nullableDate(r.published_at),
+    archived_at: nullableDate(r.archived_at),
+    expires_at: nullableDate(r.expires_at),
+    revision: version(r.revision),
+    publish_generation: generation(r.publish_generation),
+    expiry_days: expiry(r.expiry_days),
+    updatedAfterPublish: bool(r.updatedAfterPublish),
+    capabilities: {
+      canDetail: bool(c.canDetail),
+      canEdit: bool(c.canEdit),
+      canPublish: bool(c.canPublish),
+      canArchive: bool(c.canArchive),
+      canViewDelivery: bool(c.canViewDelivery),
+    },
+  }
+}
+export type NewsManagementDetail = NewsManagementRow & { draft: NewsDraft }
+export function decodeNewsManagementDetail(
+  value: unknown,
+): NewsManagementDetail {
+  const r = record(value),
+    row = decodeNewsManagementRow(r),
+    ids = list(r.team_ids, identifier)
+  if (
+    ids.length > 50 ||
+    new Set(ids).size !== ids.length ||
+    (row.scope_kind === 'global' ? ids.length !== 0 : ids.length === 0)
+  )
+    throw new ApiResponseError('Invalid announcement audience')
+  return {
+    ...row,
+    draft: {
+      title: row.title,
+      scope_kind: row.scope_kind,
+      team_ids: row.scope_kind === 'global' ? [] : ids,
+      pinned: bool(r.pinned),
+      expiry_days: row.expiry_days,
+      body_markdown: bounded(r.body_markdown, 12000, 1),
+    } as NewsDraft,
+  }
+}
+export function getNewsManagement(
+  team: string | undefined,
+  filters: { search: string; status: string; audience: string; page: number },
+  signal?: AbortSignal,
+) {
+  return accessGet(
+    accessPath(`${path(team)}/manage`, { ...filters, page_size: 20 }),
+    (value) => {
+      const r = record(value),
+        data = list(r.data, decodeNewsManagementRow),
+        total = int(r.total),
+        page = version(r.page),
+        pageSize = int(r.page_size)
+      if (
+        pageSize !== 20 ||
+        data.length > pageSize ||
+        data.length > total ||
+        new Set(data.map((row) => row.id)).size !== data.length
+      )
+        throw new ApiResponseError('Invalid management data')
+      return {
+        data,
+        total,
+        page,
+        pageSize,
+        policyVersion: version(r.policy_version),
+      }
+    },
+    signal,
+  )
+}
+export function getNewsManagementDetail(
+  team: string | undefined,
+  id: string,
+  signal?: AbortSignal,
+) {
+  return accessGet(
+    `${path(team)}/manage/${identifier(id)}`,
+    decodeNewsManagementDetail,
+    signal,
+  )
+}
+export function getNewsOptions(team: string | undefined, signal?: AbortSignal) {
+  return accessGet(
+    `${path(team)}/manage/options`,
+    (value) => {
+      const r = record(value),
+        teams = list(r.data, (value) => {
+          const row = record(value)
+          return {
+            id: identifier(row.id),
+            name: bounded(row.name, 120, 1),
+            active: bool(row.active),
+          } satisfies NewsTeamOption
+        })
+      if (
+        teams.length > 50 ||
+        new Set(teams.map((t) => t.id)).size !== teams.length ||
+        (r.own_team_id ?? undefined) !== team
+      )
+        throw new ApiResponseError('Invalid announcement options')
+      return {
+        teams,
+        teamsEnabled: bool(r.teams_enabled),
+        policyVersion: version(r.policy_version),
+        defaultExpiry: expiry(r.default_expiry_days),
+        canCreate: bool(r.can_create),
+        canPublish: bool(r.can_publish),
+      }
+    },
+    signal,
+  )
+}
+function decodeNewsMutation(value: unknown) {
+  const r = record(value)
+  return {
+    id: identifier(r.id),
+    revision: version(r.revision),
+    status: status(r.status),
+    publish_generation: generation(r.publish_generation),
+  }
+}
+export function saveNewsDraft(
+  team: string | undefined,
+  draft: NewsDraft,
+  policyVersion: number,
+  existing?: { id: string; revision: number },
+) {
+  return accessMutate(
+    existing
+      ? `${path(team)}/manage/${identifier(existing.id)}`
+      : `${path(team)}/manage`,
+    existing ? 'PATCH' : 'POST',
+    {
+      ...draft,
+      policy_version: policyVersion,
+      ...(existing ? { revision: existing.revision } : {}),
+    },
+    decodeNewsMutation,
+    existing ? [200] : [201],
+  )
+}
+export type NewsMutationKind = 'publish' | 'archive'
+export type NewsCommitReview = NewsReview & {
+  token: string
+  policyVersion: number
+  action: NewsMutationKind
+}
+export function reviewNewsMutation(
+  team: string | undefined,
+  row: Pick<NewsManagementRow, 'id' | 'revision'>,
+  policyVersion: number,
+  action: NewsMutationKind,
+) {
+  return accessMutate(
+    `${path(team)}/manage/${identifier(row.id)}/${action}/review`,
+    'POST',
+    { revision: row.revision, policy_version: policyVersion },
+    (value) => {
+      const r = record(value),
+        delivery = record(r.delivery),
+        token = string(r.token)
+      if (
+        r.id !== row.id ||
+        r.revision !== row.revision ||
+        r.policy_version !== policyVersion ||
+        token.length !== 64 ||
+        !['available', 'unavailable'].includes(String(delivery.push)) ||
+        delivery.email !== 'off'
+      )
+        throw new ApiResponseError('Announcement review changed')
+      return {
+        id: row.id,
+        revision: row.revision,
+        policyVersion,
+        action,
+        token,
+        publish_generation: generation(r.publish_generation),
+        title: bounded(r.title, 120, 1),
+        audienceLabel: bounded(r.audienceLabel, 8000),
+        eligibleAccounts:
+          r.eligibleAccounts === null ? null : int(r.eligibleAccounts),
+        expiresAt: nullableDate(r.expiresAt),
+        delivery: {
+          push: delivery.push as 'available' | 'unavailable',
+          email: 'off',
+        },
+      } satisfies NewsCommitReview
+    },
+    [200],
+  )
+}
+export function commitNewsMutation(
+  team: string | undefined,
+  review: NewsCommitReview,
+) {
+  return accessMutate(
+    `${path(team)}/manage/${identifier(review.id)}/${review.action}/commit`,
+    'POST',
+    {
+      revision: review.revision,
+      policy_version: review.policyVersion,
+      review_token: review.token,
+    },
+    decodeNewsMutation,
+    [200],
+  )
+}

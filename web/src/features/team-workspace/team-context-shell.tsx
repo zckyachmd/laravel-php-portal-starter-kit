@@ -1,3 +1,7 @@
+import { useQuery } from '@tanstack/react-query'
+import { Megaphone } from 'lucide-react'
+import { authBoundaryIdentity } from '@/features/auth/api/session-state'
+import { getNewsDashboard } from '@/features/news/api/news-client'
 import { usePortalPushMenuControl } from '@/features/account/components/portal-push-preferences'
 import { OwnAvatar } from '@/features/account/components/own-avatar'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -67,6 +71,26 @@ export function TeamContextShell({
     select: (state) =>
       state.matches.at(-1)?.pathname ?? state.location.pathname,
   })
+  const newsEnabled = !!membership && !!accountId
+  const newsQuery = useQuery({
+    queryKey: [
+      'news',
+      accountId,
+      'dashboard',
+      authBoundaryIdentity(session),
+      membership?.id ?? '',
+    ],
+    queryFn: ({ signal }) => getNewsDashboard(membership?.id, signal),
+    enabled: newsEnabled,
+    retry: false,
+    staleTime: 15000,
+    gcTime: 0,
+    refetchInterval: 30000,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
+  })
+  const canNews = newsEnabled && newsQuery.isSuccess && !newsQuery.isError
+  const newsActive = /\/news(?:\/manage)?$/.test(path)
   const descriptor = useApplicationDescriptor()
   const preferences = useAccountPreferences(accountId)
   const action = useAuthAction(),
@@ -107,6 +131,13 @@ export function TeamContextShell({
     (item) => item.id === path || path.startsWith(item.id + '/'),
   )
   function go(id: string) {
+    if (id === 'news' && canNews && membership) {
+      void navigate({
+        to: '/workspace/$teamId/news',
+        params: { teamId: membership.id },
+      })
+      return
+    }
     if (id === 'workspace') {
       if (onSection) {
         onSection('overview')
@@ -181,7 +212,18 @@ export function TeamContextShell({
     label: t('Team', 'Tim'),
     icon: UsersRound,
   }
-  const workspaceNavigation = workspaceSection ? [nav, teamNavigation] : [nav]
+  const workspaceNavigation = [
+    ...(workspaceSection ? [nav, teamNavigation] : [nav]),
+    ...(canNews
+      ? [
+          {
+            id: 'news',
+            label: t('Announcements', 'Pengumuman'),
+            icon: Megaphone,
+          },
+        ]
+      : []),
+  ]
   const toOption = (team: WorkspaceMembership): PortalWorkspace => ({
     id: team.id,
     name: team.name,
@@ -237,7 +279,11 @@ export function TeamContextShell({
       ]}
       active={
         activeAccount?.id ??
-        (workspaceSection === 'team' ? 'details' : 'workspace')
+        (newsActive
+          ? 'news'
+          : workspaceSection === 'team'
+            ? 'details'
+            : 'workspace')
       }
       breadcrumbRoot={
         activeAccount
@@ -245,13 +291,15 @@ export function TeamContextShell({
           : t('Team workspace', 'Ruang kerja tim')
       }
       breadcrumbLabel={
-        path === '/guide'
-          ? t('Guide', 'Panduan')
-          : (activeAccount?.label ??
-            (workspaceSection === 'dashboard'
-              ? t('Dashboard', 'Dasbor')
-              : membership?.name) ??
-            t('Workspace', 'Ruang kerja'))
+        newsActive
+          ? t('Announcements', 'Pengumuman')
+          : path === '/guide'
+            ? t('Guide', 'Panduan')
+            : (activeAccount?.label ??
+              (workspaceSection === 'dashboard'
+                ? t('Dashboard', 'Dasbor')
+                : membership?.name) ??
+              t('Workspace', 'Ruang kerja'))
       }
       translate={t}
       onNavigate={go}

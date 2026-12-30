@@ -192,6 +192,7 @@ export function isSelfAccountPath(path: string) {
 const authenticatedPaths = [
   '/dashboard',
   '/news',
+  '/news/manage',
   '/modules',
   '/logs',
   '/analytics',

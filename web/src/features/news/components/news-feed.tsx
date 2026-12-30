@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { ArrowLeft, ChevronRight, Megaphone, Pin } from 'lucide-react'
 import { PageHeader } from '@/components/shared/page-header'
 import { AccessToolbar } from '@/features/access-management/components/access-presentation'
@@ -39,6 +40,7 @@ export function NewsFeed({
   canMarkVisibleRead = false,
   onMarkVisibleRead,
   onRetry,
+  managementAction,
 }: {
   view: NewsView<readonly NewsReaderItem[]>
   detail: NewsView<NewsReaderDetail> | null
@@ -53,6 +55,7 @@ export function NewsFeed({
   canMarkVisibleRead?: boolean
   onMarkVisibleRead?: (ids: string[]) => void
   onRetry?: () => void
+  managementAction?: ReactNode
 }) {
   const { t } = useAuthLanguage()
   const title = t('News & Announcements', 'Berita & Pengumuman')
@@ -87,17 +90,20 @@ export function NewsFeed({
             )
       }
       actions={
-        available &&
-        canMarkVisibleRead &&
-        onMarkVisibleRead &&
-        unread.length > 0 ? (
-          <Button
-            variant="outline"
-            onClick={() => onMarkVisibleRead(unread.map((i) => i.id))}
-          >
-            {t('Mark visible read', 'Tandai yang terlihat dibaca')}
-          </Button>
-        ) : undefined
+        <>
+          {managementAction}
+          {available &&
+          canMarkVisibleRead &&
+          onMarkVisibleRead &&
+          unread.length > 0 ? (
+            <Button
+              variant="outline"
+              onClick={() => onMarkVisibleRead(unread.map((i) => i.id))}
+            >
+              {t('Mark visible read', 'Tandai yang terlihat dibaca')}
+            </Button>
+          ) : undefined}
+        </>
       }
     />
   )

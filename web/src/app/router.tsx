@@ -1,4 +1,7 @@
-import { validateNewsSearch } from '@/features/news/news-route-state'
+import {
+  validateNewsSearch,
+  validateNewsManagementSearch,
+} from '@/features/news/news-route-state'
 import { operationsSettingsFilters } from '@/features/settings/operations-route-state'
 import { validateTeamTabSearch } from '@/features/teams/team-tab-state'
 import { validateAnalyticsSearch } from '@/features/operations/analytics-route-state'
@@ -213,6 +216,24 @@ const workspaceNewsRoute = createRoute({
   component: lazyRouteComponent(
     () => import('@/features/news/pages/news-feed-page'),
     'WorkspaceNewsFeedPage',
+  ),
+})
+const newsManagementRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/news/manage',
+  validateSearch: validateNewsManagementSearch,
+  component: lazyRouteComponent(
+    () => import('@/features/news/pages/news-management-page'),
+    'NewsManagementPage',
+  ),
+})
+const workspaceNewsManagementRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/workspace/$teamId/news/manage',
+  validateSearch: validateNewsManagementSearch,
+  component: lazyRouteComponent(
+    () => import('@/features/news/pages/news-management-page'),
+    'WorkspaceNewsManagementPage',
   ),
 })
 const workspaceIndexRoute = createRoute({
@@ -472,6 +493,8 @@ const authTree = authFlowRoute.addChildren([
   workspaceIndexRoute,
   newsRoute,
   workspaceNewsRoute,
+  newsManagementRoute,
+  workspaceNewsManagementRoute,
   workspaceDetailRoute,
   dashboardRoute,
   newsSettingsRoute,

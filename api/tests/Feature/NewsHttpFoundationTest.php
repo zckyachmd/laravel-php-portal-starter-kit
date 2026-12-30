@@ -70,6 +70,7 @@ test('synthetic ready News HTTP vertical slice reviews activation and publish be
     $settings = ['version' => 2, 'default_expiry_days' => 45, 'archive_retention_days' => 180];
     $token = $this->postJson('/api/v1/settings/modules/news/review', $settings)->assertOk()->json('token');
     $this->withSession(['auth.password_confirmed_at' => now()->timestamp])->postJson('/api/v1/settings/modules/news/commit', [...$settings, 'review_token' => $token])->assertOk()->assertJsonPath('version', 3)->assertJsonPath('default_expiry_days', 45);
+    $this->getJson('/api/v1/news/manage/options')->assertOk()->assertJsonPath('policy_version', 3)->assertJsonPath('default_expiry_days', 45)->assertJsonPath('can_create', true)->assertJsonPath('can_publish', true);
     $draft = ['policy_version' => 3, 'scope_kind' => 'global', 'team_ids' => [], 'title' => 'HTTP synthetic', 'body_markdown' => 'Safe fixture', 'expiry_days' => 45, 'pinned' => false];
     $id = $this->postJson('/api/v1/news/manage', $draft)->assertCreated()->assertJsonPath('status', 'draft')->json('id');
     $this->getJson('/api/v1/news/manage')->assertOk()->assertJsonPath('data.0.id', $id);
