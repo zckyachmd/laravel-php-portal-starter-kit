@@ -7,6 +7,7 @@ use App\Chat\Admission\ChatAdmissionDenied;
 use App\Chat\ChatScope;
 use App\Chat\Crypto\ChatCryptoUnavailable;
 use App\Chat\Messaging\ChatDirectConversationCreator;
+use App\Chat\Messaging\ChatDirectDirectory;
 use App\Chat\Messaging\ChatDirectHistoryStore;
 use App\Chat\Messaging\ChatDirectMessageMutator;
 use App\Chat\Messaging\ChatDirectMessageReader;
@@ -28,6 +29,36 @@ use Illuminate\Http\Request;
 final class ChatDirectController
 {
     public function __construct(private readonly InstallationProfile $profile, private readonly AddonPolicy $policy, private readonly ChatHistoryCursorCodec $cursors) {}
+
+    public function indexApp(Request $request): JsonResponse
+    {
+        return $this->directory($request, $this->scope(null), false);
+    }
+
+    public function indexTeam(Request $request, string $team): JsonResponse
+    {
+        return $this->directory($request, $this->scope($team), false);
+    }
+
+    public function recipientsApp(Request $request): JsonResponse
+    {
+        return $this->directory($request, $this->scope(null), true);
+    }
+
+    public function recipientsTeam(Request $request, string $team): JsonResponse
+    {
+        return $this->directory($request, $this->scope($team), true);
+    }
+
+    public function readmitApp(Request $request, string $conversation): JsonResponse
+    {
+        return $this->readmission($request, $this->scope(null), $conversation);
+    }
+
+    public function readmitTeam(Request $request, string $team, string $conversation): JsonResponse
+    {
+        return $this->readmission($request, $this->scope($team), $conversation);
+    }
 
     public function createApp(Request $request): JsonResponse
     {
@@ -87,6 +118,32 @@ final class ChatDirectController
         abort_unless(($mode === TeamsMode::TeamWorkspace) === ($team !== null), 404);
 
         return ChatScope::forMode($mode, $team);
+    }
+
+    private function directory(Request $request, ChatScope $scope, bool $recipients): JsonResponse
+    {
+        abort_if(array_diff(array_keys($request->all()), ['search', 'page']) !== [], 422);
+        $data = $request->validate([
+            'search' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'page' => ['sometimes', 'integer', 'min:1', 'max:400'],
+        ]);
+        $directory = app(ChatDirectDirectory::class);
+
+        return $this->respond(fn (): JsonResponse => response()->json($recipients
+            ? $directory->recipients($request, $scope, $data['search'] ?? '', (int) ($data['page'] ?? 1))
+            : $directory->index($request, $scope, $data['search'] ?? '', (int) ($data['page'] ?? 1))));
+    }
+
+    private function readmission(Request $request, ChatScope $scope, string $conversation): JsonResponse
+    {
+        abort_if(array_diff(array_keys($request->all()), ['epoch', 'confirmed']) !== [], 422);
+        $data = $request->validate(['epoch' => ['required', 'integer:strict', 'min:1', 'max:9007199254740990'], 'confirmed' => ['required', 'accepted']]);
+
+        return $this->respond(function () use ($request, $scope, $conversation, $data): JsonResponse {
+            $record = app(ChatDirectDirectory::class)->readmit($request, $scope, $conversation, $data['epoch']);
+
+            return response()->json(['conversation_id' => $conversation, 'participant_id' => $record->participantId, 'epoch' => $record->window->epoch]);
+        });
     }
 
     private function create(Request $request, ChatScope $scope): JsonResponse

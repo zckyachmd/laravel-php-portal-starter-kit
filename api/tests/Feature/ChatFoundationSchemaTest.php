@@ -54,8 +54,8 @@ it('installs only inert chat settings and mode-specific empty core tables', func
     expect(array_intersect($reserved, array_keys(PermissionCatalog::availableGlobal())))->toBe([])
         ->and(DB::table('permissions')->whereIn('name', $reserved)->exists())->toBeFalse();
     $routes = collect(Route::getRoutes()->getRoutes())->map(fn ($route) => $route->uri());
-    $chatRoutes = $routes->filter(fn (string $uri): bool => str_contains($uri, '/chat/direct-conversations'));
-    expect($chatRoutes->count())->toBe(5)->and($chatRoutes->every(fn (string $uri): bool => str_contains($uri, '/workspace/') === ($mode === TeamsMode::TeamWorkspace)))->toBeTrue();
+    $chatRoutes = $routes->filter(fn (string $uri): bool => str_contains($uri, '/chat/direct-'));
+    expect($chatRoutes->count())->toBe(8)->and($chatRoutes->every(fn (string $uri): bool => str_contains($uri, '/workspace/') === ($mode === TeamsMode::TeamWorkspace)))->toBeTrue();
     expect(app(AddonPermissions::class)->registered(AddonKey::Chat))->toBeFalse();
 });
 

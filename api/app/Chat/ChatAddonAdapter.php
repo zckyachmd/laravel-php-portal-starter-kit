@@ -51,7 +51,7 @@ final class ChatAddonAdapter implements AddonActivationRequirements, AddonRuntim
             $mode = $this->profile->verifyMarker();
             $policy = $this->settings->read(ChatSettings::class);
             $prefix = $mode === TeamsMode::TeamWorkspace ? 'api.v1.workspace.chat.' : 'api.v1.chat.';
-            if (! $policy->dm_enabled || ! Route::has([$prefix.'direct.create', $prefix.'messages.index', $prefix.'messages.store', $prefix.'messages.update', $prefix.'messages.destroy'])) {
+            if (! $policy->dm_enabled || ! Route::has([$prefix.'direct.create', $prefix.'direct.index', $prefix.'direct.recipients', $prefix.'direct.readmit', $prefix.'messages.index', $prefix.'messages.store', $prefix.'messages.update', $prefix.'messages.destroy'])) {
                 return false;
             }
             foreach (['chat_conversations', 'chat_participants', 'chat_messages', 'chat_message_operations', 'chat_mentions'] as $table) {
