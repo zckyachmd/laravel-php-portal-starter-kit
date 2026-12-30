@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { decodeWebPushStatus } from '../src/features/account/api/account-web-push.ts'
+import {
+  decodeWebPushStatus,
+  decodeWebPushTestResult,
+} from '../src/features/account/api/account-web-push.ts'
 
 test('browser push capability is exact, disabled fails closed, no private keys are returned', () => {
   const disabled = {
@@ -19,5 +22,24 @@ test('browser push capability is exact, disabled fails closed, no private keys a
   assert.deepEqual(
     decodeWebPushStatus({ ...enabled, private_key: 'not returned' }),
     enabled,
+  )
+})
+
+test('test receipt contains only a valid opaque ID and sanitized provider outcome', () => {
+  const id = '019a0000-0000-7000-8000-000000000001'
+  for (const status of [
+    'queued',
+    'provider_accepted',
+    'unavailable',
+    'expired',
+  ]) {
+    assert.deepEqual(
+      decodeWebPushTestResult({ id, status, endpoint: 'ignored' }),
+      { id, status },
+    )
+  }
+  assert.throws(() => decodeWebPushTestResult({ id, status: 'delivered' }))
+  assert.throws(() =>
+    decodeWebPushTestResult({ id: 'unknown', status: 'queued' }),
   )
 })

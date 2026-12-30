@@ -13,7 +13,7 @@ use Throwable;
 
 final class BrowserPushDelivery implements PushDelivery
 {
-    public function send(array $subscription, array $credentials): string
+    public function send(array $subscription, array $credentials, bool $test = false): string
     {
         try {
             $host = PushEndpoint::host($subscription['endpoint']);
@@ -36,8 +36,8 @@ final class BrowserPushDelivery implements PushDelivery
                 'curl' => [CURLOPT_RESOLVE => [$host.':443:'.$addresses[0]], CURLOPT_PROXY => ''],
             ]);
             $factory = new HttpFactory;
-            $push = new WebPush(['VAPID' => $credentials], ['TTL' => 0, 'urgency' => 'normal', 'topic' => 'portal-notices'], $client, $factory, $factory, logger: new NullLogger);
-            $report = $push->sendOneNotification(Subscription::create([...$subscription, 'contentEncoding' => 'aes128gcm']), '{"version":1}');
+            $push = new WebPush(['VAPID' => $credentials], ['TTL' => $test ? 60 : 0, 'urgency' => 'normal', 'topic' => $test ? 'portal-test' : 'portal-notices'], $client, $factory, $factory, logger: new NullLogger);
+            $report = $push->sendOneNotification(Subscription::create([...$subscription, 'contentEncoding' => 'aes128gcm']), $test ? '{"version":1,"kind":"test"}' : '{"version":1}');
             if ($report->isSubscriptionExpired()) {
                 return 'expired';
             }

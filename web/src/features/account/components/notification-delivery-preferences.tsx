@@ -15,33 +15,12 @@ import type { AccountNotificationPreferences } from '@/services/api/generated/ac
 type Category = AccountNotificationPreferences['categories'][number]
 type Channel = Category['channels'][number]
 
-export function NotificationDeliveryPreferences({
-  deviceActive,
-  deviceAvailable,
-}: {
-  deviceActive: boolean
-  deviceAvailable: boolean
-}) {
+export function NotificationDeliveryPreferences() {
   const accountId = useSessionIdentity().user?.id ?? ''
-  return (
-    <DeliveryPreferences
-      key={accountId}
-      accountId={accountId}
-      deviceActive={deviceActive}
-      deviceAvailable={deviceAvailable}
-    />
-  )
+  return <DeliveryPreferences key={accountId} accountId={accountId} />
 }
 
-function DeliveryPreferences({
-  accountId,
-  deviceActive,
-  deviceAvailable,
-}: {
-  accountId: string
-  deviceActive: boolean
-  deviceAvailable: boolean
-}) {
+function DeliveryPreferences({ accountId }: { accountId: string }) {
   const { t } = useAuthLanguage()
   const client = useQueryClient()
   const queryKey = ['account', accountId, 'notification-preferences'] as const
@@ -133,19 +112,24 @@ function DeliveryPreferences({
     }
   }
 
+  const exports = prefs?.categories.find(
+    (category) => category.key === 'export_jobs',
+  )
+  const push = exports?.channels.find(
+    (channel) => channel.key === 'browser_push',
+  )
+
   return (
     <section
       aria-labelledby="notification-delivery-heading"
       className="min-w-0"
     >
-      <div className="flex items-center justify-between gap-2 border-b pb-2">
-        <h3
-          id="notification-delivery-heading"
-          className="text-xs font-medium uppercase tracking-wide text-muted-foreground"
-        >
-          {t('Delivery categories', 'Kategori pengiriman')}
-        </h3>
-      </div>
+      <h3
+        id="notification-delivery-heading"
+        className="text-xs font-medium uppercase tracking-wide text-muted-foreground"
+      >
+        {t('Required in-app alerts', 'Notifikasi wajib dalam aplikasi')}
+      </h3>
       {query.isPending ? (
         <div
           role="status"
@@ -162,115 +146,84 @@ function DeliveryPreferences({
         </div>
       ) : (
         <>
-          <div className="space-y-1.5 py-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <h4 className="font-semibold text-sm">
+          <div className="space-y-3 border-b py-3">
+            <div className="space-y-0.5">
+              <h4 className="text-sm font-semibold">
                 {t('Account & Security', 'Akun & keamanan')}
               </h4>
-              <span className="rounded-md border bg-muted/40 px-1.5 py-0.5 text-xs text-muted-foreground">
-                {t('Required in-app', 'Wajib dalam aplikasi')}
-              </span>
+              <p className="text-sm text-muted-foreground">
+                {t(
+                  'Sign-in, password, recovery, authenticator, and passkey alerts.',
+                  'Peringatan masuk, kata sandi, pemulihan, autentikator, dan passkey.',
+                )}
+              </p>
             </div>
-            <p className="text-sm text-muted-foreground">
-              {t(
-                'Sign-in, password, recovery, authenticator, and passkey alerts.',
-                'Peringatan masuk, kata sandi, pemulihan, autentikator, dan passkey.',
-              )}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {t(
-                'Browser push follows your enabled devices.',
-                'Push browser mengikuti perangkat yang Anda aktifkan.',
-              )}
-              {deviceAvailable && (
-                <span className="block mt-1">
-                  {deviceActive
-                    ? t('Active on this device.', 'Aktif pada perangkat ini.')
-                    : t('Off on this device.', 'Nonaktif pada perangkat ini.')}
-                </span>
-              )}
-            </p>
-          </div>
-          {prefs?.categories
-            .filter((category) => category.key === 'export_jobs')
-            .map((category) => {
-              const push = category.channels.find(
-                (channel) => channel.key === 'browser_push',
-              )
-              return (
-                <div
-                  key={category.key}
-                  className="min-w-0 space-y-2 border-t py-3"
+            {exports && (
+              <div className="space-y-0.5">
+                <h4
+                  id="notification-export-heading"
+                  className="text-sm font-semibold"
                 >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h4
-                      id="notification-export-heading"
-                      className="font-semibold text-sm"
-                    >
-                      {t('Export & job updates', 'Pembaruan ekspor & proses')}
-                    </h4>
-                    <span className="rounded-md border bg-muted/40 px-1.5 py-0.5 text-xs text-muted-foreground">
-                      {t('Required in-app', 'Wajib dalam aplikasi')}
-                    </span>
-                  </div>
-                  <p className="text-sm text-muted-foreground">
-                    {t(
-                      'Ready exports always appear in Notifications, including when browser push is off.',
-                      'Ekspor yang siap selalu muncul di Notifikasi, termasuk saat push browser nonaktif.',
-                    )}
-                  </p>
-                  {push && (
-                    <div className="flex min-w-0 items-center justify-between gap-3 rounded-lg border px-3 py-2">
-                      <div className="min-w-0 space-y-1">
-                        <p
-                          id="notification-export-push-label"
-                          className="text-sm font-medium"
-                        >
-                          {t('Browser push', 'Push browser')}
-                        </p>
-                        <p
-                          id="notification-export-push-description"
-                          className="text-xs text-muted-foreground"
-                        >
-                          {!push.available
-                            ? t(
-                                'Unavailable now. Saved preferences are retained.',
-                                'Saat ini tidak tersedia. Preferensi tersimpan tetap dipertahankan.',
-                              )
-                            : deviceActive
-                              ? t(
-                                  'Optional, applies to enabled devices.',
-                                  'Opsional, berlaku pada perangkat yang diaktifkan.',
-                                )
-                              : t(
-                                  'Optional, only delivered to enabled devices.',
-                                  'Opsional, hanya dikirim ke perangkat yang diaktifkan.',
-                                )}
-                        </p>
-                      </div>
-                      {push.configurable ? (
-                        <div className="flex min-h-11 shrink-0 items-center">
-                          <Switch
-                            aria-labelledby="notification-export-heading notification-export-push-label"
-                            aria-describedby="notification-export-push-description"
-                            checked={push.enabled}
-                            disabled={pending || query.isFetching}
-                            onCheckedChange={(enabled) =>
-                              void change(category, push, enabled)
-                            }
-                          />
-                        </div>
-                      ) : (
-                        <span className="shrink-0 text-xs text-muted-foreground">
-                          {t('Unavailable', 'Tidak tersedia')}
-                        </span>
-                      )}
-                    </div>
+                  {t('Export & job updates', 'Pembaruan ekspor & proses')}
+                </h4>
+                <p className="text-sm text-muted-foreground">
+                  {t(
+                    'Ready exports always appear in Notifications.',
+                    'Ekspor yang siap selalu muncul di Notifikasi.',
                   )}
+                </p>
+              </div>
+            )}
+          </div>
+          {exports && push && (
+            <div className="space-y-2 pt-3">
+              <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                {t('Optional browser push', 'Push browser opsional')}
+              </h3>
+              <div className="flex min-w-0 items-center justify-between gap-3">
+                <div className="min-w-0 space-y-0.5">
+                  <p
+                    id="notification-export-push-label"
+                    className="text-sm font-semibold"
+                  >
+                    {t('Export updates', 'Pembaruan ekspor')}
+                  </p>
+                  <p
+                    id="notification-export-push-description"
+                    className="text-xs text-muted-foreground"
+                  >
+                    {push.available
+                      ? t(
+                          'Only on devices where push is enabled.',
+                          'Hanya pada perangkat dengan push aktif.',
+                        )
+                      : t(
+                          'Unavailable now. Saved preference is retained.',
+                          'Saat ini tidak tersedia. Preferensi tersimpan dipertahankan.',
+                        )}
+                  </p>
                 </div>
-              )
-            })}
-          {!prefs && !query.isPending && (
+                {push.configurable ? (
+                  <div className="flex min-h-11 shrink-0 items-center">
+                    <Switch
+                      aria-labelledby="notification-export-push-label"
+                      aria-describedby="notification-export-push-description"
+                      checked={push.enabled}
+                      disabled={pending || query.isFetching}
+                      onCheckedChange={(enabled) =>
+                        void change(exports, push, enabled)
+                      }
+                    />
+                  </div>
+                ) : (
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {t('Unavailable', 'Tidak tersedia')}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+          {!prefs && (
             <div className="flex flex-wrap items-center justify-between gap-2 border-t py-2">
               <p role="status" className="text-xs text-muted-foreground">
                 {t(
@@ -290,12 +243,6 @@ function DeliveryPreferences({
           )}
         </>
       )}
-      <p className="border-t pt-3 text-xs leading-relaxed text-muted-foreground">
-        {t(
-          'Required security and recovery emails are managed separately.',
-          'Email keamanan dan pemulihan wajib dikelola secara terpisah.',
-        )}
-      </p>
     </section>
   )
 }

@@ -5,6 +5,7 @@ import {
 } from '../../../services/api/client.ts'
 import { sessionMutation } from '../../../services/api/session-mutation.ts'
 import type { WebPushStatus } from '@/services/api/generated/webPushStatus'
+import type { WebPushTestResult } from '@/services/api/generated/webPushTestResult'
 
 const path = '/api/v1/account/web-push' as const
 export function decodeWebPushStatus(value: unknown): WebPushStatus {
@@ -58,6 +59,34 @@ export async function unregisterWebPush(accountId: string) {
   assertPortalPrefix(response)
 }
 
+export function decodeWebPushTestResult(value: unknown): WebPushTestResult {
+  const data = value as Partial<WebPushTestResult> | null
+  if (
+    !data ||
+    typeof data.id !== 'string' ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      data.id,
+    ) ||
+    !['queued', 'provider_accepted', 'unavailable', 'expired'].includes(
+      data.status ?? '',
+    )
+  )
+    throw new ApiResponseError('Invalid browser notification test result')
+  return { id: data.id, status: data.status! }
+}
+
+export async function getWebPushTestResult(id: string, signal?: AbortSignal) {
+  const result = await getJson(
+    `${path}/test/${encodeURIComponent(id)}`,
+    decodeWebPushTestResult,
+    signal,
+    'no-store',
+  )
+  if (result.id !== id)
+    throw new ApiResponseError('Invalid browser notification test reference')
+  return result
+}
+
 export async function testWebPush(accountId: string) {
   const response = await sessionMutation(
     `${path}/test`,
@@ -66,4 +95,8 @@ export async function testWebPush(accountId: string) {
     [202],
   )
   assertPortalPrefix(response)
+  const result = decodeWebPushTestResult(await response.json())
+  if (result.status !== 'queued')
+    throw new ApiResponseError('Invalid queued notification test')
+  return result
 }

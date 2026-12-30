@@ -33,15 +33,19 @@ final class AccountPushController
         return response()->noContent();
     }
 
-    public function test(Request $request): Response
+    public function test(Request $request): JsonResponse
     {
         $input = $request->validate(['account_id' => ['required', 'string', 'max:20']]);
         abort_if(array_diff(array_keys($request->all()), ['account_id']) !== [], 422);
         $user = $this->user();
         abort_unless($input['account_id'] === (string) $user->getKey(), 409);
-        $this->subscriptions->queueTest($user, $request);
 
-        return response()->noContent(202);
+        return response()->json($this->subscriptions->queueTest($user, $request), 202);
+    }
+
+    public function testResult(Request $request, string $id): JsonResponse
+    {
+        return response()->json($this->subscriptions->testResult($this->user(), $request->session()->getId(), $id));
     }
 
     public function destroy(Request $request): Response

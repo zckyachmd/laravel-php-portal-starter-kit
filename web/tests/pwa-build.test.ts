@@ -192,6 +192,30 @@ test('PWA emits exact absolute prefix, static fallback brand and isolated cache 
     'You have a new notification. Open Portal to review.',
   )
   assert.equal(notices[0].options.data, undefined)
+  handlers.get('push')!({
+    data: { json: () => ({ version: 1, kind: 'test' }) },
+    waitUntil(p: Promise<unknown>) {
+      work = p
+    },
+  })
+  await work
+  assert.equal(notices[1].title, 'Portal · Test notification')
+  assert.equal(notices[1].options.body, 'This is a Web Push test from Portal.')
+  assert.equal(notices[1].options.tag, 'portal-test')
+  assert.equal(notices[1].options.data, undefined)
+  handlers.get('push')!({
+    data: {
+      json: () => ({ version: 1, kind: 'test', title: 'untrusted text' }),
+    },
+    waitUntil(p: Promise<unknown>) {
+      work = p
+    },
+  })
+  await work
+  assert.equal(notices[2].title, 'Portal')
+  assert.equal(notices[2].options.tag, 'portal-notices')
+  assert.equal(notices[2].options.data, undefined)
+
   otherClients = [
     { id: 'foreign', url: 'https://elsewhere.example.test/portal/' },
     { id: 'other-app', url: origin + '/elsewhere' },

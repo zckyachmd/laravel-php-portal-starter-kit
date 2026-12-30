@@ -976,6 +976,10 @@ paths:
       responses:
         "202":
           description: Test requested and queued; not confirmation of delivery.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebPushTestResult"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -990,6 +994,37 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "503":
           description: Notifications unavailable.
+  /api/v1/account/web-push/test/{id}:
+    get:
+      operationId: getWebPushTestResult
+      summary: Read the short-lived outcome of the current session's Web Push test
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Own test status; provider acceptance is not browser display confirmation.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebPushTestResult"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Test not available for this account and exact current session.
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/account/notification-preferences:
     get:
       operationId: getAccountNotificationPreferences
@@ -7063,6 +7098,18 @@ components:
           description: Public VAPID key only when available.
         subscribed:
           type: boolean
+    WebPushTestResult:
+      type: object
+      additionalProperties: false
+      required: [id, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [queued, provider_accepted, unavailable, expired]
+          description: Provider acceptance does not prove device display.
     WebPushSubscriptionInput:
       type: object
       required: [account_id, endpoint, keys]

@@ -132,7 +132,7 @@ it('delivers existing unread inbox notice only to active same-account sessions a
 
         public string $outcome = 'accepted';
 
-        public function send(array $subscription, array $credentials): string
+        public function send(array $subscription, array $credentials, bool $test = false): string
         {
             $this->endpoints[] = $subscription['endpoint'];
 
@@ -164,7 +164,7 @@ it('stops delivery after access revision changes and re-authentication is requir
     $actor->forceFill(['access_revision' => $actor->access_revision + 1])->save();
     $delivery = new class implements PushDelivery
     {
-        public function send(array $subscription, array $credentials): string
+        public function send(array $subscription, array $credentials, bool $test = false): string
         {
             throw new RuntimeException('Synthetic delivery must not be called.');
         }
@@ -209,7 +209,7 @@ it('queues an explicit test for the enrolled session only and prevents duplicate
     {
         public array $endpoints = [];
 
-        public function send(array $subscription, array $credentials): string
+        public function send(array $subscription, array $credentials, bool $test = false): string
         {
             $this->endpoints[] = $subscription['endpoint'];
 
@@ -222,6 +222,57 @@ it('queues an explicit test for the enrolled session only and prevents duplicate
     $service->deliverTest($notice->id, $registration->id, $delivery);
     expect($delivery->endpoints)->toBe(['https://fcm.googleapis.com/fcm/send/fixture-test-current']);
 });
+
+it('returns only a short-lived own-device test result and never claims browser display', function (string $transport, string $status): void {
+    pushConfiguration();
+    Queue::fake([SendAccountPushTest::class]);
+    $actor = pushActor();
+    $other = pushActor();
+    $session = pushSession($actor);
+    $otherSession = pushSession($actor);
+    $service = app(PushSubscriptions::class);
+    $service->register($actor, pushRequest($actor, $session), pushSubscription('result-current'));
+    $service->register($actor, pushRequest($actor, $otherSession), pushSubscription('result-other-device'));
+    $receipt = $service->queueTest($actor, pushRequest($actor, $session));
+    expect($receipt['status'])->toBe('queued');
+    $id = $receipt['id'];
+    $registration = DB::table('portal_push_subscriptions')->where('endpoint_hash', hash('sha256', 'https://fcm.googleapis.com/fcm/send/fixture-result-current'))->first();
+    expect($service->testResult($actor, $session, $id))->toBe(['id' => $id, 'status' => 'queued']);
+    expect(fn () => $service->testResult($actor, $otherSession, $id))->toThrow(HttpException::class);
+    expect(fn () => $service->testResult($other, $session, $id))->toThrow(HttpException::class);
+    $delivery = new class($transport) implements PushDelivery
+    {
+        public int $calls = 0;
+
+        public array $testFlags = [];
+
+        public function __construct(private string $outcome) {}
+
+        public function send(array $subscription, array $credentials, bool $test = false): string
+        {
+            $this->calls++;
+            $this->testFlags[] = $test;
+
+            return $this->outcome;
+        }
+    };
+    $service->deliverTest($id, $registration->id, $delivery);
+    $service->deliverTest($id, $registration->id, $delivery);
+    expect($delivery->calls)->toBe(1);
+    expect($delivery->testFlags)->toBe([true]);
+    expect($service->testResult($actor, $session, $id))->toBe(['id' => $id, 'status' => $status]);
+    if ($transport === 'expired') {
+        $this->assertDatabaseMissing('portal_push_subscriptions', ['id' => $registration->id]);
+    }
+    $service->register($actor, pushRequest($actor, $session), pushSubscription('result-replaced'));
+    expect(fn () => $service->testResult($actor, $session, $id))->toThrow(HttpException::class);
+    $this->travel(6)->minutes();
+    expect(fn () => $service->testResult($actor, $session, $id))->toThrow(HttpException::class);
+})->with([
+    ['accepted', 'provider_accepted'],
+    ['unavailable', 'unavailable'],
+    ['expired', 'expired'],
+]);
 
 it('does not deliver a queued test after logout or registration replacement', function (): void {
     pushConfiguration();
@@ -239,7 +290,7 @@ it('does not deliver a queued test after logout or registration replacement', fu
     {
         public int $calls = 0;
 
-        public function send(array $subscription, array $credentials): string
+        public function send(array $subscription, array $credentials, bool $test = false): string
         {
             $this->calls++;
 
@@ -306,7 +357,7 @@ it('rejects queued test delivery when the exact account credential or authorizat
     {
         public int $calls = 0;
 
-        public function send(array $subscription, array $credentials): string
+        public function send(array $subscription, array $credentials, bool $test = false): string
         {
             $this->calls++;
 
@@ -327,10 +378,14 @@ it('accepts an HTTP test request only from an enrolled current browser and repor
     $body = ['account_id' => (string) $user->id];
     $this->postJson('/api/v1/account/web-push', [...$body, ...pushSubscription('http-test-enrolled')])->assertNoContent();
     $this->getJson('/api/v1/account/web-push')->assertOk()->assertJsonPath('subscribed', true);
-    $this->postJson('/api/v1/account/web-push/test', $body)->assertNoContent(202)
-        ->assertHeader('Cache-Control', 'no-store, private');
+    $receipt = $this->postJson('/api/v1/account/web-push/test', $body)->assertStatus(202)
+        ->assertHeader('Cache-Control', 'no-store, private')->assertJsonPath('status', 'queued')->json();
     $notice = DB::table('account_notices')->where('type', 'account.push_test')->first();
     $registration = DB::table('portal_push_subscriptions')->where('user_id', $user->id)->first();
+    expect($receipt['id'])->toBe($notice->id);
+    $this->getJson('/api/v1/account/web-push/test/'.$receipt['id'])->assertOk()
+        ->assertHeader('Cache-Control', 'no-store, private')->assertExactJson(['id' => $receipt['id'], 'status' => 'queued']);
+    $this->getJson('/api/v1/account/web-push/test/'.Str::uuid7())->assertNotFound();
     Queue::assertPushed(SendAccountPushTest::class, fn (SendAccountPushTest $job) => $job->noticeId === $notice->id && $job->registrationId === $registration->id);
     $this->postJson('/api/v1/account/web-push/test', $body)->assertTooManyRequests()->assertHeader('Retry-After', '60');
     Queue::assertPushed(SendAccountPushTest::class, 1);
@@ -353,7 +408,7 @@ it('discards a test notice after its short delivery lifetime without invoking tr
     {
         public int $calls = 0;
 
-        public function send(array $subscription, array $credentials): string
+        public function send(array $subscription, array $credentials, bool $test = false): string
         {
             $this->calls++;
 

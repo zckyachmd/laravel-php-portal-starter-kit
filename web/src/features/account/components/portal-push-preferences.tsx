@@ -27,6 +27,7 @@ import {
   registerWebPush,
   unregisterWebPush,
   testWebPush,
+  getWebPushTestResult,
 } from '../api/account-web-push'
 
 function applicationKey(key: string): Uint8Array<ArrayBuffer> {
@@ -56,6 +57,7 @@ function usePortalPushController(accountId: string) {
   const [busy, setBusy] = useState(false)
   const [testing, setTesting] = useState(false)
   const working = useRef(false)
+  const testPoll = useRef<AbortController | null>(null)
   const [message, setMessage] = useState('')
   useEffect(() => {
     mounted.current = true
@@ -74,6 +76,8 @@ function usePortalPushController(accountId: string) {
       return () => {
         active = false
         mounted.current = false
+        testPoll.current?.abort()
+        testPoll.current = null
       }
     const sync = () => {
       if (!active) return
@@ -114,6 +118,10 @@ function usePortalPushController(accountId: string) {
     return () => {
       active = false
       mounted.current = false
+      testPoll.current?.abort()
+      testPoll.current = null
+      toast.dismiss('account.web-push.test.' + accountId)
+      working.current = false
       window.removeEventListener('focus', sync)
     }
   }, [accountId])
@@ -214,57 +222,134 @@ function usePortalPushController(accountId: string) {
     setBusy(true)
     setTesting(true)
     const operationId = 'account.web-push.test.' + accountId
-    toast.loading(
-      t('Requesting test notification…', 'Meminta notifikasi uji coba…'),
-      {
-        id: operationId,
-      },
-    )
+    const controller = new AbortController()
+    testPoll.current = controller
+    const current = () => mounted.current && testPoll.current === controller
+    let receiptId: string | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
+    toast.loading(t('Requesting Web Push test…', 'Meminta uji Web Push…'), {
+      id: operationId,
+    })
     try {
-      await testWebPush(accountId)
-      if (!mounted.current) return
-      notifyPortal({
-        operationId,
-        variant: 'info',
-        title: t('Test notification queued', 'Notifikasi uji coba mengantre'),
-        description: t(
-          'Web Push is queued for this device. Check your notifications; delivery is not yet confirmed.',
-          'Web Push mengantre untuk perangkat ini. Periksa notifikasi; pengiriman belum terkonfirmasi.',
-        ),
-        dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
-      })
+      const receipt = await testWebPush(accountId)
+      receiptId = receipt.id
+      if (!current()) return
       void client.invalidateQueries({
         queryKey: ['account', accountId, 'notifications'],
       })
-    } catch (error) {
-      if (!mounted.current) return
-      notifyPortal({
-        operationId,
-        variant: 'error',
-        title: t(
-          'Could not request test notification',
-          'Notifikasi uji coba gagal diminta',
+      toast.loading(t('Web Push test queued', 'Uji Web Push mengantre'), {
+        id: operationId,
+        description: t(
+          'Waiting for the push service.',
+          'Menunggu layanan push.',
         ),
-        description:
-          error instanceof ApiHttpError && error.status === 429
-            ? t(
-                'Wait a minute before trying again.',
-                'Tunggu satu menit sebelum mencoba lagi.',
-              )
-            : t(
-                'Try again or check whether notifications are enabled.',
-                'Coba lagi atau periksa apakah notifikasi aktif.',
-              ),
-        dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
       })
+      timer = setTimeout(() => controller.abort(), 25000)
+      let result = await getWebPushTestResult(receipt.id, controller.signal)
+      while (
+        result.status === 'queued' &&
+        !controller.signal.aborted &&
+        current()
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 1500))
+        if (controller.signal.aborted || !current()) break
+        result = await getWebPushTestResult(receipt.id, controller.signal)
+      }
+      if (!current()) return
+      if (result.status === 'provider_accepted') {
+        notifyPortal({
+          operationId,
+          variant: 'info',
+          title: t('Accepted by push service', 'Diterima layanan push'),
+          description: t(
+            'Check device notifications. Display on this device is not confirmed.',
+            'Periksa notifikasi perangkat. Tampilan pada perangkat belum terkonfirmasi.',
+          ),
+        })
+      } else if (result.status === 'expired') {
+        notifyPortal({
+          operationId,
+          variant: 'warning',
+          title: t(
+            'Browser subscription expired',
+            'Langganan browser kedaluwarsa',
+          ),
+          description: t(
+            'Enable browser push again, then try another test.',
+            'Aktifkan kembali push browser, lalu coba uji lagi.',
+          ),
+        })
+        void query.refetch()
+      } else if (result.status === 'unavailable') {
+        notifyPortal({
+          operationId,
+          variant: 'error',
+          title: t(
+            'Web Push could not be sent',
+            'Web Push tidak dapat dikirim',
+          ),
+          description: t(
+            'Check browser permissions and enable push again before another test.',
+            'Periksa izin browser dan aktifkan kembali push sebelum menguji lagi.',
+          ),
+        })
+        void query.refetch()
+      } else {
+        notifyPortal({
+          operationId,
+          variant: 'info',
+          title: t(
+            'Web Push test still queued',
+            'Uji Web Push masih mengantre',
+          ),
+          description: t(
+            'Check device notifications later. Delivery is not confirmed.',
+            'Periksa notifikasi perangkat nanti. Pengiriman belum terkonfirmasi.',
+          ),
+        })
+      }
+    } catch (error) {
+      if (!current()) return
+      if (receiptId) {
+        notifyPortal({
+          operationId,
+          variant: 'info',
+          title: controller.signal.aborted
+            ? t('Test status not confirmed', 'Status uji belum terkonfirmasi')
+            : t('Test status unavailable', 'Status uji tidak tersedia'),
+          description: t(
+            'Check device notifications. Delivery is not confirmed.',
+            'Periksa notifikasi perangkat. Pengiriman belum terkonfirmasi.',
+          ),
+        })
+      } else {
+        notifyPortal({
+          operationId,
+          variant: 'error',
+          title: t(
+            'Could not request test notification',
+            'Notifikasi uji coba gagal diminta',
+          ),
+          description:
+            error instanceof ApiHttpError && error.status === 429
+              ? t(
+                  'Wait a minute before trying again.',
+                  'Tunggu satu menit sebelum mencoba lagi.',
+                )
+              : t(
+                  'Check whether browser notifications are enabled.',
+                  'Periksa apakah notifikasi browser aktif.',
+                ),
+        })
+      }
       void query.refetch()
     } finally {
-      working.current = false
-      if (mounted.current) {
+      if (timer) clearTimeout(timer)
+      if (current()) {
+        testPoll.current = null
+        working.current = false
         setBusy(false)
         setTesting(false)
-      } else {
-        toast.dismiss(operationId)
       }
     }
   }
@@ -387,8 +472,8 @@ export function PortalPushPreferences() {
                   className="text-sm text-muted-foreground"
                 >
                   {t(
-                    'Receive alerts while signed in.',
-                    'Terima peringatan saat masuk.',
+                    'Receive security alerts and selected updates.',
+                    'Terima peringatan keamanan dan pembaruan terpilih.',
                   )}
                 </p>
               </div>
@@ -442,10 +527,7 @@ export function PortalPushPreferences() {
             )}
           </section>
         )}
-        <NotificationDeliveryPreferences
-          deviceActive={push?.active === true}
-          deviceAvailable={showDevice}
-        />
+        <NotificationDeliveryPreferences />
       </CardContent>
     </Card>
   )

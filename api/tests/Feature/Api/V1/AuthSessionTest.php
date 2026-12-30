@@ -210,9 +210,9 @@ it('redirects browser verification failures safely but keeps JSON errors', funct
 it('keeps versioned API paths unique and separates stateless from cookie routes', function (): void {
     $routes = collect(app('router')->getRoutes()->getRoutes());
     $api = $routes->filter(fn ($route) => str_starts_with($route->uri(), 'api/'));
-    expect($api->count())->toBe(196);
+    expect($api->count())->toBe(197);
     expect($api->where('uri', 'api/v1/teams/{team}/roles/{role}')->count())->toBe(2);
-    expect($api->pluck('uri')->unique()->count())->toBe(166);
+    expect($api->pluck('uri')->unique()->count())->toBe(167);
     expect($api->where('uri', 'api/v1/users/invitations/export')->count())->toBe(1);
     expect($api->where('uri', 'api/v1/realtime/presence')->count())->toBe(1);
     expect($api->where('uri', 'api/v1/account/profile/avatar')->count())->toBe(1);
@@ -225,6 +225,14 @@ it('keeps versioned API paths unique and separates stateless from cookie routes'
         'auth:sanctum',
         RequireAccountAccess::class,
         'throttle:3,1,account-web-push-test',
+    );
+    $pushResult = $api->where('uri', 'api/v1/account/web-push/test/{id}')->sole();
+    expect($pushResult->methods())->toContain('GET');
+    expect($pushResult->middleware())->toContain(
+        PortalAuthBoundary::class,
+        'auth:sanctum',
+        RequireAccountAccess::class,
+        'throttle:30,1,account-web-push-test-result',
     );
     expect($api->every(fn ($route) => str_starts_with($route->uri(), 'api/v1/')))->toBeTrue();
     $health = $api->first(fn ($route) => $route->uri() === 'api/v1/health');

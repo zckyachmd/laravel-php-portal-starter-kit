@@ -112,12 +112,17 @@ self.addEventListener('message', event => {
     await self.skipWaiting();
   })());
 });
-// Push is a neutral inbox hint. Never read or render arbitrary push data.
+// Only a fixed, neutral test kind may select a distinct notification.
 self.addEventListener('push', event => {
-  event.waitUntil(self.registration.showNotification('Portal', {
-    body: 'You have a new notification. Open Portal to review.',
+  let test = false;
+  try {
+    const data = event.data?.json();
+    test = data?.version === 1 && data?.kind === 'test' && Object.keys(data).length === 2;
+  } catch {}
+  event.waitUntil(self.registration.showNotification(test ? 'Portal · Test notification' : 'Portal', {
+    body: test ? 'This is a Web Push test from Portal.' : 'You have a new notification. Open Portal to review.',
     icon: new URL(BASE + 'pwa-192.png', self.location.origin).href,
-    tag: 'portal-notices',
+    tag: test ? 'portal-test' : 'portal-notices',
   }));
 });
 self.addEventListener('notificationclick', event => {

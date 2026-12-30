@@ -24,6 +24,7 @@ Route::prefix('account')->name('api.v1.account.')->middleware([PortalAuthBoundar
     Route::post('/web-push', [AccountPushController::class, 'store'])->middleware('throttle:6,1,account-web-push')->block(10, 10)->name('web-push.store');
     Route::delete('/web-push', [AccountPushController::class, 'destroy'])->middleware('throttle:6,1,account-web-push')->block(10, 10)->name('web-push.destroy');
     Route::post('/web-push/test', [AccountPushController::class, 'test'])->middleware('throttle:3,1,account-web-push-test')->block(10, 10)->name('web-push.test');
+    Route::get('/web-push/test/{id}', [AccountPushController::class, 'testResult'])->whereUuid('id')->middleware('throttle:30,1,account-web-push-test-result')->name('web-push.test-result');
     Route::get('/notification-preferences', [AccountNotificationPreferenceController::class, 'show'])->name('notification-preferences.show');
     Route::patch('/notification-preferences', [AccountNotificationPreferenceController::class, 'update'])->middleware('throttle:20,1,account-notification-preferences')->block(10, 10)->name('notification-preferences.update');
     Route::get('/notifications', [AccountNotificationController::class, 'index'])->name('notifications.index');

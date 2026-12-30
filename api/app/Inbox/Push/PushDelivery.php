@@ -9,5 +9,5 @@ interface PushDelivery
      * @param  array{subject:string,publicKey:string,privateKey:string}  $credentials
      * @return 'accepted'|'expired'|'unavailable'
      */
-    public function send(array $subscription, array $credentials): string;
+    public function send(array $subscription, array $credentials, bool $test = false): string;
 }

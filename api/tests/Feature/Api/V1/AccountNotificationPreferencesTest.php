@@ -178,7 +178,7 @@ it('records a generic export-ready notice only for the requester and never retro
     {
         public int $calls = 0;
 
-        public function send(array $subscription, array $credentials): string
+        public function send(array $subscription, array $credentials, bool $test = false): string
         {
             $this->calls++;
 
@@ -203,7 +203,7 @@ it('defaults new export push preferences on only for already enrolled eligible d
     {
         public array $endpoints = [];
 
-        public function send(array $subscription, array $credentials): string
+        public function send(array $subscription, array $credentials, bool $test = false): string
         {
             $this->endpoints[] = $subscription['endpoint'];
 
@@ -245,7 +245,7 @@ it('deduplicates exact eligible export push and suppresses stale consent, revoke
     {
         public array $endpoints = [];
 
-        public function send(array $subscription, array $credentials): string
+        public function send(array $subscription, array $credentials, bool $test = false): string
         {
             $this->endpoints[] = $subscription['endpoint'];
 
@@ -292,7 +292,7 @@ it('preserves mandatory security delivery even when optional export push is disa
     {
         public array $endpoints = [];
 
-        public function send(array $subscription, array $credentials): string
+        public function send(array $subscription, array $credentials, bool $test = false): string
         {
             $this->endpoints[] = $subscription['endpoint'];
 
@@ -354,7 +354,7 @@ it('does not revive an old export push after an authority or operations policy g
     {
         public int $calls = 0;
 
-        public function send(array $subscription, array $credentials): string
+        public function send(array $subscription, array $credentials, bool $test = false): string
         {
             $this->calls++;
 

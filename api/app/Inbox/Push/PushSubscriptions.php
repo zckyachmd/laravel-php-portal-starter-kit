@@ -144,15 +144,59 @@ final class PushSubscriptions
         return false;
     }
 
-    public function queueTest(User $user, Request $request): void
+    private function testResultKey(string $noticeId): string
+    {
+        return 'portal:push-test-result:'.$noticeId;
+    }
+
+    /** @return array{id:string,status:string} */
+    public function testResult(User $user, string $session, string $noticeId): array
+    {
+        $result = Cache::store('database')->get($this->testResultKey($noticeId));
+        $binding = $this->binding($user, $session);
+        abort_unless(is_array($result) && is_string($result['binding'] ?? null)
+            && hash_equals($binding, $result['binding'])
+            && is_string($result['proof'] ?? null) && hash_equals($this->securityProof($user), $result['proof'])
+            && ($result['access_revision'] ?? null) === (int) $user->access_revision
+            && ($result['authentication_version'] ?? null) === app(AuthenticationSettings::class)->current()['version']
+            && in_array($result['status'] ?? null, ['queued', 'provider_accepted', 'unavailable', 'expired'], true)
+            && DB::table('account_notices')->useWritePdo()->where('id', $noticeId)->where('user_id', $user->getKey())
+                ->where('type', AccountNoticeType::PushTest->value)->exists(), 404);
+        $registration = DB::table('portal_push_subscriptions')->useWritePdo()->where('user_id', $user->getKey())
+            ->where('session_binding', $binding)->first(['id']);
+        abort_if($registration !== null && (string) $registration->id !== ($result['registration_id'] ?? null), 404);
+
+        return ['id' => $noticeId, 'status' => $registration === null && $result['status'] !== 'expired' ? 'unavailable' : $result['status']];
+    }
+
+    private function completeTest(string $noticeId, string $registrationId, string $status): void
+    {
+        try {
+            $cache = Cache::store('database');
+            $key = $this->testResultKey($noticeId);
+            $result = $cache->get($key);
+            if (is_array($result) && ($result['registration_id'] ?? null) === $registrationId && ($result['status'] ?? null) === 'queued') {
+                $cache->put($key, [...$result, 'status' => $status], 300);
+            }
+        } catch (Throwable) {
+            // The status is best-effort. It never changes or retries transport.
+        }
+    }
+
+    /** @return array{id:string,status:string} */
+    public function queueTest(User $user, Request $request): array
     {
         $credentials = $this->configuration->credentials();
         // Keep the test inbox record and its database queue entry atomic.
         $queueConnection = config('queue.connections.database.connection');
+        $cacheConnection = config('cache.stores.database.connection');
         abort_unless($credentials !== null && config('queue.connections.database.driver') === 'database'
-            && ($queueConnection === null || $queueConnection === config('database.default')), 503, 'Notifications are unavailable.');
+            && ($queueConnection === null || $queueConnection === config('database.default'))
+            && config('cache.stores.database.driver') === 'database'
+            && ($cacheConnection === null || $cacheConnection === config('database.default')), 503, 'Notifications are unavailable.');
         $session = $request->session()->getId();
-        DB::transaction(function () use ($user, $request, $session, $credentials): void {
+
+        return DB::transaction(function () use ($user, $request, $session, $credentials): array {
             AccessMutationLock::acquire();
             $locked = User::query()->useWritePdo()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
             abort_unless(in_array($this->portal->stateForUser($request, $locked), ['authenticated', 'team_workspace'], true)
@@ -164,37 +208,56 @@ final class PushSubscriptions
                 ->where('type', AccountNoticeType::PushTest->value)->where('created_at', '>', now()->subMinute())->exists();
             abort_if($recent, 429, 'Wait before requesting another test.', ['Retry-After' => '60']);
             $notice = app(AccountInbox::class)->recordPushTest($locked);
+            abort_unless(Cache::store('database')->put($this->testResultKey($notice), [
+                'binding' => $row->session_binding,
+                'registration_id' => (string) $row->id,
+                'proof' => $this->securityProof($locked),
+                'access_revision' => (int) $locked->access_revision,
+                'authentication_version' => app(AuthenticationSettings::class)->current()['version'],
+                'status' => 'queued',
+            ], 300), 503, 'Notifications are unavailable.');
             Bus::dispatch(new SendAccountPushTest($notice, (string) $row->id));
+
+            return ['id' => $notice, 'status' => 'queued'];
         });
     }
 
     public function deliverTest(string $noticeId, string $registrationId, PushDelivery $delivery): void
     {
-        $credentials = $this->configuration->credentials();
-        if (! $credentials) {
-            return;
-        }
-        $notice = DB::table('account_notices')->useWritePdo()->where('id', $noticeId)
-            ->where('type', AccountNoticeType::PushTest->value)->where('created_at', '>=', now()->subMinutes(5))->first(['id', 'user_id']);
-        if (! $notice) {
-            return;
-        }
-        $row = DB::table('portal_push_subscriptions')->useWritePdo()->where('id', $registrationId)->where('user_id', $notice->user_id)->first();
-        $user = User::query()->useWritePdo()->find($notice->user_id);
-        if (! $row || ! $user || ! $this->eligible($row, $user, $credentials['publicKey'])) {
-            return;
-        }
         try {
-            // Claim the short-lived test before transport, never retry an ambiguous send.
-            if (! Cache::store('database')->add('portal:push-test:'.$noticeId, true, 600)) {
+            $result = Cache::store('database')->get($this->testResultKey($noticeId));
+            if (! is_array($result) || ($result['registration_id'] ?? null) !== $registrationId
+                || ($result['status'] ?? null) !== 'queued'
+                || ! Cache::store('database')->add('portal:push-test:'.$noticeId, true, 600)) {
+                return;
+            }
+            $credentials = $this->configuration->credentials();
+            $notice = DB::table('account_notices')->useWritePdo()->where('id', $noticeId)
+                ->where('type', AccountNoticeType::PushTest->value)->where('created_at', '>=', now()->subMinutes(5))->first(['id', 'user_id']);
+            if (! $credentials || ! $notice) {
+                $this->completeTest($noticeId, $registrationId, 'unavailable');
+
+                return;
+            }
+            $row = DB::table('portal_push_subscriptions')->useWritePdo()->where('id', $registrationId)->where('user_id', $notice->user_id)->first();
+            $user = User::query()->useWritePdo()->find($notice->user_id);
+            if (! $row || ! $user || ! $this->eligible($row, $user, $credentials['publicKey'])) {
+                $this->completeTest($noticeId, $registrationId, 'unavailable');
+
                 return;
             }
             $value = json_decode(Crypt::decryptString($row->encrypted_subscription), true, flags: JSON_THROW_ON_ERROR);
-            $outcome = $delivery->send(['endpoint' => $value['endpoint'], 'keys' => $value['keys']], $credentials);
+            $outcome = $delivery->send(['endpoint' => $value['endpoint'], 'keys' => $value['keys']], $credentials, test: true);
+            $this->completeTest($noticeId, $registrationId, match ($outcome) {
+                'accepted' => 'provider_accepted',
+                'expired' => 'expired',
+                default => 'unavailable',
+            });
             if ($outcome === 'expired') {
                 DB::table('portal_push_subscriptions')->where('id', $row->id)->where('updated_at', $row->updated_at)->delete();
             }
         } catch (Throwable) {
+            $this->completeTest($noticeId, $registrationId, 'unavailable');
             // Never expose transport details or retry an ambiguous test.
         }
     }
