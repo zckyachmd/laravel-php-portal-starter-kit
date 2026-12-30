@@ -254,7 +254,7 @@ export function NewsPolicyReview({
       <DialogContent size="md" layout="scroll" showCloseButton={!busy}>
         <DialogHeader className="border-b p-4 pr-12 md:p-5">
           <DialogTitle>
-            {t('Review News settings', 'Tinjau pengaturan berita')}
+            {t('Review Announcement settings', 'Tinjau pengaturan pengumuman')}
           </DialogTitle>
           <DialogDescription>
             {t(
@@ -306,8 +306,8 @@ export function NewsPolicyReview({
               {current.enabled && !draft.enabled && (
                 <p className="rounded-lg border border-amber-600/30 bg-amber-500/5 p-3 text-sm">
                   {t(
-                    'Turning News off blocks feed access and pending delivery without immediately deleting records.',
-                    'Menonaktifkan berita memblokir feed dan pengiriman tertunda tanpa langsung menghapus data.',
+                    'Turning Announcements off blocks feed access and pending delivery without immediately deleting records.',
+                    'Menonaktifkan pengumuman memblokir feed dan pengiriman tertunda tanpa langsung menghapus data.',
                   )}
                 </p>
               )}

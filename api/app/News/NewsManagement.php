@@ -218,7 +218,7 @@ final class NewsManagement
     private function assertCurrent(Request $request, NewsWriteContext $context, array $grants, int $version): void
     {
         [, $current, $currentGrants, $currentVersion] = $this->query($request);
-        abort_unless($context->actor->getKey() === $current->actor->getKey() && $context->ownTeamId === $current->ownTeamId && $grants === $currentGrants && $version === $currentVersion, 409, 'News access changed. Reload current settings.');
+        abort_unless($context->actor->getKey() === $current->actor->getKey() && $context->ownTeamId === $current->ownTeamId && $grants === $currentGrants && $version === $currentVersion, 409, 'Announcement access changed. Reload current settings.');
     }
 
     /** @return list<string> */

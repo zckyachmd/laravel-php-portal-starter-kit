@@ -58,7 +58,7 @@ export function NewsFeed({
   managementAction?: ReactNode
 }) {
   const { t } = useAuthLanguage()
-  const title = t('News & Announcements', 'Berita & Pengumuman')
+  const title = t('Announcements', 'Pengumuman')
   const scopeLabel = (item: NewsReaderItem) =>
     item.scope.kind === 'global' ? t('Global', 'Global') : item.scope.label
   const items =

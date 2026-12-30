@@ -145,8 +145,8 @@ final class NewsReader
     private function assertCurrent(Request $request, array $before, array $ids): void
     {
         [$visible, $after] = $this->authorizedQuery($request);
-        abort_unless($before === $after, 409, 'News access changed. Reload current content.');
-        abort_unless($ids === [] || $visible->whereIn('announcement.id', $ids)->count() === count($ids), 409, 'News content changed. Reload current content.');
+        abort_unless($before === $after, 409, 'Announcement access changed. Reload current content.');
+        abort_unless($ids === [] || $visible->whereIn('announcement.id', $ids)->count() === count($ids), 409, 'Announcement content changed. Reload current content.');
     }
 
     /** @param array{id:string,name:string}|null $currentTeam @return array<string,mixed> */

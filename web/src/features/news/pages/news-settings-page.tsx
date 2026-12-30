@@ -138,7 +138,7 @@ export function NewsSettingsPage() {
         activationControl={
           descriptor ? (
             <ModuleAddonControl
-              label={t('News', 'Berita')}
+              label={t('Announcements', 'Pengumuman')}
               descriptor={descriptor}
               capabilities={session.capabilities}
               authorityReady={!!current && !query.isFetching && !activeDraft}
@@ -154,13 +154,16 @@ export function NewsSettingsPage() {
       />
       <AddonActivationProofDialog
         accountId={accountId}
-        label={t('News', 'Berita')}
+        label={t('Announcements', 'Pengumuman')}
         activation={activation}
       />
       {currentReview && (
         <AccessProofDialog
           accountId={accountId}
-          title={t('Review News settings', 'Tinjau pengaturan berita')}
+          title={t(
+            'Review Announcement settings',
+            'Tinjau pengaturan pengumuman',
+          )}
           description={t(
             'Verify your identity to save these policy changes.',
             'Verifikasi identitas untuk menyimpan perubahan kebijakan.',
@@ -188,7 +191,7 @@ export function NewsSettingsPage() {
           authorityReady={!!currentReview && !query.isFetching}
           onClose={() => setReview(null)}
           onCommit={async () => {
-            if (!validIdentity()) throw new Error('News access changed')
+            if (!validIdentity()) throw new Error('Announcement access changed')
             await commitNewsSettings(currentReview.policy, currentReview.token)
             if (validIdentity()) {
               setReview(null)

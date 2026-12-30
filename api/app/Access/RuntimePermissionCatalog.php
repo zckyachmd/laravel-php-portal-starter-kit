@@ -100,9 +100,9 @@ final class RuntimePermissionCatalog
     private static function newsLabels(): array
     {
         return [
-            'settings.announcements.view' => ['View News settings', 'Lihat pengaturan Berita'],
-            'settings.announcements.manage' => ['Manage News settings', 'Kelola pengaturan Berita'],
-            'settings.announcements.activate' => ['Activate News module', 'Aktifkan modul Berita'],
+            'settings.announcements.view' => ['View Announcement settings', 'Lihat pengaturan pengumuman'],
+            'settings.announcements.manage' => ['Manage Announcement settings', 'Kelola pengaturan pengumuman'],
+            'settings.announcements.activate' => ['Activate Announcements module', 'Aktifkan modul Pengumuman'],
             'announcements.view' => ['View announcements', 'Lihat pengumuman'],
             'announcements.manage' => ['Manage announcement drafts', 'Kelola draf pengumuman'],
             'announcements.publish' => ['Publish announcements', 'Terbitkan pengumuman'],

@@ -144,7 +144,7 @@ final class PermissionCatalog
             'settings' => ['Settings', 'Pengaturan'],
             'operations' => ['Operations', 'Operasi'],
             'chat' => ['Chat', 'Chat'],
-            'announcements' => ['News', 'Berita'],
+            'announcements' => ['Announcements', 'Pengumuman'],
         ];
         $capabilities = app(PortalSession::class)->grantedCapabilities($actor);
         $groups = [];

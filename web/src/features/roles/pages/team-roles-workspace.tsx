@@ -84,7 +84,7 @@ const groupNames = {
   audit: ['Audit', 'Audit'],
   analytics: ['Analytics', 'Analitik'],
   chat: ['Chat', 'Chat'],
-  announcements: ['News', 'Berita'],
+  announcements: ['Announcements', 'Pengumuman'],
   other: ['Team permissions', 'Izin tim'],
 } as const
 function teamGroups(catalog: readonly RolePermission[]): PermissionGroup[] {

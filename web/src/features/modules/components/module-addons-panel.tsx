@@ -25,8 +25,8 @@ import { useAddonActivation } from './use-addon-activation'
 
 const addonCopy = {
   announcements: {
-    en: 'News',
-    id: 'Berita',
+    en: 'Announcements',
+    id: 'Pengumuman',
     descriptionEn: 'Publish announcements for eligible audiences.',
     descriptionId: 'Terbitkan pengumuman untuk audiens yang sesuai.',
     Icon: Newspaper,

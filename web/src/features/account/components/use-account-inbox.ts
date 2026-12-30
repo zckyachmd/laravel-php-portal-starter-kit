@@ -117,8 +117,8 @@ export function useAccountInbox(
     'account.news_published': [
       t('New announcement', 'Pengumuman baru'),
       t(
-        'A new announcement is available in News.',
-        'Pengumuman baru tersedia di Berita.',
+        'A new announcement is available in Announcements.',
+        'Pengumuman baru tersedia di Pengumuman.',
       ),
     ],
     'account.export_ready': [

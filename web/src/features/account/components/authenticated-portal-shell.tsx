@@ -195,7 +195,7 @@ export function AuthenticatedPortalShell({
           ? [
               {
                 id: '/settings/modules/news',
-                label: t('News', 'Berita'),
+                label: t('Announcements', 'Pengumuman'),
                 icon: Megaphone,
               },
             ]
@@ -344,7 +344,7 @@ export function AuthenticatedPortalShell({
       }
       breadcrumbLabel={
         path === '/settings/modules/news'
-          ? t('Modules / News', 'Modul / Berita')
+          ? t('Modules / Announcements', 'Modul / Pengumuman')
           : path === '/settings/modules/chat'
             ? t('Modules / Chat', 'Modul / Chat')
             : path === '/news/manage'

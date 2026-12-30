@@ -101,7 +101,7 @@ final class OperationEvents
         ],
     ];
 
-    public const MODULES = ['users' => 'Users', 'teams' => 'Teams', 'roles' => 'Roles', 'modules' => 'Modules', 'settings' => 'Settings', 'account' => 'Account', 'authentication' => 'Authentication', 'logs' => 'Logs', 'analytics' => 'Analytics', 'news' => 'News'];
+    public const MODULES = ['users' => 'Users', 'teams' => 'Teams', 'roles' => 'Roles', 'modules' => 'Modules', 'settings' => 'Settings', 'account' => 'Account', 'authentication' => 'Authentication', 'logs' => 'Logs', 'analytics' => 'Analytics', 'news' => 'Announcements'];
 
     /** @return list<string> */
     public static function codes(string $source, string $projection): array

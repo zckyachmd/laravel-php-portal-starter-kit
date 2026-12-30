@@ -150,7 +150,7 @@ export function decodeNewsSettings(value: unknown): NewsSettingsProjection {
     !['available', 'unavailable'].includes(String(delivery.push)) ||
     delivery.email !== 'off'
   )
-    throw new ApiResponseError('Invalid News settings')
+    throw new ApiResponseError('Invalid Announcement settings')
   return {
     policy,
     capabilities: {
@@ -190,7 +190,7 @@ export function reviewNewsSettings(policy: NewsPolicy) {
         r.archive_retention_days !== policy.archive_retention_days ||
         r.push_enabled !== policy.push_enabled
       )
-        throw new ApiResponseError('News settings review changed')
+        throw new ApiResponseError('Announcement settings review changed')
       return token
     },
     [200],

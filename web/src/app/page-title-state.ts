@@ -32,7 +32,7 @@ const labels: Record<string, Label> = {
     'Pengaturan / Modul / Chat',
   ],
   '/news/manage': ['Manage announcements', 'Kelola pengumuman'],
-  '/news': ['News & Announcements', 'Berita & Pengumuman'],
+  '/news': ['Announcements', 'Pengumuman'],
   '/logs': ['Logs', 'Log'],
   '/analytics': ['Analytics', 'Analitik'],
   '/modules': ['Modules', 'Modul'],
@@ -41,8 +41,8 @@ const labels: Record<string, Label> = {
   '/users': ['Users', 'Pengguna'],
   '/settings/operations': ['Operations', 'Operasi'],
   '/settings/modules/news': [
-    'Settings / Modules / News',
-    'Pengaturan / Modul / Berita',
+    'Settings / Modules / Announcements',
+    'Pengaturan / Modul / Pengumuman',
   ],
   '/settings/application': ['Application settings', 'Pengaturan aplikasi'],
   '/settings/authentication': ['Authentication', 'Autentikasi'],
@@ -82,7 +82,7 @@ export function pageTitle(
   if (/^\/workspace\/[^/]+\/news\/manage$/.test(normalized))
     label = ['Manage announcements', 'Kelola pengumuman']
   if (/^\/workspace\/[^/]+\/news$/.test(normalized))
-    label = ['News & Announcements', 'Berita & Pengumuman']
+    label = ['Announcements', 'Pengumuman']
   if (/^\/workspace\/[^/]+$/.test(normalized))
     label = ['Team workspace', 'Ruang kerja tim']
   if (normalized === '/preview' || normalized.startsWith('/preview/'))

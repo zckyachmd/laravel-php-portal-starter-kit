@@ -42,7 +42,7 @@ final class NewsRuntimeWriteGate implements NewsWriteGate
         throw_unless(DB::transactionLevel() > 0, LogicException::class);
         $mode = $this->installation->verifyMarker();
         $revision = $this->settings->revision(NewsSettings::group(), true)['version'];
-        abort_unless($revision === $expectedPolicyVersion, 409, 'News policy changed. Reload current settings.');
+        abort_unless($revision === $expectedPolicyVersion, 409, 'Announcement policy changed. Reload current settings.');
         $this->addonPolicy->requireEnabled(AddonKey::News);
         $actor = $this->admission->actor($request, manager: true, lock: true);
         $actor->unsetRelations();

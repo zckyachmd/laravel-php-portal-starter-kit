@@ -58,10 +58,10 @@ export function NewsPolicyPanel({
   const { t } = useAuthLanguage()
   const header = (
     <PageHeader
-      title={t('News', 'Berita')}
+      title={t('Announcements', 'Pengumuman')}
       description={t(
-        'Configure News & Announcements availability, lifecycle defaults, and delivery channels.',
-        'Atur ketersediaan berita dan pengumuman, siklus hidup, serta saluran pengiriman.',
+        'Configure Announcements availability, lifecycle defaults, and delivery channels.',
+        'Atur ketersediaan pengumuman, siklus hidup, serta saluran pengiriman.',
       )}
     />
   )
@@ -74,8 +74,8 @@ export function NewsPolicyPanel({
           className="rounded-lg border p-4 text-sm text-muted-foreground"
         >
           {t(
-            'News settings are not available.',
-            'Pengaturan berita tidak tersedia.',
+            'Announcement settings are not available.',
+            'Pengaturan pengumuman tidak tersedia.',
           )}
         </p>
       </div>
@@ -100,8 +100,8 @@ export function NewsPolicyPanel({
           className="rounded-lg border p-4 text-sm text-muted-foreground"
         >
           {t(
-            'Could not load News settings.',
-            'Gagal memuat pengaturan berita.',
+            'Could not load Announcement settings.',
+            'Gagal memuat pengaturan pengumuman.',
           )}
         </p>
       </div>
@@ -161,7 +161,7 @@ export function NewsPolicyPanel({
       labels={pageActionLabels(t)}
       left={
         <PageActionStatus
-          title={t('News settings', 'Pengaturan berita')}
+          title={t('Announcement settings', 'Pengaturan pengumuman')}
           state={state}
           detail={pageActionDetail(t, state)}
         />
@@ -203,10 +203,7 @@ export function NewsPolicyPanel({
             <div className="flex min-w-0 items-center justify-between gap-4">
               <div className="min-w-0 space-y-1">
                 <Label htmlFor="news-enabled">
-                  {t(
-                    'Enable News & Announcements',
-                    'Aktifkan berita dan pengumuman',
-                  )}
+                  {t('Enable Announcements', 'Aktifkan pengumuman')}
                 </Label>
                 <p className="text-xs text-muted-foreground">
                   {value.enabled

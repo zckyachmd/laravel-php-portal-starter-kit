@@ -75,3 +75,28 @@ test('cached public brand is bounded, trimmed and rejects control characters', (
   assert.equal(validBrandTitleHint('a\nb'), null)
   assert.equal(validBrandTitleHint({ name: 'Portal' }), null)
 })
+
+test('Announcements display names are localized without changing the established routes', () => {
+  for (const path of ['/news', '/workspace/private-id/news']) {
+    assert.equal(pageTitle(path, {}, 'en', 'Portal'), 'Announcements · Portal')
+    assert.equal(pageTitle(path, {}, 'id', 'Portal'), 'Pengumuman · Portal')
+  }
+  for (const path of ['/news/manage', '/workspace/private-id/news/manage']) {
+    assert.equal(
+      pageTitle(path, {}, 'en', 'Portal'),
+      'Manage announcements · Portal',
+    )
+    assert.equal(
+      pageTitle(path, {}, 'id', 'Portal'),
+      'Kelola pengumuman · Portal',
+    )
+  }
+  assert.equal(
+    pageTitle('/settings/modules/news', {}, 'en', 'Portal'),
+    'Settings / Modules / Announcements · Portal',
+  )
+  assert.equal(
+    pageTitle('/settings/modules/news', {}, 'id', 'Portal'),
+    'Pengaturan / Modul / Pengumuman · Portal',
+  )
+})

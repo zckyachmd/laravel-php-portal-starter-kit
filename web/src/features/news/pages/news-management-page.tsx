@@ -463,7 +463,7 @@ function Management({
           }
           onClose={() => setReview(null)}
           onCommit={async () => {
-            if (!validIdentity()) throw new Error('News access changed')
+            if (!validIdentity()) throw new Error('Announcement access changed')
             await commitNewsMutation(team, activeReview.value)
             if (validIdentity()) {
               setReview(null)

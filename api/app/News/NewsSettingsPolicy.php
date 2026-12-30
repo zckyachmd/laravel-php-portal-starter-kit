@@ -46,7 +46,7 @@ final class NewsSettingsPolicy
     {
         $actor = $this->actor($request, manage: true);
         $policy = $this->activation->current(AddonKey::News);
-        abort_unless($policy['enabled'] && $policy['deployment_available'], 409, 'Enable News before changing policy.');
+        abort_unless($policy['enabled'] && $policy['deployment_available'], 409, 'Enable Announcements before changing policy.');
         abort_unless($policy['policy_version'] === $version, 409);
         $this->validate($expiry, $retention);
         $settings = $this->runtime->read(NewsSettings::class);
@@ -99,7 +99,7 @@ final class NewsSettingsPolicy
 
     private function validate(int $expiry, int $retention): void
     {
-        abort_unless($expiry >= 1 && $expiry <= 365 && $retention >= 30 && $retention <= 365, 422, 'Invalid News policy.');
+        abort_unless($expiry >= 1 && $expiry <= 365 && $retention >= 30 && $retention <= 365, 422, 'Invalid Announcement policy.');
     }
 
     private function actor(Request $request, bool $manage, bool $lock = false): User
