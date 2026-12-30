@@ -11,7 +11,7 @@ export interface UserDirectoryExportInput {
   filters: UserDirectoryExportFilters;
   /**
      * @minItems 1
-     * @maxItems 8
+     * @maxItems 9
      */
   columns: UserDirectoryExportInputColumnsItem[];
 }

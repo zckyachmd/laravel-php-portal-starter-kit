@@ -366,7 +366,7 @@ it('revalidates exact team member inspector scope without exposing global accoun
         ->assertJsonPath('email_verified', true)->assertJsonPath('presence', 'unknown')->assertJsonPath('team_admin', true)->assertJsonPath('effective', true)->assertJsonPath('roles.0.id', $role->id)->json();
     $keys = array_keys($detail);
     sort($keys);
-    $expected = ['team_id', 'id', 'user_id', 'name', 'username', 'email_verified', 'presence', 'active', 'team_admin', 'effective', 'workspace_eligible', 'roles', 'created_at', 'updated_at'];
+    $expected = ['team_id', 'id', 'user_id', 'name', 'username', 'email_verified', 'presence', 'presence_last_seen_at', 'active', 'team_admin', 'effective', 'workspace_eligible', 'roles', 'created_at', 'updated_at'];
     sort($expected);
     expect($keys)->toBe($expected);
     expect(json_encode($detail))->not->toContain($member->email, 'last_sign_in_at', 'last_active_at', 'session', 'password', 'console_access', 'can_reset_email');

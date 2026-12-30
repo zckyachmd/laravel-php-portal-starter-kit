@@ -11,4 +11,5 @@ export type UserDirectoryExportFiltersSort = typeof UserDirectoryExportFiltersSo
 export const UserDirectoryExportFiltersSort = {
   name: 'name',
   last_sign_in: 'last_sign_in',
+  created_at: 'created_at',
 } as const;

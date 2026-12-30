@@ -112,3 +112,29 @@ test('Users URL filters persist independently and reject invalid statuses, pages
     { tab: 'invitations' },
   )
 })
+
+test('legacy directory links migrate the replaced date column and sort without losing other filters', () => {
+  assert.deepEqual(
+    validateUsersSearch({
+      userQ: 'QA',
+      userSort: 'last_sign_in',
+      userDirection: 'desc',
+      userColumns: ['roles'],
+    }),
+    {
+      userColumns: ['roles'],
+      userQ: 'QA',
+      userSort: 'created_at',
+      userDirection: 'desc',
+    },
+  )
+  assert.deepEqual(
+    validateUsersSearch({
+      userColumns: ['last_sign_in'],
+      userSort: 'last_sign_in',
+    }),
+    {
+      userColumns: ['created_at'],
+    },
+  )
+})

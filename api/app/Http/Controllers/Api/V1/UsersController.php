@@ -22,7 +22,6 @@ use App\Realtime\AuthorizationInvalidation;
 use App\Teams\TeamMembershipService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -377,7 +376,7 @@ final class UsersController
 
     private function detail(int $id, User $actor): JsonResponse
     {
-        $row = DB::table('users')->useWritePdo()->where('id', $id)->first([...$this->directory->summaryColumns(), 'users.created_at', 'users.two_factor_confirmed_at']);
+        $row = DB::table('users')->useWritePdo()->where('id', $id)->first([...$this->directory->summaryColumns(), 'users.two_factor_confirmed_at']);
         abort_unless($row !== null, 404);
         $summary = $this->directory->summaries([$row], includePresence: true)[0];
         $memberships = [];
@@ -410,7 +409,7 @@ final class UsersController
         }
 
         return response()->json([
-            'user' => [...$summary, ...$actions, 'created_at' => Carbon::parse($row->created_at, 'UTC')->toISOString(),
+            'user' => [...$summary, ...$actions,
                 'memberships' => $memberships,
                 'security' => ['mfa_enrolled' => $row->two_factor_confirmed_at !== null,
                     'passkey_count' => DB::table('passkeys')->useWritePdo()->where('user_id', $id)->count()]],

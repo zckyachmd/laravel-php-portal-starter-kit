@@ -21,7 +21,8 @@ import {
   type DataColumn,
   type DataRowAction,
 } from '@/components/shared/data-table'
-import { Badge } from '@/components/ui/badge'
+import { AssignedRoleChips } from '@/features/access-management/components/assigned-role-chips'
+import { presencePresentation } from '@/features/realtime/presence-state'
 import {
   AccessIdentity,
   AccessLoadState,
@@ -309,7 +310,12 @@ export function UsersPage({
           name={row.name}
           secondary={row.email}
           verified={row.email_verified}
-          presence={{ state: row.presence }}
+          presence={presencePresentation(
+            row.presence,
+            row.presence_last_seen_at,
+            format,
+            t,
+          )}
         />
       ),
     },
@@ -318,14 +324,10 @@ export function UsersPage({
       skeleton: 'badge' as const,
       label: t('App roles', 'Peran aplikasi'),
       cell: (row) => (
-        <div className="flex max-w-56 flex-wrap gap-1">
-          {row.app_roles.map((role) => (
-            <Badge key={role.id} variant="outline" className="font-normal">
-              {role.name}
-            </Badge>
-          ))}
-          {row.app_roles.length === 0 && '—'}
-        </div>
+        <AssignedRoleChips
+          roles={row.app_roles}
+          emptyLabel={t('No app role', 'Tanpa peran aplikasi')}
+        />
       ),
     },
     ...(query.data?.teams_enabled === true
@@ -339,13 +341,13 @@ export function UsersPage({
         ]
       : []),
     {
-      id: 'last_sign_in',
+      id: 'created_at',
       skeleton: 'date' as const,
-      label: t('Last sign-in', 'Terakhir masuk'),
+      label: t('Joined at', 'Bergabung pada'),
       sortable: true,
       cell: (row) => (
-        <time dateTime={row.last_sign_in_at ?? undefined}>
-          {format(row.last_sign_in_at)}
+        <time dateTime={row.created_at ?? undefined}>
+          {format(row.created_at)}
         </time>
       ),
     },
@@ -429,7 +431,7 @@ export function UsersPage({
     },
   ]
   function sortBy(id: string, next: 'asc' | 'desc') {
-    if (id !== 'name' && id !== 'last_sign_in') return
+    if (id !== 'name' && id !== 'created_at') return
     updateDirectory({ userSort: id, userDirection: next, userPage: undefined })
   }
   return (
@@ -672,7 +674,12 @@ export function UsersPage({
                       name={row.name}
                       secondary={row.email}
                       verified={row.email_verified}
-                      presence={{ state: row.presence }}
+                      presence={presencePresentation(
+                        row.presence,
+                        row.presence_last_seen_at,
+                        format,
+                        t,
+                      )}
                       compact
                       wrap
                     />
@@ -680,11 +687,10 @@ export function UsersPage({
                   summary: (row) => (
                     <>
                       {!hiddenColumns.includes('roles') && (
-                        <span className="min-w-0 break-words">
-                          {row.app_roles.length
-                            ? row.app_roles.map((r) => r.name).join(', ')
-                            : t('No app role', 'Tanpa peran aplikasi')}
-                        </span>
+                        <AssignedRoleChips
+                          roles={row.app_roles}
+                          emptyLabel={t('No app role', 'Tanpa peran aplikasi')}
+                        />
                       )}
                       {query.data?.teams_enabled &&
                         !hiddenColumns.includes('teams') && (
@@ -699,6 +705,7 @@ export function UsersPage({
                     </>
                   ),
                   summaryColumnIds: ['roles', 'teams'],
+                  skeletonSummary: ['badge', 'text'],
                   orderInToolbar: true,
                   sortLabel: t('Sort users', 'Urutkan pengguna'),
                   ascendingLabel: t('Ascending', 'Menaik'),

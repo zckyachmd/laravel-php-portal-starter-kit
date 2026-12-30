@@ -22,7 +22,8 @@ export function directoryExportInput(
   ]
   if (!hidden.includes('roles')) columns.push('app_roles')
   if (teamsEnabled && !hidden.includes('teams')) columns.push('team_count')
-  if (!hidden.includes('last_sign_in')) columns.push('last_sign_in_at')
+  if (!hidden.includes('created_at') && !hidden.includes('last_sign_in'))
+    columns.push('created_at')
   if (!hidden.includes('status')) columns.push('status')
   return {
     filters: {

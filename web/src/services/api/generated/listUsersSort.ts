@@ -11,4 +11,5 @@ export type ListUsersSort = typeof ListUsersSort[keyof typeof ListUsersSort];
 export const ListUsersSort = {
   name: 'name',
   last_sign_in: 'last_sign_in',
+  created_at: 'created_at',
 } as const;

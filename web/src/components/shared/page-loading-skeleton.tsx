@@ -135,7 +135,7 @@ const directoryShapes: Record<
   'team-roles': ['title', 'title', 'count', 'count', 'badge', 'action'],
   teams: ['mark', 'count', 'count', 'badge', 'date', 'action'],
   invitations: ['person', 'text', 'title', 'badge', 'date', 'action'],
-  members: ['person', 'badge', 'badge', 'text', 'action'],
+  members: ['person', 'badge', 'badge', 'date', 'action'],
   requests: ['person', 'badge', 'text', 'date', 'action'],
   modules: ['mark', 'text', 'badge', 'text', 'action'],
   'logs-activity': ['date', 'title', 'text', 'text', 'badge'],

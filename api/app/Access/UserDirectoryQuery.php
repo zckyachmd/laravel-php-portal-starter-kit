@@ -22,7 +22,7 @@ final class UserDirectoryQuery
             'q' => ['sometimes', 'nullable', 'string', 'max:100'],
             'status' => ['sometimes', 'in:all,active,inactive'],
             'role_id' => ['sometimes', 'nullable', 'string', 'regex:/\A[1-9][0-9]{0,18}\z/'],
-            'sort' => ['sometimes', 'in:name,last_sign_in'],
+            'sort' => ['sometimes', 'in:name,last_sign_in,created_at'],
             'direction' => ['sometimes', 'in:asc,desc'],
         ];
     }
@@ -61,6 +61,9 @@ final class UserDirectoryQuery
         if (($filters['sort'] ?? 'name') === 'last_sign_in') {
             $query->orderByRaw('CASE WHEN users.last_sign_in_at IS NULL THEN 1 ELSE 0 END')
                 ->orderBy('users.last_sign_in_at', $direction);
+        } elseif (($filters['sort'] ?? 'name') === 'created_at') {
+            $query->orderByRaw('CASE WHEN users.created_at IS NULL THEN 1 ELSE 0 END')
+                ->orderBy('users.created_at', $direction);
         } else {
             $query->orderByRaw('LOWER(users.name) '.$direction);
         }
@@ -72,7 +75,7 @@ final class UserDirectoryQuery
     public function summaryColumns(): array
     {
         return ['users.id', 'users.name', 'users.username', 'users.email', 'users.email_verified_at',
-            'users.deactivated_at', 'users.last_sign_in_at', 'users.access_revision'];
+            'users.deactivated_at', 'users.last_sign_in_at', 'users.created_at', 'users.access_revision'];
     }
 
     /** @param list<\stdClass> $rows
@@ -81,7 +84,7 @@ final class UserDirectoryQuery
     public function summaries(array $rows, bool $includePresence = false): array
     {
         $ids = array_map(fn ($row) => $row->id, $rows);
-        $presence = $includePresence ? app(Presence::class)->states(array_map(fn ($id): string => (string) $id, $ids)) : [];
+        $presence = $includePresence ? app(Presence::class)->snapshots(array_map(fn ($id): string => (string) $id, $ids)) : [];
         $roleMap = DB::table('model_has_roles as assignment')->useWritePdo()
             ->join('roles', 'roles.id', '=', 'assignment.role_id')
             ->join('app_role_definitions as definition', 'definition.role_id', '=', 'assignment.role_id')
@@ -100,7 +103,10 @@ final class UserDirectoryQuery
             'email_verified' => $row->email_verified_at !== null,
             'status' => $row->deactivated_at === null ? 'active' : 'inactive',
             'last_sign_in_at' => $row->last_sign_in_at === null ? null : Carbon::parse($row->last_sign_in_at, 'UTC')->toISOString(),
-            'presence' => $presence[(string) $row->id] ?? 'unknown', 'access_revision' => (int) $row->access_revision,
+            'created_at' => $row->created_at === null ? null : Carbon::parse($row->created_at, 'UTC')->toISOString(),
+            'presence' => $presence[(string) $row->id]['state'] ?? 'unknown',
+            'presence_last_seen_at' => $presence[(string) $row->id]['last_seen_at'] ?? null,
+            'access_revision' => (int) $row->access_revision,
             'app_roles' => ($roleMap->get($row->id) ?? collect())->map(fn ($role) => ['id' => (string) $role->id, 'name' => (string) $role->name, 'protected' => $role->system_kind !== null])->values()->all(),
             'team_count' => $teams ? (int) ($teamMap->get($row->id) ?? 0) : null,
         ], $rows);

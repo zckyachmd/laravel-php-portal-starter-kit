@@ -1,4 +1,8 @@
 import {
+  presencePresentation,
+  presenceStatusLabel,
+} from '@/features/realtime/presence-state'
+import {
   InspectorIdentityLoading,
   InspectorLoadingSkeleton,
 } from '@/components/shared/page-loading-skeleton'
@@ -50,7 +54,8 @@ export function UserDetailDrawer({
   onRestoreFocus?: () => void
 }) {
   const { t } = useAuthLanguage(),
-    client = useQueryClient()
+    client = useQueryClient(),
+    formatPresence = useAccessDate()
   const query = useQuery({
     queryKey: ['user-admin', accountId, 'detail', userId],
     queryFn: ({ signal }) => getUser(userId, signal),
@@ -80,7 +85,12 @@ export function UserDetailDrawer({
               name={query.data.user.name}
               secondary={query.data.user.email}
               verified={query.data.user.email_verified}
-              presence={{ state: query.data.user.presence }}
+              presence={presencePresentation(
+                query.data.user.presence,
+                query.data.user.presence_last_seen_at,
+                formatPresence,
+                t,
+              )}
               wrap
               tertiary={'@' + query.data.user.username}
             />
@@ -221,7 +231,19 @@ function UserDetailContent({
                   value: format(user.last_sign_in_at),
                 },
                 {
-                  label: t('Member since', 'Anggota sejak'),
+                  label: t('Presence', 'Kehadiran'),
+                  value: presenceStatusLabel(
+                    presencePresentation(
+                      user.presence,
+                      user.presence_last_seen_at,
+                      format,
+                      t,
+                    ),
+                    t,
+                  ),
+                },
+                {
+                  label: t('Joined at', 'Bergabung pada'),
                   value: format(user.created_at),
                 },
               ]}

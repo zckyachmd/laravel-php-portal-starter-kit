@@ -20,6 +20,7 @@ const base = {
   updated_at: null,
   email_verified: true,
   presence: 'unknown',
+  presence_last_seen_at: null,
 }
 test('team member projection requires authoritative verification and presence', () => {
   const list = { ...base, console_access: false, can_reset_email: false }
@@ -60,5 +61,25 @@ test('member inspector is bound to exact team and membership UUID and contains n
     decodeMemberInspector({ ...value, username: '' }, team, membership)
       .username,
     '',
+  )
+})
+
+test('offline heartbeat timestamp is accepted only for an effective team membership', () => {
+  const seen = '2026-12-28T07:00:00Z'
+  const member = {
+    ...base,
+    team_id: team,
+    presence: 'offline',
+    presence_last_seen_at: seen,
+  }
+  assert.equal(
+    decodeMemberInspector(member, team, membership).presence_last_seen_at,
+    seen,
+  )
+  assert.throws(() =>
+    decodeMemberInspector({ ...member, effective: false }, team, membership),
+  )
+  assert.throws(() =>
+    decodeMemberInspector({ ...member, presence: 'unknown' }, team, membership),
   )
 })

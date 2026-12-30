@@ -7,6 +7,7 @@ use App\Jobs\SendPresenceInvalidation;
 use App\Models\User;
 use Illuminate\Cache\Repository;
 use Illuminate\Contracts\Cache\LockProvider;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -15,6 +16,10 @@ use Throwable;
 final class Presence
 {
     private const TTL = 90;
+
+    // Retain only the server-observed heartbeat instant after the active tab
+    // records expire. Never retain session or tab records beyond their TTL.
+    private const LAST_SEEN_TTL = 7 * 24 * 60 * 60;
 
     private const MAX_TABS = 12;
 
@@ -135,26 +140,48 @@ final class Presence
     /** @param list<string> $accountIds @return array<string,string> */
     public function states(array $accountIds): array
     {
+        return array_map(fn (array $snapshot): string => $snapshot['state'], $this->snapshots($accountIds));
+    }
+
+    /**
+     * @param  list<string>  $accountIds
+     * @return array<string,array{state:string,last_seen_at:?string}>
+     */
+    public function snapshots(array $accountIds): array
+    {
         $ids = array_values(array_unique($accountIds));
-        $unknown = array_fill_keys($ids, 'unknown');
+        $unknown = array_fill_keys($ids, ['state' => 'unknown', 'last_seen_at' => null]);
         if ($ids === [] || count($ids) > 200 || ! $this->enabled()) {
             return $unknown;
         }
         try {
             $now = now()->timestamp;
-            $keys = array_map(fn (string $id): string => $this->accountKey($id), $ids);
+            $keys = [];
+            foreach ($ids as $id) {
+                $key = $this->accountKey($id);
+                $keys[] = $key;
+                $keys[] = $key.':seen';
+            }
             $records = $this->cache()->many($keys);
             $tabs = [];
             foreach ($ids as $id) {
                 $tabs[$id] = $this->activeTabs($records[$this->accountKey($id)] ?? null, $now);
             }
             $sessions = $this->admittedSessions($tabs);
-            $states = [];
+            $snapshots = [];
             foreach ($tabs as $id => $entries) {
-                $states[$id] = $this->state(array_filter($entries, fn (array $entry): bool => isset($sessions[$id][$entry['session']])));
+                $state = $this->state(array_filter($entries, fn (array $entry): bool => isset($sessions[$id][$entry['session']])));
+                $history = $records[$this->accountKey((string) $id).':seen'] ?? null;
+                $seen = is_array($history) ? ($history['at'] ?? null) : null;
+                $snapshots[$id] = [
+                    'state' => $state,
+                    'last_seen_at' => $state === 'offline' && is_int($seen) && $seen <= $now && $seen > $now - self::LAST_SEEN_TTL
+                        ? Carbon::createFromTimestampUTC($seen)->toISOString()
+                        : null,
+                ];
             }
 
-            return $states;
+            return $snapshots;
         } catch (Throwable) {
             return $unknown;
         }
@@ -190,6 +217,14 @@ final class Presence
                 $tabs = array_slice($tabs, -self::MAX_TABS, null, true);
                 if (! $cache->put($key, $tabs, self::TTL)) {
                     throw new \RuntimeException('Presence cache unavailable.');
+                }
+
+                // The endpoint already admitted this exact account/session. This
+                // is the accepted heartbeat time, not the session last_activity.
+                try {
+                    $cache->put($key.':seen', ['at' => $now], self::LAST_SEEN_TTL);
+                } catch (Throwable) {
+                    // Presence can remain available without historical detail.
                 }
 
                 return $previous !== $this->state($tabs);

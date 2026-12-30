@@ -26,4 +26,9 @@ export interface TeamMemberInspector {
   email_verified: boolean;
   /** Authoritative ephemeral presence from admitted session heartbeats; unknown when unavailable or outside the effective membership. Never infer from sign-in history. */
   presence: TeamMemberInspectorPresence;
+  /**
+     * Last accepted presence heartbeat for an effective membership when offline and known, from a bounded seven-day cache.
+     * @nullable
+     */
+  presence_last_seen_at: string | null;
 }

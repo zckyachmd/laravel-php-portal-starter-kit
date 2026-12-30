@@ -24,7 +24,7 @@ final class UserDirectoryExportController
     private const MAX_BYTES = 8388608;
 
     /** @var list<string> */
-    public const COLUMNS = ['name', 'username', 'email', 'email_verified', 'status', 'app_roles', 'team_count', 'last_sign_in_at'];
+    public const COLUMNS = ['name', 'username', 'email', 'email_verified', 'status', 'app_roles', 'team_count', 'last_sign_in_at', 'created_at'];
 
     public function __construct(
         private readonly PortalSession $portal,
@@ -125,7 +125,7 @@ final class UserDirectoryExportController
         $value = match ($column) {
             'email_verified' => $summary[$column] ? 'true' : 'false',
             'app_roles' => implode('; ', array_column($summary[$column], 'name')),
-            'last_sign_in_at' => $summary[$column] === null ? '' : Carbon::parse($summary[$column])->setTimezone($timezone)->toIso8601String(),
+            'last_sign_in_at', 'created_at' => $summary[$column] === null ? '' : Carbon::parse($summary[$column])->setTimezone($timezone)->toIso8601String(),
             default => (string) ($summary[$column] ?? ''),
         };
         // Spreadsheet applications may interpret leading formula markers despite CSV quoting.

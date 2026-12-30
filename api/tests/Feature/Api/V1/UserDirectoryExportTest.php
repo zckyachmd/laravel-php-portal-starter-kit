@@ -103,3 +103,27 @@ it('fails closed on more than two thousand matching rows without recording parti
         ->assertUnprocessable()->assertJsonValidationErrors('filters');
     $this->assertDatabaseCount('user_directory_export_events', 0);
 });
+
+it('sorts and exports actual registration timestamps independently of sign-in history and preserves nulls', function (): void {
+    $actor = directoryExporter(['users.view', 'users.export']);
+    $actor->preferences()->updateOrCreate([], ['timezone' => 'Asia/Jakarta']);
+    $older = User::factory()->create(['name' => 'Joined fixture older']);
+    $newer = User::factory()->create(['name' => 'Joined fixture newer']);
+    $unknown = User::factory()->create(['name' => 'Joined fixture unknown']);
+    DB::table('users')->where('id', $older->id)->update(['created_at' => '2026-01-10 01:00:00', 'last_sign_in_at' => '2026-12-28 07:00:00']);
+    DB::table('users')->where('id', $newer->id)->update(['created_at' => '2026-06-10 02:00:00', 'last_sign_in_at' => '2026-12-28 06:00:00']);
+    DB::table('users')->where('id', $unknown->id)->update(['created_at' => null, 'last_sign_in_at' => null]);
+    $this->withSession(directoryExportSession($actor))->actingAs($actor, 'web');
+    $filters = ['q' => 'Joined fixture', 'sort' => 'created_at', 'direction' => 'desc'];
+    $this->getJson('/api/v1/users?'.http_build_query($filters))->assertOk()
+        ->assertJsonPath('data.0.id', (string) $newer->id)
+        ->assertJsonPath('data.0.created_at', '2026-06-10T02:00:00.000000Z')
+        ->assertJsonPath('data.1.id', (string) $older->id)
+        ->assertJsonPath('data.2.created_at', null);
+    $this->getJson('/api/v1/users?'.http_build_query([...$filters, 'sort' => 'last_sign_in']))->assertOk()->assertJsonPath('data.0.id', (string) $older->id);
+    $this->getJson('/api/v1/users/'.$unknown->id)->assertOk()->assertJsonPath('user.created_at', null);
+    $response = $this->postJson('/api/v1/users/export', ['filters' => $filters, 'columns' => ['name', 'created_at']])->assertOk();
+    expect($response->getContent())->toBe(
+        "name,created_at\r\n".'"Joined fixture newer",2026-06-10T09:00:00+07:00'."\r\n".'"Joined fixture older",2026-01-10T08:00:00+07:00'."\r\n".'"Joined fixture unknown",'."\r\n"
+    );
+});

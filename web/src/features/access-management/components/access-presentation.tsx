@@ -1,3 +1,4 @@
+import { presenceStatusLabel } from '@/features/realtime/presence-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useRef } from 'react'
@@ -235,17 +236,7 @@ export function AccessIdentity({
     .map((x) => x[0])
     .join('')
     .toUpperCase()
-  const status =
-    presence?.state === 'online'
-      ? t('Online', 'Daring')
-      : presence?.state === 'idle'
-        ? t('Idle', 'Tidak aktif sementara')
-        : presence?.state === 'offline'
-          ? t('Offline', 'Luring')
-          : t('Presence unknown', 'Status kehadiran tidak diketahui')
-  const statusLabel = presence?.description
-    ? status + ' · ' + presence.description
-    : status
+  const statusLabel = presenceStatusLabel(presence, t)
   const avatar = (
     <span className="relative grid size-11 shrink-0 place-items-center rounded-full">
       <Avatar className="size-9">

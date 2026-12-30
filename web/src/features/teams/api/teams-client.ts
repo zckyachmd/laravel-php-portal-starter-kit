@@ -1,4 +1,7 @@
-import { decodePresence } from '../../realtime/presence-state.ts'
+import {
+  decodePresence,
+  decodePresenceLastSeen,
+} from '../../realtime/presence-state.ts'
 import {
   accessGet,
   accessMutate,
@@ -99,6 +102,11 @@ function decodeMemberProjection(
 ): Omit<TeamMemberInspector, 'team_id'> {
   if (!validTeamId(r.id) || !validUserId(r.user_id))
     throw new ApiResponseError('Invalid team member identity')
+  const presence = decodePresence(r.presence)
+  const lastSeen = decodePresenceLastSeen(r.presence_last_seen_at, presence)
+  const effective = bool(r.effective)
+  if (!effective && lastSeen !== null)
+    throw new ApiResponseError('Invalid scoped presence timestamp')
   return {
     id: r.id,
     user_id: r.user_id,
@@ -106,10 +114,11 @@ function decodeMemberProjection(
     username: string(r.username),
     active: bool(r.active),
     team_admin: bool(r.team_admin),
-    effective: bool(r.effective),
+    effective,
     workspace_eligible: bool(r.workspace_eligible),
     email_verified: bool(r.email_verified),
-    presence: decodePresence(r.presence),
+    presence,
+    presence_last_seen_at: lastSeen,
     roles: list(r.roles, (x) => {
       const role = record(x)
       return {
@@ -145,6 +154,7 @@ const scopedMemberFields = new Set([
   'workspace_eligible',
   'email_verified',
   'presence',
+  'presence_last_seen_at',
 ])
 export function decodeMemberInspector(
   value: unknown,

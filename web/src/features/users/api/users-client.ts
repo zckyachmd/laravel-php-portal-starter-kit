@@ -10,7 +10,10 @@ import {
   record,
   string,
 } from '../../access-management/api/access-client.ts'
-import { decodePresence } from '../../realtime/presence-state.ts'
+import {
+  decodePresence,
+  decodePresenceLastSeen,
+} from '../../realtime/presence-state.ts'
 import { ApiResponseError } from '../../../services/api/client.ts'
 import type { UserSummary } from '@/services/api/generated/userSummary'
 import type { UserDetailResult } from '@/services/api/generated/userDetailResult'
@@ -20,7 +23,7 @@ export type UserQuery = {
   q: string
   status: 'all' | 'active' | 'inactive'
   role_id?: string
-  sort: 'name' | 'last_sign_in'
+  sort: 'name' | 'last_sign_in' | 'created_at'
   direction: 'asc' | 'desc'
   page: number
   per_page: number
@@ -29,6 +32,7 @@ export function decodeUserSummary(value: unknown): UserSummary {
   const r = record(value)
   if (r.status !== 'active' && r.status !== 'inactive')
     throw new ApiResponseError('Invalid account status')
+  const presence = decodePresence(r.presence)
   return {
     id: string(r.id),
     name: string(r.name),
@@ -37,7 +41,12 @@ export function decodeUserSummary(value: unknown): UserSummary {
     email_verified: bool(r.email_verified),
     status: r.status,
     last_sign_in_at: nullableString(r.last_sign_in_at),
-    presence: decodePresence(r.presence),
+    created_at: nullableString(r.created_at ?? null),
+    presence,
+    presence_last_seen_at: decodePresenceLastSeen(
+      r.presence_last_seen_at,
+      presence,
+    ),
     access_revision: int(r.access_revision),
     app_roles: list(r.app_roles, (x) => {
       const role = record(x)
@@ -61,7 +70,6 @@ export function decodeUserDetail(value: unknown): UserDetail {
   return {
     user: {
       ...decodeUserSummary(u),
-      created_at: string(u.created_at),
       memberships: list(u.memberships, (x) => {
         const team = record(x)
         return {

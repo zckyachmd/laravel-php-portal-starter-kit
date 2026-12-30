@@ -89,6 +89,8 @@ const user = {
 }
 test('unknown presence stays unknown and invalid user stats do not display', () => {
   assert.equal(decodeUserSummary(user).presence, 'unknown')
+  assert.equal(decodeUserSummary(user).created_at, null)
+  assert.equal(decodeUserSummary(user).presence_last_seen_at, null)
   const result = decodeUsers({
     data: [user],
     meta: { current_page: 1, last_page: 1, per_page: 20, total: 1 },
@@ -125,7 +127,7 @@ test('directory export snapshots applied filters and visible columns, never pagi
       q: ' QA ',
       status: 'active',
       role_id: '3',
-      sort: 'last_sign_in',
+      sort: 'created_at',
       direction: 'desc',
       page: 5,
       per_page: 20,
@@ -138,9 +140,38 @@ test('directory export snapshots applied filters and visible columns, never pagi
       q: 'QA',
       status: 'active',
       role_id: '3',
-      sort: 'last_sign_in',
+      sort: 'created_at',
       direction: 'desc',
     },
-    columns: ['name', 'email', 'email_verified', 'last_sign_in_at'],
+    columns: ['name', 'email', 'email_verified', 'created_at'],
   })
+})
+
+test('user directory decodes real registration and offline presence timestamps independently', () => {
+  const created = '2026-01-10T02:00:00Z'
+  const seen = '2026-12-28T07:00:00Z'
+  const item = decodeUserSummary({
+    ...user,
+    created_at: created,
+    last_sign_in_at: null,
+    presence: 'offline',
+    presence_last_seen_at: seen,
+  })
+  assert.equal(item.created_at, created)
+  assert.equal(item.presence_last_seen_at, seen)
+  assert.equal(item.last_sign_in_at, null)
+  assert.throws(() =>
+    decodeUserSummary({
+      ...user,
+      presence: 'offline',
+      presence_last_seen_at: 'guessed',
+    }),
+  )
+  assert.throws(() =>
+    decodeUserSummary({
+      ...user,
+      presence: 'online',
+      presence_last_seen_at: seen,
+    }),
+  )
 })

@@ -9,7 +9,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { UserPlus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
+import { AssignedRoleChips } from '@/features/access-management/components/assigned-role-chips'
+import { useAccessDate } from '@/features/access-management/components/access-date'
 import {
   DataTable,
   type DataColumn,
@@ -48,6 +49,7 @@ export function TeamMembersPanel({
   scope?: TeamApiScope
 }) {
   const { t, language } = useAuthLanguage()
+  const format = useAccessDate()
   const session = useSessionIdentity()
   const panel = useRef<HTMLElement>(null)
   const focusMember = useRef<string | null>(null)
@@ -232,23 +234,17 @@ export function TeamMembersPanel({
       skeleton: 'person',
       label: t('Member', 'Anggota'),
       required: true,
-      cell: (row) => <TeamMemberIdentity member={row} wrap />,
+      cell: (row) => <TeamMemberIdentity member={row} format={format} wrap />,
     },
     {
       id: 'roles',
       skeleton: 'badge',
       label: t('Roles', 'Peran'),
       cell: (row) => (
-        <div className="flex max-w-56 flex-wrap gap-1">
-          {row.roles.map((role) => (
-            <Badge variant="outline" key={role.id} className="font-normal">
-              {role.name}
-            </Badge>
-          ))}
-          {!row.roles.length && (
-            <span aria-label={t('No team roles', 'Tanpa peran tim')}>—</span>
-          )}
-        </div>
+        <AssignedRoleChips
+          roles={row.roles}
+          emptyLabel={t('No team roles', 'Tanpa peran tim')}
+        />
       ),
     },
     {
@@ -258,12 +254,14 @@ export function TeamMembersPanel({
       cell: (row) => <AccountState active={row.active} />,
     },
     {
-      id: 'effective',
-      label: t('Effective access', 'Akses efektif'),
-      cell: (row) =>
-        row.effective
-          ? t('Available', 'Tersedia')
-          : t('Unavailable', 'Tidak tersedia'),
+      id: 'created_at',
+      skeleton: 'date',
+      label: t('Joined at', 'Bergabung pada'),
+      cell: (row) => (
+        <time dateTime={row.created_at ?? undefined}>
+          {format(row.created_at)}
+        </time>
+      ),
     },
   ]
   const actions: DataRowAction<TeamMember>[] = [
@@ -401,7 +399,7 @@ export function TeamMembersPanel({
             getRowAction={() => actions[0]}
             compactMobile={{
               identity: (row) => (
-                <TeamMemberIdentity member={row} compact wrap />
+                <TeamMemberIdentity member={row} format={format} compact wrap />
               ),
               summary: (row) => (
                 <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -410,19 +408,16 @@ export function TeamMembersPanel({
                       {t('Team Admin', 'Admin tim')}
                     </span>
                   )}
-                  {row.roles.map((role) => (
-                    <Badge
-                      key={role.id}
-                      variant="outline"
-                      className="max-w-full whitespace-normal break-words font-normal"
-                    >
-                      {role.name}
-                    </Badge>
-                  ))}
+                  <AssignedRoleChips
+                    roles={row.roles}
+                    emptyLabel={t('No team roles', 'Tanpa peran tim')}
+                    hideEmpty
+                  />
                   <AccountState active={row.active} />
                 </div>
               ),
               summaryColumnIds: ['roles', 'status'],
+              skeletonSummary: ['badge', 'badge'],
               sortLabel: t('Order', 'Urutan'),
               ascendingLabel: t('Ascending', 'Menaik'),
               descendingLabel: t('Descending', 'Menurun'),

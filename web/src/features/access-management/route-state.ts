@@ -39,7 +39,7 @@ export type UserDirectoryTableSettings = {
   userQ?: string
   userStatus?: 'all' | 'active' | 'inactive'
   userRole?: string
-  userSort?: 'name' | 'last_sign_in'
+  userSort?: 'name' | 'created_at'
   userDirection?: 'asc' | 'desc'
   userPage?: number
   userSize?: number
@@ -51,8 +51,10 @@ export function safeInvitationColumns(value: unknown): string[] {
 }
 export function safeUserColumns(value: unknown): string[] {
   if (!Array.isArray(value)) return []
-  return ['roles', 'teams', 'last_sign_in', 'status'].filter((column) =>
-    value.includes(column),
+  return ['roles', 'teams', 'created_at', 'status'].filter(
+    (column) =>
+      value.includes(column) ||
+      (column === 'created_at' && value.includes('last_sign_in')),
   )
 }
 function exactNumericId(value: unknown): string | undefined {
@@ -97,6 +99,10 @@ export function validateUsersSearch(input: Record<string, unknown>): {
       : undefined
   const inviteColumns = safeInvitationColumns(input.inviteColumns)
   const userColumns = safeUserColumns(input.userColumns)
+  // Legacy UI links follow the replacement column; the API still accepts the
+  // original last_sign_in sort with its original meaning.
+  const userSort =
+    input.userSort === 'last_sign_in' ? 'created_at' : input.userSort
   const inviteQ = boundedSearch(input.inviteQ)
   const userQ = boundedSearch(input.userQ)
   const userRole = exactNumericId(input.userRole)
@@ -134,9 +140,9 @@ export function validateUsersSearch(input: Record<string, unknown>): {
       ? { userStatus: input.userStatus }
       : {}),
     ...(userRole ? { userRole } : {}),
-    ...(input.userSort === 'name' ||
-    (input.userSort === 'last_sign_in' && !userColumns.includes('last_sign_in'))
-      ? { userSort: input.userSort }
+    ...(userSort === 'name' ||
+    (userSort === 'created_at' && !userColumns.includes('created_at'))
+      ? { userSort }
       : {}),
     ...(input.userDirection === 'asc' || input.userDirection === 'desc'
       ? { userDirection: input.userDirection }

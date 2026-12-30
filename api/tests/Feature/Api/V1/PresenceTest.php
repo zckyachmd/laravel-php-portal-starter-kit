@@ -16,6 +16,7 @@ use App\Realtime\Presence;
 use App\Teams\TeamAccess;
 use Illuminate\Contracts\Broadcasting\Broadcaster;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\Cache;
@@ -187,7 +188,7 @@ it('aggregates bounded tabs across valid sessions, never broadcasts unchanged pu
     foreach (range(1, 20) as $ignored) {
         $p->beat($user, $a, (string) Str::uuid(), false);
     }
-    $records = array_filter(Cache::store('array')->getStore()->all(), fn ($key) => str_starts_with($key, 'portal:presence:') && ! str_ends_with($key, ':notify'), ARRAY_FILTER_USE_KEY);
+    $records = array_filter(Cache::store('array')->getStore()->all(), fn ($key) => str_starts_with($key, 'portal:presence:') && ! str_ends_with($key, ':notify') && ! str_ends_with($key, ':seen'), ARRAY_FILTER_USE_KEY);
     expect(count($records))->toBe(1);
     $tabs = array_values($records)[0]['value'];
     expect($tabs)->toHaveCount(12);
@@ -318,7 +319,45 @@ it('allows exact Team-only session and member presence without cross-team exposu
     // membership must not expose it or receive presence invalidations.
     $viewer->givePermissionTo('admin.console.enter');
     expect(app(Presence::class)->beat($viewer, str_repeat('v', 40), (string) Str::uuid(), true))->toBeTrue();
+    $lastSeen = Carbon::createFromTimestampUTC(now()->timestamp)->toISOString();
+    DB::table('sessions')->where('id', str_repeat('v', 40))->delete();
+    $this->getJson($scope.'/'.$viewerRow->id)->assertOk()->assertJsonPath('presence', 'offline')->assertJsonPath('presence_last_seen_at', $lastSeen);
     $viewerRow->update(['active' => false]);
-    $this->getJson($scope.'/'.$viewerRow->id)->assertOk()->assertJsonPath('presence', 'unknown');
+    $this->getJson($scope.'/'.$viewerRow->id)->assertOk()->assertJsonPath('presence', 'unknown')->assertJsonPath('presence_last_seen_at', null);
     (new SendPresenceInvalidation((int) $member->id, 124))->handle(app(PortalSession::class), app(Presence::class), app(TeamAccess::class), app(InstallationProfile::class));
+});
+
+it('retains only the accepted presence heartbeat instant after tabs expire and never infers it from login history', function (): void {
+    presenceConfiguration();
+    Queue::fake();
+    $member = presenceAccount();
+    $neverSeen = presenceAccount();
+    $viewer = presenceAccount(['admin.console.enter', 'users.view']);
+    $member->forceFill(['last_sign_in_at' => now()->subDays(3)])->save();
+    $neverSeen->forceFill(['last_sign_in_at' => now()->subHour()])->save();
+    $id = (string) $member->id;
+    $session = str_repeat('h', 40);
+    $presence = app(Presence::class);
+    presenceSession($member, $session);
+    expect($presence->snapshots([$id])[$id])->toBe(['state' => 'offline', 'last_seen_at' => null]);
+    $tab = (string) Str::uuid();
+    expect($presence->beat($member, $session, $tab, true))->toBeTrue();
+    expect($presence->snapshots([$id])[$id])->toBe(['state' => 'online', 'last_seen_at' => null]);
+    $this->travel(5)->seconds();
+    expect($presence->beat($member, $session, $tab, false))->toBeTrue();
+    $seenAt = Carbon::createFromTimestampUTC(now()->timestamp)->toISOString();
+    expect($presence->snapshots([$id])[$id])->toBe(['state' => 'idle', 'last_seen_at' => null]);
+    $history = array_filter(Cache::store('array')->getStore()->all(), fn ($key) => str_starts_with($key, 'portal:presence:') && str_ends_with($key, ':seen'), ARRAY_FILTER_USE_KEY);
+    expect(array_values($history)[0]['value'])->toBe(['at' => now()->timestamp]);
+    $this->travel(91)->seconds();
+    expect($presence->snapshots([$id])[$id])->toBe(['state' => 'offline', 'last_seen_at' => $seenAt]);
+    $this->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($viewer)])->actingAs($viewer, 'web');
+    $this->getJson('/api/v1/users/'.$member->id)->assertOk()->assertJsonPath('user.presence', 'offline')->assertJsonPath('user.presence_last_seen_at', $seenAt);
+    $this->getJson('/api/v1/users?q='.urlencode($member->email))->assertOk()->assertJsonPath('data.0.presence_last_seen_at', $seenAt);
+    $this->getJson('/api/v1/users/'.$neverSeen->id)->assertOk()->assertJsonPath('user.presence_last_seen_at', null);
+    config(['realtime.presence_enabled' => false]);
+    $this->getJson('/api/v1/users/'.$member->id)->assertOk()->assertJsonPath('user.presence', 'unknown')->assertJsonPath('user.presence_last_seen_at', null);
+    config(['realtime.presence_enabled' => true]);
+    $this->travel(7)->days();
+    expect($presence->snapshots([$id])[$id])->toBe(['state' => 'offline', 'last_seen_at' => null]);
 });

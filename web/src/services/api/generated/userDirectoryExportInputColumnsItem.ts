@@ -17,4 +17,5 @@ export const UserDirectoryExportInputColumnsItem = {
   app_roles: 'app_roles',
   team_count: 'team_count',
   last_sign_in_at: 'last_sign_in_at',
+  created_at: 'created_at',
 } as const;

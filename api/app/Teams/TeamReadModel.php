@@ -126,7 +126,7 @@ final class TeamReadModel
         $ids = array_column($rows, 'id');
         $eligible = AppAdminInvariant::eligibleVerifiedAccounts()->whereIn('users.id', array_column($rows, 'user_id'))->pluck('users.id')->map(fn ($id) => (string) $id)->all();
         $effective = TeamWorkspaceAccess::activeMemberships()->where('membership.team_id', $team->getKey())->whereIn('membership.id', $ids)->pluck('membership.id')->all();
-        $presence = $team->active ? app(Presence::class)->states(array_values(array_map(fn ($row): string => (string) $row->user_id, array_filter($rows, fn ($row): bool => in_array($row->id, $effective, true))))) : [];
+        $presence = $team->active ? app(Presence::class)->snapshots(array_values(array_map(fn ($row): string => (string) $row->user_id, array_filter($rows, fn ($row): bool => in_array($row->id, $effective, true))))) : [];
         $roles = DB::table('team_role_assignments as assignment')->useWritePdo()
             ->join('team_roles as role', function ($join): void {
                 $join->on('role.id', '=', 'assignment.team_role_id')->on('role.team_id', '=', 'assignment.team_id');
@@ -136,7 +136,8 @@ final class TeamReadModel
         return array_map(fn ($row) => [
             'id' => (string) $row->id, 'user_id' => (string) $row->user_id, 'name' => $row->name, 'username' => $row->username,
             'email_verified' => $row->email_verified_at !== null,
-            'presence' => $presence[(string) $row->user_id] ?? 'unknown',
+            'presence' => $presence[(string) $row->user_id]['state'] ?? 'unknown',
+            'presence_last_seen_at' => $presence[(string) $row->user_id]['last_seen_at'] ?? null,
             'active' => (bool) $row->active, 'team_admin' => (bool) $row->team_admin,
             'effective' => $team->active && in_array($row->id, $effective, true),
             'workspace_eligible' => in_array((string) $row->user_id, $eligible, true),

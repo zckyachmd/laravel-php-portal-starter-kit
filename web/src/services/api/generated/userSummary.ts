@@ -18,7 +18,17 @@ export interface UserSummary {
   status: UserSummaryStatus;
   /** @nullable */
   last_sign_in_at: string | null;
+  /**
+     * Account registration timestamp when recorded.
+     * @nullable
+     */
+  created_at: string | null;
   presence: UserSummaryPresence;
+  /**
+     * Last accepted presence heartbeat while available; projected only for offline state from a bounded seven-day cache. Never inferred from sign-in or session history.
+     * @nullable
+     */
+  presence_last_seen_at: string | null;
   /**
      * @minimum 1
      * @maximum 9007199254740990

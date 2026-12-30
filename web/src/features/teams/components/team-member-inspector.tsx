@@ -1,4 +1,8 @@
 import {
+  presencePresentation,
+  presenceStatusLabel,
+} from '@/features/realtime/presence-state'
+import {
   InspectorIdentityLoading,
   InspectorLoadingSkeleton,
 } from '@/components/shared/page-loading-skeleton'
@@ -27,13 +31,20 @@ import {
 
 export function TeamMemberIdentity({
   member,
+  format,
   compact = false,
   wrap = false,
 }: {
   member: Pick<
     TeamMemberInspector,
-    'name' | 'username' | 'email_verified' | 'presence' | 'team_admin'
+    | 'name'
+    | 'username'
+    | 'email_verified'
+    | 'presence'
+    | 'presence_last_seen_at'
+    | 'team_admin'
   >
+  format: (value: string | null | undefined) => string
   compact?: boolean
   wrap?: boolean
 }) {
@@ -43,7 +54,12 @@ export function TeamMemberIdentity({
       name={member.name}
       secondary={member.username.trim() ? '@' + member.username : undefined}
       verified={member.email_verified}
-      presence={{ state: member.presence }}
+      presence={presencePresentation(
+        member.presence,
+        member.presence_last_seen_at,
+        format,
+        t,
+      )}
       administratorLabel={
         member.team_admin ? t('Team Admin', 'Admin tim') : undefined
       }
@@ -100,7 +116,7 @@ export function TeamMemberDrawer({
         query.isPending ? (
           <InspectorIdentityLoading />
         ) : (
-          member && <TeamMemberIdentity member={member} wrap />
+          member && <TeamMemberIdentity member={member} format={format} wrap />
         )
       }
       onClose={onClose}
@@ -159,7 +175,19 @@ export function TeamMemberDrawer({
                       : t('Not verified', 'Belum terverifikasi'),
                   },
                   {
-                    label: t('Member since', 'Anggota sejak'),
+                    label: t('Presence', 'Kehadiran'),
+                    value: presenceStatusLabel(
+                      presencePresentation(
+                        member.presence,
+                        member.presence_last_seen_at,
+                        format,
+                        t,
+                      ),
+                      t,
+                    ),
+                  },
+                  {
+                    label: t('Joined at', 'Bergabung pada'),
                     value: format(member.created_at),
                   },
                   {
