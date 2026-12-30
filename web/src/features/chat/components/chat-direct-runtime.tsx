@@ -103,7 +103,14 @@ function CurrentDirectChat({
   const olderRequest = useRef<AbortController | null>(null)
   const generation = useRef(0)
   const previousAuthority = useRef<string | null>(null)
-  const thread = directory?.entries.find((row) => row.id === selected)
+  const focused =
+    directory?.focused?.id === selected ? directory?.focused : undefined
+  const listed = directory?.entries ?? []
+  const entries =
+    focused && !listed.some((row) => row.id === focused.id)
+      ? [focused, ...listed]
+      : listed
+  const thread = entries.find((row) => row.id === selected)
   const threadKey =
     thread && directory
       ? `${directory.authority}:${thread.id}:${thread.epoch}`
@@ -111,11 +118,11 @@ function CurrentDirectChat({
   const currentHistory =
     history && history.key === threadKey ? history.value : undefined
 
-  function clearPrivate() {
+  function clearThread() {
     generation.current++
     olderRequest.current?.abort()
     pending.current = null
-    setDirectory(null)
+    setSelected(null)
     setHistory(null)
     setDraft('')
     setEditing(null)
@@ -126,6 +133,10 @@ function CurrentDirectChat({
     setBusy(false)
     setOlderBusy(false)
     setUncertain(false)
+  }
+  function clearPrivate() {
+    clearThread()
+    setDirectory(null)
   }
   useEffect(() => {
     active.current = true
@@ -151,13 +162,25 @@ function CurrentDirectChat({
       controller = new AbortController()
       const signal = controller.signal
       try {
-        const result = await getChatDirectory(team, search.trim(), page, signal)
+        const result = await getChatDirectory(
+          team,
+          search.trim(),
+          page,
+          signal,
+          selected ?? undefined,
+        )
         if (disposed || signal.aborted) return
         if (
           previousAuthority.current !== null &&
           result.authority !== previousAuthority.current
         )
           clearPrivate()
+        if (
+          selected &&
+          !result.focused &&
+          !result.entries.some((row) => row.id === selected)
+        )
+          clearThread()
         previousAuthority.current = result.authority
         setUnavailable(false)
         setError(false)
@@ -191,7 +214,7 @@ function CurrentDirectChat({
       window.removeEventListener('online', pause)
       document.removeEventListener('visibilitychange', pause)
     }
-  }, [team, search, page, refresh])
+  }, [team, search, page, refresh, selected])
 
   useEffect(() => {
     if (!threadKey || !thread || thread.requiresReadmission) {
@@ -258,8 +281,12 @@ function CurrentDirectChat({
 
   function choose(id: string) {
     if (busy || uncertain) return
-    const row = directory?.entries.find((value) => value.id === id)
+    const row = entries.find((value) => value.id === id)
     if (!row) return
+    if (selected === id) {
+      if (row.requiresReadmission) setReadmission(row)
+      return
+    }
     olderRequest.current?.abort()
     setSelected(id)
     setHistory(null)
@@ -414,7 +441,7 @@ function CurrentDirectChat({
         workspace: team ? ('team' as const) : ('application' as const),
         scopeLabel,
         canStart: directory.canStart,
-        conversations: directory.entries.map((row) => ({
+        conversations: entries.map((row) => ({
           id: row.id,
           kind: 'direct' as const,
           title: row.name,
@@ -518,13 +545,11 @@ function CurrentDirectChat({
           onSearch: (value) => {
             setSearch(value)
             setPage(1)
-            setSelected(null)
-            clearPrivate()
+            clearThread()
           },
           onPage: (value) => {
             setPage(value)
-            setSelected(null)
-            clearPrivate()
+            clearThread()
           },
         }}
         onStart={() => {

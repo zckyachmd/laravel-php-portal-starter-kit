@@ -122,16 +122,17 @@ final class ChatDirectController
 
     private function directory(Request $request, ChatScope $scope, bool $recipients): JsonResponse
     {
-        abort_if(array_diff(array_keys($request->all()), ['search', 'page']) !== [], 422);
+        abort_if(array_diff(array_keys($request->all()), $recipients ? ['search', 'page'] : ['search', 'page', 'focus']) !== [], 422);
         $data = $request->validate([
             'search' => ['sometimes', 'nullable', 'string', 'max:100'],
             'page' => ['sometimes', 'integer', 'min:1', 'max:400'],
+            ...($recipients ? [] : ['focus' => ['sometimes', 'required', 'uuid']]),
         ]);
         $directory = app(ChatDirectDirectory::class);
 
         return $this->respond(fn (): JsonResponse => response()->json($recipients
             ? $directory->recipients($request, $scope, $data['search'] ?? '', (int) ($data['page'] ?? 1))
-            : $directory->index($request, $scope, $data['search'] ?? '', (int) ($data['page'] ?? 1))));
+            : $directory->index($request, $scope, $data['search'] ?? '', (int) ($data['page'] ?? 1), $data['focus'] ?? null)));
     }
 
     private function readmission(Request $request, ChatScope $scope, string $conversation): JsonResponse

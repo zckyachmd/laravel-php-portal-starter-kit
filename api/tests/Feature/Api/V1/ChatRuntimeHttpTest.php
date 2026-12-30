@@ -131,6 +131,8 @@ it('uses actual canonical review and fresh proof for synthetic direct HTTP flows
     $conversation = $created['conversation_id'];
     $path = $base.'/direct-conversations/'.$conversation.'/messages';
     $readmit = $base.'/direct-conversations/'.$conversation.'/readmit';
+    $this->getJson($base.'/direct-conversations?search=NoMatchingPeer&focus='.$conversation)->assertOk()->assertJsonCount(0, 'conversations')->assertJsonPath('focused.conversation_id', $conversation)->assertJsonPath('focused.epoch', 1)->assertJsonMissingPath('focused.body');
+    $this->getJson($base.'/direct-recipients?focus='.$conversation)->assertUnprocessable();
     $this->getJson($base.'/direct-conversations')->assertOk()->assertJsonCount(1, 'conversations')->assertJsonPath('conversations.0.conversation_id', $conversation)->assertJsonPath('conversations.0.requires_readmission', false);
     $this->postJson($readmit, ['epoch' => 1, 'confirmed' => true])->assertConflict();
     $this->postJson($base.'/direct-conversations', ['peer_identity' => $peerId])->assertOk()->assertJsonPath('conversation_id', $conversation)->assertJsonPath('created', false);
@@ -165,6 +167,7 @@ it('uses actual canonical review and fresh proof for synthetic direct HTTP flows
     $this->actingAs($outside->refresh(), 'web')->withSession(chatHttpSession($outside));
     $this->getJson($path.'?epoch=1')->assertNotFound();
     $this->getJson($base.'/direct-conversations')->assertOk()->assertJsonCount(0, 'conversations');
+    $this->getJson($base.'/direct-conversations?focus='.$conversation)->assertOk()->assertJsonCount(0, 'conversations')->assertJsonPath('focused', null);
     $this->postJson($readmit, ['epoch' => 1, 'confirmed' => true])->assertNotFound();
     DB::table('users')->where('id', $actor->id)->increment('access_revision');
     $this->actingAs($actor->refresh(), 'web')->withSession(chatHttpSession($actor));

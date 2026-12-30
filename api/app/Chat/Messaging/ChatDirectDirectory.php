@@ -23,6 +23,7 @@ use App\Teams\TeamWorkspaceAccess;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use stdClass;
 
 final class ChatDirectDirectory
 {
@@ -57,9 +58,9 @@ final class ChatDirectDirectory
     }
 
     /** No body, old history, last sequence, recipient contacts or unrelated membership projection. */
-    public function index(Request $request, ChatScope $scope, string $search, int $page): array
+    public function index(Request $request, ChatScope $scope, string $search, int $page, ?string $focus = null): array
     {
-        return DB::transaction(function () use ($request, $scope, $search, $page): array {
+        return DB::transaction(function () use ($request, $scope, $search, $page, $focus): array {
             AccessMutationLock::acquire();
             $actor = $this->authority->requireLocked($request, $scope, ChatConversationKind::Direct);
             $snapshot = $this->snapshots->currentLocked($actor);
@@ -67,9 +68,6 @@ final class ChatDirectDirectory
             $canStart = $this->allows($request, $scope, true);
             $canSend = $this->allows($request, $scope, false);
             $eligible = $this->eligible($scope)->select([$this->identityColumn($scope).' as identity', 'users.name']);
-            if ($search !== '') {
-                $this->search($eligible, $search);
-            }
             $team = $scope->mode === TeamsMode::TeamWorkspace;
             $first = $team ? 'direct_first_membership_id' : 'direct_first_user_id';
             $second = $team ? 'direct_second_membership_id' : 'direct_second_user_id';
@@ -87,19 +85,19 @@ final class ChatDirectDirectory
             if ($team) {
                 $query->where('conversation.team_id', $scope->teamId)->where('own.team_id', $scope->teamId);
             }
-            $rows = $query->orderByRaw('LOWER(peer.name)')->orderBy('conversation.id')->offset(($page - 1) * self::PAGE_SIZE)->limit(self::PAGE_SIZE + 1)
-                ->get(['conversation.id as conversation_id', 'own.id as participant_id', 'own.epoch', 'own.left_at', 'peer.name', 'peer.identity', ...array_map(fn ($column) => 'own.'.$column, ChatAdmissionSnapshot::COLUMNS)]);
+            $columns = ['conversation.id as conversation_id', 'own.id as participant_id', 'own.epoch', 'own.left_at', 'peer.name', 'peer.identity', ...array_map(fn ($column) => 'own.'.$column, ChatAdmissionSnapshot::COLUMNS)];
+            // Independently resolve exactly one current owned conversation, never relax scope or eligibility.
+            $focusedRow = $focus === null ? null : (clone $query)->where('conversation.id', $focus)->first($columns);
+            if ($search !== '') {
+                $this->search($query, $search, 'peer.name');
+            }
+            $rows = $query->orderByRaw('LOWER(peer.name)')->orderBy('conversation.id')->offset(($page - 1) * self::PAGE_SIZE)->limit(self::PAGE_SIZE + 1)->get($columns);
+            $entries = $rows->take(self::PAGE_SIZE)->map(fn ($row): array => $this->entry($row, $actor, $snapshot, $canSend))->values();
+            $focused = $focusedRow === null ? null : ($entries->firstWhere('conversation_id', $focus) ?? $this->entry($focusedRow, $actor, $snapshot, $canSend));
 
             return [
-                'conversations' => $rows->take(self::PAGE_SIZE)->map(fn ($row): array => [
-                    'conversation_id' => (string) $row->conversation_id,
-                    'participant_id' => (string) $row->participant_id,
-                    'epoch' => ChatAdmissionSnapshot::counter($row->epoch, false),
-                    'peer_identity' => (string) $row->identity,
-                    'name' => (string) $row->name,
-                    'requires_readmission' => $row->left_at !== null || ! ChatAdmissionSnapshot::fromRow($row)->matches($snapshot),
-                    'can_send' => $canSend && $row->left_at === null && ChatAdmissionSnapshot::fromRow($row)->matches($snapshot) && $this->peerContinuous($actor, (string) $row->conversation_id),
-                ])->values()->all(),
+                'conversations' => $entries->all(),
+                'focused' => $focused,
                 'can_start' => $canStart,
                 'authority_revision' => hash('sha256', implode(':', $snapshot->columns())),
                 'message_max_characters' => $policy->message_max_characters,
@@ -108,6 +106,22 @@ final class ChatDirectDirectory
                 'has_more' => $rows->count() > self::PAGE_SIZE,
             ];
         });
+    }
+
+    /** @return array{conversation_id:string,participant_id:string,epoch:int,peer_identity:string,name:string,requires_readmission:bool,can_send:bool} */
+    private function entry(stdClass $row, ChatParticipantIdentity $actor, ChatAdmissionSnapshot $snapshot, bool $canSend): array
+    {
+        $stale = $row->left_at !== null || ! ChatAdmissionSnapshot::fromRow($row)->matches($snapshot);
+
+        return [
+            'conversation_id' => (string) $row->conversation_id,
+            'participant_id' => (string) $row->participant_id,
+            'epoch' => ChatAdmissionSnapshot::counter($row->epoch, false),
+            'peer_identity' => (string) $row->identity,
+            'name' => (string) $row->name,
+            'requires_readmission' => $stale,
+            'can_send' => $canSend && ! $stale && $this->peerContinuous($actor, (string) $row->conversation_id),
+        ];
     }
 
     public function readmit(Request $request, ChatScope $scope, string $conversation, int $epoch): ChatParticipantWindowRecord
@@ -176,10 +190,10 @@ final class ChatDirectDirectory
             });
     }
 
-    private function search(Builder $query, string $search): Builder
+    private function search(Builder $query, string $search, string $column = 'users.name'): Builder
     {
         $literal = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search));
 
-        return $query->whereRaw("LOWER(users.name) LIKE ? ESCAPE '!'", ['%'.$literal.'%']);
+        return $query->whereRaw("LOWER({$column}) LIKE ? ESCAPE '!'", ['%'.$literal.'%']);
     }
 }

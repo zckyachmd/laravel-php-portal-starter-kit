@@ -59,22 +59,27 @@ export function decodeDirectory(value: unknown, team?: string) {
     links: flag(raw.links_enabled),
     canStart: flag(raw.can_start),
     hasMore: flag(raw.has_more),
-    entries: list(raw.conversations).map((value) => {
-      const row = record(value)
-      const requiresReadmission = flag(row.requires_readmission)
-      const canSend = flag(row.can_send)
-      if (requiresReadmission && canSend)
-        throw new ApiResponseError('Invalid chat admission')
-      return {
-        id: uuid(row.conversation_id),
-        participantId: uuid(row.participant_id),
-        epoch: positive(row.epoch),
-        peer: identity(row.peer_identity, team),
-        name: text(row.name, 255),
-        requiresReadmission,
-        canSend,
-      }
-    }),
+    entries: list(raw.conversations).map((value) =>
+      decodeDirectoryEntry(value, team),
+    ),
+    focused:
+      raw.focused === null ? null : decodeDirectoryEntry(raw.focused, team),
+  }
+}
+function decodeDirectoryEntry(value: unknown, team?: string) {
+  const row = record(value),
+    requiresReadmission = flag(row.requires_readmission),
+    canSend = flag(row.can_send)
+  if (requiresReadmission && canSend)
+    throw new ApiResponseError('Invalid chat admission')
+  return {
+    id: uuid(row.conversation_id),
+    participantId: uuid(row.participant_id),
+    epoch: positive(row.epoch),
+    peer: identity(row.peer_identity, team),
+    name: text(row.name, 255),
+    requiresReadmission,
+    canSend,
   }
 }
 export type ChatDirectory = ReturnType<typeof decodeDirectory>
@@ -140,10 +145,16 @@ export const getChatDirectory = (
   search: string,
   page: number,
   signal: AbortSignal,
+  focus?: string,
 ) =>
   getJson(
-    `${prefix(team)}/direct-conversations?${paging(search, page)}`,
-    (raw) => decodeDirectory(raw, team),
+    `${prefix(team)}/direct-conversations?${new URLSearchParams({ ...Object.fromEntries(paging(search, page)), ...(focus ? { focus: uuid(focus) } : {}) })}`,
+    (raw) => {
+      const result = decodeDirectory(raw, team)
+      if (result.focused && result.focused.id !== focus)
+        throw new ApiResponseError('Invalid focused conversation')
+      return result
+    },
     signal,
     'no-store',
   )
