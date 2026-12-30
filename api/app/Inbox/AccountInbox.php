@@ -99,18 +99,26 @@ final class AccountInbox
             'push_preference_version' => $version, 'actor_access_revision' => (int) $user->access_revision,
             'news_policy_version' => app(RuntimeSettings::class)->revision('announcements')['version'],
         ]);
+        DB::table('portal_announcement_recipients')->where('announcement_id', $announcementId)->where('publish_generation', $generation)->where('user_id', $user->getKey())->update([
+            'inbox_created' => true, 'push_state' => $version === null ? 'skipped' : 'pending', 'push_updated_at' => now(),
+        ]);
         if ($version === null) {
             return;
         }
         $accountId = $user->getKey();
         DB::afterCommit(static function () use ($id, $accountId): void {
+            $receipt = app(NewsNoticeDelivery::class);
             try {
                 $fresh = User::query()->useWritePdo()->find($accountId);
-                if ($fresh && app(NewsNoticeDelivery::class)->allowed($fresh, $id)) {
+                if ($fresh && $receipt->allowed($fresh, $id)) {
                     SendAccountNoticePush::dispatch($id);
+                    $receipt->queued($id);
+                } else {
+                    $receipt->suppress($id);
                 }
             } catch (Throwable) {
-                // Owned inbox survives optional provider or authority changes.
+                // An ambiguous queue result cannot become an invented provider outcome.
+                $receipt->queueUnknown($id);
             }
         });
     }

@@ -33,6 +33,45 @@ final class NewsNoticeDelivery
         }
     }
 
+    /** Receipt transitions never store endpoint, device, message or external provider payload. */
+    private function transition(string $noticeId, array $from, string $state): bool
+    {
+        try {
+            $source = DB::table('portal_news_notice_sources')->useWritePdo()->where('notice_id', $noticeId)->first(['announcement_id', 'publish_generation', 'user_id']);
+
+            return $source !== null && DB::table('portal_announcement_recipients')->where('announcement_id', $source->announcement_id)
+                ->where('publish_generation', $source->publish_generation)->where('user_id', $source->user_id)->whereIn('push_state', $from)
+                ->update(['push_state' => $state, 'push_updated_at' => now()]) === 1;
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    public function queued(string $id): void
+    {
+        $this->transition($id, ['pending'], 'queued');
+    }
+
+    public function queueUnknown(string $id): void
+    {
+        $this->transition($id, ['pending'], 'unknown');
+    }
+
+    public function suppress(string $id): void
+    {
+        $this->transition($id, ['pending', 'queued'], 'skipped');
+    }
+
+    public function begin(string $id): bool
+    {
+        return $this->transition($id, ['pending', 'queued'], 'processing');
+    }
+
+    public function finish(string $id, bool $accepted, bool $uncertain, bool $attempted): void
+    {
+        $this->transition($id, ['processing'], $accepted ? 'accepted' : ($uncertain ? 'unknown' : ($attempted ? 'failed' : 'skipped')));
+    }
+
     public function claim(User $user, string $noticeId, string $endpointHash): bool
     {
         try {

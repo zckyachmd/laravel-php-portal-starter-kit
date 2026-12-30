@@ -482,3 +482,39 @@ export function commitNewsMutation(
     [200],
   )
 }
+
+export function getNewsDelivery(
+  team: string | undefined,
+  id: string,
+  signal?: AbortSignal,
+) {
+  return accessGet(
+    `${path(team)}/manage/${identifier(id)}/delivery`,
+    (value) => {
+      const r = record(value)
+      const result = {
+        eligible: int(r.eligible),
+        inboxCreated: int(r.inboxCreated),
+        accepted: int(r.accepted),
+        failed: int(r.failed),
+        skipped: int(r.skipped),
+        unknown: int(r.unknown),
+        pending: int(r.pending),
+        queued: int(r.queued),
+      }
+      if (
+        result.inboxCreated > result.eligible ||
+        result.accepted +
+          result.failed +
+          result.skipped +
+          result.unknown +
+          result.pending +
+          result.queued !==
+          result.eligible
+      )
+        throw new ApiResponseError('Invalid delivery totals')
+      return result
+    },
+    signal,
+  )
+}

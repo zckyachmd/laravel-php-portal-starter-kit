@@ -24,6 +24,8 @@ final class NewsDefaultLifecycleIntegration implements NewsLifecycleIntegration
         return Schema::hasTable('portal_news_events')
             && Schema::hasTable('portal_news_notice_sources')
             && Schema::hasTable('portal_announcement_recipients')
+            && Schema::hasColumn('portal_announcement_recipients', 'push_state')
+            && Schema::hasColumn('portal_announcements', 'publish_eligible_count')
             && Schema::hasColumn('account_notification_preferences', 'news_push_enabled')
             && DB::table('portal_settings_revisions')->useWritePdo()->where('domain', 'announcements_content')->exists();
     }
@@ -54,6 +56,10 @@ final class NewsDefaultLifecycleIntegration implements NewsLifecycleIntegration
                         $this->inbox->recordNewsPublished($user, $id, 1);
                     }
                 }, 'user_id');
+            $snapshot = DB::table('portal_announcement_recipients')->useWritePdo()->where('announcement_id', $id)->where('publish_generation', 1);
+            DB::table('portal_announcements')->where('id', $id)->where('publish_generation', 1)->update([
+                'publish_eligible_count' => (clone $snapshot)->count(), 'publish_inbox_count' => (clone $snapshot)->where('inbox_created', true)->count(),
+            ]);
         }
         if ($event !== NewsEvent::DraftCreated && ($event !== NewsEvent::DraftUpdated
             || DB::table('portal_announcements')->useWritePdo()->where('id', $id)->where('publish_generation', 1)->exists())) {

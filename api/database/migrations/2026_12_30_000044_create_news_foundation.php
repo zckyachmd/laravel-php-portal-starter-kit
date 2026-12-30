@@ -22,6 +22,8 @@ return new class extends Migration
                 $table->enum('status', ['draft', 'published', 'archived'])->default('draft');
                 $table->unsignedBigInteger('revision')->default(1);
                 $table->unsignedInteger('publish_generation')->default(0);
+                $table->unsignedBigInteger('publish_eligible_count')->default(0);
+                $table->unsignedBigInteger('publish_inbox_count')->default(0);
                 $table->string('title', 120);
                 $table->text('body_markdown');
                 $table->unsignedSmallInteger('expiry_days');
@@ -53,6 +55,9 @@ return new class extends Migration
                 $table->foreign(['announcement_id', 'publish_generation'], 'announcement_recipient_generation_fk')->references(['id', 'publish_generation'])->on('portal_announcements')->cascadeOnDelete();
                 $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
                 $table->timestamp('recorded_at');
+                $table->boolean('inbox_created')->default(false);
+                $table->enum('push_state', ['pending', 'queued', 'processing', 'accepted', 'failed', 'skipped', 'unknown'])->default('skipped');
+                $table->timestamp('push_updated_at')->nullable();
                 $table->primary(['announcement_id', 'publish_generation', 'user_id'], 'announcement_recipient_pk');
                 $table->index(['user_id', 'recorded_at']);
             });

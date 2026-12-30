@@ -75,6 +75,25 @@ final class NewsManagement
         return $detail;
     }
 
+    /** Aggregate-only retained generation; no account, device or payload projection. */
+    public function delivery(Request $request, string $id): array
+    {
+        [$query, $context, $grants, $version] = $this->query($request);
+        $row = $query->where('announcement.id', $id)->first();
+        abort_unless($row !== null && $this->row($context, $grants, $row)['capabilities']['canViewDelivery'], 404);
+        $states = DB::table('portal_announcement_recipients')->useWritePdo()->where('announcement_id', $id)->where('publish_generation', 1)
+            ->selectRaw("CASE WHEN push_state IN ('pending', 'queued', 'processing') AND (push_updated_at IS NULL OR push_updated_at <= ?) THEN 'unknown' ELSE push_state END AS bucket, COUNT(*) AS total", [now()->subMinutes(6)])
+            ->groupByRaw('1')->pluck('total', 'bucket');
+        $eligible = (int) $row->publish_eligible_count;
+        $retained = (int) $states->sum();
+        $this->assertCurrent($request, $context, $grants, $version);
+
+        return ['eligible' => $eligible, 'inboxCreated' => (int) $row->publish_inbox_count,
+            'accepted' => (int) ($states['accepted'] ?? 0), 'failed' => (int) ($states['failed'] ?? 0), 'skipped' => (int) ($states['skipped'] ?? 0),
+            'unknown' => (int) ($states['unknown'] ?? 0) + max(0, $eligible - $retained), 'queued' => (int) ($states['queued'] ?? 0),
+            'pending' => (int) ($states['pending'] ?? 0) + (int) ($states['processing'] ?? 0)];
+    }
+
     /** @return array<string,mixed> */
     public function options(Request $request, string $search = '', int $page = 1, array $selected = []): array
     {
@@ -225,6 +244,6 @@ final class NewsManagement
             'publish_generation' => (int) $row->publish_generation, 'expiry_days' => (int) $row->expiry_days, 'expires_at' => $date($row->expires_at),
             'updatedAfterPublish' => $row->published_revision !== null && (int) $row->revision > (int) $row->published_revision,
             'capabilities' => ['canDetail' => true, 'canEdit' => in_array($status, ['draft', 'published'], true), 'canPublish' => $status === 'draft' && in_array($prefix.'publish', $grants, true),
-                'canArchive' => in_array($status, ['published', 'expired'], true) && in_array($prefix.'archive', $grants, true), 'canViewDelivery' => false]];
+                'canArchive' => in_array($status, ['published', 'expired'], true) && in_array($prefix.'archive', $grants, true), 'canViewDelivery' => (int) $row->publish_generation === 1 && in_array($prefix.'delivery.view', $grants, true)]];
     }
 }

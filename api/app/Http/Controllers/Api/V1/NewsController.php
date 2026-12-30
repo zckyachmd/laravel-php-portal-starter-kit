@@ -59,6 +59,11 @@ final class NewsController
         return response()->json($this->management->detail($request, (string) $request->route('id')));
     }
 
+    public function delivery(Request $request): JsonResponse
+    {
+        return response()->json($this->management->delivery($request, (string) $request->route('id')));
+    }
+
     public function options(Request $request): JsonResponse
     {
         $data = $request->validate(['search' => ['sometimes', 'string', 'max:120'], 'page' => ['sometimes', 'integer', 'min:1', 'max:1000'], 'selected' => ['sometimes', 'string', 'max:1849']]);

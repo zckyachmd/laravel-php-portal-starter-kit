@@ -344,13 +344,11 @@ export function NewsDeliverySummaryCard({
   const stats = [
     ['Eligible', 'Memenuhi syarat', view.data.eligible],
     ['Inbox created', 'Inbox dibuat', view.data.inboxCreated],
-    ['Accepted', 'Diterima adapter', view.data.accepted],
+    ['Queued', 'Antrean', view.data.queued],
+    ['Provider accepted', 'Diterima provider', view.data.accepted],
     ['Skipped', 'Dilewati', view.data.skipped],
-    [
-      'Failed or unknown',
-      'Gagal atau tidak diketahui',
-      view.data.failed + view.data.unknown,
-    ],
+    ['Failed', 'Gagal', view.data.failed],
+    ['Unconfirmed', 'Belum terkonfirmasi', view.data.unknown],
     ['Pending', 'Tertunda', view.data.pending],
   ] as const
   return (

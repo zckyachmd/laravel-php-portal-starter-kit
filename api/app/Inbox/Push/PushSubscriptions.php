@@ -286,53 +286,82 @@ final class PushSubscriptions
 
     public function deliverNotice(string $noticeId, PushDelivery $delivery): void
     {
+        $receipt = app(NewsNoticeDelivery::class);
         $credentials = $this->configuration->credentials();
         if (! $credentials) {
+            $receipt->suppress($noticeId);
+
             return;
         }
         $notice = DB::table('account_notices')->useWritePdo()->where('id', $noticeId)->whereIn('type', array_column(AccountNoticeType::cases(), 'value'))->where('type', '!=', AccountNoticeType::PushTest->value)->whereNull('read_at')->where('created_at', '>=', now()->subMinutes(5))->first(['id', 'user_id', 'type']);
         if (! $notice) {
+            $receipt->suppress($noticeId);
+
             return;
         }
-        $ids = DB::table('portal_push_subscriptions')->useWritePdo()->where('user_id', $notice->user_id)->orderBy('id')->limit(self::MAX_DEVICES)->pluck('id');
-        foreach ($ids as $id) {
-            $row = DB::table('portal_push_subscriptions')->useWritePdo()->where('id', $id)->first();
-            $user = User::query()->useWritePdo()->find($notice->user_id);
-            if (! $row || ! $user || ! $this->eligible($row, $user, $credentials['publicKey'])) {
-                if ($row) {
-                    DB::table('portal_push_subscriptions')->where('id', $row->id)->where('updated_at', $row->updated_at)->delete();
-                }
+        $news = $notice->type === AccountNoticeType::NewsPublished->value;
+        if ($news && ! $receipt->begin($noticeId)) {
+            return;
+        }
+        $accepted = $uncertain = $attempted = false;
+        try {
+            $ids = DB::table('portal_push_subscriptions')->useWritePdo()->where('user_id', $notice->user_id)->orderBy('id')->limit(self::MAX_DEVICES)->pluck('id');
+            foreach ($ids as $id) {
+                $row = DB::table('portal_push_subscriptions')->useWritePdo()->where('id', $id)->first();
+                $user = User::query()->useWritePdo()->find($notice->user_id);
+                if (! $row || ! $user || ! $this->eligible($row, $user, $credentials['publicKey'])) {
+                    if ($row) {
+                        DB::table('portal_push_subscriptions')->where('id', $row->id)->where('updated_at', $row->updated_at)->delete();
+                    }
 
-                continue;
+                    continue;
+                }
+                try {
+                    if (in_array($notice->type, [AccountNoticeType::ExportReady->value, AccountNoticeType::NewsPublished->value], true)) {
+                        if (! $this->registrationPredatesNotice((string) $id, $noticeId)) {
+                            continue;
+                        }
+                        $guard = $notice->type === AccountNoticeType::NewsPublished->value
+                            ? app(NewsNoticeDelivery::class) : app(ExportNoticeDelivery::class);
+                        $claimedEndpoint = (string) $row->endpoint_hash;
+                        if (! $guard->claim($user, $noticeId, $claimedEndpoint)) {
+                            continue;
+                        }
+                        // Re-read consent, export scope and exact registered device after claiming,
+                        // without holding any transaction/lock across an external transport.
+                        $row = DB::table('portal_push_subscriptions')->useWritePdo()->where('id', $id)->first();
+                        $user = User::query()->useWritePdo()->find($notice->user_id);
+                        $freshCredentials = $this->configuration->credentials();
+                        if (! $row || ! hash_equals($claimedEndpoint, (string) $row->endpoint_hash) || ! $user || ! $freshCredentials || ! $this->eligible($row, $user, $freshCredentials['publicKey']) || ! $guard->allowed($user, $noticeId)) {
+                            continue;
+                        }
+                        $credentials = $freshCredentials;
+                    }
+                    $value = json_decode(Crypt::decryptString($row->encrypted_subscription), true, flags: JSON_THROW_ON_ERROR);
+                    $outcome = $delivery->send(['endpoint' => $value['endpoint'], 'keys' => $value['keys']], $credentials);
+                    if ($news) {
+                        $accepted = $accepted || $outcome === 'accepted';
+                        $uncertain = $uncertain || in_array($outcome, ['dns_unavailable', 'network_unavailable', 'unavailable'], true);
+                        $attempted = $attempted || ! in_array($outcome, ['configuration_unavailable', 'preparation_unavailable', 'registration_unavailable'], true);
+                    }
+                    if ($outcome === 'expired') {
+                        DB::table('portal_push_subscriptions')->where('id', $row->id)->where('updated_at', $row->updated_at)->delete();
+                    }
+                } catch (Throwable) {
+                    if ($news) {
+                        $uncertain = true;
+                    }
+                    // The durable inbox remains the source of truth; no secret-bearing failure report.
+                }
             }
-            try {
-                if (in_array($notice->type, [AccountNoticeType::ExportReady->value, AccountNoticeType::NewsPublished->value], true)) {
-                    if (! $this->registrationPredatesNotice((string) $id, $noticeId)) {
-                        continue;
-                    }
-                    $guard = $notice->type === AccountNoticeType::NewsPublished->value
-                        ? app(NewsNoticeDelivery::class) : app(ExportNoticeDelivery::class);
-                    $claimedEndpoint = (string) $row->endpoint_hash;
-                    if (! $guard->claim($user, $noticeId, $claimedEndpoint)) {
-                        continue;
-                    }
-                    // Re-read consent, export scope and exact registered device after claiming,
-                    // without holding any transaction/lock across an external transport.
-                    $row = DB::table('portal_push_subscriptions')->useWritePdo()->where('id', $id)->first();
-                    $user = User::query()->useWritePdo()->find($notice->user_id);
-                    $freshCredentials = $this->configuration->credentials();
-                    if (! $row || ! hash_equals($claimedEndpoint, (string) $row->endpoint_hash) || ! $user || ! $freshCredentials || ! $this->eligible($row, $user, $freshCredentials['publicKey']) || ! $guard->allowed($user, $noticeId)) {
-                        continue;
-                    }
-                    $credentials = $freshCredentials;
-                }
-                $value = json_decode(Crypt::decryptString($row->encrypted_subscription), true, flags: JSON_THROW_ON_ERROR);
-                $outcome = $delivery->send(['endpoint' => $value['endpoint'], 'keys' => $value['keys']], $credentials);
-                if ($outcome === 'expired') {
-                    DB::table('portal_push_subscriptions')->where('id', $row->id)->where('updated_at', $row->updated_at)->delete();
-                }
-            } catch (Throwable) {
-                // The durable inbox remains the source of truth; no secret-bearing failure report.
+        } catch (Throwable $error) {
+            if (! $news) {
+                throw $error;
+            }
+            $uncertain = true;
+        } finally {
+            if ($news) {
+                $receipt->finish($noticeId, $accepted, $uncertain, $attempted);
             }
         }
     }

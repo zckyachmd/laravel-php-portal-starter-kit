@@ -493,6 +493,7 @@ export function NewsSpecimen() {
                   data: {
                     eligible: 24,
                     inboxCreated: 24,
+                    queued: 0,
                     accepted: 8,
                     skipped: 12,
                     failed: 0,

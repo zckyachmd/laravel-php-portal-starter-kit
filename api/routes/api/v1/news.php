@@ -14,6 +14,7 @@ $news = static function (): void {
     Route::get('/manage', [NewsController::class, 'managementIndex'])->middleware('throttle:60,1,news-management')->name('manage.index');
     Route::get('/manage/options', [NewsController::class, 'options'])->middleware('throttle:30,1,news-options')->name('manage.options');
     Route::post('/manage', [NewsController::class, 'create'])->middleware('throttle:12,1,news-write')->block(10, 10)->name('manage.create');
+    Route::get('/manage/{id}/delivery', [NewsController::class, 'delivery'])->whereUuid('id')->middleware('throttle:30,1,news-delivery')->name('manage.delivery');
     Route::get('/manage/{id}', [NewsController::class, 'managementShow'])->whereUuid('id')->middleware('throttle:60,1,news-management')->name('manage.show');
     Route::patch('/manage/{id}', [NewsController::class, 'update'])->whereUuid('id')->middleware('throttle:12,1,news-write')->block(10, 10)->name('manage.update');
     Route::post('/manage/{id}/{action}/review', [NewsController::class, 'review'])->whereUuid('id')->whereIn('action', ['publish', 'archive'])->middleware('throttle:12,1,news-review')->block(10, 10)->name('manage.review');

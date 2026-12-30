@@ -60,7 +60,7 @@ test('synthetic ready News HTTP vertical slice reviews activation and publish be
     $actor = User::factory()->create();
     $actor->givePermissionTo([
         PortalSession::ENTRY_PERMISSION, 'settings.announcements.view', 'settings.announcements.manage', 'settings.announcements.activate',
-        'announcements.view', 'announcements.manage', 'announcements.publish', 'announcements.archive', 'modules.view',
+        'announcements.view', 'announcements.manage', 'announcements.publish', 'announcements.archive', 'announcements.delivery.view', 'modules.view',
     ]);
     httpNewsLogin($this, $actor);
     $this->getJson('/api/v1/settings/modules/news')->assertOk()->assertJsonPath('enabled', false)->assertJsonPath('version', 1);
@@ -79,6 +79,7 @@ test('synthetic ready News HTTP vertical slice reviews activation and publish be
     $this->withSession(['auth.password_confirmed_at' => now()->timestamp])->postJson('/api/v1/news/manage/'.$id.'/publish/commit', ['revision' => 1, 'policy_version' => 3, 'review_token' => $review])->assertOk()->assertJsonPath('status', 'published');
     $this->getJson('/api/v1/news/'.$id)->assertOk()->assertJsonPath('body_markdown', 'Safe fixture');
     $this->getJson('/api/v1/news/dashboard')->assertOk()->assertJsonPath('data.0.id', $id)->assertJsonPath('data.0.unread', true)->assertJsonMissingPath('data.0.body_markdown');
+    $this->getJson('/api/v1/news/manage/'.$id.'/delivery')->assertOk()->assertJsonPath('eligible', 1)->assertJsonPath('inboxCreated', 1)->assertJsonPath('skipped', 1)->assertJsonMissingPath('user_id');
     $notice = DB::table('portal_news_notice_sources')->where('announcement_id', $id)->first();
     expect($notice)->not->toBeNull();
     $this->getJson('/api/v1/account/notifications')->assertOk()->assertJsonPath('items.0.type', 'account.news_published')->assertJsonPath('items.0.news_available', true)->assertJsonPath('items.0.news_announcement_id', $id)->assertJsonMissingPath('items.0.body_markdown');
@@ -162,7 +163,7 @@ test('optional News push requires current device and category consent and is sup
     config(['session.driver' => 'database', 'webpush.enabled' => true, 'webpush.subject' => 'mailto:fixture@example.test', 'webpush.public_key' => $keys['publicKey'], 'webpush.private_key' => $keys['privateKey']]);
     $this->artisan('app:news:register-permissions', ['--confirm' => true])->assertExitCode(0);
     $actor = User::factory()->create();
-    $actor->givePermissionTo([PortalSession::ENTRY_PERMISSION, 'settings.announcements.view', 'settings.announcements.activate', 'settings.announcements.manage', 'announcements.view', 'announcements.manage', 'announcements.publish', 'announcements.archive']);
+    $actor->givePermissionTo([PortalSession::ENTRY_PERMISSION, 'settings.announcements.view', 'settings.announcements.activate', 'settings.announcements.manage', 'announcements.view', 'announcements.manage', 'announcements.publish', 'announcements.archive', 'announcements.delivery.view']);
     httpNewsLogin($this, $actor);
     $token = $this->postJson('/api/v1/modules/addons/announcements/activation/review', ['enabled' => true, 'policy_version' => 1])->assertOk()->json('token');
     $this->withSession(['auth.password_confirmed_at' => now()->timestamp])->postJson('/api/v1/modules/addons/announcements/activation/commit', ['enabled' => true, 'policy_version' => 1, 'review_token' => $token])->assertOk();
@@ -206,6 +207,7 @@ test('optional News push requires current device and category consent and is sup
     app(PushSubscriptions::class)->deliverNotice($notice->notice_id, $delivery);
     app(PushSubscriptions::class)->deliverNotice($notice->notice_id, $delivery);
     expect($delivery->calls)->toBe(1);
+    $this->getJson('/api/v1/news/manage/'.$id.'/delivery')->assertOk()->assertJsonPath('accepted', 1)->assertJsonPath('pending', 0)->assertJsonPath('failed', 0);
     $preferences = $this->getJson($pref)->assertOk()->json();
     $this->patchJson($pref, ['account_id' => (string) $actor->id, 'version' => $preferences['version'], 'changes' => [['category' => 'announcements', 'channel' => 'browser_push', 'enabled' => false]]])->assertOk();
     expect(app(NewsNoticeDelivery::class)->allowed($actor->fresh(), $notice->notice_id))->toBeFalse();

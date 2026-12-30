@@ -86,6 +86,7 @@ export type NewsReview = {
 export type NewsDeliverySummary = {
   eligible: number
   inboxCreated: number
+  queued: number
   accepted: number
   skipped: number
   failed: number

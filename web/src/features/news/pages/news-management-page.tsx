@@ -26,9 +26,20 @@ import {
   type NewsManagementFilters,
 } from '../components/news-management'
 import { NewsDraftEditor } from '../components/news-editor'
-import { NewsMutationReview } from '../components/news-review'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogBody,
+} from '@/components/ui/dialog'
+import {
+  NewsDeliverySummaryCard,
+  NewsMutationReview,
+} from '../components/news-review'
 import {
   getNewsManagement,
+  getNewsDelivery,
   getNewsManagementDetail,
   getNewsOptions,
   saveNewsDraft,
@@ -125,6 +136,27 @@ function Management({
     proof: boolean
   } | null>(null)
   const activeEdit = edit?.authority === authority && current ? edit : null
+  const [deliverySelection, setDeliverySelection] = useState<{
+    authority: string
+    id: string
+  } | null>(null)
+  const selectedDelivery =
+    deliverySelection?.authority === authority &&
+    current?.list.data.some(
+      (row) =>
+        row.id === deliverySelection.id && row.capabilities.canViewDelivery,
+    )
+      ? deliverySelection.id
+      : null
+  const delivery = useQuery({
+    queryKey: [...prefix, 'delivery', selectedDelivery],
+    queryFn: ({ signal }) =>
+      getNewsDelivery(team, selectedDelivery ?? '', signal),
+    ...queryOptions,
+    enabled: enabled && !!selectedDelivery,
+    refetchInterval: 15000,
+  })
+
   const [teamLookup, setTeamLookup] = useState({ search: '', page: 1 })
   const selectedTeams = activeEdit?.draft.team_ids ?? []
   const remotePicker =
@@ -327,7 +359,7 @@ function Management({
               startReview(row, 'archive', current?.opts.policyVersion ?? 0),
             )
           }
-          onDelivery={() => {}}
+          onDelivery={(row) => setDeliverySelection({ authority, id: row.id })}
           formatDate={date}
           pagination={{
             page: current?.list.page ?? page,
@@ -342,6 +374,40 @@ function Management({
           }}
         />
       )}
+      <Dialog
+        open={!!selectedDelivery}
+        onOpenChange={(open) => {
+          if (!open) setDeliverySelection(null)
+        }}
+      >
+        <DialogContent size="lg">
+          <DialogHeader>
+            <DialogTitle>
+              {t('Delivery summary', 'Ringkasan pengiriman')}
+            </DialogTitle>
+          </DialogHeader>
+          <DialogBody>
+            {delivery.isSuccess && !delivery.isError ? (
+              <NewsDeliverySummaryCard
+                view={{ kind: 'ready', data: delivery.data }}
+                onClose={() => setDeliverySelection(null)}
+              />
+            ) : (
+              <p role="status" className="p-3 text-sm text-muted-foreground">
+                {delivery.isError
+                  ? t(
+                      'Delivery summary unavailable.',
+                      'Ringkasan pengiriman tidak tersedia.',
+                    )
+                  : t(
+                      'Checking delivery status…',
+                      'Memeriksa status pengiriman…',
+                    )}
+              </p>
+            )}
+          </DialogBody>
+        </DialogContent>
+      </Dialog>
       <NewsMutationReview
         open={!!activeReview && !activeReview.proof}
         kind={activeReview?.value.action ?? 'publish'}
