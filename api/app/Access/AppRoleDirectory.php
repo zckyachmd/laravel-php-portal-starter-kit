@@ -4,9 +4,9 @@ namespace App\Access;
 
 use App\Auth\PortalSession;
 use App\Models\User;
+use App\Queries\Roles\AppRoleQuery;
 use App\Realtime\AuthorizationInvalidation;
 use App\Teams\TeamMembershipService;
-use App\Queries\Roles\AppRoleQuery;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
