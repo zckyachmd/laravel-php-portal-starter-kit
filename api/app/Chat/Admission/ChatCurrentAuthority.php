@@ -1,0 +1,97 @@
+<?php
+
+namespace App\Chat\Admission;
+
+use App\Access\AppAdminInvariant;
+use App\Access\PermissionCatalog;
+use App\Auth\PortalSession;
+use App\Chat\ChatConversationKind;
+use App\Chat\ChatScope;
+use App\Installation\InstallationProfile;
+use App\Installation\TeamsMode;
+use App\Models\Team;
+use App\Models\User;
+use App\Services\Settings\RuntimeSettings;
+use App\Settings\ChatSettings;
+use App\Teams\TeamAccess;
+use App\Teams\TeamWorkspaceAccess;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use LogicException;
+use Throwable;
+
+/** Resolves only present participant-view authority; historical continuity is separate. */
+final class ChatCurrentAuthority
+{
+    public function __construct(
+        private readonly InstallationProfile $profile,
+        private readonly RuntimeSettings $settings,
+        private readonly PortalSession $session,
+        private readonly TeamWorkspaceAccess $workspace,
+        private readonly TeamAccess $teams,
+    ) {}
+
+    /** Must execute under the access mutation lock in a caller transaction. */
+    public function requireLocked(Request $request, ChatScope $scope, ChatConversationKind $kind): ChatParticipantIdentity
+    {
+        if (DB::transactionLevel() < 1) {
+            throw new LogicException('Chat admission requires a transaction.');
+        }
+        try {
+            $mode = $this->profile->verifyMarker();
+            if ($mode !== $scope->mode || ! $scope->permitsKind($kind)) {
+                throw new ChatAdmissionDenied(ChatAdmissionDenial::ScopeDenied);
+            }
+            $policy = $this->settings->read(ChatSettings::class);
+            $this->settings->revision('chat', true);
+            if (! $policy->enabled || $policy->recipient_policy !== 'all_eligible'
+                || ($kind === ChatConversationKind::Direct && ! $policy->dm_enabled)
+                || ($kind === ChatConversationKind::Channel && ! $policy->team_channels_enabled)) {
+                throw new ChatAdmissionDenied(ChatAdmissionDenial::Unavailable);
+            }
+
+            // Only the current authenticated session, refreshed from primary, can supply identity.
+            $sessionUser = $this->session->user();
+            $actor = $sessionUser === null ? null : User::query()->useWritePdo()->find($sessionUser->getKey());
+            if ($actor === null || ! $actor->isActive() || ! $actor->hasVerifiedEmail()) {
+                throw new ChatAdmissionDenied(ChatAdmissionDenial::ScopeDenied);
+            }
+            $state = $this->session->stateForUser($request, $actor);
+            if ($mode === TeamsMode::SingleWorkspace) {
+                if ($state !== 'authenticated' || ! isset(PermissionCatalog::availableGlobal()['chat.view'])
+                    || ! AppAdminInvariant::eligibleAccountsWithPermissions([PortalSession::ENTRY_PERMISSION, 'chat.view'])->where('users.id', $actor->getKey())->exists()) {
+                    throw new ChatAdmissionDenied(ChatAdmissionDenial::ScopeDenied);
+                }
+
+                return new ChatParticipantIdentity($scope, (string) $actor->getKey());
+            }
+
+            if (! in_array($state, ['authenticated', 'team_workspace'], true) || $scope->teamId === null
+                || ! isset(PermissionCatalog::availableTeam()['team.chat.view'])
+                || ! $this->workspace->eligible($actor, $scope->teamId)) {
+                throw new ChatAdmissionDenied(ChatAdmissionDenial::ScopeDenied);
+            }
+            $team = Team::query()->useWritePdo()->find($scope->teamId);
+            if ($team === null || ! $team->active) {
+                throw new ChatAdmissionDenied(ChatAdmissionDenial::ScopeDenied);
+            }
+            $own = $this->teams->scoped($actor, $team);
+            if (! $own['member'] || ! in_array('team.chat.view', $own['permissions'], true)) {
+                // Team admin and app-global delegation are never participant grants.
+                throw new ChatAdmissionDenied(ChatAdmissionDenial::ScopeDenied);
+            }
+            $membership = TeamWorkspaceAccess::activeMemberships()->where('membership.team_id', $scope->teamId)
+                ->where('membership.user_id', $actor->getKey())->first(['membership.id']);
+            if ($membership === null) {
+                throw new ChatAdmissionDenied(ChatAdmissionDenial::ScopeDenied);
+            }
+
+            return new ChatParticipantIdentity($scope, (string) $membership->id);
+        } catch (ChatAdmissionDenied $denied) {
+            throw $denied;
+        } catch (Throwable) {
+            // Missing settings/schema, malformed projection or session failures never imply access.
+            throw new ChatAdmissionDenied(ChatAdmissionDenial::Unavailable);
+        }
+    }
+}
