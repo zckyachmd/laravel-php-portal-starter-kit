@@ -3,7 +3,6 @@
 namespace App\Access;
 
 use App\Auth\AccessSettings;
-use App\Auth\AccountPreferences;
 use App\Auth\PortalSession;
 use App\Auth\PortalUrl;
 use App\Auth\VerificationLink;
@@ -13,6 +12,7 @@ use App\Models\TeamMembership;
 use App\Models\User;
 use App\Notifications\PortalInvitation;
 use App\Queries\Admissions\InvitationRegistryQuery;
+use App\Services\Account\AccountPreferences;
 use App\Teams\TeamAccess;
 use App\Teams\TeamWorkspaceAccess;
 use Carbon\CarbonImmutable;

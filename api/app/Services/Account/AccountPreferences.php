@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Auth;
+namespace App\Services\Account;
 
 use App\Models\User;
 use App\Services\Settings\ApplicationSettings;

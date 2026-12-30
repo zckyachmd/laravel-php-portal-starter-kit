@@ -5,9 +5,9 @@ namespace App\Actions\Fortify;
 use App\Auth\DatabaseSessions;
 use App\Auth\PasswordLifecycle;
 use App\Auth\PasswordRules;
-use App\Auth\PendingEmailChange;
 use App\Auth\RecoveryCodeRotation;
 use App\Models\User;
+use App\Services\Account\PendingEmailChange;
 use Illuminate\Support\Facades\Validator;
 use Laravel\Fortify\Contracts\ResetsUserPasswords;
 

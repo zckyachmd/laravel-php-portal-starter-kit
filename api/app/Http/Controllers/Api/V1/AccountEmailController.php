@@ -2,10 +2,10 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Auth\PendingEmailChange;
 use App\Auth\PortalSession;
 use App\Auth\PortalUrl;
 use App\Models\User;
+use App\Services\Account\PendingEmailChange;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;

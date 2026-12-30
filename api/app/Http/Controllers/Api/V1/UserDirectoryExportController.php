@@ -3,12 +3,12 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Access\AccessMutationLock;
-use App\Auth\AccountPreferences;
 use App\Auth\PortalSession;
 use App\Installation\InstallationProfile;
 use App\Installation\TeamsMode;
 use App\Models\User;
 use App\Queries\Users\UserDirectoryQuery;
+use App\Services\Account\AccountPreferences;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
