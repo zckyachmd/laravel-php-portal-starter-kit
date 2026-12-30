@@ -6,6 +6,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import {
   LayoutGrid,
   UserRound,
+  UsersRound,
   SlidersHorizontal,
   ShieldCheck,
   LogOut,
@@ -46,12 +47,14 @@ export function TeamContextShell({
   teams,
   sectionItems,
   onSection,
+  workspaceSection,
 }: {
   children: ReactNode
   membership?: WorkspaceMembership
   teams: WorkspaceMembership[]
   sectionItems?: PortalNavItem[]
   onSection?: (id: string) => void
+  workspaceSection?: 'dashboard' | 'team'
 }) {
   const { t, setAccountLanguage } = useAuthLanguage()
   const { setAccountTheme } = useTheme()
@@ -116,6 +119,10 @@ export function TeamContextShell({
       else void navigate({ to: '/workspace' })
       return
     }
+    if (id === 'details' && workspaceSection && onSection) {
+      onSection('details')
+      return
+    }
     switch (id) {
       case '/account/profile':
       case '/account/preferences':
@@ -163,9 +170,17 @@ export function TeamContextShell({
   }
   const nav = {
     id: 'workspace',
-    label: t('Workspace', 'Ruang kerja'),
+    label: workspaceSection
+      ? t('Dashboard', 'Dasbor')
+      : t('Workspace', 'Ruang kerja'),
     icon: LayoutGrid,
   }
+  const teamNavigation = {
+    id: 'details',
+    label: t('Team', 'Tim'),
+    icon: UsersRound,
+  }
+  const workspaceNavigation = workspaceSection ? [nav, teamNavigation] : [nav]
   const toOption = (team: WorkspaceMembership): PortalWorkspace => ({
     id: team.id,
     name: team.name,
@@ -209,15 +224,20 @@ export function TeamContextShell({
           />
         ),
       }}
-      groups={[{ label: t('Workspace', 'Ruang kerja'), items: [nav] }]}
+      groups={[
+        { label: t('Workspace', 'Ruang kerja'), items: workspaceNavigation },
+      ]}
       commandGroups={[
         {
           label: t('Workspace', 'Ruang kerja'),
-          items: [nav, ...(sectionItems ?? [])],
+          items: [...workspaceNavigation, ...(sectionItems ?? [])],
         },
         { label: t('My account', 'Akun saya'), items: accountItems },
       ]}
-      active={activeAccount?.id ?? 'workspace'}
+      active={
+        activeAccount?.id ??
+        (workspaceSection === 'team' ? 'details' : 'workspace')
+      }
       breadcrumbRoot={
         activeAccount
           ? t('My account', 'Akun saya')
@@ -227,7 +247,9 @@ export function TeamContextShell({
         path === '/guide'
           ? t('Guide', 'Panduan')
           : (activeAccount?.label ??
-            membership?.name ??
+            (workspaceSection === 'dashboard'
+              ? t('Dashboard', 'Dasbor')
+              : membership?.name) ??
             t('Workspace', 'Ruang kerja'))
       }
       translate={t}

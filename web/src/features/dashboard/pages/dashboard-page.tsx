@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { useLoaderData } from '@tanstack/react-router'
 import { ShieldCheck } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -16,62 +16,11 @@ import { consolePreparation } from '@/features/team-workspace/route-read-prepara
 import { contextSwitchTracker } from '@/features/team-workspace/context-switch-feedback'
 import { notifyPortal } from '@/components/shared/notify-portal'
 import { usePortalAccess } from '@/features/access'
-import { useAccountPreferences } from '@/features/account/api/account-queries'
-import { useApplicationDescriptor } from '@/features/settings/api/application-settings-client'
-import { dashboardClock, defaultDashboardTimezone } from './dashboard-clock'
-import { greetingLabel } from '@/lib/local-greeting'
-import './dashboard-clock.css'
-
-function DashboardHeader({
-  name,
-  timezone,
-}: {
-  name: string
-  timezone: string
-}) {
-  const { t, language } = useAuthLanguage()
-  const [now, setNow] = useState(() => new Date())
-  useEffect(() => {
-    let timeout: ReturnType<typeof setTimeout>
-    function tick() {
-      const instant = new Date()
-      setNow(instant)
-      timeout = setTimeout(tick, 60_000 - (instant.getTime() % 60_000) + 25)
-    }
-    tick()
-    return () => clearTimeout(timeout)
-  }, [])
-  const clock = dashboardClock(now, timezone, language)
-  const greeting = greetingLabel(clock.hour, language)
-  return (
-    <header className="portal-dashboard-header">
-      <div className="min-w-0">
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-[30px]">
-          {t('Dashboard', 'Dasbor')}
-        </h1>
-        <p className="mt-1.5 break-words text-sm text-muted-foreground sm:text-[15px]">
-          {greeting}
-          {name ? ', ' + name : ''}.
-        </p>
-      </div>
-      <div className="portal-dashboard-clock">
-        <time
-          dateTime={now.toISOString()}
-          title={timezone}
-          aria-label={clock.time}
-          className="text-xl font-semibold tracking-tight tabular-nums text-sidebar-primary sm:text-2xl"
-        >
-          <span aria-hidden="true">
-            {clock.time.slice(0, 2)}
-            <span className="portal-dashboard-clock-colon">:</span>
-            {clock.time.slice(3)}
-          </span>
-        </time>
-        <span className="text-xs text-muted-foreground">{clock.date}</span>
-      </div>
-    </header>
-  )
-}
+import {
+  DashboardHeader,
+  useDashboardIdentity,
+} from '../components/dashboard-header'
+import { AdminDashboardContent } from '../components/admin-dashboard-content'
 
 export function DashboardPage() {
   const session = useSessionIdentity()
@@ -93,19 +42,12 @@ export function DashboardPage() {
         dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
       })
   }, [session.state, access.isSuccess, access.isFetching, id, t])
-  const preferences = useAccountPreferences(id)
-  const descriptor = useApplicationDescriptor()
+  const identity = useDashboardIdentity()
   const refresh = useSessionRefresh()
   const action = useAuthAction()
-  const firstName = session.user?.name.trim().split(/\s+/, 1)[0] ?? ''
-  const timezone = descriptor.data?.timezone_locked
-    ? descriptor.data.default_timezone
-    : (preferences.data?.timezone ??
-      descriptor.data?.default_timezone ??
-      defaultDashboardTimezone)
   return (
     <div className="w-full min-w-0 space-y-5">
-      <DashboardHeader name={firstName} timezone={timezone} />
+      <DashboardHeader {...identity} />
       {access.isPending || access.isError ? (
         access.isPending || access.isFetching ? (
           <div
@@ -158,6 +100,11 @@ export function DashboardPage() {
             </AlertDescription>
           </Alert>
         )
+      ) : access.isSuccess ? (
+        <AdminDashboardContent
+          access={access.data.capabilities}
+          preparedNavigation={prepared?.navigation}
+        />
       ) : null}
     </div>
   )

@@ -361,3 +361,72 @@ it('retains only the accepted presence heartbeat instant after tabs expire and n
     $this->travel(7)->days();
     expect($presence->snapshots([$id])[$id])->toBe(['state' => 'offline', 'last_seen_at' => null]);
 });
+
+it('returns dashboard counts only to authorized directory viewers and counts focused accounts once', function (): void {
+    presenceConfiguration();
+    Queue::fake();
+    $viewer = presenceAccount(['admin.console.enter', 'users.view']);
+    $online = presenceAccount();
+    $idle = presenceAccount();
+    $onlineSession = str_repeat('r', 40);
+    $idleSession = str_repeat('s', 40);
+    presenceSession($online, $onlineSession);
+    presenceSession($idle, $idleSession);
+    $p = app(Presence::class);
+    expect($p->beat($online, $onlineSession, (string) Str::uuid(), true))->toBeTrue();
+    expect($p->beat($online, $onlineSession, (string) Str::uuid(), true))->toBeTrue();
+    expect($p->beat($idle, $idleSession, (string) Str::uuid(), false))->toBeTrue();
+    $this->actingAs($viewer, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($viewer)]);
+    $response = $this->getJson('/api/v1/dashboard/summary')->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+    $response->assertJsonPath('accounts.online', 1)->assertJsonPath('teams', null)->assertJsonPath('pending_invitations', null);
+    expect(array_keys($response->json('accounts')))->toBe(['total', 'active', 'online']);
+    expect($response->getContent())->not->toContain($online->email, $idle->email, $onlineSession);
+    DB::table('sessions')->where('id', $onlineSession)->delete();
+    $this->travel(4)->seconds();
+    $this->getJson('/api/v1/dashboard/summary')->assertOk()->assertJsonPath('accounts.online', 0);
+    config(['realtime.presence_enabled' => false]);
+    $this->getJson('/api/v1/dashboard/summary')->assertOk()->assertJsonPath('accounts.online', null);
+    $viewer->revokePermissionTo('users.view');
+    $this->getJson('/api/v1/dashboard/summary')->assertOk()->assertExactJson(['accounts' => null, 'teams' => null, 'pending_invitations' => null, 'can_review_requests' => false]);
+});
+
+it('returns unknown for an incomplete presence cohort instead of counting a partial page', function (): void {
+    presenceConfiguration();
+    $ids = array_map(strval(...), range(1, Presence::MAX_ACCOUNT_BATCH + 1));
+    expect(app(Presence::class)->onlineCount($ids, 'bounded-test'))->toBeNull();
+    expect(app(Presence::class)->onlineCount([], 'empty-test'))->toBe(0);
+});
+
+it('counts only exact current-team eligible members and denies cross-team or list-only dashboard access', function (): void {
+    if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
+        $this->markTestSkipped('TeamWorkspace required.');
+    }
+    presenceConfiguration();
+    Queue::fake();
+    $viewer = presenceAccount([]);
+    $online = presenceAccount([]);
+    $outside = presenceAccount([]);
+    $restricted = presenceAccount([]);
+    $team = Team::create(['name' => 'Dashboard fixture team A', 'description' => '', 'active' => true]);
+    $other = Team::create(['name' => 'Dashboard fixture team B', 'description' => '', 'active' => true]);
+    foreach ([$viewer, $online] as $user) {
+        TeamMembership::create(['team_id' => $team->id, 'user_id' => $user->id, 'active' => true, 'team_admin' => true]);
+    }
+    TeamMembership::create(['team_id' => $other->id, 'user_id' => $outside->id, 'active' => true, 'team_admin' => true]);
+    $role = TeamRole::create(['team_id' => $team->id, 'name' => 'Scoped activity only', 'active' => true]);
+    DB::table('team_role_permissions')->insert(['team_id' => $team->id, 'team_role_id' => $role->id, 'permission_key' => 'team.activity.view']);
+    $membership = TeamMembership::create(['team_id' => $team->id, 'user_id' => $restricted->id, 'active' => true, 'team_admin' => false]);
+    TeamRoleAssignment::create(['team_id' => $team->id, 'team_role_id' => $role->id, 'membership_id' => $membership->id]);
+    $p = app(Presence::class);
+    foreach ([$online, $outside] as $index => $user) {
+        $id = str_repeat($index === 0 ? 'u' : 'v', 40);
+        presenceSession($user, $id);
+        expect($p->beat($user, $id, (string) Str::uuid(), true))->toBeTrue();
+    }
+    $this->actingAs($viewer, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($viewer)]);
+    $this->getJson('/api/v1/workspace/'.$team->id.'/dashboard/summary')->assertOk()->assertExactJson(['team_id' => $team->id, 'members' => 3, 'online' => 1]);
+    $this->getJson('/api/v1/workspace/'.$other->id.'/dashboard/summary')->assertNotFound();
+    $this->getJson('/api/v1/dashboard/summary')->assertForbidden();
+    $this->actingAs($restricted, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($restricted)]);
+    $this->getJson('/api/v1/workspace/'.$team->id.'/dashboard/summary')->assertForbidden();
+});

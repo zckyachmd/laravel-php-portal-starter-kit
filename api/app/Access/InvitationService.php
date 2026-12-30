@@ -100,6 +100,14 @@ final class InvitationService
             'can_issue' => $policy['invitation_enabled'] && ($team === null || $team->active), 'can_issue_new_account' => $policy['invitation_enabled'] && ($team === null || $team->active) && $this->canProvision($actor, $workspace), 'email_available' => $this->emailAvailable()];
     }
 
+    /** The same effective-state filter and manager boundary as the application listing. */
+    public function pendingApplicationCount(Request $request): int
+    {
+        $this->manager($request, null);
+
+        return $this->filteredListing(null, ['state' => 'pending'], $this->settings->current())->getCountForPagination();
+    }
+
     private function filteredListing(?string $teamId, array $filters, array $policy): Builder
     {
         $query = $this->scope($teamId)->leftJoin('users as recipient', 'recipient.id', '=', 'portal_invitations.recipient_user_id')->select('portal_invitations.*');

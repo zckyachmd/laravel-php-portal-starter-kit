@@ -1407,21 +1407,16 @@ button.portal-toast-content:hover {
 }
 .portal-dashboard-header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 20px;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 22px 24px;
-  box-shadow: 0 1px 3px rgb(24 24 27 / 4%);
+  min-width: 0;
+  gap: 12px;
 }
 .portal-dashboard-clock {
   display: grid;
   justify-items: end;
+  text-align: right;
   gap: 3px;
-  border-left: 1px solid var(--border);
-  padding-left: 24px;
   flex: none;
 }
 .portal-auth-brand {
@@ -1441,15 +1436,10 @@ button.portal-toast-content:hover {
     display: none;
   }
   .portal-dashboard-header {
-    display: grid;
-    gap: 14px;
-    padding: 18px 16px;
+    gap: 8px;
   }
   .portal-dashboard-clock {
-    justify-items: start;
-    border-left: 0;
-    border-top: 1px solid var(--border);
-    padding: 12px 0 0;
+    max-width: 46%;
   }
   .portal-content-footer > span:first-child {
     flex: 1;
@@ -1758,13 +1748,6 @@ button.portal-toast-content:hover {
     border: 0;
     box-shadow: none;
   }
-  .portal-dashboard-clock {
-    width: 100%;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: baseline;
-    justify-items: start;
-    column-gap: 9px;
-  }
   .portal-dashboard-clock time {
     white-space: nowrap;
   }
@@ -1791,9 +1774,6 @@ button.portal-toast-content:hover {
   }
 }
 @media (max-width: 359px) {
-  .portal-dashboard-clock {
-    grid-template-columns: 1fr;
-  }
   .portal-error-panel {
     padding: 22px 16px;
   }
@@ -1839,12 +1819,6 @@ button.portal-toast-content:hover {
 .portal-inbox-tabs button {
   padding-block: 8px;
 }
-@media (max-width: 640px) {
-  .portal-dashboard-header {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 @media (max-width: 640px) {
   .portal-inbox {
     width: calc(100vw - 20px);

@@ -17,6 +17,10 @@ final class Presence
 {
     private const TTL = 90;
 
+    public const MAX_ACCOUNT_BATCH = 200;
+
+    private const AGGREGATE_TTL = 3;
+
     // Retain only the server-observed heartbeat instant after the active tab
     // records expire. Never retain session or tab records beyond their TTL.
     private const LAST_SEEN_TTL = 7 * 24 * 60 * 60;
@@ -151,7 +155,7 @@ final class Presence
     {
         $ids = array_values(array_unique($accountIds));
         $unknown = array_fill_keys($ids, ['state' => 'unknown', 'last_seen_at' => null]);
-        if ($ids === [] || count($ids) > 200 || ! $this->enabled()) {
+        if ($ids === [] || count($ids) > self::MAX_ACCOUNT_BATCH || ! $this->enabled()) {
             return $unknown;
         }
         try {
@@ -184,6 +188,41 @@ final class Presence
             return $snapshots;
         } catch (Throwable) {
             return $unknown;
+        }
+    }
+
+    /**
+     * Aggregate only a complete, already-authorized cohort. The caller selects
+     * identities and a scope/revision marker server-side, never from request input.
+     * Cache only the count for concurrent dashboard viewers, not account states.
+     *
+     * @param  list<string>  $accountIds
+     */
+    public function onlineCount(array $accountIds, string $scopeRevision): ?int
+    {
+        $ids = array_values(array_unique($accountIds));
+        if (! $this->enabled() || count($ids) > self::MAX_ACCOUNT_BATCH) {
+            return null;
+        }
+        if ($ids === []) {
+            return 0;
+        }
+        sort($ids, SORT_STRING);
+        try {
+            $key = 'portal:presence:aggregate:'.$this->digest($scopeRevision.':'.implode(',', $ids));
+            $result = $this->cache()->remember($key, self::AGGREGATE_TTL, function () use ($ids): array {
+                $states = $this->states($ids);
+                if (count($states) !== count($ids) || in_array('unknown', $states, true)) {
+                    return ['count' => null];
+                }
+
+                return ['count' => count(array_filter($states, fn (string $state): bool => $state === 'online'))];
+            });
+            $count = is_array($result) ? ($result['count'] ?? null) : null;
+
+            return is_int($count) && $count >= 0 && $count <= count($ids) ? $count : null;
+        } catch (Throwable) {
+            return null;
         }
     }
 

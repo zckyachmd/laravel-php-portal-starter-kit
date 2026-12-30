@@ -2497,6 +2497,24 @@ paths:
           description: Fresh identity confirmation required.
         "429":
           $ref: "#/components/responses/RateLimited"
+  /api/v1/dashboard/summary:
+    get:
+      operationId: getDashboardSummary
+      summary: Read only authorized App Console operational dashboard counts.
+      description: Each unauthorized or unavailable directory section is null. Online counts are distinct active verified accounts with a valid admitted focused heartbeat; idle is excluded and an incomplete or disabled cohort yields null, never a partial total. No identity, session, or role data is returned.
+      security: [{"sessionCookie": []}]
+      responses:
+        "200":
+          description: Authorized dashboard counts.
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/DashboardSummary"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "429": {"$ref": "#/components/responses/RateLimited"}
   /api/v1/users:
     get:
       operationId: "listUsers"
@@ -4004,6 +4022,25 @@ paths:
         "403": {"$ref": "#/components/responses/Forbidden"}
         "404": {"$ref": "#/components/responses/NotFound"}
         "422": {"$ref": "#/components/responses/Invalid"}
+  /api/v1/workspace/{team}/dashboard/summary:
+    get:
+      operationId: getWorkspaceDashboardSummary
+      summary: Read exact authorized current-team member and online counts.
+      description: Requires current eligible membership and scoped view_members. Online counts only active verified members of that team with a valid admitted focused portal heartbeat, not necessarily a tab currently in the team workspace. An incomplete or disabled cohort yields null.
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      responses:
+        "200":
+          description: Authorized exact-team dashboard counts.
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/WorkspaceDashboardSummary"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "429": {"$ref": "#/components/responses/RateLimited"}
   /api/v1/workspace/{team}/candidates:
     get:
       operationId: "workspaceGetTeamMemberCandidates"
@@ -5284,6 +5321,40 @@ components:
         view_activity: {"type": "boolean"}
         view_audit: {"type": "boolean"}
         request_reset_email: {"type": "boolean"}
+    DashboardAccountCounts:
+      type: object
+      additionalProperties: false
+      required: [total, active, online]
+      properties:
+        total: {"type": "integer", "minimum": 0}
+        active: {"type": "integer", "minimum": 0}
+        online: {"type": ["integer", "null"], "minimum": 0, "description": "Null when presence cannot provide a complete count."}
+    DashboardTeamCounts:
+      type: object
+      additionalProperties: false
+      required: [total, active]
+      properties:
+        total: {"type": "integer", "minimum": 0}
+        active: {"type": "integer", "minimum": 0}
+    DashboardSummary:
+      type: object
+      additionalProperties: false
+      required: [accounts, teams, pending_invitations, can_review_requests]
+      properties:
+        accounts:
+          oneOf: [{"$ref": "#/components/schemas/DashboardAccountCounts"}, {"type": "null"}]
+        teams:
+          oneOf: [{"$ref": "#/components/schemas/DashboardTeamCounts"}, {"type": "null"}]
+        pending_invitations: {"type": ["integer", "null"], "minimum": 0}
+        can_review_requests: {"type": "boolean"}
+    WorkspaceDashboardSummary:
+      type: object
+      additionalProperties: false
+      required: [team_id, members, online]
+      properties:
+        team_id: {"type": "string", "format": "uuid"}
+        members: {"type": "integer", "minimum": 0}
+        online: {"type": ["integer", "null"], "minimum": 0}
     TeamDetail:
       type: "object"
       additionalProperties: false

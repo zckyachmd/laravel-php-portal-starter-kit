@@ -103,6 +103,12 @@ export function presenceQueryMatches(
   capabilities: readonly string[],
 ) {
   if (key[1] !== accountId) return false
+  if (key[0] === 'dashboard')
+    return (
+      capabilities.includes('users.view') &&
+      key[2] === 'console' &&
+      key[3] === 'summary'
+    )
   if (key[0] === 'user-admin')
     return (
       capabilities.includes('users.view') &&
@@ -112,7 +118,9 @@ export function presenceQueryMatches(
     ((key[0] === 'team-admin' && capabilities.includes('teams.view')) ||
       key[0] === 'team-workspace') &&
     typeof key[2] === 'string' &&
-    (key[3] === 'members' || key[3] === 'member-inspector')
+    (key[3] === 'members' ||
+      key[3] === 'member-inspector' ||
+      (key[0] === 'team-workspace' && key[3] === 'dashboard-summary'))
   )
 }
 

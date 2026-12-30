@@ -478,3 +478,7 @@ Use responsive 1440/390/320 light/dark browser replay with delayed data and stab
 loaded comparison for changed representative layouts; audit remaining variants in
 source. The preview/dev-only routes remain intentionally separate from real
 production loading and do not become a fake interactive skeleton showroom.
+
+## Dashboard operational overview
+
+Admin Console and Team workspace share the same greeting and clock header. The Console shows only authorized active account/team counts and distinct online accounts; pending invitations and exact permitted shortcuts are separate from Analytics. Online is a valid admitted focused heartbeat, not a page-derived count or an engagement metric; unavailable/incomplete counts use an em dash. Recent activity uses the Activity list's sanitized actor label and existing LogDetail on rows with current detail permission. Team Dashboard remains a compact current-team card with Open team, scoped active-member/online counts, and a short authorized activity list. The Team link opens the existing scoped details and its permitted tabs. No App Console grants or identity/session projections are inferred from a Team workspace. All loading shapes follow the visible capability-dependent metrics, queue, shortcuts and rows.

@@ -65,6 +65,7 @@ import { ApiHttpError } from '@/services/api/client'
 import { eligibleWorkspace, type WorkspaceMembership } from './workspace-state'
 import { useWorkspaceList } from './workspace-queries'
 import { TeamContextShell } from './team-context-shell'
+import { TeamDashboardContent } from '@/features/dashboard/components/team-dashboard-content'
 import {
   workspacePreparation,
   workspaceDetailKey,
@@ -601,7 +602,7 @@ function WorkspaceContent({
         ]
       : []),
   ]
-  const allowed = ['overview', ...sections.map((s) => s.id)]
+  const allowed = ['overview', 'details', ...sections.map((s) => s.id)]
   const selected = resolveTeamTab(tab, allowed) ?? 'overview'
   const waitingForOperations =
     opsAccess.isPending &&
@@ -619,188 +620,213 @@ function WorkspaceContent({
         icon,
       }))}
       onSection={setTab}
+      workspaceSection={
+        selected === 'overview' && !waitingForOperations ? 'dashboard' : 'team'
+      }
     >
-      <div className="min-w-0 space-y-5">
-        <header className="space-y-3">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
-              <h1 className="flex min-w-0 items-center gap-3 break-words text-2xl font-semibold tracking-tight sm:text-3xl">
-                <TeamIcon
-                  name={team.name}
-                  icon={team.icon}
-                  className="size-11"
-                />
-                <span className="min-w-0 break-words">{team.name}</span>
-              </h1>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {team.description ??
-                  t(
-                    'Your current team workspace.',
-                    'Ruang kerja tim Anda saat ini.',
-                  )}
-              </p>
-            </div>
-            <Badge variant="secondary">{membershipLabel(membership, t)}</Badge>
-          </div>
-        </header>
-        {waitingForOperations ? (
-          tab === 'analytics' ? (
-            <AnalyticsLoadingSkeleton
-              label={t('Loading analytics', 'Memuat analitik')}
-              chrome
-              teamScoped
-            />
-          ) : (
-            <DirectoryLoadingSkeleton
-              label={t('Loading team workspace', 'Memuat ruang kerja tim')}
-              variant={tab === 'audit' ? 'logs-audit' : 'logs-activity'}
-              filters={2}
-              scoped
-            />
-          )
-        ) : (
-          <Tabs value={selected} onValueChange={setTab}>
-            <div className="min-w-0 overflow-x-auto border-b">
-              <TabsList
-                variant="line"
-                className="min-h-11 w-max min-w-full justify-start lg:min-w-0"
-              >
-                <TabsTrigger
-                  value="overview"
-                  className="min-h-11 px-2.5 group-data-horizontal/tabs:after:bottom-0"
-                >
-                  {t('Overview', 'Ringkasan')}
-                </TabsTrigger>
-                {sections.map((s) => (
-                  <TabsTrigger
-                    key={s.id}
-                    value={s.id}
-                    className="min-h-11 px-2.5 group-data-horizontal/tabs:after:bottom-0"
-                    aria-label={s.label}
-                  >
-                    {s.short ? (
-                      <>
-                        <span className="sm:hidden">{s.short}</span>
-                        <span className="hidden sm:inline">{s.label}</span>
-                      </>
-                    ) : (
-                      s.label
+      {selected === 'overview' && !waitingForOperations ? (
+        <TeamDashboardContent
+          team={team}
+          scope={opsScope}
+          operations={operations}
+          operationsPending={opsAccess.isPending}
+          operationsError={opsAccess.error}
+          onRetryOperations={() => void opsAccess.refetch()}
+          onOpenTeam={() => setTab('details')}
+          onOpenActivity={() => setTab('activity')}
+        />
+      ) : (
+        <div className="min-w-0 space-y-5">
+          <header className="space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h1 className="flex min-w-0 items-center gap-3 break-words text-2xl font-semibold tracking-tight sm:text-3xl">
+                  <TeamIcon
+                    name={team.name}
+                    icon={team.icon}
+                    className="size-11"
+                  />
+                  <span className="min-w-0 break-words">{team.name}</span>
+                </h1>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {team.description ??
+                    t(
+                      'Your current team workspace.',
+                      'Ruang kerja tim Anda saat ini.',
                     )}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </div>
-            <TabsContent value="overview" className="mt-3 min-w-0 space-y-4">
-              <div className="grid gap-4 lg:grid-cols-2">
-                <Card>
-                  <CardHeader variant="section">
-                    <CardTitle>{t('Your access', 'Akses Anda')}</CardTitle>
-                    <CardDescription>
-                      {t('Membership in ', 'Keanggotaan di ') + team.name}
-                    </CardDescription>
-                    <CardAction>
-                      <Badge
-                        variant="outline"
-                        className="border-emerald-600/35 text-emerald-700 dark:text-emerald-300"
-                      >
-                        {t('Active', 'Aktif')}
-                      </Badge>
-                    </CardAction>
-                  </CardHeader>
-                  <CardContent>
-                    <dl className="space-y-4">
-                      <div>
-                        <dt className="text-xs text-muted-foreground">
-                          {t('Membership', 'Keanggotaan')}
-                        </dt>
-                        <dd className="font-medium">
-                          {membershipLabel(membership, t)}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs text-muted-foreground">
-                          {t('Assigned team roles', 'Peran tim yang diberikan')}
-                        </dt>
-                        <dd className="break-words font-medium">
-                          {membership.roles.map((r) => r.name).join(', ') ||
-                            '—'}
-                        </dd>
-                      </div>
-                      <div className="border-t pt-3">
-                        <dt className="text-xs text-muted-foreground">
-                          {t('Workspace scope', 'Cakupan ruang kerja')}
-                        </dt>
-                        <dd className="break-words font-medium">{team.name}</dd>
-                      </div>
-                    </dl>
-                  </CardContent>
-                </Card>
-                <Card>
-                  <CardHeader variant="section">
-                    <CardTitle>
-                      {t('Available sections', 'Bagian yang tersedia')}
-                    </CardTitle>
-                    <CardDescription>
-                      {t(
-                        'Based on current scoped permissions.',
-                        'Berdasarkan izin dalam cakupan saat ini.',
-                      )}
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="space-y-2">
-                    {sections.length ? (
-                      sections.map((s) => (
-                        <Button
-                          key={s.id}
-                          className="h-auto min-h-14 w-full justify-start gap-3 whitespace-normal px-3 py-2 text-left"
-                          variant="outline"
-                          onClick={() => setTab(s.id)}
-                        >
-                          <s.icon aria-hidden className="shrink-0" />
-                          <span className="min-w-0 flex-1">
-                            <span className="block font-medium">{s.label}</span>
-                            <span className="block text-xs font-normal text-muted-foreground">
-                              {s.description}
-                            </span>
-                          </span>
-                          <ChevronRight aria-hidden className="shrink-0" />
-                        </Button>
-                      ))
-                    ) : (
-                      <p className="text-sm text-muted-foreground">
-                        {t(
-                          'No additional sections are available with your current access.',
-                          'Tidak ada bagian tambahan dengan akses Anda saat ini.',
-                        )}
-                      </p>
-                    )}
-                  </CardContent>
-                </Card>
+                </p>
               </div>
-              <Alert className="bg-accent/35 border-accent">
-                <ShieldCheck aria-hidden />
-                <AlertTitle>
-                  {t(
-                    'Access is scoped to this team',
-                    'Akses hanya dalam cakupan tim ini',
-                  )}
-                </AlertTitle>
-                <AlertDescription>
-                  {t(
-                    'Membership and team roles do not grant App Console access.',
-                    'Keanggotaan dan peran tim tidak memberikan akses Konsol Aplikasi.',
-                  )}
-                </AlertDescription>
-              </Alert>
-            </TabsContent>
-            {sections.map((s) => (
-              <TabsContent key={s.id} value={s.id} className="mt-3 min-w-0">
-                {s.body}
+              <Badge variant="secondary">
+                {membershipLabel(membership, t)}
+              </Badge>
+            </div>
+          </header>
+          {waitingForOperations ? (
+            tab === 'analytics' ? (
+              <AnalyticsLoadingSkeleton
+                label={t('Loading analytics', 'Memuat analitik')}
+                chrome
+                teamScoped
+              />
+            ) : (
+              <DirectoryLoadingSkeleton
+                label={t('Loading team workspace', 'Memuat ruang kerja tim')}
+                variant={tab === 'audit' ? 'logs-audit' : 'logs-activity'}
+                filters={2}
+                scoped
+              />
+            )
+          ) : (
+            <Tabs value={selected} onValueChange={setTab}>
+              <div className="min-w-0 overflow-x-auto border-b">
+                <TabsList
+                  variant="line"
+                  className="min-h-11 w-max min-w-full justify-start lg:min-w-0"
+                >
+                  <TabsTrigger
+                    value="details"
+                    className="min-h-11 px-2.5 group-data-horizontal/tabs:after:bottom-0"
+                  >
+                    {t('Overview', 'Ringkasan')}
+                  </TabsTrigger>
+                  {sections.map((s) => (
+                    <TabsTrigger
+                      key={s.id}
+                      value={s.id}
+                      className="min-h-11 px-2.5 group-data-horizontal/tabs:after:bottom-0"
+                      aria-label={s.label}
+                    >
+                      {s.short ? (
+                        <>
+                          <span className="sm:hidden">{s.short}</span>
+                          <span className="hidden sm:inline">{s.label}</span>
+                        </>
+                      ) : (
+                        s.label
+                      )}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </div>
+              <TabsContent value="details" className="mt-3 min-w-0 space-y-4">
+                <div className="grid gap-4 lg:grid-cols-2">
+                  <Card>
+                    <CardHeader variant="section">
+                      <CardTitle>{t('Your access', 'Akses Anda')}</CardTitle>
+                      <CardDescription>
+                        {t('Membership in ', 'Keanggotaan di ') + team.name}
+                      </CardDescription>
+                      <CardAction>
+                        <Badge
+                          variant="outline"
+                          className="border-emerald-600/35 text-emerald-700 dark:text-emerald-300"
+                        >
+                          {t('Active', 'Aktif')}
+                        </Badge>
+                      </CardAction>
+                    </CardHeader>
+                    <CardContent>
+                      <dl className="space-y-4">
+                        <div>
+                          <dt className="text-xs text-muted-foreground">
+                            {t('Membership', 'Keanggotaan')}
+                          </dt>
+                          <dd className="font-medium">
+                            {membershipLabel(membership, t)}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs text-muted-foreground">
+                            {t(
+                              'Assigned team roles',
+                              'Peran tim yang diberikan',
+                            )}
+                          </dt>
+                          <dd className="break-words font-medium">
+                            {membership.roles.map((r) => r.name).join(', ') ||
+                              '—'}
+                          </dd>
+                        </div>
+                        <div className="border-t pt-3">
+                          <dt className="text-xs text-muted-foreground">
+                            {t('Workspace scope', 'Cakupan ruang kerja')}
+                          </dt>
+                          <dd className="break-words font-medium">
+                            {team.name}
+                          </dd>
+                        </div>
+                      </dl>
+                    </CardContent>
+                  </Card>
+                  <Card>
+                    <CardHeader variant="section">
+                      <CardTitle>
+                        {t('Available sections', 'Bagian yang tersedia')}
+                      </CardTitle>
+                      <CardDescription>
+                        {t(
+                          'Based on current scoped permissions.',
+                          'Berdasarkan izin dalam cakupan saat ini.',
+                        )}
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-2">
+                      {sections.length ? (
+                        sections.map((s) => (
+                          <Button
+                            key={s.id}
+                            className="h-auto min-h-14 w-full justify-start gap-3 whitespace-normal px-3 py-2 text-left"
+                            variant="outline"
+                            onClick={() => setTab(s.id)}
+                          >
+                            <s.icon aria-hidden className="shrink-0" />
+                            <span className="min-w-0 flex-1">
+                              <span className="block font-medium">
+                                {s.label}
+                              </span>
+                              <span className="block text-xs font-normal text-muted-foreground">
+                                {s.description}
+                              </span>
+                            </span>
+                            <ChevronRight aria-hidden className="shrink-0" />
+                          </Button>
+                        ))
+                      ) : (
+                        <p className="text-sm text-muted-foreground">
+                          {t(
+                            'No additional sections are available with your current access.',
+                            'Tidak ada bagian tambahan dengan akses Anda saat ini.',
+                          )}
+                        </p>
+                      )}
+                    </CardContent>
+                  </Card>
+                </div>
+                <Alert className="bg-accent/35 border-accent">
+                  <ShieldCheck aria-hidden />
+                  <AlertTitle>
+                    {t(
+                      'Access is scoped to this team',
+                      'Akses hanya dalam cakupan tim ini',
+                    )}
+                  </AlertTitle>
+                  <AlertDescription>
+                    {t(
+                      'Membership and team roles do not grant App Console access.',
+                      'Keanggotaan dan peran tim tidak memberikan akses Konsol Aplikasi.',
+                    )}
+                  </AlertDescription>
+                </Alert>
               </TabsContent>
-            ))}
-          </Tabs>
-        )}
-      </div>
+              {sections.map((s) => (
+                <TabsContent key={s.id} value={s.id} className="mt-3 min-w-0">
+                  {s.body}
+                </TabsContent>
+              ))}
+            </Tabs>
+          )}
+        </div>
+      )}
     </TeamContextShell>
   )
 }

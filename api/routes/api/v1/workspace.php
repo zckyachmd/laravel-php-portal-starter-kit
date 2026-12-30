@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\AccessRequestController;
+use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\InvitationController;
 use App\Http\Controllers\Api\V1\JoinCodeController;
 use App\Http\Controllers\Api\V1\TeamsController;
@@ -14,6 +15,7 @@ Route::middleware([PortalAuthBoundary::class, 'auth:sanctum', RequireTeamWorkspa
     Route::get('/', [TeamWorkspaceController::class, 'index'])->name('index');
     Route::prefix('{team}')->whereUuid('team')->group(function (): void {
         Route::get('/', [TeamsController::class, 'show'])->name('show');
+        Route::get('/dashboard/summary', [DashboardController::class, 'teamSummary'])->middleware('throttle:30,1,dashboard-summary')->name('dashboard.summary');
         Route::get('/candidates', [TeamsController::class, 'candidates'])->name('members.candidates');
         Route::get('/members', [TeamsController::class, 'members'])->name('members.index');
         Route::get('/members/{membership}', [TeamsController::class, 'memberInspector'])->whereUuid('membership')->name('members.inspector');

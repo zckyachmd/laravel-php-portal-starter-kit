@@ -8,6 +8,7 @@ import { validateScopedAnalyticsSearch } from '../operations/analytics-route-sta
 import { validateScopedLogsSearch } from '../operations/logs-route-state.ts'
 const tabs = [
   'overview',
+  'details',
   'members',
   'roles',
   'invitations',
