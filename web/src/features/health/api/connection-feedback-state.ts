@@ -1,7 +1,6 @@
 import type { PolicyRealtimeStatus } from '../../realtime/policy-realtime-status.ts'
 
-export type ConnectionNotice =
-  'interrupted' | 'restored' | 'live-delayed' | 'live-restored'
+export type ConnectionNotice = 'interrupted' | 'live-delayed'
 
 type Observation = {
   browserOnline: boolean
@@ -23,13 +22,15 @@ export const initialConnectionFeedback: FeedbackState = {
 }
 
 /** Reachability and private subscription are independent. Startup/connecting
- * are not an outage, and only an actual admitted outage can recover. */
+ * are not an outage. Recovery clears the warning silently; the persistent
+ * health indicator already reflects current connectivity. */
 export function observeConnectionFeedback(
   previous: FeedbackState,
   input: Observation,
 ): {
   state: FeedbackState
   notice?: ConnectionNotice
+  dismissNotice?: true
 } {
   const unavailable =
     input.blocked || !input.browserOnline || input.api === 'unavailable'
@@ -48,7 +49,7 @@ export function observeConnectionFeedback(
   if (previous.interrupted) {
     return {
       state: { confirmed: true, interrupted: false, liveDelayed: false },
-      notice: 'restored',
+      dismissNotice: true,
     }
   }
   if (
@@ -61,18 +62,19 @@ export function observeConnectionFeedback(
       notice: 'live-delayed',
     }
   }
-  if (input.realtime === 'connected' && previous.liveDelayed) {
+  if (
+    (input.realtime === 'connected' || input.realtime === 'not-applicable') &&
+    previous.liveDelayed
+  ) {
     return {
       state: { confirmed: true, interrupted: false, liveDelayed: false },
-      notice: 'live-restored',
+      dismissNotice: true,
     }
   }
   return {
     state: {
       ...previous,
       confirmed: true,
-      liveDelayed:
-        input.realtime === 'not-applicable' ? false : previous.liveDelayed,
     },
   }
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { toast } from 'sonner'
 import { useConnectionSnapshot } from '../api/use-connection'
 import {
   initialConnectionFeedback,
@@ -12,28 +13,25 @@ export function ConnectionFeedback({ blocked }: { blocked: boolean }) {
   const previous = useRef(initialConnectionFeedback)
   const { t } = useAuthLanguage()
   useEffect(() => {
-    const { state, notice } = observeConnectionFeedback(previous.current, {
-      browserOnline,
-      api,
-      realtime,
-      blocked,
-    })
+    const { state, notice, dismissNotice } = observeConnectionFeedback(
+      previous.current,
+      {
+        browserOnline,
+        api,
+        realtime,
+        blocked,
+      },
+    )
     previous.current = state
+    if (dismissNotice) toast.dismiss('portal.connection')
     if (!notice) return
     notifyPortal({
       operationId: 'portal.connection',
-      variant:
-        notice === 'restored' || notice === 'live-restored'
-          ? 'success'
-          : 'warning',
+      variant: 'warning',
       title:
-        notice === 'restored'
-          ? t('Connection restored', 'Koneksi pulih')
-          : notice === 'live-restored'
-            ? t('Live updates restored', 'Pembaruan langsung kembali aktif')
-            : notice === 'live-delayed'
-              ? t('Live updates are delayed', 'Pembaruan langsung tertunda')
-              : t('Connection interrupted', 'Koneksi terputus'),
+        notice === 'live-delayed'
+          ? t('Live updates are delayed', 'Pembaruan langsung tertunda')
+          : t('Connection interrupted', 'Koneksi terputus'),
       description:
         notice === 'interrupted'
           ? t(

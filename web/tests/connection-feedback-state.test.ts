@@ -3,15 +3,18 @@ import { test } from 'node:test'
 import {
   initialConnectionFeedback,
   observeConnectionFeedback,
-  type ConnectionNotice,
 } from '../src/features/health/api/connection-feedback-state.ts'
 
-function notices(input: Parameters<typeof observeConnectionFeedback>[1][]) {
+function feedback(input: Parameters<typeof observeConnectionFeedback>[1][]) {
   let state = initialConnectionFeedback
   return input.flatMap((value) => {
     const outcome = observeConnectionFeedback(state, value)
     state = outcome.state
-    return outcome.notice ? [outcome.notice] : []
+    return outcome.notice
+      ? [outcome.notice]
+      : outcome.dismissNotice
+        ? ['dismiss']
+        : []
   })
 }
 const ready = {
@@ -22,7 +25,7 @@ const ready = {
 }
 test('startup, normal connecting, refresh and same-authority context changes never announce restored', () => {
   assert.deepEqual(
-    notices([
+    feedback([
       { ...ready, api: 'checking', realtime: 'checking' },
       { ...ready, realtime: 'connecting' },
       ready,
@@ -35,9 +38,9 @@ test('startup, normal connecting, refresh and same-authority context changes nev
     [],
   )
 })
-test('a genuine outage yields one interruption and exactly one fresh recovery after authority resumes', () => {
+test('a genuine outage yields one interruption and silently dismisses it after authority resumes', () => {
   assert.deepEqual(
-    notices([
+    feedback([
       ready,
       { ...ready, browserOnline: false, blocked: true },
       { ...ready, browserOnline: false, blocked: true },
@@ -47,24 +50,42 @@ test('a genuine outage yields one interruption and exactly one fresh recovery af
       ready,
       ready,
     ]),
-    ['interrupted', 'restored'] satisfies ConnectionNotice[],
+    ['interrupted', 'dismiss'],
   )
 })
-test('actual realtime degradation and recovery are not described as lost or restored API connection', () => {
+test('actual realtime degradation warns once and recovery dismisses without a success notice', () => {
   assert.deepEqual(
-    notices([
+    feedback([
       ready,
       { ...ready, realtime: 'degraded' },
       { ...ready, realtime: 'connecting' },
       ready,
       ready,
     ]),
-    ['live-delayed', 'live-restored'],
+    ['live-delayed', 'dismiss'],
   )
 })
 test('first observation unavailable is not a previously working admitted connection', () => {
   assert.deepEqual(
-    notices([{ ...ready, browserOnline: false, blocked: true }, ready]),
+    feedback([{ ...ready, browserOnline: false, blocked: true }, ready]),
     [],
+  )
+})
+
+test('repeated realtime reconnects and scope changes never generate restoration notifications', () => {
+  assert.deepEqual(
+    feedback([
+      ready,
+      { ...ready, realtime: 'degraded' },
+      { ...ready, realtime: 'degraded' },
+      { ...ready, realtime: 'connecting' },
+      { ...ready, realtime: 'degraded' },
+      { ...ready, realtime: 'not-applicable' },
+      { ...ready, realtime: 'connecting' },
+      ready,
+      { ...ready, realtime: 'degraded' },
+      ready,
+    ]),
+    ['live-delayed', 'dismiss', 'live-delayed', 'dismiss'],
   )
 })
