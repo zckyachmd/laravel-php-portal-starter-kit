@@ -267,6 +267,7 @@ export const helpTopics = [
   'preferences',
   'security',
   'navigation',
+  'keyboard-shortcuts',
   'notifications',
   'workspace',
   'users',

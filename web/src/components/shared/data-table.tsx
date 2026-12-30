@@ -1317,6 +1317,7 @@ export function DataTableToolbar({
         />
         <Input
           ref={searchRef}
+          data-portal-shortcut-search
           controlSize="sm"
           aria-label="Search records"
           placeholder="Search records…"

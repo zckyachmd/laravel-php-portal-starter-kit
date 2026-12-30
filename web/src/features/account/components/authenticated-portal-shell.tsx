@@ -181,6 +181,7 @@ export function AuthenticatedPortalShell({
   )
   return (
     <PortalShell
+      shortcutAccountId={session.user?.id}
       brand={{
         title: descriptor.data?.name ?? 'Portal',
         mark: (

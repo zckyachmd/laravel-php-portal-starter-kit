@@ -2259,3 +2259,25 @@ html[data-portal-connection-blocked]
   outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
+
+/* Focus mode removes navigation chrome, never content, account or security controls. */
+.portal-shell.portal-shell-focus {
+  grid-template-columns: minmax(0, 1fr);
+  padding-inline: var(--portal-gutter);
+  transition: none;
+}
+.portal-shell-focus .portal-sidebar,
+.portal-shell-focus .portal-desktop-toggle,
+.portal-shell-focus .portal-mobile-toggle,
+.portal-shell-focus .portal-breadcrumb,
+.portal-shell-focus .portal-mobile-brand {
+  display: none;
+}
+@media (max-width: 640px) {
+  .portal-shell.portal-shell-focus {
+    padding-inline: var(--portal-gutter-mobile);
+  }
+  .portal-shell-focus .portal-topbar {
+    flex-wrap: wrap;
+  }
+}
