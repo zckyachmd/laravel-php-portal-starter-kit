@@ -871,3 +871,32 @@ it('keeps invitation registry filters and exports aligned across expiry, policy 
     $this->getJson($base.'?state=unknown')->assertUnprocessable()->assertJsonValidationErrors('state');
     $this->getJson($base)->assertForbidden();
 });
+
+it('preserves one-use manager proof across denied, stale and committed invitation changes without assigning the recipient', function (): void {
+    Queue::fake();
+    Notification::fake();
+    $issuer = invitationActor(['users.view', 'users.invitations.manage']);
+    $target = User::factory()->create();
+    $role = invitationRole('Manager proof fixture', [PortalSession::ENTRY_PERMISSION]);
+    $base = '/api/v1/users/invitations';
+    $this->actingAs($issuer, 'web')->withSession(invitationSession($issuer));
+    $this->postJson($base, [...issueBody($target, $role), 'role_definition_version' => 2])->assertConflict();
+    $this->assertDatabaseCount('portal_invitations', 0);
+    $receipt = $this->postJson($base, issueBody($target, $role))->assertCreated()->json();
+    $id = $receipt['invitation']['id'];
+    $this->postJson($base.'/'.$id.'/rotate', ['version' => 1, 'expires_in_hours' => 24])->assertStatus(423);
+    $this->withSession(invitationSession($issuer));
+    $this->postJson($base.'/'.$id.'/rotate', ['version' => 2, 'expires_in_hours' => 24])->assertConflict();
+    $this->assertDatabaseHas('portal_invitations', ['id' => $id, 'version' => 1, 'generation' => 1, 'state' => 'pending']);
+    $this->postJson($base.'/'.$id.'/rotate', ['version' => 1, 'expires_in_hours' => 24])->assertOk()->assertJsonPath('invitation.version', 2);
+    $this->postJson($base.'/'.$id.'/revoke', ['version' => 2, 'reason' => 'Retire fixture'])->assertStatus(423);
+    $this->withSession(invitationSession($issuer));
+    $this->postJson($base.'/'.$id.'/revoke', ['version' => 1, 'reason' => 'Retire fixture'])->assertConflict();
+    $this->assertDatabaseHas('portal_invitations', ['id' => $id, 'version' => 2, 'generation' => 2, 'state' => 'pending']);
+    $this->postJson($base.'/'.$id.'/revoke', ['version' => 2, 'reason' => 'Retire fixture'])->assertOk()->assertJsonPath('invitation.version', 3)->assertJsonPath('invitation.state', 'revoked');
+    $this->postJson($base.'/'.$id.'/revoke', ['version' => 3, 'reason' => 'Repeat fixture'])->assertStatus(423);
+    $this->assertDatabaseHas('portal_invitations', ['id' => $id, 'version' => 3, 'generation' => 2, 'state' => 'revoked', 'resolution_reason' => 'Retire fixture']);
+    expect($target->fresh()->roles()->count())->toBe(0);
+    Queue::assertNotPushed(SendPortalInvitation::class);
+    Notification::assertNotSentTo($target, PortalInvitation::class);
+});
