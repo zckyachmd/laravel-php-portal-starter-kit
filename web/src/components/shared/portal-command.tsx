@@ -321,6 +321,7 @@ export function PortalCommand({
                   if (
                     shortcutsEnabled &&
                     !query &&
+                    !typed.current &&
                     event.key === ' ' &&
                     bareShortcut(event.nativeEvent)
                   ) {

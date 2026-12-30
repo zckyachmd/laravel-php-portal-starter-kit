@@ -1,31 +1,67 @@
 export const shellShortcuts = [
-  { id: 'sidebar', key: 'S', label: ['Toggle sidebar', 'Alihkan navigasi'] },
+  {
+    id: 'sidebar',
+    key: 'S',
+    label: ['Toggle sidebar', 'Alihkan navigasi'],
+    detail: [
+      'Expand or collapse desktop navigation, or open the mobile navigation sheet.',
+      'Buka atau ciutkan navigasi desktop, atau buka panel navigasi seluler.',
+    ],
+  },
   {
     id: 'fullscreen',
     key: 'F',
     label: ['Toggle fullscreen', 'Alihkan layar penuh'],
+    detail: [
+      'Enter or leave browser fullscreen when supported by the current device.',
+      'Masuk atau keluar layar penuh browser jika didukung perangkat saat ini.',
+    ],
   },
   {
     id: 'focus',
     key: 'K',
     label: ['Toggle focus mode (kiosk)', 'Alihkan mode fokus (kiosk)'],
+    detail: [
+      'Hide navigation chrome without changing the current page or permissions.',
+      'Sembunyikan navigasi tanpa mengubah halaman aktif atau izin Anda.',
+    ],
   },
   {
     id: 'appearance',
     key: 'A',
     label: ['Toggle appearance', 'Alihkan tampilan'],
+    detail: [
+      'Switch light and dark appearance if your account can change it.',
+      'Alihkan tampilan terang dan gelap jika akun Anda dapat mengubahnya.',
+    ],
   },
   {
     id: 'notifications',
     key: 'N',
     label: ['Open notifications', 'Buka notifikasi'],
+    detail: [
+      'Open the same notification panel available from the bell.',
+      'Buka panel notifikasi yang sama dengan tombol lonceng.',
+    ],
   },
   {
     id: 'search-table',
     key: 'T',
     label: ['Search this table', 'Cari pada tabel ini'],
+    detail: [
+      'Focus the existing search field when exactly one supported table search is present.',
+      'Fokuskan pencarian yang ada jika hanya satu pencarian tabel yang didukung tersedia.',
+    ],
   },
-  { id: 'help', key: 'H', label: ['Keyboard shortcuts', 'Pintasan keyboard'] },
+  {
+    id: 'help',
+    key: 'H',
+    label: ['Keyboard shortcuts', 'Pintasan keyboard'],
+    detail: [
+      'Show the current shortcut list and change keyboard shortcut availability.',
+      'Lihat daftar pintasan saat ini dan ubah ketersediaan pintasan keyboard.',
+    ],
+  },
 ] as const
 export type ShellShortcutId = (typeof shellShortcuts)[number]['id']
 export type ShellShortcut = (typeof shellShortcuts)[number]
