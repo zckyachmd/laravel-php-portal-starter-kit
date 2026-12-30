@@ -210,17 +210,19 @@ final class Presence
         sort($ids, SORT_STRING);
         try {
             $key = 'portal:presence:aggregate:'.$this->digest($scopeRevision.':'.implode(',', $ids));
-            $result = $this->cache()->remember($key, self::AGGREGATE_TTL, function () use ($ids): array {
-                $states = $this->states($ids);
-                if (count($states) !== count($ids) || in_array('unknown', $states, true)) {
-                    return ['count' => null];
-                }
+            $cache = $this->cache();
+            $cached = $cache->get($key);
+            if (is_array($cached) && array_key_exists('count', $cached)) {
+                $count = $cached['count'];
 
-                return ['count' => count(array_filter($states, fn (string $state): bool => $state === 'online'))];
-            });
-            $count = is_array($result) ? ($result['count'] ?? null) : null;
+                return is_int($count) && $count >= 0 && $count <= count($ids) ? $count : null;
+            }
+            $states = $this->states($ids);
+            $count = count($states) === count($ids) && ! in_array('unknown', $states, true)
+                ? count(array_filter($states, fn (string $state): bool => $state === 'online')) : null;
+            $cache->put($key, ['count' => $count], self::AGGREGATE_TTL);
 
-            return is_int($count) && $count >= 0 && $count <= count($ids) ? $count : null;
+            return $count;
         } catch (Throwable) {
             return null;
         }
