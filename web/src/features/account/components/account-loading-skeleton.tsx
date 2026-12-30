@@ -135,32 +135,42 @@ function ProfileEdit() {
 
 function Preferences() {
   return (
-    <div className="space-y-5 min-w-0">
-      <Panel>
-        <div className="grid min-w-0 gap-5 md:grid-cols-2">
+    <div className="space-y-4 min-w-0">
+      <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] items-stretch">
+        <Panel>
+          <div className="grid grid-cols-1 min-[360px]:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3 gap-2 sm:gap-3">
+            {[0, 1, 2].map((i) => (
+              <div
+                key={i}
+                className="rounded-lg border p-2 sm:p-3 grid grid-cols-[minmax(0,5.5rem)_minmax(0,1fr)] min-[360px]:grid-cols-1 lg:grid-cols-[minmax(0,5.5rem)_minmax(0,1fr)] xl:grid-cols-1 min-w-0 items-center gap-2"
+              >
+                <Bar className="aspect-video w-full min-w-0 rounded-md sm:aspect-[16/7]" />
+                <Bar className="h-4 w-3/5" />
+              </div>
+            ))}
+          </div>
+          <Bar className="h-3 w-4/5" />
+        </Panel>
+        <Panel>
           <div className="space-y-2 min-w-0">
             <Bar className="h-3.5 w-20" />
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2">
               {[0, 1].map((i) => (
                 <Bar key={i} className="h-11 rounded-lg" />
               ))}
             </div>
           </div>
           <FormField />
-        </div>
-      </Panel>
+        </Panel>
+      </div>
       <Panel>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3">
-          {[0, 1, 2].map((i) => (
-            <div
-              key={i}
-              className="rounded-lg border p-3 grid grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)] sm:grid-cols-1 min-w-0 items-center gap-3"
-            >
-              <Bar className="aspect-video w-full min-w-0 rounded-md sm:aspect-[16/7]" />
-              <Bar className="h-5 w-3/5 sm:mx-auto" />
-            </div>
-          ))}
+        <div className="space-y-2 py-1">
+          <Bar className="h-3 w-36" />
+          <Bar className="h-4 w-44" />
+          <Bar className="h-3 w-4/5" />
+          <Bar className="h-3 w-1/3" />
         </div>
+        <Bar className="h-3 w-4/5" />
       </Panel>
     </div>
   )

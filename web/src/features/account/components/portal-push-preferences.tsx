@@ -6,7 +6,12 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import { ApiHttpError } from '@/services/api/client'
+import { notifyPortal } from '@/components/shared/notify-portal'
+import { Switch } from '@/components/ui/switch'
+import { NotificationDeliveryPreferences } from './notification-delivery-preferences'
 import { Bell } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -16,11 +21,12 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import { useAuthLanguage } from '@/features/auth'
+import { useAuthLanguage, WorkingButton } from '@/features/auth'
 import {
   getWebPushStatus,
   registerWebPush,
   unregisterWebPush,
+  testWebPush,
 } from '../api/account-web-push'
 
 function applicationKey(key: string): Uint8Array<ArrayBuffer> {
@@ -31,6 +37,7 @@ function applicationKey(key: string): Uint8Array<ArrayBuffer> {
 }
 function usePortalPushController(accountId: string) {
   const { t } = useAuthLanguage()
+  const client = useQueryClient()
   const query = useQuery({
     queryKey: ['account', accountId, 'web-push'],
     queryFn: ({ signal }) => getWebPushStatus(signal),
@@ -47,6 +54,7 @@ function usePortalPushController(accountId: string) {
     useState<NotificationPermission>('default')
   const [localExists, setLocalExists] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [testing, setTesting] = useState(false)
   const working = useRef(false)
   const [message, setMessage] = useState('')
   useEffect(() => {
@@ -193,27 +201,78 @@ function usePortalPushController(accountId: string) {
       if (mounted.current) setBusy(false)
     }
   }
-  const description = query.isPending
-    ? t('Checking availability…', 'Memeriksa ketersediaan…')
-    : query.isError || !status
-      ? t('Unable to check availability', 'Ketersediaan tidak dapat diperiksa')
-      : !status.available
-        ? t(
-            'Not configured on this server',
-            'Belum dikonfigurasi di server ini',
-          )
-        : permission === 'denied'
-          ? t('Blocked by browser permission', 'Diblokir oleh izin browser')
-          : active
-            ? t('Enabled for this session', 'Aktif untuk sesi ini')
-            : !supported
-              ? t(
-                  'Use a supported installed app or secure browser',
-                  'Gunakan app terpasang yang didukung atau browser aman',
-                )
-              : t('Not enabled', 'Belum aktif')
+  async function sendTest() {
+    if (
+      !active ||
+      !status?.available ||
+      !supported ||
+      working.current ||
+      !navigator.onLine
+    )
+      return
+    working.current = true
+    setBusy(true)
+    setTesting(true)
+    const operationId = 'account.web-push.test.' + accountId
+    toast.loading(
+      t('Requesting test notification…', 'Meminta notifikasi uji coba…'),
+      {
+        id: operationId,
+      },
+    )
+    try {
+      await testWebPush(accountId)
+      if (!mounted.current) return
+      notifyPortal({
+        operationId,
+        variant: 'info',
+        title: t('Test notification requested', 'Notifikasi uji coba diminta'),
+        description: t(
+          'Check notifications on this device.',
+          'Periksa notifikasi pada perangkat ini.',
+        ),
+        dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
+      })
+      void client.invalidateQueries({
+        queryKey: ['account', accountId, 'notifications'],
+      })
+    } catch (error) {
+      if (!mounted.current) return
+      notifyPortal({
+        operationId,
+        variant: 'error',
+        title: t(
+          'Could not request test notification',
+          'Notifikasi uji coba gagal diminta',
+        ),
+        description:
+          error instanceof ApiHttpError && error.status === 429
+            ? t(
+                'Wait a minute before trying again.',
+                'Tunggu satu menit sebelum mencoba lagi.',
+              )
+            : t(
+                'Try again or check whether notifications are enabled.',
+                'Coba lagi atau periksa apakah notifikasi aktif.',
+              ),
+        dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
+      })
+      void query.refetch()
+    } finally {
+      working.current = false
+      if (mounted.current) {
+        setBusy(false)
+        setTesting(false)
+      } else {
+        toast.dismiss(operationId)
+      }
+    }
+  }
   return {
-    description,
+    available: supported && status?.available === true,
+    blocked: permission === 'denied',
+    testing,
+    sendTest,
     menuEligible:
       supported &&
       status?.available === true &&
@@ -254,79 +313,6 @@ export function PortalPushProvider({
   )
 }
 
-function PushControls({ compact = false }: { compact?: boolean }) {
-  const push = useContext(PushContext)
-  const { t } = useAuthLanguage()
-  if (!push) return null
-  return (
-    <div className={compact ? 'shrink-0 border-b px-4 py-2' : 'space-y-3'}>
-      <div
-        className={
-          compact
-            ? 'flex items-center justify-between gap-3'
-            : 'flex flex-wrap items-center justify-between gap-3'
-        }
-      >
-        <div className="min-w-0 space-y-0.5">
-          {compact && (
-            <p className="text-sm font-medium">
-              {t('Browser notifications', 'Notifikasi browser')}
-            </p>
-          )}
-          <p
-            role="status"
-            className={
-              compact ? 'text-xs text-muted-foreground' : 'text-sm font-medium'
-            }
-          >
-            {push.description}
-          </p>
-        </div>
-        <div className="flex max-w-full shrink-0 flex-wrap gap-2">
-          {push.failed && (
-            <Button variant="text" size="sm" type="button" onClick={push.retry}>
-              {t('Retry', 'Coba lagi')}
-            </Button>
-          )}
-          {push.canDisable && (
-            <Button
-              variant="outline"
-              size={compact ? 'sm' : 'default'}
-              type="button"
-              className={compact ? 'max-md:min-h-11' : undefined}
-              disabled={push.busy}
-              onClick={() => void push.disable()}
-            >
-              {t('Disable', 'Nonaktifkan')}
-            </Button>
-          )}
-          {push.canEnable && !push.canDisable && (
-            <Button
-              size={compact ? 'sm' : 'default'}
-              type="button"
-              className={compact ? 'max-md:min-h-11' : undefined}
-              disabled={push.busy}
-              onClick={() => void push.enable()}
-            >
-              {compact
-                ? t('Enable', 'Aktifkan')
-                : t(
-                    'Enable browser notifications',
-                    'Aktifkan notifikasi browser',
-                  )}
-            </Button>
-          )}
-        </div>
-      </div>
-      {push.message && (
-        <p role="alert" className="mt-1 text-sm text-destructive">
-          {push.message}
-        </p>
-      )}
-    </div>
-  )
-}
-
 export function usePortalPushMenuControl() {
   const push = useContext(PushContext)
   const { t } = useAuthLanguage()
@@ -360,28 +346,106 @@ export function usePortalPushMenuControl() {
 
 export function PortalPushPreferences() {
   const { t } = useAuthLanguage()
+  const push = useContext(PushContext)
+  const showDevice = push?.available === true
   return (
-    <Card className="gap-0 py-0">
+    <Card className="account-form-panel min-w-0">
       <CardHeader variant="section">
-        <CardTitle className="flex items-center gap-2">
-          <Bell className="size-4" aria-hidden="true" />
-          {t('Browser notifications', 'Notifikasi browser')}
-        </CardTitle>
+        <CardTitle>{t('Notifications', 'Notifikasi')}</CardTitle>
         <CardDescription>
           {t(
-            'Optional alerts for this browser. Your in-app inbox remains available.',
-            'Peringatan opsional untuk browser ini. Kotak masuk aplikasi tetap tersedia.',
+            'Manage notification delivery and alerts on this device.',
+            'Kelola pengiriman notifikasi dan peringatan pada perangkat ini.',
           )}
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-3 py-4">
-        <p className="text-sm text-muted-foreground">
-          {t(
-            'Only a generic alert is shown, not account details. The registration ends with this session or after 30 days. Enable again after signing in if needed.',
-            'Hanya peringatan umum ditampilkan, bukan detail akun. Pendaftaran berakhir bersama sesi ini atau setelah 30 hari. Aktifkan lagi setelah masuk jika perlu.',
-          )}
-        </p>
-        <PushControls />
+      <CardContent
+        className={
+          showDevice
+            ? 'grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:gap-6'
+            : 'min-w-0'
+        }
+      >
+        {showDevice && push && (
+          <section
+            aria-labelledby="push-device-heading"
+            className="min-w-0 space-y-3 border-b pb-5 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-6"
+          >
+            <h3
+              id="push-device-heading"
+              className="text-xs font-medium uppercase tracking-wide text-muted-foreground"
+            >
+              {t('This device', 'Perangkat ini')}
+            </h3>
+            <div className="flex min-w-0 items-center justify-between gap-3">
+              <div className="min-w-0 space-y-1">
+                <p id="push-device-label" className="text-sm font-semibold">
+                  {t('Push notifications', 'Notifikasi push')}
+                </p>
+                <p
+                  id="push-device-description"
+                  className="text-sm text-muted-foreground"
+                >
+                  {t(
+                    'Receive alerts while signed in.',
+                    'Terima peringatan saat masuk.',
+                  )}
+                </p>
+              </div>
+              <div className="flex min-h-11 items-center px-2">
+                <Switch
+                  aria-labelledby="push-device-label"
+                  aria-describedby="push-device-description"
+                  checked={push.active}
+                  disabled={
+                    push.busy ||
+                    push.blocked ||
+                    (!push.canEnable && !push.canDisable)
+                  }
+                  onCheckedChange={(next) =>
+                    void (next ? push.enable() : push.disable())
+                  }
+                />
+              </div>
+            </div>
+            {push.blocked ? (
+              <p role="status" className="text-xs text-muted-foreground">
+                {t(
+                  'Allow notifications in browser settings.',
+                  'Izinkan notifikasi di pengaturan browser.',
+                )}
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                {t('Applies immediately.', 'Langsung berlaku.')}
+              </p>
+            )}
+            {push.message && !push.blocked && (
+              <p role="alert" className="text-xs text-destructive">
+                {push.message}
+              </p>
+            )}
+            {push.active && (
+              <div className="border-t pt-3">
+                <WorkingButton
+                  variant="outline"
+                  type="button"
+                  className="w-full"
+                  busy={push.testing}
+                  busyLabel={t('Requesting…', 'Meminta…')}
+                  disabled={push.busy}
+                  onClick={() => void push.sendTest()}
+                >
+                  {t('Send test notification', 'Kirim notifikasi uji coba')}
+                </WorkingButton>
+              </div>
+            )}
+          </section>
+        )}
+        <NotificationDeliveryPreferences
+          deviceActive={push?.active === true}
+          deviceAvailable={showDevice}
+        />
       </CardContent>
     </Card>
   )

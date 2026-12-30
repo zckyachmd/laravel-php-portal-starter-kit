@@ -34,7 +34,7 @@ import {
 } from '@/components/ui/tooltip'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { RadioGroup as RadioGroupPrimitive } from 'radix-ui'
-import { Sun, Moon, Monitor, Lock } from 'lucide-react'
+import { Lock } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   AlertDialog,
@@ -64,8 +64,8 @@ export function PreferencesPage() {
     <AccountLayout
       title={t('Preferences', 'Preferensi')}
       description={t(
-        'Choose how the portal looks and formats information for you.',
-        'Pilih tampilan portal serta format informasi sesuai preferensi Anda.',
+        'Personal appearance, language, timezone, and notification delivery.',
+        'Tampilan, bahasa, zona waktu, dan pengiriman notifikasi.',
       )}
     >
       {!preferences.data || preferences.isError ? (
@@ -75,10 +75,7 @@ export function PreferencesPage() {
           retry={() => void preferences.refetch()}
         />
       ) : (
-        <>
-          <PreferenceForm current={preferences.data} id={id} />
-          <PortalPushPreferences />
-        </>
+        <PreferenceForm key={id} current={preferences.data} id={id} />
       )}
     </AccountLayout>
   )
@@ -196,11 +193,70 @@ function PreferenceForm({
     >
       <form
         id="account-preferences-form"
-        className="space-y-5 min-w-0"
+        className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] items-stretch"
         onSubmit={submit}
       >
-        <Card className="account-form-panel min-w-0">
-          <CardHeader>
+        <Card className="account-form-panel account-preferences-pair min-w-0 h-full">
+          <CardHeader variant="section">
+            <CardTitle id="preference-theme-label">
+              {t('Appearance', 'Tampilan')}
+            </CardTitle>
+            <CardDescription>
+              {t(
+                'Choose the appearance for your account.',
+                'Pilih tampilan untuk akun Anda.',
+              )}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <RadioGroup
+              aria-labelledby="preference-theme-label"
+              value={draft.appearance}
+              onValueChange={(value) =>
+                setDraft({
+                  ...draft,
+                  appearance: value as AccountPreferences['appearance'],
+                })
+              }
+              className="grid grid-cols-1 min-[360px]:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3 gap-2 sm:gap-3"
+              disabled={action.busy}
+            >
+              {[
+                { value: 'light', label: t('Light', 'Terang') },
+                { value: 'dark', label: t('Dark', 'Gelap') },
+                {
+                  value: 'system',
+                  label: t('System', 'Sistem'),
+                },
+              ].map(({ value, label }) => (
+                <Label
+                  key={value}
+                  htmlFor={'theme-' + value}
+                  className={
+                    'relative grid grid-cols-[minmax(0,5.5rem)_minmax(0,1fr)] min-[360px]:grid-cols-1 lg:grid-cols-[minmax(0,5.5rem)_minmax(0,1fr)] xl:grid-cols-1 items-center min-w-0 gap-2 cursor-pointer rounded-lg border p-2 sm:p-3 focus-within:ring-2 focus-within:ring-ring transition-colors ' +
+                    (draft.appearance === value
+                      ? 'border-sidebar-primary bg-accent text-accent-foreground ring-1 ring-sidebar-primary/20'
+                      : 'hover:bg-muted/40')
+                  }
+                >
+                  <AppearancePreview value={value} />
+                  <span className="col-start-2 row-start-1 flex min-w-0 items-center justify-between gap-1 text-xs sm:text-sm min-[360px]:col-start-1 min-[360px]:row-start-2 lg:col-start-2 lg:row-start-1 xl:col-start-1 xl:row-start-2">
+                    <span className="font-medium">{label}</span>
+                    <RadioGroupItem id={'theme-' + value} value={value} />
+                  </span>
+                </Label>
+              ))}
+            </RadioGroup>
+            <p className="mt-3 text-xs text-muted-foreground">
+              {t(
+                'System follows your device appearance automatically.',
+                'Sistem mengikuti tampilan perangkat secara otomatis.',
+              )}
+            </p>
+          </CardContent>
+        </Card>
+        <Card className="account-form-panel account-preferences-pair min-w-0 h-full">
+          <CardHeader variant="section">
             <CardTitle>
               {t('Language & timezone', 'Bahasa & zona waktu')}
             </CardTitle>
@@ -211,19 +267,19 @@ function PreferenceForm({
               )}
             </CardDescription>
           </CardHeader>
-          <CardContent className="grid min-w-0 gap-5 md:grid-cols-2 md:items-start">
+          <CardContent className="grid min-w-0 gap-4">
             <div className="space-y-2">
-              <Label id="preference-language-label">
-                {t('Language', 'Bahasa')}
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                <Label id="preference-language-label">
+                  {t('Language', 'Bahasa')}
+                </Label>
                 {current.locale_locked && (
-                  <Lock className="size-4" aria-hidden="true" />
+                  <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                    <Lock className="size-3.5" aria-hidden="true" />
+                    {t('Managed by application', 'Dikelola aplikasi')}
+                  </span>
                 )}
-              </Label>
-              {current.locale_locked && (
-                <p className="text-xs text-muted-foreground">
-                  {t('Managed by the application.', 'Dikelola oleh aplikasi.')}
-                </p>
-              )}
+              </div>
               <RadioGroup
                 aria-labelledby="preference-language-label"
                 orientation="horizontal"
@@ -232,7 +288,7 @@ function PreferenceForm({
                   setDraft({ ...draft, locale: value === 'id' ? 'id' : 'en' })
                 }
                 disabled={action.busy || current.locale_locked}
-                className="grid grid-cols-2 gap-2"
+                className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2"
               >
                 <TooltipProvider delayDuration={150}>
                   {(
@@ -248,7 +304,7 @@ function PreferenceForm({
                           value={option.value}
                           aria-label={option.title}
                           className={
-                            'relative flex min-w-0 min-h-11 justify-center gap-2.5 whitespace-nowrap items-center rounded-lg border px-3 py-2 focus-visible:ring-2 focus-visible:ring-ring transition-colors [&>svg]:h-5 [&>svg]:w-[30px] max-[359px]:gap-2 max-[359px]:[&>svg]:h-[18px] max-[359px]:[&>svg]:w-[27px] ' +
+                            'relative flex min-w-0 min-h-11 justify-start gap-2 items-center rounded-lg border px-3 py-2 focus-visible:ring-2 focus-visible:ring-ring transition-colors [&>svg]:h-[18px] [&>svg]:w-[27px] [&>svg]:shrink-0 ' +
                             (draft.locale === option.value
                               ? 'border-sidebar-primary bg-accent text-accent-foreground ring-1 ring-sidebar-primary/20 '
                               : 'hover:bg-muted/40 ') +
@@ -262,10 +318,10 @@ function PreferenceForm({
                         >
                           <LanguageFlag locale={option.value} />
                           <span
-                            className="font-semibold text-sm"
+                            className="min-w-0 text-xs sm:text-sm font-medium text-left"
                             aria-hidden="true"
                           >
-                            {option.value.toUpperCase()}
+                            {option.title}
                           </span>
                         </RadioGroupPrimitive.Item>
                       </TooltipTrigger>
@@ -302,75 +358,16 @@ function PreferenceForm({
                 onChange={(timezone) => setDraft({ ...draft, timezone })}
               />
               {current.timezone_locked && (
-                <p className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Lock className="size-4" aria-hidden="true" />
-                  {t(
-                    'Timezone is managed by the application.',
-                    'Zona waktu dikelola oleh aplikasi.',
-                  )}
+                <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <Lock className="size-3.5" aria-hidden="true" />
+                  {t('Managed by application', 'Dikelola aplikasi')}
                 </p>
               )}
             </div>
           </CardContent>
         </Card>
-        <Card className="account-form-panel min-w-0">
-          <CardHeader>
-            <CardTitle id="preference-theme-label">
-              {t('Appearance', 'Tampilan')}
-            </CardTitle>
-            <CardDescription>
-              {t(
-                'Choose the appearance for your account.',
-                'Pilih tampilan untuk akun Anda.',
-              )}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <RadioGroup
-              aria-labelledby="preference-theme-label"
-              value={draft.appearance}
-              onValueChange={(value) =>
-                setDraft({
-                  ...draft,
-                  appearance: value as AccountPreferences['appearance'],
-                })
-              }
-              className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3"
-              disabled={action.busy}
-            >
-              {[
-                { value: 'light', label: t('Light', 'Terang'), icon: Sun },
-                { value: 'dark', label: t('Dark', 'Gelap'), icon: Moon },
-                {
-                  value: 'system',
-                  label: t('System', 'Sistem'),
-                  icon: Monitor,
-                },
-              ].map(({ value, label, icon: Icon }) => (
-                <Label
-                  key={value}
-                  htmlFor={'theme-' + value}
-                  className={
-                    'relative grid grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)] sm:grid-cols-1 items-center min-w-0 gap-3 cursor-pointer rounded-lg border p-3 focus-within:ring-2 focus-within:ring-ring transition-colors ' +
-                    (draft.appearance === value
-                      ? 'border-sidebar-primary bg-accent text-accent-foreground ring-1 ring-sidebar-primary/20'
-                      : 'hover:bg-muted/40')
-                  }
-                >
-                  <span className="sr-only">
-                    <RadioGroupItem id={'theme-' + value} value={value} />
-                  </span>
-                  <AppearancePreview value={value} />
-                  <span className="col-start-2 row-start-1 flex min-w-0 flex-row items-center justify-start gap-2 text-sm sm:col-start-1 sm:row-start-2 sm:justify-center">
-                    <Icon aria-hidden="true" className="size-5" />
-                    <span className="font-medium">{label}</span>
-                  </span>
-                </Label>
-              ))}
-            </RadioGroup>
-          </CardContent>
-        </Card>
       </form>
+      <PortalPushPreferences />
       <AlertDialog
         open={blocker.status === 'blocked'}
         onOpenChange={(open) => {
