@@ -186,3 +186,34 @@ it('projects own access requests without reviewer identity or reason and keeps m
     $this->actingAs($target, 'web')->withSession(admissionSession($target));
     $this->getJson('/api/v1/access/request')->assertOk()->assertExactJson(['request' => [...$expected, 'state' => 'rejected', 'version' => 2]]);
 });
+
+it('keeps access-request cancellation owner-only and consumes manager proof only after a committed review', function (): void {
+    $teams = ProductProfile::TEAMS_MODE === TeamsMode::TeamWorkspace;
+    $team = $teams ? Team::create(['name' => 'Synthetic review boundary', 'active' => true, 'access_requests_open' => true]) : null;
+    $target = admissionUser();
+    $other = admissionUser();
+    $manager = admissionUser([PortalSession::ENTRY_PERMISSION, ...($teams ? ['teams.view', 'teams.members.manage', 'teams.requests.manage'] : ['users.view', 'users.assign', 'users.requests.manage'])]);
+    $own = '/api/v1/access/request';
+    $this->actingAs($target, 'web')->withSession(admissionSession($target));
+    $first = $this->postJson($own, ['team_id' => $team?->id])->assertCreated()->json('request.id');
+    $this->actingAs($other, 'web')->withSession(admissionSession($other));
+    $this->postJson($own.'/'.$first.'/cancel', ['version' => 1])->assertNotFound();
+    $second = $this->postJson($own, ['team_id' => $team?->id])->assertCreated()->json('request.id');
+    $this->postJson($own.'/'.$second.'/cancel', ['version' => 2])->assertConflict();
+    $this->postJson($own.'/'.$second.'/cancel', ['version' => 1])->assertOk()->assertJsonPath('request.state', 'cancelled')->assertJsonPath('request.version', 2);
+    $third = $this->postJson($own, ['team_id' => $team?->id])->assertCreated()->json('request.id');
+    $review = $teams ? '/api/v1/teams/'.$team->id.'/access-requests' : '/api/v1/users/access-requests';
+    $body = ['version' => 1, 'decision' => 'reject', 'reason' => 'Synthetic review boundary'];
+    $this->actingAs($manager, 'web')->withSession(admissionSession($manager));
+    $this->postJson($review.'/'.$first.'/review', $body)->assertStatus(423);
+    $this->withSession(['auth.password_confirmed_at' => now()->timestamp + 60]);
+    $this->postJson($review.'/'.$first.'/review', $body)->assertStatus(423);
+    $this->withSession(['auth.password_confirmed_at' => now()->timestamp - 300]);
+    $this->postJson($review.'/'.$first.'/review', $body)->assertStatus(423);
+    $this->assertDatabaseHas('portal_access_requests', ['id' => $first, 'state' => 'pending', 'version' => 1]);
+    $this->withSession(admissionSession($manager, true));
+    $this->postJson($review.'/'.$first.'/review', [...$body, 'version' => 2])->assertConflict();
+    $this->postJson($review.'/'.$first.'/review', $body)->assertOk()->assertJsonPath('request.state', 'rejected');
+    $this->postJson($review.'/'.$third.'/review', $body)->assertStatus(423);
+    $this->assertDatabaseHas('portal_access_requests', ['id' => $third, 'state' => 'pending']);
+});
