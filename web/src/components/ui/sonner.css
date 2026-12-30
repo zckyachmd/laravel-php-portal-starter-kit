@@ -154,6 +154,7 @@
     pointer-events: none;
   }
   .toaster [data-sonner-toast][data-styled='true']:has([data-close-button]) {
+    min-height: 46px;
     padding-inline-end: 48px;
   }
   .toaster [data-sonner-toast][data-styled='true'] [data-button] {
@@ -201,7 +202,10 @@
     opacity: 1;
     pointer-events: auto;
   }
-  .toaster [data-sonner-toast][data-styled='true']:has([data-close-button]),
+  .toaster [data-sonner-toast][data-styled='true']:has([data-close-button]) {
+    min-height: 46px;
+    padding-inline-end: 48px;
+  }
   .toaster .portal-toast-content {
     padding-inline-end: 48px;
   }
