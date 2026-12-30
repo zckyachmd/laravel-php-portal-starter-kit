@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { AuthLayout } from '../components/auth-layout'
+import { PortalInstallAction } from '../components/portal-install-action'
 import { useAuthLanguage } from '../components/auth-language-context'
 import { useSessionIdentity } from '../components/auth-session-context'
 import { sessionRoutes, type HelpTopic } from '../api/session-state'
@@ -379,6 +380,7 @@ function InstallArticle({ t }: { t: Translation }) {
           )}
         </p>
       ) : null}
+      <PortalInstallAction t={t} />
       <div
         aria-hidden="true"
         className="hidden items-center justify-center gap-8 rounded-lg border bg-secondary/60 py-5 md:flex"
