@@ -201,7 +201,7 @@
 @keyframes portal-skeleton-pulse {
   0%,
   100% {
-    opacity: 0.65;
+    opacity: 0.78;
   }
   50% {
     opacity: 1;
