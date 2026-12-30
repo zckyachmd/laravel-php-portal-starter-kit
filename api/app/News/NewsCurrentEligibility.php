@@ -66,6 +66,32 @@ final class NewsCurrentEligibility implements NewsFeatureEligibility
             ->distinct()->orderBy('news_permission.permission_key')->pluck('news_permission.permission_key')->all();
     }
 
+    /** @param list<string>|null $teams @return list<string> */
+    public function readerTeamIds(User $actor, ?array $teams = null): array
+    {
+        $this->policy->requireEnabled(AddonKey::News);
+        if ($this->installation->verifyMarker() !== TeamsMode::TeamWorkspace) {
+            return [];
+        }
+
+        return $this->teamRolePermissions($teams)->where('membership.user_id', $actor->getKey())
+            ->where('news_permission.permission_key', 'team.announcements.view')->distinct()->orderBy('membership.team_id')->pluck('membership.team_id')->all();
+    }
+
+    /** Neutral invalidation recipients only; may be called just after disable. No content is projected. */
+    public function affectedReaderIds(): Builder
+    {
+        abort_unless($this->permissions->registered(AddonKey::News), 404);
+        $query = AppAdminInvariant::eligibleVerifiedAccounts()->where(function (Builder $accounts): void {
+            $accounts->whereIn('users.id', AppAdminInvariant::eligibleAccountsWithPermissions(['announcements.view'])->select('users.id'));
+            if ($this->installation->verifyMarker() === TeamsMode::TeamWorkspace) {
+                $accounts->orWhereIn('users.id', $this->teamRolePermissions(null)->where('news_permission.permission_key', 'team.announcements.view')->select('membership.user_id')->distinct());
+            }
+        });
+
+        return $query->select('users.id');
+    }
+
     private function globalReaders(): Builder
     {
         $this->policy->requireEnabled(AddonKey::News);
@@ -81,8 +107,8 @@ final class NewsCurrentEligibility implements NewsFeatureEligibility
         return $this->teamRolePermissions($teams)->where('news_permission.permission_key', 'team.announcements.view');
     }
 
-    /** @param list<string> $teams */
-    private function teamRolePermissions(array $teams): Builder
+    /** @param list<string>|null $teams */
+    private function teamRolePermissions(?array $teams): Builder
     {
         abort_unless($this->installation->verifyMarker() === TeamsMode::TeamWorkspace, 404);
 
@@ -94,6 +120,7 @@ final class NewsCurrentEligibility implements NewsFeatureEligibility
                 $join->on('news_role.team_id', '=', 'news_assignment.team_id')->on('news_role.id', '=', 'news_assignment.team_role_id');
             })->join('team_role_permissions as news_permission', function ($join): void {
                 $join->on('news_permission.team_id', '=', 'news_role.team_id')->on('news_permission.team_role_id', '=', 'news_role.id');
-            })->where('news_team.active', true)->where('news_role.active', true)->whereIn('membership.team_id', $teams);
+            })->where('news_team.active', true)->where('news_role.active', true)
+            ->when($teams !== null, fn (Builder $query) => $query->whereIn('membership.team_id', $teams));
     }
 }

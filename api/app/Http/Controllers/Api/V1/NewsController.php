@@ -10,6 +10,7 @@ use App\News\NewsScope;
 use App\News\NewsWriter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 
@@ -22,6 +23,14 @@ final class NewsController
         $data = $request->validate(['limit' => ['sometimes', 'integer', 'min:1', 'max:50'], 'search' => ['sometimes', 'string', 'max:120'], 'audience' => ['sometimes', 'in:all,global,teams']]);
 
         return response()->json(['data' => $this->reader->listing($request, (int) ($data['limit'] ?? 20), $data['search'] ?? '', $data['audience'] ?? 'all')]);
+    }
+
+    public function markRead(Request $request): Response
+    {
+        $data = $request->validate(['ids' => ['required', 'array', 'list', 'min:1', 'max:50'], 'ids.*' => ['string', 'uuid', 'distinct']]);
+        $this->reader->markRead($request, $data['ids']);
+
+        return response()->noContent();
     }
 
     public function dashboard(Request $request): JsonResponse

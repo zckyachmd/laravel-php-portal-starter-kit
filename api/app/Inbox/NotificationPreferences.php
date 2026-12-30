@@ -4,6 +4,7 @@ namespace App\Inbox;
 
 use App\Inbox\Push\PushConfiguration;
 use App\Models\User;
+use App\News\NewsNotificationPreferences;
 use App\Services\Operations\OperationsAccess;
 use App\Services\Operations\OperationsExports;
 use App\Teams\TeamWorkspaceAccess;
@@ -90,6 +91,18 @@ final class NotificationPreferences
                 'channels' => [
                     $this->channel(NotificationChannel::InApp, true, false, true),
                     $this->channel(NotificationChannel::BrowserPush, true, false, $browserAvailable),
+                ],
+            ];
+        }
+
+        $news = app(NewsNotificationPreferences::class);
+        if ($news->available($user)) {
+            $available = $news->pushAvailable($user);
+            $categories[] = [
+                'key' => NotificationCategory::Announcements->value,
+                'channels' => [
+                    $this->channel(NotificationChannel::InApp, true, false, true),
+                    $this->channel(NotificationChannel::BrowserPush, $news->snapshot($user)['enabled'], true, $available),
                 ],
             ];
         }

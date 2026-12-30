@@ -23,6 +23,7 @@ const types = [
   'account.passkeys_removed_by_admin',
   'account.push_test',
   'account.export_ready',
+  'account.news_published',
 ] as const
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 function id(value: unknown): value is string {
@@ -38,9 +39,13 @@ function date(value: unknown): value is string {
 function utcExpiry(value: unknown): value is string {
   return date(value) && /Z$/.test(value)
 }
-export type PortalAccountNotification = AccountNotification & {
+export type PortalAccountNotification = Omit<AccountNotification, 'type'> & {
+  type: AccountNotification['type'] | 'account.news_published'
   download_available?: boolean
   download_expires_at?: string
+  news_available?: boolean
+  news_announcement_id?: string
+  news_team_id?: string | null
 }
 export type PortalAccountNotificationPage = Omit<
   AccountNotificationPage,
@@ -76,7 +81,15 @@ export function decodeAccountNotifications(
         typeof item.download_available !== 'boolean') ||
       (type === 'account.export_ready' &&
         item.download_expires_at !== undefined &&
-        !utcExpiry(item.download_expires_at))
+        !utcExpiry(item.download_expires_at)) ||
+      (type === 'account.news_published' &&
+        (typeof item.news_available !== 'boolean' ||
+          (item.news_available &&
+            (!id(item.news_announcement_id) ||
+              !(item.news_team_id === null || id(item.news_team_id)))) ||
+          (!item.news_available &&
+            (item.news_announcement_id !== undefined ||
+              item.news_team_id !== undefined))))
     )
       throw new ApiResponseError('Invalid notification')
     return {
@@ -91,6 +104,15 @@ export function decodeAccountNotifications(
               ? { download_expires_at: item.download_expires_at }
               : {}),
           }
+        : {}),
+      ...(type === 'account.news_published'
+        ? item.news_available === true
+          ? {
+              news_available: true,
+              news_announcement_id: item.news_announcement_id as string,
+              news_team_id: item.news_team_id as string | null,
+            }
+          : { news_available: false }
         : {}),
     }
   })

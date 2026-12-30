@@ -15,7 +15,7 @@ use stdClass;
 /** Internal persistence stage only. No route registration, notification, fanout or raw-content audit. */
 final class NewsWriter
 {
-    public function __construct(private readonly NewsWriteGate $gate) {}
+    public function __construct(private readonly NewsWriteGate $gate, private readonly ?NewsLifecycleIntegration $lifecycle = null) {}
 
     /** @return array{id:string,revision:int,status:string,publish_generation:int} */
     public function create(Request $request, NewsDraft $draft, int $policyVersion): array
@@ -31,6 +31,7 @@ final class NewsWriter
                 'created_at' => now(), 'updated_at' => now(),
             ]);
             $this->replaceAudience($id, $context->mode, $draft);
+            $this->lifecycle?->mutationCommitted($context, $draft, $id, 1, NewsEvent::DraftCreated);
 
             return $this->result($this->locked($id));
         });
@@ -58,6 +59,7 @@ final class NewsWriter
             if ($status === NewsStatus::Draft) {
                 $this->replaceAudience($id, $context->mode, $draft);
             }
+            $this->lifecycle?->mutationCommitted($context, $draft, $id, $next, NewsEvent::DraftUpdated);
 
             return $this->result($this->locked($id));
         });
@@ -87,6 +89,7 @@ final class NewsWriter
                 'published_revision' => $next, 'published_at' => $published, 'expires_at' => $expires, 'updated_at' => $published, 'updated_by' => $context->actor->getKey(),
             ]);
             $this->recordEligibleRecipients($context, $draft, $id, $published);
+            $this->lifecycle?->mutationCommitted($context, $draft, $id, $next, NewsEvent::Published);
 
             return $this->result($this->locked($id));
         });
@@ -110,6 +113,7 @@ final class NewsWriter
                 'status' => NewsStatus::Archived->value, 'revision' => $next, 'archived_revision' => $next, 'archived_at' => now(),
                 'updated_at' => now(), 'updated_by' => $context->actor->getKey(),
             ]);
+            $this->lifecycle?->mutationCommitted($context, $draft, $id, $next, NewsEvent::Archived);
 
             return $this->result($this->locked($id));
         });

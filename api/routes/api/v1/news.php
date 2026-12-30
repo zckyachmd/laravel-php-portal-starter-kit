@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Route;
 
 $news = static function (): void {
     Route::get('/', [NewsController::class, 'index'])->middleware('throttle:60,1,news-list')->name('index');
+    Route::post('/read', [NewsController::class, 'markRead'])->middleware('throttle:30,1,news-read')->block(10, 10)->name('read');
     Route::get('/dashboard', [NewsController::class, 'dashboard'])->middleware('throttle:30,1,news-dashboard')->name('dashboard');
     Route::get('/manage', [NewsController::class, 'managementIndex'])->middleware('throttle:60,1,news-management')->name('manage.index');
     Route::get('/manage/options', [NewsController::class, 'options'])->middleware('throttle:30,1,news-options')->name('manage.options');

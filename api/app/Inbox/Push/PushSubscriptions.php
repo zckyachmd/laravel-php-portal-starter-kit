@@ -306,12 +306,14 @@ final class PushSubscriptions
                 continue;
             }
             try {
-                if ($notice->type === AccountNoticeType::ExportReady->value) {
+                if (in_array($notice->type, [AccountNoticeType::ExportReady->value, AccountNoticeType::NewsPublished->value], true)) {
                     if (! $this->registrationPredatesNotice((string) $id, $noticeId)) {
                         continue;
                     }
-                    $guard = app(ExportNoticeDelivery::class);
-                    if (! $guard->claim($user, $noticeId, (string) $row->endpoint_hash)) {
+                    $guard = $notice->type === AccountNoticeType::NewsPublished->value
+                        ? app(NewsNoticeDelivery::class) : app(ExportNoticeDelivery::class);
+                    $claimedEndpoint = (string) $row->endpoint_hash;
+                    if (! $guard->claim($user, $noticeId, $claimedEndpoint)) {
                         continue;
                     }
                     // Re-read consent, export scope and exact registered device after claiming,
@@ -319,7 +321,7 @@ final class PushSubscriptions
                     $row = DB::table('portal_push_subscriptions')->useWritePdo()->where('id', $id)->first();
                     $user = User::query()->useWritePdo()->find($notice->user_id);
                     $freshCredentials = $this->configuration->credentials();
-                    if (! $row || ! $user || ! $freshCredentials || ! $this->eligible($row, $user, $freshCredentials['publicKey']) || ! $guard->allowed($user, $noticeId)) {
+                    if (! $row || ! hash_equals($claimedEndpoint, (string) $row->endpoint_hash) || ! $user || ! $freshCredentials || ! $this->eligible($row, $user, $freshCredentials['publicKey']) || ! $guard->allowed($user, $noticeId)) {
                         continue;
                     }
                     $credentials = $freshCredentials;

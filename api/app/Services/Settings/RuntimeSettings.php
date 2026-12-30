@@ -112,7 +112,7 @@ final class RuntimeSettings
         }
         if ($settings instanceof NewsSettings) {
             // News access and activation require an explicitly registered ready adapter; delivery remains inert.
-            abort_unless(! $settings->push_enabled && ! $settings->email_enabled
+            abort_unless(! $settings->email_enabled
                 && $settings->default_expiry_days >= 1 && $settings->default_expiry_days <= 365
                 && $settings->archive_retention_days >= 30 && $settings->archive_retention_days <= 365, 503, 'Runtime settings are unavailable.');
         }

@@ -1,8 +1,14 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
+import { useState } from 'react'
+import { Switch } from '@/components/ui/switch'
+import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { getNotificationPreferences } from '../api/account-notification-preferences'
+import {
+  getNotificationPreferences,
+  updateNewsNotificationPreference,
+} from '../api/account-notification-preferences'
 
 export function NotificationDeliveryPreferences() {
   const accountId = useSessionIdentity().user?.id ?? ''
@@ -11,6 +17,9 @@ export function NotificationDeliveryPreferences() {
 
 function DeliveryPreferences({ accountId }: { accountId: string }) {
   const { t } = useAuthLanguage()
+  const client = useQueryClient()
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState(false)
   const queryKey = ['account', accountId, 'notification-preferences'] as const
   const query = useQuery({
     queryKey,
@@ -29,6 +38,28 @@ function DeliveryPreferences({ accountId }: { accountId: string }) {
     (category) => category.key === 'export_jobs',
   )
 
+  const news = prefs?.categories.find((c) => c.key === 'announcements')
+  const newsPush = news?.channels.find((c) => c.key === 'browser_push')
+  async function changeNews(enabled: boolean) {
+    if (
+      !prefs ||
+      saving ||
+      !newsPush?.configurable ||
+      (enabled && !newsPush.available)
+    )
+      return
+    setSaving(true)
+    setSaveError(false)
+    try {
+      await updateNewsNotificationPreference(accountId, prefs.version, enabled)
+      await client.invalidateQueries({ queryKey })
+    } catch {
+      setSaveError(true)
+      await query.refetch()
+    } finally {
+      setSaving(false)
+    }
+  }
   return (
     <section
       aria-labelledby="notification-delivery-heading"
@@ -85,6 +116,56 @@ function DeliveryPreferences({ accountId }: { accountId: string }) {
               </div>
             )}
           </div>
+          {news && newsPush && (
+            <div className="space-y-3 border-t py-4">
+              <h4 className="text-sm font-semibold">
+                {t('Announcements', 'Pengumuman')}
+              </h4>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  'Eligible published announcements always appear in your inbox.',
+                  'Pengumuman yang memenuhi syarat selalu muncul di inbox.',
+                )}
+              </p>
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <Label htmlFor="news-browser-push">
+                    {t(
+                      'Optional browser notifications',
+                      'Notifikasi browser opsional',
+                    )}
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    {newsPush.available
+                      ? t(
+                          'Also requires device notifications to be enabled.',
+                          'Perlu mengaktifkan notifikasi perangkat.',
+                        )
+                      : t(
+                          'Browser delivery is unavailable.',
+                          'Pengiriman browser tidak tersedia.',
+                        )}
+                  </p>
+                </div>
+                <Switch
+                  id="news-browser-push"
+                  checked={newsPush.enabled}
+                  disabled={
+                    saving || (!newsPush.available && !newsPush.enabled)
+                  }
+                  onCheckedChange={(value) => void changeNews(value)}
+                />
+              </div>
+              {saveError && (
+                <p role="alert" className="text-xs text-destructive">
+                  {t(
+                    'Could not save preference.',
+                    'Preferensi gagal disimpan.',
+                  )}
+                </p>
+              )}
+            </div>
+          )}
           {!prefs && (
             <div className="flex flex-wrap items-center justify-between gap-2 border-t py-2">
               <p role="status" className="text-xs text-muted-foreground">

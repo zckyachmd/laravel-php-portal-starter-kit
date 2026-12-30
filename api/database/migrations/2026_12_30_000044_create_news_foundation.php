@@ -57,6 +57,32 @@ return new class extends Migration
                 $table->index(['user_id', 'recorded_at']);
             });
 
+            Schema::table('account_notification_preferences', function (Blueprint $table): void {
+                $table->boolean('news_push_enabled')->default(false);
+            });
+            Schema::create('portal_news_notice_sources', function (Blueprint $table): void {
+                $table->foreignUuid('notice_id')->primary()->constrained('account_notices')->cascadeOnDelete();
+                $table->uuid('announcement_id');
+                $table->unsignedInteger('publish_generation');
+                $table->unsignedBigInteger('user_id');
+                $table->foreign(['announcement_id', 'publish_generation', 'user_id'], 'news_notice_recipient_fk')
+                    ->references(['announcement_id', 'publish_generation', 'user_id'])->on('portal_announcement_recipients')->cascadeOnDelete();
+                $table->unique(['announcement_id', 'publish_generation', 'user_id'], 'news_notice_recipient_unique');
+                $table->unsignedBigInteger('push_preference_version')->nullable();
+                $table->unsignedBigInteger('actor_access_revision');
+                $table->unsignedBigInteger('news_policy_version');
+            });
+            Schema::create('portal_news_events', function (Blueprint $table): void {
+                $table->uuid('id')->primary();
+                $table->uuid('announcement_id');
+                $table->uuid('team_id')->nullable();
+                $table->unsignedBigInteger('actor_user_id');
+                $table->enum('action', ['draft.created', 'draft.updated', 'published', 'archived']);
+                $table->unsignedBigInteger('version');
+                $table->timestamp('created_at');
+                $table->index(['team_id', 'created_at']);
+                $table->index(['announcement_id', 'version']);
+            });
             $repository = SettingsRepositoryFactory::create();
             foreach ([
                 'enabled' => false,
@@ -73,6 +99,10 @@ return new class extends Migration
                 'recovery_epoch' => 1,
                 'invitation_epoch' => 1,
                 'updated_at' => now(),
+            ]);
+            DB::table('portal_settings_revisions')->insert([
+                'domain' => 'announcements_content', 'version' => 1, 'recovery_epoch' => 1,
+                'invitation_epoch' => 1, 'updated_at' => now(),
             ]);
             app(RuntimeSettings::class)->read(NewsSettings::class);
         });

@@ -4,6 +4,7 @@ namespace App\News;
 
 use App\Access\AdmissionAccess;
 use App\Auth\PortalSession;
+use App\Inbox\AccountNoticeType;
 use App\Installation\InstallationProfile;
 use App\Installation\TeamsMode;
 use App\Modules\Addons\AddonKey;
@@ -66,6 +67,18 @@ final class NewsReader
         return $this->listing($request, NewsDraft::MAX_DASHBOARD_ITEMS);
     }
 
+    /** @param list<string> $ids */
+    public function markRead(Request $request, array $ids): void
+    {
+        [$visible, $context] = $this->authorizedQuery($request);
+        $rows = $visible->whereIn('announcement.id', array_values(array_unique($ids)))->get();
+        abort_unless($rows->count() === count(array_unique($ids)), 404);
+        $this->assertCurrent($request, $context, array_values(array_unique($ids)));
+        $notices = $rows->pluck('owned_notice_id')->filter()->all();
+        DB::table('account_notices')->where('user_id', $context['actor'])->where('type', AccountNoticeType::NewsPublished->value)
+            ->whereIn('id', $notices)->whereNull('read_at')->update(['read_at' => now()]);
+    }
+
     /** @return array{Builder,array{version:int,actor:int,global:bool,team_allowed:bool,team:?array{id:string,name:string}}} */
     private function authorizedQuery(Request $request): array
     {
@@ -94,7 +107,13 @@ final class NewsReader
         $time = now();
         $query = DB::table('portal_announcements as announcement')->useWritePdo()
             ->leftJoin('users as author', 'author.id', '=', 'announcement.created_by')
-            ->select('announcement.*', 'author.name as author_label')
+            ->leftJoin('portal_news_notice_sources as owned_source', function ($join) use ($actor): void {
+                $join->on('owned_source.announcement_id', '=', 'announcement.id')->on('owned_source.publish_generation', '=', 'announcement.publish_generation')
+                    ->where('owned_source.user_id', $actor->getKey());
+            })->leftJoin('account_notices as owned_notice', function ($join) use ($actor): void {
+                $join->on('owned_notice.id', '=', 'owned_source.notice_id')->where('owned_notice.user_id', $actor->getKey())
+                    ->where('owned_notice.type', AccountNoticeType::NewsPublished->value);
+            })->select('announcement.*', 'author.name as author_label', 'owned_notice.id as owned_notice_id', 'owned_notice.read_at as owned_read_at')
             ->where('announcement.status', NewsStatus::Published->value)
             ->where('announcement.publish_generation', 1)
             ->whereNotNull('announcement.published_revision')
@@ -149,7 +168,7 @@ final class NewsReader
             'updated_at' => Carbon::parse($row->updated_at, 'UTC')->utc()->toIso8601String(),
             'expires_at' => Carbon::parse($row->expires_at, 'UTC')->utc()->toIso8601String(),
             'actorLabel' => $label === '' ? null : mb_substr($label, 0, 120),
-            'canDetail' => true,
+            'canDetail' => true, 'unread' => $row->owned_notice_id !== null && $row->owned_read_at === null,
         ];
     }
 }

@@ -19,6 +19,7 @@ import {
   decodeDiscovery,
   decodePolicyEvent,
   decodeAuthorizationRevision,
+  decodeNewsInvalidation,
   nextRetryDelay,
   POLICY_PERMISSION,
   policyQueryKey,
@@ -97,6 +98,7 @@ export function PolicyRealtimeBridge({
     let endpointOff = false
     let presenceBurst: ReturnType<typeof setTimeout> | undefined
     let presenceVersion = 0
+    let newsVersion = 0
     let heartbeat: ReturnType<typeof createPresenceHeartbeat> | undefined
     const abort = new AbortController()
     const highest = new Map<PolicyTopic, number>()
@@ -270,6 +272,19 @@ export function PolicyRealtimeBridge({
       const authorization = decodeAuthorizationRevision(value)
       if (authorization !== null) {
         onAuthorizationRevision(id, authorization)
+        return
+      }
+      const news = decodeNewsInvalidation(value)
+      if (news !== null) {
+        if (news <= newsVersion) return
+        newsVersion = news
+        // A revoked reader can receive this neutral recheck on its own prior channel.
+        // Clear potentially stale content and destinations before refetch, never grant access.
+        void client.resetQueries({ queryKey: ['news', id] })
+        void client.resetQueries({ queryKey: ['account', id, 'notifications'] })
+        void client.invalidateQueries({
+          queryKey: ['account', id, 'notification-preferences'],
+        })
         return
       }
       const version = decodePresenceEvent(value)

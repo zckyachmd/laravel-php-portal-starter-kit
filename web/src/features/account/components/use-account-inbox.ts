@@ -10,6 +10,7 @@ import {
   Download,
   KeyRound,
   LockKeyhole,
+  Megaphone,
   ShieldCheck,
   ShieldAlert,
 } from 'lucide-react'
@@ -111,6 +112,13 @@ export function useAccountInbox(
         'Passkey Anda dihapus dan sesi diakhiri. Masuk dengan kata sandi dan autentikator.',
       ),
     ],
+    'account.news_published': [
+      t('New announcement', 'Pengumuman baru'),
+      t(
+        'A new announcement is available in News.',
+        'Pengumuman baru tersedia di Berita.',
+      ),
+    ],
     'account.export_ready': [
       t('Export ready', 'Ekspor siap'),
       t(
@@ -198,6 +206,7 @@ export function useAccountInbox(
     'account.passkeys_removed_by_admin': ShieldAlert,
     'account.push_test': Bell,
     'account.export_ready': Download,
+    'account.news_published': Megaphone,
   }
   return {
     items: records.map((item) => {
@@ -248,7 +257,9 @@ export function useAccountInbox(
         description:
           item.type === 'account.export_ready'
             ? exportDescription
-            : labels[item.type][1],
+            : item.type === 'account.news_published' && item.news_available !== true
+              ? t('This announcement is no longer available.', 'Pengumuman ini tidak lagi tersedia.')
+              : labels[item.type][1],
         actionDisabled: !admitted,
         actionLabel: !admitted
           ? undefined

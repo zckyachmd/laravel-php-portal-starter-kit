@@ -8,20 +8,20 @@ final class OperationsLogSearch
 {
     public const ACTORS = ['account', 'system'];
 
-    public const TARGETS = ['account', 'role', 'policy', 'settings', 'navigation', 'export', 'member', 'join_code', 'team', 'invitation', 'request'];
+    public const TARGETS = ['account', 'role', 'policy', 'settings', 'navigation', 'export', 'member', 'join_code', 'team', 'invitation', 'request', 'announcement'];
 
     // Only fields already presented by the normalized audit detail. No dynamic
     // JSON paths or before/after text are accepted from the caller.
     public const SETTINGS_BOOLEAN = [
         'force_mfa', 'passkeys_enabled', 'allow_username_sign_in', 'allow_username_edit',
         'password_require_uppercase', 'password_require_lowercase', 'password_require_digit',
-        'password_require_symbol', 'analytics_enabled', 'exports_enabled', 'default_access_enabled',
+        'password_require_symbol', 'analytics_enabled', 'exports_enabled', 'default_access_enabled', 'enabled', 'push_enabled',
     ];
 
     public const SETTINGS_INTEGER = [
         'password_expiry_days', 'password_min_length', 'username_min_length', 'username_max_length',
         'rules_count', 'analytics_retention_days', 'activity_visibility_days', 'audit_visibility_days', 'export_expiry_hours',
-        'default_access_generation', 'default_access_role_count',
+        'default_access_generation', 'default_access_role_count', 'default_expiry_days', 'archive_retention_days',
     ];
 
     public const APP_BOOLEAN = ['locale_locked', 'timezone_locked', 'branding_upload_enabled', 'profile_cover_upload_enabled'];

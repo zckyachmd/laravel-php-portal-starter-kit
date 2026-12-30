@@ -13,6 +13,7 @@ use App\Teams\TeamIcon;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use stdClass;
 
@@ -200,7 +201,7 @@ final class OperationsLogs
             $add(DB::table('portal_authentication_setting_changes as e')->whereNotExists(fn ($q) => $q->selectRaw('1')->from('portal_runtime_setting_changes as runtime')->where('runtime.domain', 'authentication')->whereColumn('runtime.version', 'e.version')), 'settings_auth', "'updated'", "'settings'", "'policy'", "'Authentication policy'", version: 'e.version');
             $add(DB::table('portal_access_setting_changes as e'), 'settings_access', "'updated'", "'settings'", "'policy'", "'Access policy'", version: 'e.version');
             $add(DB::table('portal_mfa_rule_changes as e')->whereNotExists(fn ($q) => $q->selectRaw('1')->from('portal_runtime_setting_changes as runtime')->where('runtime.domain', 'authentication')->whereColumn('runtime.version', 'e.version')), 'settings_mfa', "'updated'", "'settings'", "'policy'", "'MFA rules'", version: 'e.version');
-            $add(DB::table('portal_runtime_setting_changes as e'), 'settings_runtime', "'updated'", "'settings'", "'policy'", "CASE WHEN e.domain = 'operations' THEN 'Operations policy' ELSE 'Authentication policy' END", version: 'e.version');
+            $add(DB::table('portal_runtime_setting_changes as e'), 'settings_runtime', "'updated'", "'settings'", "'policy'", "CASE WHEN e.domain = 'operations' THEN 'Operations policy' WHEN e.domain = 'announcements' THEN 'News policy' WHEN e.domain = 'chat' THEN 'Chat policy' ELSE 'Authentication policy' END", version: 'e.version');
             $add(DB::table('portal_application_setting_changes as e'), 'settings_app', "'updated'", "'settings'", "'settings'", "'Application'", version: 'e.version');
             $add(DB::table('portal_navigation_changes as e'), 'navigation', "'updated'", "'modules'", "'navigation'", "'Navigation'", version: 'e.version');
             $add(DB::table('portal_navigation_catalog_changes as e'), 'catalog', "'updated'", "'modules'", "'navigation'", "'Navigation catalogue'", version: 'e.version', actor: false);
@@ -216,6 +217,16 @@ final class OperationsLogs
                 });
             $add($team, 'team', 'e.action', "'teams'", "CASE WHEN e.action LIKE 'member.%' OR e.action = 'join_code.redeemed' THEN 'member' WHEN e.action LIKE 'join_code.%' THEN 'join_code' WHEN e.action LIKE 'role.%' THEN 'role' ELSE 'team' END",
                 "CASE WHEN e.action LIKE 'member.%' OR e.action = 'join_code.redeemed' THEN COALESCE(member.name, 'Member') WHEN e.action LIKE 'join_code.%' THEN 'Join code' WHEN e.action LIKE 'role.%' THEN COALESCE(target_role.name, 'Team role') ELSE scope_team.name END", 'e.team_id', 'scope_team.name', 'e.version', targetUserId: "CASE WHEN e.action LIKE 'member.%' OR e.action = 'join_code.redeemed' THEN member.id ELSE NULL END", targetTeamId: "CASE WHEN e.action LIKE 'team.%' AND e.target_id = CAST(scope_team.id AS TEXT) THEN scope_team.id ELSE NULL END");
+        }
+        if (Schema::hasTable('portal_news_events')) {
+            $news = DB::table('portal_news_events as e');
+            if ($this->access->teamsInstalled()) {
+                $news->leftJoin('teams as news_scope', 'news_scope.id', '=', 'e.team_id')
+                    ->where(fn (Builder $q) => $q->whereNull('e.team_id')->orWhereNotNull('news_scope.id'));
+                $add($news, 'news', 'e.action', "'news'", "'announcement'", "'Announcement'", 'e.team_id', "COALESCE(news_scope.name, 'Application')", 'e.version');
+            } else {
+                $add($news->whereNull('e.team_id'), 'news', 'e.action', "'news'", "'announcement'", "'Announcement'", version: 'e.version');
+            }
         }
         foreach (['invitation' => 'portal_invitations', 'request' => 'portal_access_requests'] as $source => $table) {
             $query = DB::table('portal_admission_events as e')->join($table.' as target', 'target.id', '=', 'e.resource_id')
@@ -379,10 +390,10 @@ final class OperationsLogs
             if ($row !== null) {
                 $before = $decode($row->previous_values);
                 $after = $decode($row->values);
-                foreach (['force_mfa', 'passkeys_enabled', 'allow_username_sign_in', 'allow_username_edit', 'password_require_uppercase', 'password_require_lowercase', 'password_require_digit', 'password_require_symbol', 'analytics_enabled', 'exports_enabled', 'default_access_enabled'] as $field) {
+                foreach (['force_mfa', 'passkeys_enabled', 'allow_username_sign_in', 'allow_username_edit', 'password_require_uppercase', 'password_require_lowercase', 'password_require_digit', 'password_require_symbol', 'analytics_enabled', 'exports_enabled', 'default_access_enabled', 'enabled', 'push_enabled'] as $field) {
                     $append(ucfirst(str_replace('_', ' ', $field)), $boolean($before[$field] ?? null), $boolean($after[$field] ?? null));
                 }
-                foreach (['password_expiry_days', 'password_min_length', 'username_min_length', 'username_max_length', 'rules_count', 'analytics_retention_days', 'activity_visibility_days', 'audit_visibility_days', 'export_expiry_hours', 'default_access_generation', 'default_access_role_count'] as $field) {
+                foreach (['password_expiry_days', 'password_min_length', 'username_min_length', 'username_max_length', 'rules_count', 'analytics_retention_days', 'activity_visibility_days', 'audit_visibility_days', 'export_expiry_hours', 'default_access_generation', 'default_access_role_count', 'default_expiry_days', 'archive_retention_days'] as $field) {
                     if (array_key_exists($field, $before) && array_key_exists($field, $after)) {
                         $append(ucfirst(str_replace('_', ' ', $field)), is_int($before[$field]) ? (string) $before[$field] : 'Off', is_int($after[$field]) ? (string) $after[$field] : 'Off');
                     }

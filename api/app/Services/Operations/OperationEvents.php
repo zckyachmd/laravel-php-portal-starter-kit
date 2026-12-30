@@ -2,6 +2,9 @@
 
 namespace App\Services\Operations;
 
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
 /** Stable allowlist. Unknown historical events are not silently exposed as raw logs. */
 final class OperationEvents
 {
@@ -75,6 +78,12 @@ final class OperationEvents
             'skipped_stale_policy' => ['Default registration access skipped (stale policy)', 'cancelled', true, true],
             'skipped_existing_access' => ['Default registration access skipped (existing access)', 'cancelled', true, true],
         ],
+        'news' => [
+            'draft.created' => ['Announcement draft created', 'succeeded', true, true],
+            'draft.updated' => ['Announcement updated', 'succeeded', true, true],
+            'published' => ['Announcement published', 'succeeded', true, true],
+            'archived' => ['Announcement archived', 'succeeded', true, true],
+        ],
         'settings_runtime' => ['updated' => ['Runtime policy updated', 'succeeded', true, true]],
         'settings_auth' => ['updated' => ['Authentication policy updated', 'succeeded', true, true]],
         'settings_access' => ['updated' => ['Access policy updated', 'succeeded', true, true]],
@@ -91,7 +100,7 @@ final class OperationEvents
         ],
     ];
 
-    public const MODULES = ['users' => 'Users', 'teams' => 'Teams', 'roles' => 'Roles', 'modules' => 'Modules', 'settings' => 'Settings', 'account' => 'Account', 'authentication' => 'Authentication', 'logs' => 'Logs', 'analytics' => 'Analytics'];
+    public const MODULES = ['users' => 'Users', 'teams' => 'Teams', 'roles' => 'Roles', 'modules' => 'Modules', 'settings' => 'Settings', 'account' => 'Account', 'authentication' => 'Authentication', 'logs' => 'Logs', 'analytics' => 'Analytics', 'news' => 'News'];
 
     /** @return list<string> */
     public static function codes(string $source, string $projection): array
@@ -104,6 +113,9 @@ final class OperationEvents
     {
         $result = [];
         foreach (self::EVENTS as $source => $events) {
+            if ($source === 'news' && ! self::newsHistory()) {
+                continue;
+            }
             foreach (self::codes($source, $projection) as $code) {
                 $result[] = ['key' => $source.'.'.$code, 'label' => $events[$code][0]];
             }
@@ -112,11 +124,20 @@ final class OperationEvents
         return $result;
     }
 
+    private static function newsHistory(): bool
+    {
+        return Schema::hasTable('portal_news_events')
+            && DB::table('portal_news_events')->useWritePdo()->exists();
+    }
+
     /** @return list<array{key:string,label:string}> */
     public static function modules(): array
     {
         $result = [];
         foreach (self::MODULES as $key => $label) {
+            if ($key === 'news' && ! self::newsHistory()) {
+                continue;
+            }
             $result[] = ['key' => $key, 'label' => $label];
         }
 

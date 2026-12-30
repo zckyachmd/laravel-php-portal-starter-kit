@@ -1,12 +1,31 @@
-import { ApiResponseError, getJson } from '../../../services/api/client.ts'
+import {
+  ApiResponseError,
+  getJson,
+  assertPortalPrefix,
+} from '../../../services/api/client.ts'
 import type { AccountNotificationPreferences } from '@/services/api/generated/accountNotificationPreferences'
+import { sessionMutation } from '../../../services/api/session-mutation.ts'
+export type PortalNotificationPreferences = Omit<
+  AccountNotificationPreferences,
+  'categories'
+> & {
+  categories: Array<{
+    key: 'account_security' | 'export_jobs' | 'announcements'
+    channels: Array<{
+      key: 'in_app' | 'browser_push'
+      enabled: boolean
+      configurable: boolean
+      available: boolean
+    }>
+  }>
+}
 
 const path = '/api/v1/account/notification-preferences' as const
 
 export function decodeNotificationPreferences(
   value: unknown,
-): AccountNotificationPreferences {
-  const data = value as Partial<AccountNotificationPreferences> | null
+): PortalNotificationPreferences {
+  const data = value as Partial<PortalNotificationPreferences> | null
   if (
     !data ||
     typeof data.account_id !== 'string' ||
@@ -23,7 +42,9 @@ export function decodeNotificationPreferences(
   for (const category of data.categories) {
     if (
       !category ||
-      !['account_security', 'export_jobs'].includes(category.key) ||
+      !['account_security', 'export_jobs', 'announcements'].includes(
+        category.key,
+      ) ||
       seen.has(category.key) ||
       !Array.isArray(category.channels)
     )
@@ -38,8 +59,9 @@ export function decodeNotificationPreferences(
         typeof channel.enabled !== 'boolean' ||
         typeof channel.configurable !== 'boolean' ||
         typeof channel.available !== 'boolean' ||
-        channel.configurable ||
-        !channel.enabled ||
+        (category.key === 'announcements' && channel.key === 'browser_push'
+          ? !channel.configurable
+          : channel.configurable || !channel.enabled) ||
         (channel.key === 'in_app' && !channel.available)
       )
         throw new ApiResponseError('Invalid notification channel')
@@ -63,10 +85,7 @@ export function decodeNotificationPreferences(
   }
 }
 
-function assertAccount(
-  data: AccountNotificationPreferences,
-  accountId: string,
-) {
+function assertAccount(data: PortalNotificationPreferences, accountId: string) {
   if (data.account_id !== accountId)
     throw new ApiResponseError('Invalid notification preference account')
   return data
@@ -78,6 +97,30 @@ export async function getNotificationPreferences(
 ) {
   return assertAccount(
     await getJson(path, decodeNotificationPreferences, signal, 'no-store'),
+    accountId,
+  )
+}
+
+export async function updateNewsNotificationPreference(
+  accountId: string,
+  version: number,
+  enabled: boolean,
+) {
+  const response = await sessionMutation(
+    path,
+    'PATCH',
+    {
+      account_id: accountId,
+      version,
+      changes: [
+        { category: 'announcements', channel: 'browser_push', enabled },
+      ],
+    },
+    [200],
+  )
+  assertPortalPrefix(response)
+  return assertAccount(
+    decodeNotificationPreferences(await response.json()),
     accountId,
   )
 }

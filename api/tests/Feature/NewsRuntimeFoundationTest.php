@@ -171,7 +171,7 @@ test('real scoped reader and writer use explicit current grants and enabled poli
     expect($reader->dashboard($readRequest)[0]['title'])->toBe('Global')
         ->and($reader->detail($readRequest, $draft['id'])['body_markdown'])->toBe('Body')
         ->and($reader->listing($readRequest)[0])->not->toHaveKey('body_markdown')
-        ->and($reader->listing($readRequest)[0])->not->toHaveKey('unread');
+        ->and($reader->listing($readRequest)[0]['unread'])->toBeFalse();
     expect(DB::table('portal_announcement_recipients')->where('user_id', $readerActor->id)->count())->toBe(1)
         ->and(DB::table('portal_announcement_recipients')->where('user_id', $denied->id)->count())->toBe(0);
     expect(fn () => $reader->detail(syntheticNewsRuntimeRequest($denied), $draft['id']))->toThrow(HttpException::class);

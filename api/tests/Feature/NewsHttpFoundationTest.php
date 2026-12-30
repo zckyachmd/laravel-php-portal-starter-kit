@@ -1,6 +1,9 @@
 <?php
 
 use App\Auth\PortalSession;
+use App\Inbox\Push\NewsNoticeDelivery;
+use App\Inbox\Push\PushDelivery;
+use App\Inbox\Push\PushSubscriptions;
 use App\Installation\ProductProfile;
 use App\Installation\TeamsMode;
 use App\Models\User;
@@ -8,8 +11,13 @@ use App\Modules\Addons\AddonKey;
 use App\Modules\Addons\AddonPermissions;
 use App\News\NewsDeploymentReadiness;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
+use Illuminate\Session\ArraySessionHandler;
+use Illuminate\Session\Store;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Minishlink\WebPush\VAPID;
 
 uses(RefreshDatabase::class);
 
@@ -46,7 +54,8 @@ test('default News HTTP endpoints stay unavailable and explicit registration doe
 
 test('synthetic ready News HTTP vertical slice reviews activation and publish before exact scoped reading', function () {
     setForceMfaFixture(false);
-    app()->instance(NewsDeploymentReadiness::class, new HttpSyntheticNewsReadiness);
+    config(['webpush.enabled' => false]);
+    Queue::fake();
     $this->artisan('app:news:register-permissions', ['--confirm' => true])->assertExitCode(0);
     $actor = User::factory()->create();
     $actor->givePermissionTo([
@@ -68,12 +77,21 @@ test('synthetic ready News HTTP vertical slice reviews activation and publish be
     $review = $this->postJson('/api/v1/news/manage/'.$id.'/publish/review', ['revision' => 1, 'policy_version' => 3])->assertOk()->json('token');
     $this->withSession(['auth.password_confirmed_at' => now()->timestamp])->postJson('/api/v1/news/manage/'.$id.'/publish/commit', ['revision' => 1, 'policy_version' => 3, 'review_token' => $review])->assertOk()->assertJsonPath('status', 'published');
     $this->getJson('/api/v1/news/'.$id)->assertOk()->assertJsonPath('body_markdown', 'Safe fixture');
-    $this->getJson('/api/v1/news/dashboard')->assertOk()->assertJsonPath('data.0.id', $id)->assertJsonMissingPath('data.0.body_markdown');
+    $this->getJson('/api/v1/news/dashboard')->assertOk()->assertJsonPath('data.0.id', $id)->assertJsonPath('data.0.unread', true)->assertJsonMissingPath('data.0.body_markdown');
+    $notice = DB::table('portal_news_notice_sources')->where('announcement_id', $id)->first();
+    expect($notice)->not->toBeNull();
+    $this->getJson('/api/v1/account/notifications')->assertOk()->assertJsonPath('items.0.type', 'account.news_published')->assertJsonPath('items.0.news_available', true)->assertJsonPath('items.0.news_announcement_id', $id)->assertJsonMissingPath('items.0.body_markdown');
+    $this->postJson('/api/v1/news/read', ['ids' => [$id]])->assertNoContent();
+    $this->getJson('/api/v1/news/dashboard')->assertOk()->assertJsonPath('data.0.unread', false);
+    expect(DB::table('portal_news_events')->where('announcement_id', $id)->where('action', 'published')->count())->toBe(1);
+
     $this->getJson('/api/v1/news?search=missing')->assertOk()->assertJsonCount(0, 'data');
     $archive = $this->postJson('/api/v1/news/manage/'.$id.'/archive/review', ['revision' => 2, 'policy_version' => 3])->assertOk()->json('token');
     $this->withSession(['auth.password_confirmed_at' => now()->timestamp])->postJson('/api/v1/news/manage/'.$id.'/archive/commit', ['revision' => 2, 'policy_version' => 3, 'review_token' => $archive])->assertOk()->assertJsonPath('status', 'archived');
     $this->getJson('/api/v1/news/'.$id)->assertNotFound();
     expect(DB::table('portal_announcement_recipients')->where('announcement_id', $id)->count())->toBe(1);
+    $this->getJson('/api/v1/account/notifications')->assertOk()->assertJsonPath('items.0.news_available', false)->assertJsonMissingPath('items.0.news_announcement_id');
+    expect(DB::table('portal_news_events')->where('announcement_id', $id)->where('action', 'archived')->count())->toBe(1);
 });
 
 function httpSyntheticNewsTeam(User $actor, array $keys, bool $admin = false): string
@@ -120,4 +138,64 @@ test('workspace HTTP route uses the announcement id, exact own membership and ca
     httpNewsLogin($this, $foreign);
     $this->getJson('/api/v1/workspace/'.$teamB.'/news/'.$id)->assertNotFound();
     $this->getJson($path.'/'.$id)->assertNotFound();
+});
+
+test('optional News push requires current device and category consent and is suppressed after opt-out or archive', function () {
+    setForceMfaFixture(false);
+    Queue::fake();
+    $keys = VAPID::createVapidKeys();
+    config(['session.driver' => 'database', 'webpush.enabled' => true, 'webpush.subject' => 'mailto:fixture@example.test', 'webpush.public_key' => $keys['publicKey'], 'webpush.private_key' => $keys['privateKey']]);
+    $this->artisan('app:news:register-permissions', ['--confirm' => true])->assertExitCode(0);
+    $actor = User::factory()->create();
+    $actor->givePermissionTo([PortalSession::ENTRY_PERMISSION, 'settings.announcements.view', 'settings.announcements.activate', 'settings.announcements.manage', 'announcements.view', 'announcements.manage', 'announcements.publish', 'announcements.archive']);
+    httpNewsLogin($this, $actor);
+    $token = $this->postJson('/api/v1/modules/addons/announcements/activation/review', ['enabled' => true, 'policy_version' => 1])->assertOk()->json('token');
+    $this->withSession(['auth.password_confirmed_at' => now()->timestamp])->postJson('/api/v1/modules/addons/announcements/activation/commit', ['enabled' => true, 'policy_version' => 1, 'review_token' => $token])->assertOk();
+    $settings = ['version' => 2, 'default_expiry_days' => 30, 'archive_retention_days' => 180, 'push_enabled' => true];
+    $token = $this->postJson('/api/v1/settings/modules/news/review', $settings)->assertOk()->json('token');
+    $this->withSession(['auth.password_confirmed_at' => now()->timestamp])->postJson('/api/v1/settings/modules/news/commit', [...$settings, 'review_token' => $token])->assertOk()->assertJsonPath('push_enabled', true);
+    $pref = '/api/v1/account/notification-preferences';
+    $preferences = $this->getJson($pref)->assertOk()->json();
+    expect(collect($preferences['categories'])->firstWhere('key', 'announcements')['channels'][1]['enabled'])->toBeFalse();
+    $this->patchJson($pref, ['account_id' => (string) $actor->id, 'version' => $preferences['version'], 'changes' => [['category' => 'announcements', 'channel' => 'browser_push', 'enabled' => true]]])->assertOk();
+    $actor->refresh();
+    $sessionId = Str::random(40);
+    DB::table('sessions')->insert(['id' => $sessionId, 'user_id' => $actor->id, 'payload' => '', 'last_activity' => now()->timestamp]);
+    $deviceRequest = Request::create('/synthetic-device');
+    $session = new Store('news-http-synthetic', new ArraySessionHandler(120), $sessionId);
+    $session->start();
+    $session->put('portal.credential_proof', app(PortalSession::class)->credentialFingerprint($actor));
+    $deviceRequest->setLaravelSession($session);
+    app(PushSubscriptions::class)->register($actor, $deviceRequest, [
+        'endpoint' => 'https://fcm.googleapis.com/fcm/send/news-fixture', 'keys' => ['p256dh' => $keys['publicKey'], 'auth' => rtrim(strtr(base64_encode(random_bytes(16)), '+/', '-_'), '=')],
+    ]);
+    $this->travel(2)->seconds();
+    $draft = ['policy_version' => 3, 'scope_kind' => 'global', 'team_ids' => [], 'title' => 'Push fixture', 'body_markdown' => 'Private synthetic body', 'expiry_days' => 30, 'pinned' => false];
+    $id = $this->postJson('/api/v1/news/manage', $draft)->assertCreated()->json('id');
+    $review = $this->postJson('/api/v1/news/manage/'.$id.'/publish/review', ['revision' => 1, 'policy_version' => 3])->assertOk()->json('token');
+    $this->withSession(['auth.password_confirmed_at' => now()->timestamp])->postJson('/api/v1/news/manage/'.$id.'/publish/commit', ['revision' => 1, 'policy_version' => 3, 'review_token' => $review])->assertOk();
+    $notice = DB::table('portal_news_notice_sources')->where('announcement_id', $id)->first();
+    expect($notice->push_preference_version)->not->toBeNull();
+    expect(app(NewsNoticeDelivery::class)->allowed($actor->fresh(), $notice->notice_id))->toBeTrue();
+    $delivery = new class implements PushDelivery
+    {
+        public int $calls = 0;
+
+        public function send(array $subscription, array $credentials, bool $test = false): string
+        {
+            $this->calls++;
+
+            return 'accepted';
+        }
+    };
+    app(PushSubscriptions::class)->deliverNotice($notice->notice_id, $delivery);
+    app(PushSubscriptions::class)->deliverNotice($notice->notice_id, $delivery);
+    expect($delivery->calls)->toBe(1);
+    $preferences = $this->getJson($pref)->assertOk()->json();
+    $this->patchJson($pref, ['account_id' => (string) $actor->id, 'version' => $preferences['version'], 'changes' => [['category' => 'announcements', 'channel' => 'browser_push', 'enabled' => false]]])->assertOk();
+    expect(app(NewsNoticeDelivery::class)->allowed($actor->fresh(), $notice->notice_id))->toBeFalse();
+    $review = $this->postJson('/api/v1/news/manage/'.$id.'/archive/review', ['revision' => 2, 'policy_version' => 3])->assertOk()->json('token');
+    $this->withSession(['auth.password_confirmed_at' => now()->timestamp])->postJson('/api/v1/news/manage/'.$id.'/archive/commit', ['revision' => 2, 'policy_version' => 3, 'review_token' => $review])->assertOk();
+    app(PushSubscriptions::class)->deliverNotice($notice->notice_id, $delivery);
+    expect($delivery->calls)->toBe(1);
 });

@@ -5,6 +5,7 @@ namespace App\News;
 use App\Access\AccessMutationLock;
 use App\Access\AdmissionAccess;
 use App\Auth\PortalSession;
+use App\Inbox\Push\PushConfiguration;
 use App\Models\User;
 use App\Modules\Addons\AddonKey;
 use App\Modules\Addons\AddonPermissions;
@@ -37,11 +38,11 @@ final class NewsSettingsPolicy
 
         return [...$settings->toArray(), 'version' => $policy['policy_version'], 'deployment_available' => $policy['deployment_available'],
             'capabilities' => ['canView' => true, 'canManage' => in_array('settings.announcements.manage', $grants, true), 'canActivate' => in_array('settings.announcements.activate', $grants, true)],
-            'delivery' => ['push' => 'unavailable', 'email' => 'off']];
+            'delivery' => ['push' => app(PushConfiguration::class)->credentials() !== null ? 'available' : 'unavailable', 'email' => 'off']];
     }
 
-    /** @return array{token:string,version:int,default_expiry_days:int,archive_retention_days:int} */
-    public function review(Request $request, int $version, int $expiry, int $retention): array
+    /** @return array{token:string,version:int,default_expiry_days:int,archive_retention_days:int,push_enabled:bool} */
+    public function review(Request $request, int $version, int $expiry, int $retention, ?bool $push = null): array
     {
         $actor = $this->actor($request, manage: true);
         $policy = $this->activation->current(AddonKey::News);
@@ -49,22 +50,24 @@ final class NewsSettingsPolicy
         abort_unless($policy['policy_version'] === $version, 409);
         $this->validate($expiry, $retention);
         $settings = $this->runtime->read(NewsSettings::class);
-        abort_if($settings->default_expiry_days === $expiry && $settings->archive_retention_days === $retention, 409, 'No policy changes.');
+        $push ??= $settings->push_enabled;
+        abort_if($push && ! $settings->push_enabled && app(PushConfiguration::class)->credentials() === null, 422, 'Browser delivery is unavailable.');
+        abort_if($settings->default_expiry_days === $expiry && $settings->archive_retention_days === $retention && $settings->push_enabled === $push, 409, 'No policy changes.');
         $token = Str::random(64);
         $request->session()->forget('auth.password_confirmed_at');
         $request->session()->put('portal.news_settings_review', [
             'hash' => hash('sha256', $token), 'actor' => (int) $actor->getKey(), 'version' => $version,
-            'expiry' => $expiry, 'retention' => $retention, 'at' => now()->timestamp,
+            'expiry' => $expiry, 'retention' => $retention, 'push' => $push, 'at' => now()->timestamp,
         ]);
 
-        return ['token' => $token, 'version' => $version, 'default_expiry_days' => $expiry, 'archive_retention_days' => $retention];
+        return ['token' => $token, 'version' => $version, 'default_expiry_days' => $expiry, 'archive_retention_days' => $retention, 'push_enabled' => $push];
     }
 
     /** @return array<string,mixed> */
-    public function commit(Request $request, int $version, int $expiry, int $retention, string $token): array
+    public function commit(Request $request, int $version, int $expiry, int $retention, string $token, ?bool $push = null): array
     {
         $this->validate($expiry, $retention);
-        DB::transaction(function () use ($request, $version, $expiry, $retention, $token): void {
+        DB::transaction(function () use ($request, $version, $expiry, $retention, $token, $push): void {
             AccessMutationLock::acquire();
             $actor = $this->actor($request, manage: true, lock: true);
             $review = $request->session()->get('portal.news_settings_review');
@@ -72,18 +75,22 @@ final class NewsSettingsPolicy
             abort_unless(is_array($review) && is_string($review['hash'] ?? null) && hash_equals($review['hash'], hash('sha256', $token))
                 && ($review['actor'] ?? null) === (int) $actor->getKey() && ($review['version'] ?? null) === $version
                 && ($review['expiry'] ?? null) === $expiry && ($review['retention'] ?? null) === $retention
+                && is_bool($review['push'] ?? null) && ($push === null || $review['push'] === $push)
                 && is_int($review['at'] ?? null) && $review['at'] <= $now && $now - $review['at'] < 300, 409, 'Review the settings again.');
             $this->admission->freshProof($request);
             abort_unless((int) $request->session()->get('auth.password_confirmed_at') >= $review['at'], 423);
             $policy = $this->activation->current(AddonKey::News, lock: true);
             abort_unless($policy['enabled'] && $policy['deployment_available'] && $policy['policy_version'] === $version, 409);
             $settings = $this->runtime->read(NewsSettings::class);
-            $before = ['default_expiry_days' => $settings->default_expiry_days, 'archive_retention_days' => $settings->archive_retention_days];
-            $after = ['default_expiry_days' => $expiry, 'archive_retention_days' => $retention];
+            $push ??= $review['push'];
+            abort_if($push && ! $settings->push_enabled && app(PushConfiguration::class)->credentials() === null, 422, 'Browser delivery is unavailable.');
+            $before = ['default_expiry_days' => $settings->default_expiry_days, 'archive_retention_days' => $settings->archive_retention_days, 'push_enabled' => $settings->push_enabled];
+            $after = ['default_expiry_days' => $expiry, 'archive_retention_days' => $retention, 'push_enabled' => $push];
             abort_if($before === $after, 409);
             $next = $this->runtime->advance(NewsSettings::group(), $version);
             $this->runtime->save($settings, $after);
             $this->runtime->audit($actor, NewsSettings::group(), $next, $before, $after);
+            app(NewsLifecycleIntegration::class)->activationChanged($actor, true, $next);
         });
         $request->session()->forget(['portal.news_settings_review', 'auth.password_confirmed_at']);
 

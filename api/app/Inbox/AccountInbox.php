@@ -3,10 +3,13 @@
 namespace App\Inbox;
 
 use App\Inbox\Push\ExportNoticeDelivery;
+use App\Inbox\Push\NewsNoticeDelivery;
 use App\Inbox\Push\PushConfiguration;
 use App\Inbox\Push\PushSubscriptions;
 use App\Jobs\SendAccountNoticePush;
 use App\Models\User;
+use App\News\NewsNoticeAccess;
+use App\News\NewsNotificationPreferences;
 use App\Services\Operations\OperationsExports;
 use App\Services\Settings\RuntimeSettings;
 use Illuminate\Database\Query\Builder;
@@ -23,7 +26,7 @@ final class AccountInbox
     // Called only from successful account mutations in their existing transaction.
     public function record(User $user, AccountNoticeType $type): void
     {
-        throw_if(in_array($type, [AccountNoticeType::PushTest, AccountNoticeType::ExportReady], true), LogicException::class, 'This notice requires its dedicated source.');
+        throw_if(in_array($type, [AccountNoticeType::PushTest, AccountNoticeType::ExportReady, AccountNoticeType::NewsPublished], true), LogicException::class, 'This notice requires its dedicated source.');
         $id = $this->insert($user, $type);
         // A best-effort device signal cannot block an account mutation or replace its inbox record.
         DB::afterCommit(function () use ($id): void {
@@ -72,6 +75,42 @@ final class AccountInbox
                 }
             } catch (Throwable) {
                 // The durable in-app notice is independent of optional delivery.
+            }
+        });
+    }
+
+    /** Called in the committed publication transaction for an already authorized recipient snapshot. */
+    public function recordNewsPublished(User $user, string $announcementId, int $generation): void
+    {
+        throw_unless(DB::transactionLevel() > 0, LogicException::class);
+        abort_unless($generation === 1 && DB::table('portal_announcement_recipients')->useWritePdo()
+            ->where('announcement_id', $announcementId)->where('publish_generation', $generation)->where('user_id', $user->getKey())->exists(), 409);
+        if (DB::table('portal_news_notice_sources')->useWritePdo()->where('announcement_id', $announcementId)
+            ->where('publish_generation', $generation)->where('user_id', $user->getKey())->exists()) {
+            return;
+        }
+        $id = $this->insert($user, AccountNoticeType::NewsPublished);
+        $version = app(NewsNotificationPreferences::class)->pushVersion($user);
+        if ($version !== null && ! app(PushSubscriptions::class)->hasEligibleDevice($user)) {
+            $version = null;
+        }
+        DB::table('portal_news_notice_sources')->insert([
+            'notice_id' => $id, 'announcement_id' => $announcementId, 'publish_generation' => $generation, 'user_id' => $user->getKey(),
+            'push_preference_version' => $version, 'actor_access_revision' => (int) $user->access_revision,
+            'news_policy_version' => app(RuntimeSettings::class)->revision('announcements')['version'],
+        ]);
+        if ($version === null) {
+            return;
+        }
+        $accountId = $user->getKey();
+        DB::afterCommit(static function () use ($id, $accountId): void {
+            try {
+                $fresh = User::query()->useWritePdo()->find($accountId);
+                if ($fresh && app(NewsNoticeDelivery::class)->allowed($fresh, $id)) {
+                    SendAccountNoticePush::dispatch($id);
+                }
+            } catch (Throwable) {
+                // Owned inbox survives optional provider or authority changes.
             }
         });
     }
@@ -125,6 +164,7 @@ final class AccountInbox
         }
         $items = [];
         foreach ($page as $row) {
+            $newsDestination = $row->type === AccountNoticeType::NewsPublished->value ? app(NewsNoticeAccess::class)->destination($user, (string) $row->id) : null;
             $items[] = [
                 'id' => (string) $row->id,
                 'type' => (string) $row->type,
@@ -134,6 +174,7 @@ final class AccountInbox
                     'download_available' => isset($expiries[(string) $row->id]) && Carbon::parse($expiries[(string) $row->id])->isFuture() && ($downloads[(string) $row->id] ?? false),
                     ...(isset($expiries[(string) $row->id]) ? ['download_expires_at' => $expiries[(string) $row->id]] : []),
                 ] : []),
+                ...($row->type === AccountNoticeType::NewsPublished->value ? ['news_available' => $newsDestination !== null, ...($newsDestination ?? [])] : []),
             ];
         }
 

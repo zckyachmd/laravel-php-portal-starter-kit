@@ -16,6 +16,7 @@ export function notificationAction(
     case 'account.passkeys_removed_by_admin':
     case 'account.password_changed':
       return 'security'
+    case 'account.news_published':
     case 'account.push_test':
       return 'acknowledge'
   }
