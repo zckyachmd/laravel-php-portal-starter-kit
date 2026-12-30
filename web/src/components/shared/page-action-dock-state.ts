@@ -87,8 +87,8 @@ export function dockScrollSample(scrollport: HTMLElement): DockScrollSample {
 export function dockAutoAvailable(sample: DockScrollSample, previous: boolean) {
   const overflow = Math.max(0, sample.content - sample.viewport)
   const threshold = previous
-    ? Math.max(240, sample.viewport * 0.65)
-    : Math.max(320, sample.viewport * 0.85)
+    ? Math.max(240, sample.viewport * 1.2)
+    : Math.max(320, sample.viewport * 1.5)
   return sample.viewport > 0 && overflow >= threshold
 }
 

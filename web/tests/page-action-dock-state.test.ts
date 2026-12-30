@@ -140,13 +140,19 @@ test('clamp browser rubber-band overscroll to the actual scroll range', () => {
   assert.equal(dockScrollSample(mock(750)).top, 700)
 })
 
-test('auto is unavailable on short natural overflow, with expanded baseline hysteresis', () => {
+test('auto requires at least 1.5 expanded viewports of natural overflow, with exit hysteresis', () => {
   assert.equal(dockAutoAvailable(sample(0, 700, 950), false), false)
   assert.equal(dockAutoAvailable(sample(0, 700, 950), true), false)
-  assert.equal(dockAutoAvailable(sample(0, 700, 1450), false), true)
-  assert.equal(dockAutoAvailable(sample(0, 700, 1200), false), false)
-  assert.equal(dockAutoAvailable(sample(0, 700, 1200), true), true)
-  assert.equal(dockAutoAvailable(sample(0, 300, 460), false), false)
+  // Even one full additional viewport is still too short for Auto.
+  assert.equal(dockAutoAvailable(sample(0, 700, 1400), false), false)
+  assert.equal(dockAutoAvailable(sample(0, 700, 1749), false), false)
+  assert.equal(dockAutoAvailable(sample(0, 700, 1750), false), true)
+  // A small change around the entry threshold does not remove the control.
+  assert.equal(dockAutoAvailable(sample(0, 700, 1749), true), true)
+  assert.equal(dockAutoAvailable(sample(0, 700, 1540), true), true)
+  assert.equal(dockAutoAvailable(sample(0, 700, 1539), true), false)
+  assert.equal(dockAutoAvailable(sample(0, 300, 749), false), false)
+  assert.equal(dockAutoAvailable(sample(0, 300, 750), false), true)
 })
 
 test('pending collapse clears on meaningful reversal before the 220ms gesture settles', () => {
