@@ -306,7 +306,6 @@ function WorkspaceSelector({
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
   const { selected, options, onChange } = workspace
-  const canOpen = options.length > 1 || selected.kind === 'console'
   const hasTeams = options.some((team) => team.kind !== 'console')
   const label = t('Switch context', 'Ganti konteks')
   const filtered = options.filter(
@@ -344,19 +343,6 @@ function WorkspaceSelector({
     changeOpen(false)
     if (id !== selected.id) onChange(id)
   }
-  if (!canOpen)
-    return (
-      <div
-        className="portal-workspace !cursor-default"
-        aria-label={
-          selected.name +
-          ' · ' +
-          (selected.subtitle ?? t('Active team', 'Tim aktif'))
-        }
-      >
-        {content}
-      </div>
-    )
   const trigger = (
     <button
       type="button"
@@ -595,7 +581,7 @@ function Sidebar({
               </span>
             </button>
           )}
-          {workspace && (
+          {workspace && workspace.options.length > 1 && (
             <WorkspaceSelector
               workspace={workspace}
               compact={compact}
