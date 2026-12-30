@@ -3,8 +3,8 @@
 namespace App\Http\Requests\Api\V1;
 
 use App\Access\UserAdministrationAccess;
-use App\Access\UserDirectoryQuery;
 use App\Models\User;
+use App\Queries\Users\UserDirectoryQuery;
 use Illuminate\Foundation\Http\FormRequest;
 
 final class UserDirectoryRequest extends FormRequest

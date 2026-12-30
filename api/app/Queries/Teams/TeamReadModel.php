@@ -1,12 +1,16 @@
 <?php
 
-namespace App\Teams;
+namespace App\Queries\Teams;
 
 use App\Access\AppAdminInvariant;
 use App\Access\PermissionCatalog;
 use App\Models\Team;
 use App\Models\User;
 use App\Realtime\Presence;
+use App\Teams\TeamAccess;
+use App\Teams\TeamIcon;
+use App\Teams\TeamMembershipService;
+use App\Teams\TeamWorkspaceAccess;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;

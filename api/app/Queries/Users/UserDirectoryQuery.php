@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Access;
+namespace App\Queries\Users;
 
 use App\Installation\InstallationProfile;
 use App\Installation\TeamsMode;

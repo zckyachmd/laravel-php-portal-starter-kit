@@ -3,14 +3,14 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Access\InvitationService;
-use App\Access\UserDirectoryQuery;
 use App\Auth\PortalSession;
 use App\Installation\InstallationProfile;
 use App\Installation\TeamsMode;
 use App\Models\Team;
+use App\Queries\Teams\TeamReadModel;
+use App\Queries\Users\UserDirectoryQuery;
 use App\Realtime\Presence;
 use App\Teams\TeamAccess;
-use App\Teams\TeamReadModel;
 use App\Teams\TeamWorkspaceAccess;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
