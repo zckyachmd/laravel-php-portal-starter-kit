@@ -17,14 +17,12 @@ function GuestNotFound() {
           standalone
           title={t('Page not found', 'Halaman tidak ditemukan')}
           description={t(
-            'The link you followed may have moved or is no longer available. Sign in to continue or open the help center.',
-            'Tautan yang Anda buka mungkin telah dipindahkan atau tidak tersedia lagi. Masuk untuk melanjutkan atau buka pusat bantuan.',
+            'This link may have moved or is no longer available.',
+            'Tautan ini mungkin telah dipindahkan atau tidak tersedia lagi.',
           )}
           actions={
             <Button asChild className="min-h-11 w-full">
-              <Link to="/login">
-                {t('Back to sign in', 'Kembali ke halaman masuk')}
-              </Link>
+              <Link to="/">{t('Back to Portal', 'Kembali ke Portal')}</Link>
             </Button>
           }
         />

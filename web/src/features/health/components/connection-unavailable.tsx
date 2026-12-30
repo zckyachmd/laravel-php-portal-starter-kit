@@ -89,16 +89,8 @@ export function ConnectionUnavailable({
   const panel = (
     <main className="flex min-h-[420px] flex-1 items-center justify-center px-4">
       <PortalErrorPanel
-        code={offline || retained ? 'offline' : 500}
-        codeLabel={
-          checking
-            ? t('Checking connection', 'Memeriksa koneksi')
-            : retained
-              ? t('Page paused', 'Halaman dijeda')
-              : offline
-                ? t('Offline', 'Offline')
-                : t('Service unavailable', 'Layanan tidak tersedia')
-        }
+        code={offline || retained ? 'offline' : 'unexpected'}
+        codeLabel={null}
         standalone={!retained}
         checking={checking}
         title={
@@ -116,12 +108,12 @@ export function ConnectionUnavailable({
         description={
           retained
             ? t(
-                'This page is temporarily hidden to protect your information. Any open draft stays in this tab. Reconnect and check access before continuing.',
-                'Halaman disembunyikan sementara untuk melindungi informasi Anda. Draf terbuka tetap berada di tab ini. Sambungkan kembali dan periksa akses sebelum melanjutkan.',
+                'Any open draft stays in this tab. Reconnect and confirm access before continuing.',
+                'Draf yang terbuka tetap di tab ini. Sambungkan kembali dan pastikan akses sebelum melanjutkan.',
               )
             : t(
-                'Check your connection, then try again. Portal needs a connection to confirm your access.',
-                'Periksa koneksi, lalu coba lagi. Portal memerlukan koneksi untuk memastikan akses Anda.',
+                'Reconnect to confirm your access, then try again.',
+                'Sambungkan kembali untuk memastikan akses, lalu coba lagi.',
               )
         }
         actions={

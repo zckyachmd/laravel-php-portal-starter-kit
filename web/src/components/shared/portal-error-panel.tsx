@@ -33,7 +33,7 @@ export function PortalErrorPanel({
     | 'access'
     | 'unexpected'
   checking?: boolean
-  codeLabel?: string
+  codeLabel?: string | null
   title: string
   description: string
   actions: ReactNode
@@ -77,10 +77,12 @@ export function PortalErrorPanel({
         <i />
       </div>
       <div className="portal-error-copy">
-        <span className="portal-error-code">
-          {codeLabel}
-          {typeof code === 'number' ? ` ${code}` : ''}
-        </span>
+        {codeLabel !== null && (
+          <span className="portal-error-code">
+            {codeLabel}
+            {typeof code === 'number' ? ` ${code}` : ''}
+          </span>
+        )}
         <h1 id={id}>{title}</h1>
         <p>{description}</p>
         <div className="portal-error-actions">{actions}</div>

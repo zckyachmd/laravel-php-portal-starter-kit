@@ -39,6 +39,7 @@ test('PWA emits exact absolute prefix, static fallback brand and isolated cache 
   let type = 'text/javascript'
   let status = 200
   let wrongNeutral = false
+  let wrongReload = false
   let cachePolicy = 'public, max-age=3600'
   let otherClients: { id: string; url: string }[] = []
   let activated = false
@@ -53,15 +54,23 @@ test('PWA emits exact absolute prefix, static fallback brand and isolated cache 
     const url = typeof input === 'string' ? input : input.url
     fetchCalls.push({ url, init })
     if (fail) throw Error('offline')
+    const reload = url.includes('/assets/offline-reload-')
     const response = new Response(
-      type === 'text/html' && url.includes('/offline-') && !wrongNeutral
-        ? output.get(new URL(url).pathname.split('/').at(-1)!)!
-        : type === 'text/html'
-          ? 'wrong html'
-          : 'static',
+      reload
+        ? wrongReload
+          ? 'wrong script'
+          : output.get(new URL(url).pathname.split('/').slice(-2).join('/'))!
+        : type === 'text/html' && url.includes('/offline-') && !wrongNeutral
+          ? output.get(new URL(url).pathname.split('/').at(-1)!)!
+          : type === 'text/html'
+            ? 'wrong html'
+            : 'static',
       {
         status,
-        headers: { 'content-type': type, 'cache-control': cachePolicy },
+        headers: {
+          'content-type': reload ? 'text/javascript' : type,
+          'cache-control': cachePolicy,
+        },
       },
     )
     Object.defineProperty(response, 'type', { value: 'basic' })
@@ -125,7 +134,7 @@ test('PWA emits exact absolute prefix, static fallback brand and isolated cache 
     },
   })
   await work
-  assert.equal(cached.size, 1)
+  assert.equal(cached.size, 2)
   wrongNeutral = true
   handlers.get('install')!({
     waitUntil(p: Promise<unknown>) {
@@ -133,8 +142,17 @@ test('PWA emits exact absolute prefix, static fallback brand and isolated cache 
     },
   })
   await assert.rejects(work!)
-  assert.equal(cached.size, 1)
+  assert.equal(cached.size, 2)
   wrongNeutral = false
+  wrongReload = true
+  handlers.get('install')!({
+    waitUntil(p: Promise<unknown>) {
+      work = p
+    },
+  })
+  await assert.rejects(work!)
+  assert.equal(cached.size, 2)
+  wrongReload = false
   cachePolicy = 'PRIVATE, NO-STORE'
   handlers.get('install')!({
     waitUntil(p: Promise<unknown>) {
@@ -142,7 +160,7 @@ test('PWA emits exact absolute prefix, static fallback brand and isolated cache 
     },
   })
   await assert.rejects(work!)
-  assert.equal(cached.size, 1)
+  assert.equal(cached.size, 2)
   cachePolicy = 'public, max-age=3600'
   const source = {
     id: 'current',
@@ -258,16 +276,103 @@ test('PWA emits exact absolute prefix, static fallback brand and isolated cache 
   type = 'text/javascript'
   await request('/portal/assets/app-Ab123.js')
   assert.equal(fetchCalls.at(-1)?.init?.credentials, 'omit')
-  assert.equal(cached.size, 2)
+  assert.equal(cached.size, 3)
   type = 'text/html'
   await request('/portal/assets/style-C456.css')
-  assert.equal(cached.size, 2, 'HTML returned for CSS must not enter cache')
+  assert.equal(cached.size, 3, 'HTML returned for CSS must not enter cache')
   status = 403
   const denied = await request('/portal/account/profile', 'GET', 'navigate')
   assert.equal(denied?.status, 403)
-  assert.equal(cached.size, 2, 'private navigations must not be cached')
+  assert.equal(cached.size, 3, 'private navigations must not be cached')
   fail = true
-  const offline = await request('/portal/account/profile', 'GET', 'navigate')
+  const offline = await request(
+    '/portal/account/profile?tab=security#details',
+    'GET',
+    'navigate',
+  )
   assert.equal(offline, cached.get(fallback))
-  assert.equal(cached.size, 2)
+  const reload = [...cached.keys()].find((key) =>
+    key.includes('/assets/offline-reload-'),
+  )!
+  assert.equal(await request(new URL(reload).pathname), cached.get(reload))
+  assert.equal(cached.size, 3)
+})
+
+test('offline fallback has one copy, exact local reload and browser-localized script without account state', () => {
+  const output = new Map<string, string>()
+  const plugin = portalPwa('/portal/')
+  ;(plugin.generateBundle as Function).call(
+    {
+      emitFile(file: { fileName: string; source: string }) {
+        output.set(file.fileName, file.source)
+      },
+    },
+    {},
+    {},
+  )
+  const html = [...output].find(([name]) => /^offline-.*\.html$/.test(name))![1]
+  const [name, script] = [...output].find(([name]) =>
+    /^assets\/offline-reload-.*\.js$/.test(name),
+  )!
+  assert.match(html, /<h1 id="portal-offline-title">You’re offline<\/h1>/)
+  assert.match(html, /<a id="portal-offline-reload" href="">Reload<\/a>/)
+  assert.ok(html.includes(`<script src="/portal/${name}" defer></script>`))
+  assert.doesNotMatch(
+    html,
+    /<p lang="id"|Open Portal|onclick=|javascript:|unsafe-eval/,
+  )
+  assert.doesNotMatch(
+    script,
+    /localStorage|sessionStorage|cookie|fetch\(|setTimeout|setInterval/,
+  )
+  for (const language of ['en-US', 'id-ID', 'fr-FR']) {
+    let reloads = 0,
+      prevented = 0
+    let click: ((event: { preventDefault: () => void }) => void) | undefined
+    const elements = {
+      'portal-offline-title': { textContent: 'You’re offline' },
+      'portal-offline-description': {
+        textContent: 'Reconnect to the internet, then reload this page.',
+      },
+      'portal-offline-reload': {
+        textContent: 'Reload',
+        addEventListener(type: string, callback: typeof click) {
+          assert.equal(type, 'click')
+          click = callback
+        },
+      },
+    }
+    const document = {
+      documentElement: { lang: 'en' },
+      title: 'Portal · Offline',
+      getElementById: (id: keyof typeof elements) => elements[id],
+    }
+    vm.runInNewContext(script, {
+      document,
+      navigator: { language },
+      window: {
+        location: {
+          reload() {
+            reloads++
+          },
+        },
+      },
+    })
+    assert.equal(
+      document.documentElement.lang,
+      language === 'id-ID' ? 'id' : 'en',
+    )
+    assert.equal(
+      elements['portal-offline-reload'].textContent,
+      language === 'id-ID' ? 'Muat ulang' : 'Reload',
+    )
+    assert.equal(reloads, 0)
+    click!({
+      preventDefault() {
+        prevented++
+      },
+    })
+    assert.equal(reloads, 1)
+    assert.equal(prevented, 1)
+  }
 })

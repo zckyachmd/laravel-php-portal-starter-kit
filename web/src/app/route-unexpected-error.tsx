@@ -5,7 +5,7 @@ import { useAuthLanguage } from '@/features/auth/components/auth-language-contex
 import { PortalErrorPanel } from '@/components/shared/portal-error-panel'
 import { Button } from '@/components/ui/button'
 
-function ErrorContent({ reset }: Pick<ErrorComponentProps, 'reset'>) {
+function ErrorContent() {
   const { t } = useAuthLanguage()
   return (
     <AuthLayout full>
@@ -13,19 +13,15 @@ function ErrorContent({ reset }: Pick<ErrorComponentProps, 'reset'>) {
         <PortalErrorPanel
           code="unexpected"
           standalone
-          codeLabel={t('Page unavailable', 'Halaman tidak tersedia')}
+          codeLabel={null}
           title={t('We couldn’t load this page', 'Halaman tidak dapat dimuat')}
           description={t(
-            'Try again, or reload if the page still cannot open. Check the outcome of any interrupted changes before retrying them.',
-            'Coba lagi, atau muat ulang jika halaman tetap tidak dapat dibuka. Periksa hasil perubahan yang terputus sebelum mencobanya kembali.',
+            'Reload this page. Check whether interrupted changes were saved before repeating them.',
+            'Muat ulang halaman ini. Periksa apakah perubahan yang terputus sudah tersimpan sebelum mengulanginya.',
           )}
           actions={
             <>
-              <Button onClick={reset}>{t('Try again', 'Coba lagi')}</Button>
-              <Button
-                variant="outline"
-                onClick={() => window.location.reload()}
-              >
+              <Button onClick={() => window.location.reload()}>
                 {t('Reload', 'Muat ulang')}
               </Button>
               <Button variant="text" onClick={() => window.history.back()}>
@@ -38,10 +34,10 @@ function ErrorContent({ reset }: Pick<ErrorComponentProps, 'reset'>) {
     </AuthLayout>
   )
 }
-export function RouteUnexpectedError(props: ErrorComponentProps) {
+export function RouteUnexpectedError(_props: ErrorComponentProps) {
   return (
     <AuthLanguageProvider>
-      <ErrorContent reset={props.reset} />
+      <ErrorContent />
     </AuthLanguageProvider>
   )
 }

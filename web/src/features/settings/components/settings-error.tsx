@@ -19,8 +19,17 @@ export function SettingsError({
   const { t } = useAuthLanguage()
   const rateLimited =
     code !== 403 && error instanceof ApiHttpError && error.status === 429
-  const unavailable = error instanceof ApiHttpError && error.status === 404
-  const displayCode = rateLimited ? 429 : unavailable ? 404 : code
+  const unavailable =
+    code !== 403 && error instanceof ApiHttpError && error.status === 404
+  const serviceUnavailable =
+    code !== 403 && error instanceof ApiHttpError && error.status === 503
+  const displayCode = rateLimited
+    ? 429
+    : unavailable
+      ? 404
+      : serviceUnavailable
+        ? 503
+        : code
   const until =
     rateLimited && error.retryAfterSeconds && updatedAt
       ? updatedAt + error.retryAfterSeconds * 1000
@@ -35,9 +44,11 @@ export function SettingsError({
             ? t('Try again shortly', 'Coba lagi nanti')
             : unavailable
               ? t('Page not found', 'Halaman tidak ditemukan')
-              : code === 403
-                ? t('Access restricted', 'Akses dibatasi')
-                : t('Something went wrong', 'Terjadi kesalahan')
+              : serviceUnavailable
+                ? t('Service unavailable', 'Layanan tidak tersedia')
+                : code === 403
+                  ? t('Access restricted', 'Akses dibatasi')
+                  : t('Something went wrong', 'Terjadi kesalahan')
         }
         description={
           rateLimited
@@ -47,17 +58,17 @@ export function SettingsError({
               )
             : unavailable
               ? t(
-                  'This page is unavailable. Return to a page you can access.',
-                  'Halaman ini tidak tersedia. Kembali ke halaman yang dapat Anda akses.',
+                  'Return to your dashboard to continue.',
+                  'Kembali ke dasbor untuk melanjutkan.',
                 )
               : code === 403
                 ? t(
-                    'Your current account does not have permission to open this area. Return to your permitted workspace or contact an administrator if you expected access.',
-                    'Akun Anda tidak memiliki izin untuk membuka area ini. Kembali ke ruang kerja yang diizinkan atau hubungi administrator jika seharusnya memiliki akses.',
+                    'Your account does not have permission to open this area. Contact an administrator if you expected access.',
+                    'Akun Anda tidak memiliki izin untuk membuka area ini. Hubungi administrator jika seharusnya memiliki akses.',
                   )
                 : t(
-                    'We could not load this page right now. Try reloading the page or return to your dashboard.',
-                    'Halaman belum dapat dimuat. Coba muat ulang atau kembali ke dasbor.',
+                    'Try loading this page again, or return to your dashboard.',
+                    'Coba muat halaman ini kembali atau kembali ke dasbor.',
                   )
         }
         actions={
@@ -72,10 +83,18 @@ export function SettingsError({
                 <Link to="/guide">{t('Get help', 'Bantuan')}</Link>
               </Button>
             </>
+          ) : unavailable ? (
+            <Button asChild>
+              <Link to="/dashboard">
+                {t('Back to dashboard', 'Kembali ke dasbor')}
+              </Link>
+            </Button>
           ) : (
             <>
-              <RetryAction retry={retry} until={until} translate={t} />
-              <Button asChild variant="outline">
+              {retry && (
+                <RetryAction retry={retry} until={until} translate={t} />
+              )}
+              <Button asChild variant={retry ? 'outline' : 'default'}>
                 <Link to="/dashboard">
                   {t('Back to dashboard', 'Kembali ke dasbor')}
                 </Link>

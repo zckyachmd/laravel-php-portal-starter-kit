@@ -459,7 +459,7 @@ function AuthFlowPage() {
         <main className="flex flex-1 items-center justify-center px-4">
           <PortalErrorPanel
             code="unexpected"
-            codeLabel={t('Access', 'Akses')}
+            codeLabel={null}
             standalone
             title={t('Checking updated access', 'Memeriksa perubahan akses')}
             description={t(

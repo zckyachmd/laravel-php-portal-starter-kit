@@ -566,7 +566,7 @@ export function AccessRequestPanel({
       <main className="flex flex-1 items-center justify-center px-4">
         <PortalErrorPanel
           code="access"
-          codeLabel={t('Access unavailable', 'Akses tidak tersedia')}
+          codeLabel={null}
           standalone
           title={title}
           description={description}

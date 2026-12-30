@@ -160,11 +160,7 @@ function WorkspaceUnavailable({
       <main className="flex flex-1 items-center justify-center px-4">
         <PortalErrorPanel
           code={denied ? 'access' : 500}
-          codeLabel={
-            denied
-              ? t('Workspace access', 'Akses ruang kerja')
-              : t('Error', 'Kesalahan')
-          }
+          codeLabel={denied ? null : t('Error', 'Kesalahan')}
           standalone
           title={t('Workspace unavailable', 'Ruang kerja tidak tersedia')}
           description={
