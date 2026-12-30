@@ -102,6 +102,7 @@ it('uses actual canonical review and fresh proof for synthetic direct HTTP flows
     $this->postJson('/api/v1/modules/addons/chat/activation/commit', ['enabled' => true, 'policy_version' => 1, 'review_token' => str_repeat('a', 64)])->assertForbidden();
     $manager = chatHttpManager();
     $this->actingAs($manager, 'web')->withSession(chatHttpSession($manager));
+    $this->getJson('/api/v1/auth/session')->assertOk()->assertJsonPath('chat_access.settings', true)->assertJsonPath('chat_access.application', false)->assertJsonCount(0, 'chat_access.teams');
     $this->getJson('/api/v1/modules/addons')->assertOk()->assertJsonPath('addons.0.state', 'disabled')->assertJsonPath('addons.0.deployment_available', true)->assertJsonPath('addons.0.can_activate', true);
     $review = $this->postJson('/api/v1/modules/addons/chat/activation/review', ['enabled' => true, 'policy_version' => 1])->assertOk()->json('token');
     $input = ['enabled' => true, 'policy_version' => 1, 'review_token' => $review];
@@ -118,6 +119,11 @@ it('uses actual canonical review and fresh proof for synthetic direct HTTP flows
     $peerId = chatHttpParticipant($peer, $team, false);
     chatHttpParticipant($outside, $team, false);
     $this->actingAs($actor->refresh(), 'web')->withSession(chatHttpSession($actor));
+    $session = $this->getJson('/api/v1/auth/session')->assertOk()->assertJsonPath('chat_access.application', $team === null)->assertJsonPath('chat_access.settings', false);
+    if ($team !== null) {
+        $session->assertJsonPath('chat_access.teams.0', $team->id);
+    }
+    $this->getJson('/api/v1/settings/modules/chat')->assertForbidden();
     $this->getJson($base.'/direct-recipients?search=Synthetic%20Peer')->assertOk()->assertJsonCount(1, 'recipients')->assertJsonPath('recipients.0.identity', $peerId)->assertJsonMissingPath('recipients.0.email');
     $this->getJson($base.'/direct-conversations')->assertOk()->assertJsonCount(0, 'conversations')->assertJsonPath('can_start', true);
     $this->postJson($base.'/direct-conversations', ['peer_identity' => $actorId])->assertNotFound();
@@ -178,6 +184,15 @@ it('uses actual canonical review and fresh proof for synthetic direct HTTP flows
     $disable = $this->postJson('/api/v1/modules/addons/chat/activation/review', ['enabled' => false, 'policy_version' => 2])->assertOk()->json('token');
     $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'Synthetic-chat-only-42'])->assertCreated();
     $this->postJson('/api/v1/modules/addons/chat/activation/commit', ['enabled' => false, 'policy_version' => 2, 'review_token' => $disable])->assertOk()->assertJsonPath('enabled', false);
+    $settings = $this->getJson('/api/v1/settings/modules/chat')->assertOk()->assertJsonPath('descriptor.policy_version', 3)->assertJsonPath('descriptor.state', 'disabled')->assertJsonPath('can_manage', true)->json('policy');
+    $this->postJson('/api/v1/settings/modules/chat/review', ['version' => 3, 'policy' => $settings])->assertConflict();
+    $settings['retention_days'] = $settings['retention_days'] === 30 ? 31 : 30;
+    $input = ['version' => 3, 'policy' => $settings];
+    $token = $this->postJson('/api/v1/settings/modules/chat/review', $input)->assertOk()->json('token');
+    $this->postJson('/api/v1/settings/modules/chat/commit', [...$input, 'review_token' => $token])->assertStatus(423);
+    $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'Synthetic-chat-only-42'])->assertCreated();
+    $this->postJson('/api/v1/settings/modules/chat/commit', [...$input, 'review_token' => $token])->assertOk()->assertJsonPath('descriptor.policy_version', 4)->assertJsonPath('policy.retention_days', $settings['retention_days'])->assertJsonPath('descriptor.state', 'disabled');
+    $this->postJson('/api/v1/settings/modules/chat/commit', [...$input, 'review_token' => $token])->assertConflict();
     expect(DB::table('chat_messages')->count())->toBe(2);
 });
 

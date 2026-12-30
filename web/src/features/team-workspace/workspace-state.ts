@@ -65,7 +65,7 @@ export function consoleWorkspaceOptions(result: {
 export const workspaceKey = (id: string) =>
   ['team-workspace', id, 'eligible'] as const
 export const isWorkspacePath = (path: string) =>
-  /^\/workspace(?:\/[^/]+)?$/.test(path)
+  /^\/workspace(?:\/[^/]+(?:\/chat)?)?$/.test(path)
 export function eligibleWorkspace(
   teams: readonly WorkspaceMembership[],
   id: unknown,

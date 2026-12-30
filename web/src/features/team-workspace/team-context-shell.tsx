@@ -5,6 +5,7 @@ import { useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   LayoutGrid,
+  MessageSquare,
   UserRound,
   UsersRound,
   SlidersHorizontal,
@@ -120,6 +121,17 @@ export function TeamContextShell({
       else void navigate({ to: '/workspace' })
       return
     }
+    if (
+      id === 'chat' &&
+      membership &&
+      session.chat_access?.teams.includes(membership.id)
+    ) {
+      void navigate({
+        to: '/workspace/$teamId/chat',
+        params: { teamId: membership.id },
+      })
+      return
+    }
     if (id === 'details' && workspaceSection && onSection) {
       onSection('details')
       return
@@ -181,7 +193,12 @@ export function TeamContextShell({
     label: t('Team', 'Tim'),
     icon: UsersRound,
   }
-  const workspaceNavigation = workspaceSection ? [nav, teamNavigation] : [nav]
+  const workspaceNavigation = [
+    ...(workspaceSection ? [nav, teamNavigation] : [nav]),
+    ...(membership && session.chat_access?.teams.includes(membership.id)
+      ? [{ id: 'chat', label: t('Chat', 'Chat'), icon: MessageSquare }]
+      : []),
+  ]
   const toOption = (team: WorkspaceMembership): PortalWorkspace => ({
     id: team.id,
     name: team.name,
@@ -237,6 +254,7 @@ export function TeamContextShell({
       ]}
       active={
         activeAccount?.id ??
+        (path.endsWith('/chat') ? 'chat' : undefined) ??
         (workspaceSection === 'team' ? 'details' : 'workspace')
       }
       breadcrumbRoot={
@@ -245,13 +263,15 @@ export function TeamContextShell({
           : t('Team workspace', 'Ruang kerja tim')
       }
       breadcrumbLabel={
-        path === '/guide'
-          ? t('Guide', 'Panduan')
-          : (activeAccount?.label ??
-            (workspaceSection === 'dashboard'
-              ? t('Dashboard', 'Dasbor')
-              : membership?.name) ??
-            t('Workspace', 'Ruang kerja'))
+        path.endsWith('/chat')
+          ? t('Chat', 'Chat')
+          : path === '/guide'
+            ? t('Guide', 'Panduan')
+            : (activeAccount?.label ??
+              (workspaceSection === 'dashboard'
+                ? t('Dashboard', 'Dasbor')
+                : membership?.name) ??
+              t('Workspace', 'Ruang kerja'))
       }
       translate={t}
       onNavigate={go}

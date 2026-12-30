@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\ChatDirectController;
+use App\Http\Controllers\Api\V1\ChatSettingsController;
 use App\Http\Middleware\PortalAuthBoundary;
 use App\Http\Middleware\RequirePortalAccess;
 use App\Http\Middleware\RequireTeamWorkspace;
@@ -32,3 +33,9 @@ if (ProductProfile::TEAMS_MODE === TeamsMode::SingleWorkspace) {
         Route::delete('/direct-conversations/{conversation}/messages/{message}', [ChatDirectController::class, 'deleteTeam'])->whereUuid(['conversation', 'message'])->middleware('throttle:20,1,chat-delete')->block(10, 10)->name('messages.destroy');
     });
 }
+
+Route::middleware([PortalAuthBoundary::class, 'auth:sanctum', RequirePortalAccess::class])->prefix('settings/modules/chat')->name('api.v1.settings.modules.chat.')->group(function (): void {
+    Route::get('/', [ChatSettingsController::class, 'show'])->name('show');
+    Route::post('/review', [ChatSettingsController::class, 'review'])->middleware('throttle:12,1,chat-settings-review')->block(10, 10)->name('review');
+    Route::post('/commit', [ChatSettingsController::class, 'commit'])->middleware('throttle:12,1,chat-settings-commit')->block(10, 10)->name('commit');
+});

@@ -10,7 +10,14 @@ import { isTeamDetailPath } from '@/features/access-management/route-state'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useRouterState, useNavigate, useRouter } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { UserRound, SlidersHorizontal, ShieldCheck, LogOut } from 'lucide-react'
+import {
+  UserRound,
+  SlidersHorizontal,
+  ShieldCheck,
+  LogOut,
+  MessageSquare,
+  Boxes,
+} from 'lucide-react'
 import { PortalShell } from '@/components/shared/portal-shell'
 import {
   canNavigateRegisteredPath,
@@ -114,16 +121,69 @@ export function AuthenticatedPortalShell({
   })
   const prepared = consolePreparation(routePreparation, session)
   const navigation = useAuthorizedNavigation(id, prepared?.navigation)
-  const groups =
+  const baseGroups =
     navigation.data && !navigation.isError
       ? projectAuthorizedNavigation(navigation.data, session.capabilities, t)
       : protectedNavigationFallback(session.capabilities, t)
+  const groups = [...baseGroups]
+  if (session.chat_access?.application)
+    groups.push({
+      id: 'navigation-group:chat',
+      label: t('Communication', 'Komunikasi'),
+      items: [{ id: '/chat', label: t('Chat', 'Chat'), icon: MessageSquare }],
+    })
+  if (session.chat_access?.settings) {
+    const moduleSettings = {
+      id: 'settings-addon-modules',
+      label: t('Modules', 'Modul'),
+      icon: Boxes,
+      children: [
+        {
+          id: '/settings/modules/chat',
+          label: t('Chat', 'Chat'),
+          icon: MessageSquare,
+        },
+      ],
+    }
+    const settingsIndex = groups.findIndex((group) =>
+      group.items.some((item) => item.id === 'navigation-folder:settings'),
+    )
+    if (settingsIndex >= 0) {
+      const group = groups[settingsIndex]!
+      groups[settingsIndex] = {
+        ...group,
+        items: group.items.map((item) =>
+          item.id === 'navigation-folder:settings'
+            ? { ...item, children: [...(item.children ?? []), moduleSettings] }
+            : item,
+        ),
+      }
+    } else
+      groups.push({
+        id: 'navigation-group:addon-settings',
+        label: t('System', 'Sistem'),
+        items: [
+          {
+            id: 'navigation-folder:settings',
+            label: t('Settings', 'Pengaturan'),
+            icon: SlidersHorizontal,
+            children: [moduleSettings],
+          },
+        ],
+      })
+  }
   const commandGroups = [
     ...groups,
     { label: t('My account', 'Akun saya'), items: accountItems },
   ]
   function go(to: string) {
     switch (to) {
+      case '/chat':
+        if (session.chat_access?.application) void navigate({ to })
+        break
+      case '/settings/modules/chat':
+        if (session.chat_access?.settings) void navigate({ to })
+        break
       case '/dashboard':
       case '/settings/application':
       case '/settings/operations':

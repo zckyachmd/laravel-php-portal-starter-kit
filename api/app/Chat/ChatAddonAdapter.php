@@ -76,7 +76,7 @@ final class ChatAddonAdapter implements AddonActivationRequirements, AddonRuntim
 
     public function settingsRouteKey(): ?string
     {
-        return null; // Chat-specific configuration page/route remains pending; common activation is real.
+        return Route::has('api.v1.settings.modules.chat.show') ? 'settings-modules-chat' : null;
     }
 
     public function policyChanged(User $actor, bool $enabled, int $version): void
