@@ -243,6 +243,11 @@ export function AuthenticatedPortalShell({
           : undefined
       }
       guide={{
+        onKeyboardShortcuts: () =>
+          void navigate({
+            to: '/guide',
+            search: { topic: 'keyboard-shortcuts' },
+          }),
         label: t('Guide', 'Panduan'),
         onOpen: () => go('/guide'),
         active: path === '/guide',

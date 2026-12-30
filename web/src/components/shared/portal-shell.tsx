@@ -146,7 +146,12 @@ interface PortalShellProps {
     options: readonly PortalWorkspace[]
     onChange: (id: string) => void
   }
-  guide?: { label: string; onOpen: () => void; active: boolean }
+  guide?: {
+    label: string
+    onOpen: () => void
+    onKeyboardShortcuts?: () => void
+    active: boolean
+  }
   shortcutAccountId?: string
   account: {
     name: string
@@ -1265,16 +1270,21 @@ export function PortalShell(props: PortalShellProps) {
           },
         ]
       : []),
-    {
-      id: 'help',
-      label: t('Keyboard shortcuts', 'Pintasan keyboard'),
-      run: () => {},
-    },
+    ...(props.guide?.onKeyboardShortcuts
+      ? [
+          {
+            id: 'help' as const,
+            label: t('Keyboard shortcuts guide', 'Panduan pintasan keyboard'),
+            run: props.guide.onKeyboardShortcuts,
+            afterClose: true,
+          },
+        ]
+      : []),
   ]
   // Read actual targets only when opening/re-rendering the palette, never create
   // a global table action when there is more than one possible search.
   if (searchOpen && searchFields().length === 1)
-    commands.splice(-1, 0, {
+    commands.push({
       id: 'search-table',
       label: t('Search this table', 'Cari pada tabel ini'),
       run: () => {

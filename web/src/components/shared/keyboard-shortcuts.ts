@@ -56,10 +56,10 @@ export const shellShortcuts = [
   {
     id: 'help',
     key: 'H',
-    label: ['Keyboard shortcuts', 'Pintasan keyboard'],
+    label: ['Keyboard shortcuts guide', 'Panduan pintasan keyboard'],
     detail: [
-      'Show the current shortcut list and change keyboard shortcut availability.',
-      'Lihat daftar pintasan saat ini dan ubah ketersediaan pintasan keyboard.',
+      'Open the authorized Guide article about shortcut keys and their behavior.',
+      'Buka artikel Panduan yang tersedia mengenai tombol pintasan dan perilakunya.',
     ],
   },
 ] as const

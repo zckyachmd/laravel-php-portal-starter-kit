@@ -142,10 +142,6 @@ export function PortalCommand({
     onOpenChange(false)
   }
   function invoke(command: ShellCommand) {
-    if (command.id === 'help') {
-      setMode(true)
-      return
-    }
     if (command.afterClose) deferred.current = command.run
     close()
     if (!command.afterClose) command.run()
@@ -272,29 +268,25 @@ export function PortalCommand({
                   'Tekan tombol pintasan dalam daftar ini untuk menjalankan tindakan.',
                 )}
               </p>
-              {shellShortcuts
-                .filter((item) => item.id !== 'help')
-                .map((item) => {
-                  const command = commands.find((c) => c.id === item.id)
-                  return command ? (
-                    <Button
-                      key={item.id}
-                      variant="ghost"
-                      className="min-h-11 w-full justify-between gap-2"
-                      onClick={() => invoke(command)}
-                      aria-keyshortcuts={
-                        shortcutsEnabled ? item.key : undefined
-                      }
-                    >
-                      <span className="min-w-0 whitespace-normal text-left">
-                        {command.label}
-                      </span>
-                      {shortcutsEnabled && (
-                        <kbd className="shrink-0">{item.key}</kbd>
-                      )}
-                    </Button>
-                  ) : null
-                })}
+              {shellShortcuts.map((item) => {
+                const command = commands.find((c) => c.id === item.id)
+                return command ? (
+                  <Button
+                    key={item.id}
+                    variant="ghost"
+                    className="min-h-11 w-full justify-between gap-2"
+                    onClick={() => invoke(command)}
+                    aria-keyshortcuts={shortcutsEnabled ? item.key : undefined}
+                  >
+                    <span className="min-w-0 whitespace-normal text-left">
+                      {command.label}
+                    </span>
+                    {shortcutsEnabled && (
+                      <kbd className="shrink-0">{item.key}</kbd>
+                    )}
+                  </Button>
+                ) : null
+              })}
               <p className="text-xs text-muted-foreground pt-2">
                 {shortcutsEnabled
                   ? modifier + ' K · Space · ' + t('key', 'tombol')
@@ -405,6 +397,20 @@ export function PortalCommand({
                 </CommandGroup>
               ))}
               <CommandGroup heading={t('App controls', 'Kontrol aplikasi')}>
+                <CommandItem
+                  value="shortcut-list"
+                  keywords={[t('Keyboard shortcuts', 'Pintasan keyboard')]}
+                  onSelect={() => setMode(true)}
+                >
+                  <Keyboard
+                    aria-hidden
+                    className="size-4 text-muted-foreground"
+                  />
+                  <span className="min-w-0 flex-1">
+                    {t('Show shortcut list', 'Tampilkan daftar pintasan')}
+                  </span>
+                  {shortcutsEnabled && <kbd>Space</kbd>}
+                </CommandItem>
                 {commands.map((command) => (
                   <CommandItem
                     key={command.id}
