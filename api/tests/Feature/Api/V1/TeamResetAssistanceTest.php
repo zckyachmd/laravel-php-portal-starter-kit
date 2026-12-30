@@ -59,6 +59,7 @@ it('only queues ordinary reset mail for exact scoped administrator and rechecks 
     $this->postJson($path)->assertStatus(423);
     $this->withSession(['auth.password_confirmed_at' => now()->timestamp - 300]);
     $this->postJson($path)->assertStatus(423);
+    $this->travel(61)->seconds(); // Isolate the next assertions from the route's six-per-minute budget.
     $this->withSession(['auth.password_confirmed_at' => now()->timestamp]);
     $this->postJson('/api/v1/teams/'.$team->id.'/members/'.$outsider->id.'/reset-email')->assertNotFound();
     $this->postJson('/api/v1/teams/'.$team->id.'/members/'.$actor->id.'/reset-email')->assertForbidden();
