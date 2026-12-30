@@ -3,11 +3,9 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Access\InvitationService;
-use App\Access\RegistrationDefaultAccess;
 use App\Auth\AccessSettings;
-use App\Auth\PasswordLifecycle;
 use App\Auth\PortalSession;
-use App\Auth\ProfileAvatar;
+use App\Services\Auth\SessionDescriptor;
 use App\Services\Settings\PasskeyPolicy;
 use App\Services\Settings\PasswordPolicy;
 use App\Services\Settings\RuntimeSettings;
@@ -36,27 +34,7 @@ final class AuthSessionController
 
     public function session(Request $request, PortalSession $portal): JsonResponse
     {
-        $state = $portal->state($request);
-        $user = $portal->user();
-        $reason = $state === 'password_change_required' && $user ? app(PasswordLifecycle::class)->reason($user) : null;
-        abort_if($state === 'password_change_required' && $reason === null, 409);
-
-        return response()->json([
-            ...($reason === null ? [] : ['password_change_reason' => $reason]),
-            'state' => $state,
-            ...($state === 'access_required' && $user !== null && app(RegistrationDefaultAccess::class)->pending($user) ? ['default_access_pending' => true] : []),
-            'user' => $user ? [
-                'id' => (string) $user->getKey(),
-                'name' => $user->name,
-                'username' => $user->username,
-                'email' => $user->email,
-                'email_verified' => $user->hasVerifiedEmail(),
-                'access_revision' => (int) $user->access_revision,
-                'avatar_revision' => in_array($state, ['authenticated', 'team_workspace'], true) ? app(ProfileAvatar::class)->savedRevision($user) : null,
-            ] : null,
-            'capabilities' => $portal->capabilities($request),
-            'mfa_required' => $portal->mfaRequired(),
-        ]);
+        return response()->json(app(SessionDescriptor::class)->describe($request, $portal));
     }
 
     public function access(Request $request, PortalSession $portal): JsonResponse
