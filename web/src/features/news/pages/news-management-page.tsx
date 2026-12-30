@@ -108,6 +108,7 @@ function Management({
     queryKey: [...prefix, 'list', filters, page],
     queryFn: ({ signal }) =>
       getNewsManagement(team, { ...filters, page }, signal),
+    placeholderData: (previous) => previous,
     ...queryOptions,
   })
   const current =
