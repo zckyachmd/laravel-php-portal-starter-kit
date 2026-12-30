@@ -23,7 +23,8 @@ export function formatExportExpiry(
     hour: '2-digit',
     minute: '2-digit',
     hourCycle: 'h23',
-    timeZoneName: 'shortOffset',
+    timeZoneName:
+      timezone === undefined || timezone === 'UTC' ? 'short' : 'shortOffset',
     timeZone: timezone ?? 'UTC',
   }
   try {
@@ -35,6 +36,7 @@ export function formatExportExpiry(
     return new Intl.DateTimeFormat(locale === 'id' ? 'id-ID' : 'en-GB', {
       ...options,
       timeZone: 'UTC',
+      timeZoneName: 'short',
     }).format(instant)
   }
 }
