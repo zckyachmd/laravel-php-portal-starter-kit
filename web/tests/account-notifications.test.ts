@@ -106,3 +106,43 @@ test('owned export expiry is exact UTC metadata only, and absent source does not
       }),
     )
 })
+
+test('News receipt exposes only authorized exact destination or neutral unavailable history', () => {
+  const news = { ...item, type: 'account.news_published' },
+    newsId = '0195416a-e718-7000-8000-98b351eac851'
+  assert.deepEqual(
+    decodeAccountNotifications({
+      ...page,
+      items: [
+        {
+          ...news,
+          news_available: true,
+          news_announcement_id: newsId,
+          news_team_id: null,
+          body_markdown: 'discard',
+        },
+      ],
+    }).items,
+    [
+      {
+        ...news,
+        news_available: true,
+        news_announcement_id: newsId,
+        news_team_id: null,
+      },
+    ],
+  )
+  assert.deepEqual(
+    decodeAccountNotifications({
+      ...page,
+      items: [{ ...news, news_available: false }],
+    }).items,
+    [{ ...news, news_available: false }],
+  )
+  assert.throws(() =>
+    decodeAccountNotifications({
+      ...page,
+      items: [{ ...news, news_available: false, news_announcement_id: newsId }],
+    }),
+  )
+})
