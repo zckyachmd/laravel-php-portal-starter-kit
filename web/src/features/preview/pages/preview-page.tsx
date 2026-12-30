@@ -589,6 +589,56 @@ export function PreviewComponents() {
                 <Button
                   variant="outline"
                   onClick={() =>
+                    notifyPortal({
+                      operationId: 'preview.portal.update',
+                      title: 'Preview update available',
+                      description: 'Finish your work and reload when ready.',
+                      variant: 'info',
+                      duration: null,
+                      closeButton: false,
+                      action: {
+                        label: 'Reload',
+                        onSelect: () =>
+                          notifyPortal({
+                            title: 'Preview action selected',
+                            variant: 'success',
+                          }),
+                      },
+                      cancel: { label: 'Later' },
+                    })
+                  }
+                >
+                  Shared action pair
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    notifyPortal({
+                      operationId: 'preview.portal.loading',
+                      title: 'Preview processing',
+                      description: 'Waiting for the synthetic preview.',
+                      variant: 'loading',
+                    })
+                  }
+                >
+                  Shared loading
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    notifyPortal({
+                      operationId: 'preview.portal.loading',
+                      title: 'Preview completed',
+                      variant: 'success',
+                      showIcon: false,
+                    })
+                  }
+                >
+                  Settle shared loading
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() =>
                     toast.info('Local preview update', {
                       id: 'preview.sonner.update',
                       duration: Infinity,
@@ -616,6 +666,17 @@ export function PreviewComponents() {
                   }
                 >
                   Loading toast
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    toast.success('Native preview completed', {
+                      id: 'preview.sonner.loading',
+                      description: undefined,
+                    })
+                  }
+                >
+                  Settle native loading
                 </Button>
                 <Button
                   variant="outline"

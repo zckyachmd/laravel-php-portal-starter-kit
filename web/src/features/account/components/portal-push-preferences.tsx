@@ -227,8 +227,10 @@ function usePortalPushController(accountId: string) {
     const current = () => mounted.current && testPoll.current === controller
     let receiptId: string | undefined
     let timer: ReturnType<typeof setTimeout> | undefined
-    toast.loading(t('Requesting Web Push test…', 'Meminta uji Web Push…'), {
-      id: operationId,
+    notifyPortal({
+      operationId,
+      title: t('Requesting Web Push test…', 'Meminta uji Web Push…'),
+      variant: 'loading',
     })
     try {
       const receipt = await testWebPush(accountId)
@@ -237,8 +239,10 @@ function usePortalPushController(accountId: string) {
       void client.invalidateQueries({
         queryKey: ['account', accountId, 'notifications'],
       })
-      toast.loading(t('Web Push test queued', 'Uji Web Push mengantre'), {
-        id: operationId,
+      notifyPortal({
+        operationId,
+        title: t('Web Push test queued', 'Uji Web Push mengantre'),
+        variant: 'loading',
         description: t(
           'Waiting for the push service.',
           'Menunggu layanan push.',

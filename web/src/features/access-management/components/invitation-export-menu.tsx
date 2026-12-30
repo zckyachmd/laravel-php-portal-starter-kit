@@ -2,7 +2,8 @@ import {
   advertisedExportFormats,
   type ExportFormat,
 } from '@/services/api/export-file'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { ExportMenu } from '@/components/shared/export-menu'
 import { notifyPortal } from '@/components/shared/notify-portal'
 import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
@@ -28,6 +29,7 @@ export function InvitationExportMenu({
   rowCount: number | null
   authorized: boolean
 }) {
+  const operationId = 'user-invitation-export.' + useId()
   const formats = advertisedExportFormats(useSessionIdentity().export_formats)
   const { t, language } = useAuthLanguage()
   const [pending, setPending] = useState(false)
@@ -35,17 +37,24 @@ export function InvitationExportMenu({
   const alive = useRef(false)
   const generation = useRef(0)
   const allowed = useRef(authorized)
-  allowed.current = authorized
-  useEffect(() => {
-    if (!authorized) generation.current++
-  }, [authorized])
+  useLayoutEffect(() => {
+    allowed.current = authorized
+    if (!authorized) {
+      generation.current++
+      if (running.current) toast.dismiss(operationId)
+    }
+  }, [authorized, operationId])
   useEffect(() => {
     alive.current = true
+    const invalidate = () => {
+      generation.current++
+      if (running.current) toast.dismiss(operationId)
+    }
     return () => {
       alive.current = false
-      generation.current++
+      invalidate()
     }
-  }, [])
+  }, [operationId])
   async function run(format: ExportFormat) {
     if (!formats.includes(format)) return
     if (
@@ -65,7 +74,7 @@ export function InvitationExportMenu({
         `Menyiapkan ${format.toUpperCase()}…`,
       ),
       variant: 'loading',
-      operationId: 'user-invitation-export',
+      operationId,
     })
     try {
       const csv = await exportUserInvitations(
@@ -77,7 +86,7 @@ export function InvitationExportMenu({
       notifyPortal({
         title: t('Download started', 'Unduhan dimulai'),
         variant: 'success',
-        operationId: 'user-invitation-export',
+        operationId,
       })
     } catch (error) {
       if (generation.current !== operation || !allowed.current) return
@@ -94,7 +103,7 @@ export function InvitationExportMenu({
                 'Muat ulang undangan dan coba lagi jika masih memiliki akses.',
               ),
         variant: 'error',
-        operationId: 'user-invitation-export',
+        operationId,
       })
     } finally {
       running.current = false
