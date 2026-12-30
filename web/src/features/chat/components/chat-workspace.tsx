@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type ComponentProps } from 'react'
 import {
   ArrowLeft,
   Bell,
@@ -25,6 +25,9 @@ export type ChatWorkspaceProps = {
   markdown: boolean
   links: boolean
   onSelect: (id: string) => void
+  selectedId?: string | null
+  onBack?: () => void
+  directoryControls?: ComponentProps<typeof ChatConversationList>['controls']
   onStart?: () => void
   onEdit?: (id: string) => void
   /** Caller owns confirmation and fresh authorization. */
@@ -101,7 +104,9 @@ function AdmittedChat(
 ) {
   const { access, t, composer, markdown, links } = props
   const [pane, setPane] = useState<'list' | 'thread'>('list')
-  const [requested, setRequested] = useState<string | null>(null)
+  const [localRequested, setRequested] = useState<string | null>(null)
+  const requested =
+    props.selectedId === undefined ? localRequested : props.selectedId
   const listHeading = useRef<HTMLHeadingElement>(null)
   const threadHeading = useRef<HTMLHeadingElement>(null)
   const conversations =
@@ -121,7 +126,9 @@ function AdmittedChat(
       : undefined
   const pendingThread =
     !!requested && !thread && conversations.some((row) => row.id === requested)
-  const showingThread = pane === 'thread' && (!!thread || pendingThread)
+  const showingThread =
+    (props.selectedId !== undefined ? !!requested : pane === 'thread') &&
+    (!!thread || pendingThread)
   function select(id: string, keyboard: boolean) {
     setRequested(id)
     props.onSelect(id)
@@ -145,6 +152,7 @@ function AdmittedChat(
             selectedId={requested ?? thread?.conversationId}
             onSelect={select}
             onStart={access.canStart ? props.onStart : undefined}
+            controls={props.directoryControls}
             headingRef={listHeading}
             t={t}
           />
@@ -171,6 +179,7 @@ function AdmittedChat(
                     )}
                     onClick={(event) => {
                       setPane('list')
+                      props.onBack?.()
                       if (event.detail === 0)
                         requestAnimationFrame(() =>
                           listHeading.current?.focus(),
@@ -266,7 +275,10 @@ function AdmittedChat(
                 variant="text"
                 size="sm"
                 className="min-h-11 self-start @min-[700px]/chat:hidden"
-                onClick={() => setPane('list')}
+                onClick={() => {
+                  setPane('list')
+                  props.onBack?.()
+                }}
               >
                 <ArrowLeft aria-hidden="true" />
                 {t('Back', 'Kembali')}

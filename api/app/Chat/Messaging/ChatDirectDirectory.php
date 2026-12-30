@@ -17,6 +17,8 @@ use App\Chat\ChatConversationKind;
 use App\Chat\ChatDirectConversationQuery;
 use App\Chat\ChatScope;
 use App\Installation\TeamsMode;
+use App\Services\Settings\RuntimeSettings;
+use App\Settings\ChatSettings;
 use App\Teams\TeamWorkspaceAccess;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
@@ -32,6 +34,7 @@ final class ChatDirectDirectory
         private readonly ChatDirectRecipientAuthority $peers,
         private readonly ChatDirectConversationQuery $conversations,
         private readonly ChatParticipantWindows $windows,
+        private readonly RuntimeSettings $settings,
     ) {}
 
     /** @return array{recipients:list<array{identity:string,name:string}>,has_more:bool} */
@@ -60,6 +63,7 @@ final class ChatDirectDirectory
             AccessMutationLock::acquire();
             $actor = $this->authority->requireLocked($request, $scope, ChatConversationKind::Direct);
             $snapshot = $this->snapshots->currentLocked($actor);
+            $policy = $this->settings->read(ChatSettings::class);
             $canStart = $this->allows($request, $scope, true);
             $canSend = $this->allows($request, $scope, false);
             $eligible = $this->eligible($scope)->select([$this->identityColumn($scope).' as identity', 'users.name']);
@@ -97,6 +101,10 @@ final class ChatDirectDirectory
                     'can_send' => $canSend && $row->left_at === null && ChatAdmissionSnapshot::fromRow($row)->matches($snapshot) && $this->peerContinuous($actor, (string) $row->conversation_id),
                 ])->values()->all(),
                 'can_start' => $canStart,
+                'authority_revision' => hash('sha256', implode(':', $snapshot->columns())),
+                'message_max_characters' => $policy->message_max_characters,
+                'markdown_enabled' => $policy->markdown_enabled,
+                'links_enabled' => $policy->links_enabled,
                 'has_more' => $rows->count() > self::PAGE_SIZE,
             ];
         });

@@ -5897,7 +5897,7 @@ components:
     ChatRecipient: {"type":"object","additionalProperties":false,"required":["identity","name"],"properties":{"identity":{"type":"string"},"name":{"type":"string"}}}
     ChatRecipientDirectory: {"type":"object","additionalProperties":false,"required":["recipients","has_more"],"properties":{"recipients":{"type":"array","maxItems":25,"items":{"$ref":"#/components/schemas/ChatRecipient"}},"has_more":{"type":"boolean"}}}
     ChatDirectDirectoryEntry: {"type":"object","additionalProperties":false,"required":["conversation_id","participant_id","epoch","peer_identity","name","requires_readmission","can_send"],"properties":{"conversation_id":{"type":"string","format":"uuid"},"participant_id":{"type":"string","format":"uuid"},"epoch":{"type":"integer","minimum":1,"maximum":9007199254740990},"peer_identity":{"type":"string"},"name":{"type":"string"},"requires_readmission":{"type":"boolean"},"can_send":{"type":"boolean"}}}
-    ChatDirectDirectory: {"type":"object","additionalProperties":false,"required":["conversations","can_start","has_more"],"properties":{"conversations":{"type":"array","maxItems":25,"items":{"$ref":"#/components/schemas/ChatDirectDirectoryEntry"}},"can_start":{"type":"boolean"},"has_more":{"type":"boolean"}}}
+    ChatDirectDirectory: {"type":"object","additionalProperties":false,"required":["conversations","can_start","has_more","authority_revision","message_max_characters","markdown_enabled","links_enabled"],"properties":{"conversations":{"type":"array","maxItems":25,"items":{"$ref":"#/components/schemas/ChatDirectDirectoryEntry"}},"can_start":{"type":"boolean"},"has_more":{"type":"boolean"},"authority_revision":{"type":"string","pattern":"^[0-9a-f]{64}$"},"message_max_characters":{"type":"integer","minimum":1,"maximum":8000},"markdown_enabled":{"type":"boolean"},"links_enabled":{"type":"boolean"}}}
     ChatReadmissionInput: {"type":"object","additionalProperties":false,"required":["epoch","confirmed"],"properties":{"epoch":{"type":"integer","minimum":1,"maximum":9007199254740990},"confirmed":{"type":"boolean","enum":[true]}}}
     ChatReadmissionReceipt: {"type":"object","additionalProperties":false,"required":["conversation_id","participant_id","epoch"],"properties":{"conversation_id":{"type":"string","format":"uuid"},"participant_id":{"type":"string","format":"uuid"},"epoch":{"type":"integer","minimum":1,"maximum":9007199254740990}}}
     ChatDirectConversationReceipt:
@@ -7181,6 +7181,18 @@ components:
           anyOf:
             - $ref: "#/components/schemas/AuthIdentity"
             - type: "null"
+        chat_access:
+          type: object
+          additionalProperties: false
+          required: [application, teams, settings]
+          description: Current navigation hints only. Chat endpoints independently authorize every request.
+          properties:
+            application: { type: boolean }
+            teams:
+              type: array
+              uniqueItems: true
+              items: { type: string, format: uuid }
+            settings: { type: boolean }
         export_formats:
           type: array
           uniqueItems: true

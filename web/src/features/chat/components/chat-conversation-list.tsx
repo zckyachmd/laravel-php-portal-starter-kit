@@ -12,6 +12,7 @@ export function ChatConversationList({
   onSelect,
   onStart,
   headingRef,
+  controls,
   t,
 }: {
   conversations: readonly ChatConversation[]
@@ -20,15 +21,25 @@ export function ChatConversationList({
   onSelect: (id: string, keyboard: boolean) => void
   onStart?: () => void
   headingRef?: RefObject<HTMLHeadingElement | null>
+  controls?: {
+    search: string
+    onSearch: (value: string) => void
+    page: number
+    hasMore: boolean
+    busy?: boolean
+    onPage: (page: number) => void
+  }
   t: ChatTranslate
 }) {
   const [search, setSearch] = useState('')
   const inputId = useId()
   const query = search.trim().toLocaleLowerCase()
   // Deliberately search authorized conversation labels only, not message bodies.
-  const visible = conversations.filter((row) =>
-    row.title.toLocaleLowerCase().includes(query),
-  )
+  const visible = controls
+    ? conversations
+    : conversations.filter((row) =>
+        row.title.toLocaleLowerCase().includes(query),
+      )
   return (
     <section
       className="flex h-full min-h-0 min-w-0 flex-col bg-card"
@@ -67,12 +78,37 @@ export function ChatConversationList({
           <Input
             id={inputId}
             type="search"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            value={controls?.search ?? search}
+            disabled={controls?.busy}
+            onChange={(event) =>
+              controls
+                ? controls.onSearch(event.target.value)
+                : setSearch(event.target.value)
+            }
             className="min-h-11 pl-9"
             placeholder={t('Search conversations…', 'Cari percakapan…')}
           />
         </div>
+        {controls && (controls.page > 1 || controls.hasMore) && (
+          <div className="flex justify-between gap-2">
+            <Button
+              size="sm"
+              variant="text"
+              disabled={controls.page <= 1 || controls.busy}
+              onClick={() => controls.onPage(controls.page - 1)}
+            >
+              {t('Previous', 'Sebelumnya')}
+            </Button>
+            <Button
+              size="sm"
+              variant="text"
+              disabled={!controls.hasMore || controls.busy}
+              onClick={() => controls.onPage(controls.page + 1)}
+            >
+              {t('Next', 'Berikutnya')}
+            </Button>
+          </div>
+        )}
       </header>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-2 sm:p-3">
         {(['channel', 'direct'] as const).map((kind) => {
