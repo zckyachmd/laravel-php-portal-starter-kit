@@ -1,6 +1,7 @@
 <?php
 
 use App\Auth\PortalSession;
+use App\Auth\PortalUrl;
 use App\Inbox\Push\NewsNoticeDelivery;
 use App\Inbox\Push\PushDelivery;
 use App\Inbox\Push\PushSubscriptions;
@@ -41,7 +42,7 @@ test('default News HTTP endpoints stay unavailable and explicit registration doe
     $actor = User::factory()->create();
     $actor->givePermissionTo(PortalSession::ENTRY_PERMISSION);
     httpNewsLogin($this, $actor);
-    $this->getJson('/api/v1/news')->assertNotFound();
+    $this->getJson('/api/v1/news')->assertNotFound()->assertHeader('Cache-Control', 'no-store, private')->assertHeader('X-Portal-Url-Prefix', app(PortalUrl::class)::header());
     $this->getJson('/api/v1/settings/modules/news')->assertNotFound();
     $this->artisan('app:news:register-permissions')->assertExitCode(1);
     $this->artisan('app:news:register-permissions', ['--confirm' => true])->assertExitCode(0);
@@ -73,7 +74,7 @@ test('synthetic ready News HTTP vertical slice reviews activation and publish be
     $this->getJson('/api/v1/news/manage/options')->assertOk()->assertJsonPath('policy_version', 3)->assertJsonPath('default_expiry_days', 45)->assertJsonPath('can_create', true)->assertJsonPath('can_publish', true);
     $draft = ['policy_version' => 3, 'scope_kind' => 'global', 'team_ids' => [], 'title' => 'HTTP synthetic', 'body_markdown' => 'Safe fixture', 'expiry_days' => 45, 'pinned' => false];
     $id = $this->postJson('/api/v1/news/manage', $draft)->assertCreated()->assertJsonPath('status', 'draft')->json('id');
-    $this->getJson('/api/v1/news/manage')->assertOk()->assertJsonPath('data.0.id', $id);
+    $this->getJson('/api/v1/news/manage')->assertOk()->assertHeader('Cache-Control', 'no-store, private')->assertHeader('X-Portal-Url-Prefix', app(PortalUrl::class)::header())->assertJsonPath('data.0.id', $id);
     $this->getJson('/api/v1/news/'.$id)->assertNotFound();
     $review = $this->postJson('/api/v1/news/manage/'.$id.'/publish/review', ['revision' => 1, 'policy_version' => 3])->assertOk()->json('token');
     $this->withSession(['auth.password_confirmed_at' => now()->timestamp])->postJson('/api/v1/news/manage/'.$id.'/publish/commit', ['revision' => 1, 'policy_version' => 3, 'review_token' => $review])->assertOk()->assertJsonPath('status', 'published');

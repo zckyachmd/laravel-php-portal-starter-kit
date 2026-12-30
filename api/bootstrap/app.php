@@ -24,7 +24,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->web(append: [NoStoreAuthResponses::class]);
         // Preserve exact submitted Chat text for bounded validation and idempotent retry.
-        $middleware->trimStrings(except: [fn (Request $request): bool => $request->is('api/v1/chat/*', 'api/v1/workspace/*/chat/*')]);
+        $middleware->trimStrings(except: [fn (Request $request): bool => $request->is('api/v1/chat/*', 'api/v1/news', 'api/v1/news/*', 'api/v1/workspace/*/chat/*')]);
         // Signed email links can arrive without Origin or Referer. Apply the
         // native session and CSRF middleware only to browser-session API routes.
         $middleware->group('api.session', [
