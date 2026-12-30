@@ -72,6 +72,10 @@ test('actual portal index, editor and settings surfaces delegate shared page ana
     /actionLayout="inline"/,
   )
   assert.doesNotMatch(source('styles/shell.css'), /\.portal-dashboard-header/)
+  assert.match(
+    source('styles/shell.css'),
+    /\.portal-dashboard-clock\s*\{[^}]*min-width: 0;[^}]*max-width: 100%;[^}]*overflow-wrap: anywhere;/,
+  )
 })
 
 test('cold route and team/analytics loading use the same header anatomy', () => {

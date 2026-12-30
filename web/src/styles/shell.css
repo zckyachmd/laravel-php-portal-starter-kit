@@ -1411,7 +1411,10 @@ button.portal-toast-content:hover {
   justify-items: end;
   text-align: right;
   gap: 3px;
-  flex: none;
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+  overflow-wrap: anywhere;
 }
 .portal-auth-brand {
   background: var(--portal-highlight-surface);
