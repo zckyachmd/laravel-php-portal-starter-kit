@@ -108,6 +108,7 @@ final class TeamsController
         [$search, $page] = $this->searchPage($request);
         $input = $request->validate(['status' => ['sometimes', 'in:active,archived,all'], 'sort' => ['sometimes', 'in:name'], 'direction' => ['sometimes', 'in:asc,desc']]);
         $result = $this->read->roles(null, $page, $search, $input['status'] ?? 'all', $input['direction'] ?? 'asc');
+
         return $this->json($this->read->globalRoleReadResult($actor, $result));
     }
 
