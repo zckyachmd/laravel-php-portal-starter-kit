@@ -200,7 +200,7 @@ final class PushSubscriptions
             }
             try {
                 if ($notice->type === AccountNoticeType::ExportReady->value
-                    && ! app(ExportNoticeDelivery::class)->claim($user, $noticeId, (string) $row->id)) {
+                    && ! app(ExportNoticeDelivery::class)->claim($user, $noticeId, (string) $row->endpoint_hash)) {
                     continue;
                 }
                 $value = json_decode(Crypt::decryptString($row->encrypted_subscription), true, flags: JSON_THROW_ON_ERROR);

@@ -124,7 +124,7 @@ final class NotificationPreferences
                 'version' => $expected + 1,
                 'export_push_enabled' => $enabled,
                 'updated_at' => now(),
-                'created_at' => DB::table('account_notification_preferences')->where('user_id', $locked->getKey())->value('created_at') ?? now(),
+                'created_at' => DB::table('account_notification_preferences')->useWritePdo()->where('user_id', $locked->getKey())->value('created_at') ?? now(),
             ]);
 
             return $this->current($locked);

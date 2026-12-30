@@ -13,6 +13,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use stdClass;
 use Throwable;
@@ -116,7 +117,13 @@ final class OperationsExports
                     'state' => 'ready', 'encrypted_csv' => Crypt::encryptString($csv), 'row_count' => $records->count(), 'updated_at' => now(),
                 ]);
                 $this->event($id, $actor, $current->scope_key, 'ready', $records->count());
-                app(AccountInbox::class)->recordExportReady($actor, $id);
+                try {
+                    DB::transaction(fn () => app(AccountInbox::class)->recordExportReady($actor, $id));
+                } catch (Throwable) {
+                    // A failed notice must not turn an otherwise ready export into a failed job;
+                    // its notice and source link are rolled back together at the savepoint.
+                    Log::warning('Export ready notice unavailable.');
+                }
             });
         } catch (Throwable) {
             $this->fail($id);
