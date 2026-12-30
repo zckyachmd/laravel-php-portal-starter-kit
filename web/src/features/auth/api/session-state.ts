@@ -238,16 +238,32 @@ export function permitsSessionPath(state: SessionState, path: string) {
   return sessionRoutes[state] === normalized
 }
 
-export const helpTopics = [
+export const publicHelpTopics = [
   'install',
   'signin',
   'recovery',
   'email',
   'access',
+  'support',
+] as const
+export const helpTopics = [
+  ...publicHelpTopics,
   'profile',
   'preferences',
   'security',
-  'support',
+  'navigation',
+  'notifications',
+  'workspace',
+  'users',
+  'teams',
+  'roles',
+  'modules',
+  'logs',
+  'analytics',
+  'application-settings',
+  'authentication-settings',
+  'access-settings',
+  'operations-settings',
 ] as const
 export type HelpTopic = (typeof helpTopics)[number]
 
@@ -265,6 +281,19 @@ export function validateHelpSearch(search: Record<string, unknown>): {
       helpTopics.includes(search.topic as HelpTopic)
         ? (search.topic as HelpTopic)
         : undefined,
+  }
+}
+
+export function validatePublicHelpSearch(search: Record<string, unknown>): {
+  topic?: HelpTopic
+  q?: string
+} {
+  const { topic, ...validated } = validateHelpSearch(search)
+  return {
+    ...validated,
+    topic: publicHelpTopics.some((value) => value === topic)
+      ? topic
+      : undefined,
   }
 }
 

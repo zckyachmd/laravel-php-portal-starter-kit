@@ -1,5 +1,5 @@
 import { usePageFilters } from '@/hooks/use-page-filters'
-import { helpPageFilters, validateHelpSearch } from '../api/session-state'
+import { helpPageFilters, validatePublicHelpSearch } from '../api/session-state'
 import { useApplicationDescriptor } from '@/features/settings/api/application-settings-client'
 import { useState, type ReactNode } from 'react'
 import { Link, useSearch } from '@tanstack/react-router'
@@ -312,7 +312,7 @@ function suggestedPlatform(): Platform {
   return 'desktop'
 }
 
-function InstallArticle({ t }: { t: Translation }) {
+export function InstallArticle({ t }: { t: Translation }) {
   const [suggested] = useState(suggestedPlatform)
   const [platform, setPlatform] = useState(suggested)
   const installed =
@@ -476,7 +476,7 @@ function InstallArticle({ t }: { t: Translation }) {
   )
 }
 
-function StepList({ steps }: { steps: Topic['steps'] }) {
+export function StepList({ steps }: { steps: Topic['steps'] }) {
   return (
     <ol className="space-y-5">
       {steps.map((step, index) => (
@@ -501,7 +501,7 @@ function HelpContent({ guide }: { guide: boolean }) {
   const descriptor = useApplicationDescriptor()
   const session = useSessionIdentity()
   const { topic } = useSearch({ strict: false })
-  const filters = usePageFilters(helpPageFilters, validateHelpSearch)
+  const filters = usePageFilters(helpPageFilters, validatePublicHelpSearch)
   const query = filters.value.q
   const setQuery = filters.bind('q').onChange
   const path = guide ? '/guide' : '/help'
@@ -867,8 +867,4 @@ export function HelpPage() {
       </main>
     </AuthLayout>
   )
-}
-
-export function GuidePage() {
-  return <HelpContent guide />
 }

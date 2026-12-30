@@ -35,6 +35,7 @@ import {
 } from '@/features/invitations/api/invitation-link'
 import {
   validateHelpSearch,
+  validatePublicHelpSearch,
   validateResetSearch,
 } from '@/features/auth/api/session-state'
 
@@ -410,7 +411,7 @@ const accountPasskeyAddRoute = createRoute({
 const helpRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/help',
-  validateSearch: validateHelpSearch,
+  validateSearch: validatePublicHelpSearch,
   component: lazyRouteComponent(
     () => import('@/features/auth/pages/help-page'),
     'HelpPage',
@@ -421,7 +422,7 @@ const guideRoute = createRoute({
   path: '/guide',
   validateSearch: validateHelpSearch,
   component: lazyRouteComponent(
-    () => import('@/features/auth/pages/help-page'),
+    () => import('@/features/auth/pages/guide-page'),
     'GuidePage',
   ),
 })
