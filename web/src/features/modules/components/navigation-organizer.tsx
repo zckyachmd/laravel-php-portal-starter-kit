@@ -1,3 +1,4 @@
+import { CardSectionHeader } from '@/components/ui/card'
 import {
   PageActionLayout,
   PageActionStatus,
@@ -327,7 +328,7 @@ export function NavigationOrganizer({
       className="min-w-0 overflow-hidden rounded-xl border bg-card"
       data-organizer-panel="organize"
     >
-      <header className="flex min-w-0 items-center justify-between gap-2 border-b p-3 sm:p-4">
+      <CardSectionHeader className="flex items-center justify-between gap-2">
         <div className="min-w-0">
           <h2 className="font-semibold">
             {t('Navigation structure', 'Struktur navigasi')}
@@ -363,7 +364,7 @@ export function NavigationOrganizer({
             )}
           </PopoverContent>
         </Popover>
-      </header>
+      </CardSectionHeader>
       <div className="min-w-0 px-2 pb-2">
         <DndContext
           sensors={sensors}
@@ -422,7 +423,7 @@ export function NavigationOrganizer({
       data-organizer-panel="preview"
       className="min-w-0 overflow-hidden rounded-xl border bg-card"
     >
-      <header className="border-b p-3 sm:p-4">
+      <CardSectionHeader>
         <h2 className="font-semibold">
           {t('Navigation preview', 'Pratinjau navigasi')}
         </h2>
@@ -432,7 +433,7 @@ export function NavigationOrganizer({
             'Draf saat ini · hanya rute ditampilkan',
           )}
         </p>
-      </header>
+      </CardSectionHeader>
       <Tabs
         value={preview}
         onValueChange={(value) => setPreview(value as typeof preview)}

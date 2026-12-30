@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import {
   Card,
+  CardAction,
   CardHeader,
   CardTitle,
   CardDescription,
@@ -238,18 +239,16 @@ export function RegistrationDefaultAccessCard({
   }
 
   return (
-    <Card className="gap-0 settings-panel">
-      <CardHeader className="border-b bg-muted/30 pb-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 space-y-1">
-            <CardTitle>{t('Default access', 'Akses default')}</CardTitle>
-            <CardDescription>
-              {t(
-                'Optional ordinary access for new public registrations only. Existing or invited accounts are not changed.',
-                'Akses biasa opsional hanya untuk pendaftaran publik baru. Akun lama atau undangan tidak diubah.',
-              )}
-            </CardDescription>
-          </div>
+    <Card className="gap-0 py-0">
+      <CardHeader variant="section">
+        <CardTitle>{t('Default access', 'Akses default')}</CardTitle>
+        <CardDescription>
+          {t(
+            'Optional ordinary access for new public registrations only. Existing or invited accounts are not changed.',
+            'Akses biasa opsional hanya untuk pendaftaran publik baru. Akun lama atau undangan tidak diubah.',
+          )}
+        </CardDescription>
+        <CardAction>
           {data ? (
             <Badge
               variant={data.enabled && !data.stale ? 'default' : 'secondary'}
@@ -263,7 +262,7 @@ export function RegistrationDefaultAccessCard({
           ) : (
             <Skeleton className="h-5 w-14" />
           )}
-        </div>
+        </CardAction>
       </CardHeader>
       <CardContent className="space-y-4 py-4">
         {!data && !query.isError ? (

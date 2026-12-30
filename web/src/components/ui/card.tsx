@@ -1,6 +1,9 @@
 import * as React from 'react'
 import { cn } from 'cn'
 
+// One attached section surface for Cards and semantic standalone panel headers.
+const cardSectionSurface = 'min-w-0 border-b border-border bg-card-section'
+
 function Card({
   className,
   size = 'default',
@@ -11,7 +14,7 @@ function Card({
       data-slot="card"
       data-size={size}
       className={cn(
-        'group/card flex flex-col gap-(--card-spacing) overflow-hidden rounded-xl bg-card py-(--card-spacing) text-sm text-card-foreground ring-1 ring-foreground/10 [--card-spacing:--spacing(4)] has-data-[slot=card-footer]:pb-0 has-[>img:first-child]:pt-0 data-[size=sm]:[--card-spacing:--spacing(3)] data-[size=sm]:has-data-[slot=card-footer]:pb-0 *:[img:first-child]:rounded-t-xl *:[img:last-child]:rounded-b-xl',
+        'group/card flex flex-col gap-(--card-spacing) overflow-hidden rounded-xl bg-card py-(--card-spacing) text-sm text-card-foreground ring-1 ring-foreground/10 [--card-spacing:--spacing(4)] has-data-[slot=card-footer]:pb-0 has-[>[data-slot=card-header][data-variant=section]:first-child]:pt-0 has-[>img:first-child]:pt-0 data-[size=sm]:[--card-spacing:--spacing(3)] data-[size=sm]:has-data-[slot=card-footer]:pb-0 *:[img:first-child]:rounded-t-xl *:[img:last-child]:rounded-b-xl',
         className,
       )}
       {...props}
@@ -19,14 +22,36 @@ function Card({
   )
 }
 
-function CardHeader({ className, ...props }: React.ComponentProps<'div'>) {
+function CardHeader({
+  className,
+  variant = 'plain',
+  ...props
+}: React.ComponentProps<'div'> & { variant?: 'plain' | 'section' }) {
   return (
     <div
       data-slot="card-header"
+      data-variant={variant}
       className={cn(
-        'group/card-header @container/card-header grid auto-rows-min items-start gap-1 rounded-t-xl px-(--card-spacing) has-data-[slot=card-action]:grid-cols-[1fr_auto] has-data-[slot=card-description]:grid-rows-[auto_auto] [.border-b]:pb-(--card-spacing)',
+        'group/card-header @container/card-header grid min-w-0 auto-rows-min items-start gap-1 px-(--card-spacing) has-[>[data-slot=card-action]]:grid-cols-[minmax(0,1fr)_auto] has-[>[data-slot=card-description]]:grid-rows-[auto_auto]',
+        variant === 'section'
+          ? cn(cardSectionSurface, 'py-(--card-spacing)')
+          : 'rounded-t-xl [.border-b]:pb-(--card-spacing)',
         className,
       )}
+      {...props}
+    />
+  )
+}
+
+/** For semantic, already-framed panels that need their own flex/grid layout. */
+function CardSectionHeader({
+  className,
+  ...props
+}: React.ComponentProps<'header'>) {
+  return (
+    <header
+      data-slot="card-section-header"
+      className={cn(cardSectionSurface, 'p-3 sm:p-4', className)}
       {...props}
     />
   )
@@ -37,7 +62,7 @@ function CardTitle({ className, ...props }: React.ComponentProps<'div'>) {
     <div
       data-slot="card-title"
       className={cn(
-        'font-heading text-base leading-snug font-medium group-data-[size=sm]/card:text-sm',
+        'min-w-0 break-words font-heading text-base leading-snug font-medium group-data-[size=sm]/card:text-sm group-data-[variant=section]/card-header:font-semibold',
         className,
       )}
       {...props}
@@ -49,7 +74,10 @@ function CardDescription({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="card-description"
-      className={cn('text-sm text-muted-foreground', className)}
+      className={cn(
+        'min-w-0 break-words text-sm text-muted-foreground group-data-[variant=section]/card-header:col-span-full',
+        className,
+      )}
       {...props}
     />
   )
@@ -60,7 +88,7 @@ function CardAction({ className, ...props }: React.ComponentProps<'div'>) {
     <div
       data-slot="card-action"
       className={cn(
-        'col-start-2 row-span-2 row-start-1 self-start justify-self-end',
+        'col-start-2 row-span-2 row-start-1 self-start justify-self-end group-data-[variant=section]/card-header:row-span-1',
         className,
       )}
       {...props}
@@ -94,6 +122,7 @@ function CardFooter({ className, ...props }: React.ComponentProps<'div'>) {
 export {
   Card,
   CardHeader,
+  CardSectionHeader,
   CardFooter,
   CardTitle,
   CardAction,

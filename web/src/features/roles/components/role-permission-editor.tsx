@@ -220,7 +220,7 @@ export function RolePermissionEditor({
                     ? 'border-b last:border-b-0'
                     : undefined
                 }
-                headerClassName="bg-muted/45 px-2 py-1 sm:py-0.5"
+                headerClassName="bg-card-section px-2 py-1 sm:py-0.5"
                 triggerClassName="px-2 py-1"
                 title={label}
                 description={`${count} ${t('of', 'dari')} ${group.permissions.length} ${t('selected', 'dipilih')}`}

@@ -79,9 +79,9 @@ export function SecurityPolicyFields({
       <Card
         id="security-password"
         tabIndex={-1}
-        className="gap-0 settings-panel scroll-mt-[var(--security-section-offset,80px)]"
+        className="gap-0 py-0 scroll-mt-[var(--security-section-offset,80px)]"
       >
-        <CardHeader className="border-b bg-muted/30 pb-3">
+        <CardHeader variant="section">
           <CardTitle>
             {t(
               'Password criteria & expiry',
@@ -143,8 +143,8 @@ export function SecurityPolicyFields({
           </fieldset>
         </CardContent>
       </Card>
-      <Card className="gap-0 settings-panel">
-        <CardHeader className="border-b bg-muted/30 pb-3">
+      <Card className="gap-0 py-0">
+        <CardHeader variant="section">
           <CardTitle>
             {t('Password expiry', 'Kedaluwarsa kata sandi')}
           </CardTitle>
@@ -180,9 +180,9 @@ export function SecurityPolicyFields({
       <Card
         id="security-username"
         tabIndex={-1}
-        className="gap-0 settings-panel scroll-mt-[var(--security-section-offset,80px)] xl:col-span-2"
+        className="gap-0 py-0 scroll-mt-[var(--security-section-offset,80px)] xl:col-span-2"
       >
-        <CardHeader className="border-b bg-muted/30 pb-3">
+        <CardHeader variant="section">
           <CardTitle>{t('Username', 'Nama pengguna')}</CardTitle>
           <CardDescription>
             {t(
@@ -357,9 +357,9 @@ export function SecurityPolicyFields({
       <Card
         id="security-passkeys"
         tabIndex={-1}
-        className="gap-0 settings-panel xl:col-span-2 scroll-mt-[var(--security-section-offset,80px)]"
+        className="gap-0 py-0 xl:col-span-2 scroll-mt-[var(--security-section-offset,80px)]"
       >
-        <CardHeader className="border-b bg-muted/30 pb-3">
+        <CardHeader variant="section">
           <CardTitle>{t('Passkeys', 'Passkey')}</CardTitle>
           <CardDescription>
             {t(

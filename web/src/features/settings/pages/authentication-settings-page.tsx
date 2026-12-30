@@ -273,22 +273,18 @@ function PolicyEditor({
       <Card
         id="security-mfa"
         tabIndex={-1}
-        className="gap-0 settings-panel scroll-mt-[var(--security-section-offset,80px)]"
+        className="gap-0 py-0 scroll-mt-[var(--security-section-offset,80px)]"
       >
-        <CardHeader className="border-b bg-muted/30 pb-3">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="space-y-1 min-w-0">
-              <CardTitle>
-                {t('Multi-factor authentication', 'Autentikasi multifaktor')}
-              </CardTitle>
-              <CardDescription>
-                {t(
-                  'Require additional verification before an account can access protected features.',
-                  'Wajibkan verifikasi tambahan sebelum akun dapat mengakses fitur terlindungi.',
-                )}
-              </CardDescription>
-            </div>
-          </div>
+        <CardHeader variant="section">
+          <CardTitle>
+            {t('Multi-factor authentication', 'Autentikasi multifaktor')}
+          </CardTitle>
+          <CardDescription>
+            {t(
+              'Require additional verification before an account can access protected features.',
+              'Wajibkan verifikasi tambahan sebelum akun dapat mengakses fitur terlindungi.',
+            )}
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 py-4">
           <div className="flex items-start justify-between rounded-lg border border-accent bg-accent/45 text-accent-foreground p-4 gap-4 min-w-0">

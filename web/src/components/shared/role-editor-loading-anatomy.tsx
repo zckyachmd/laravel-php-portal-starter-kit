@@ -1,3 +1,4 @@
+import { CardSectionHeader } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 
 export const rolePermissionListHeight =
@@ -16,7 +17,7 @@ export function RoleEditorLoadingAnatomy({
       aria-hidden="true"
     >
       <section className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs">
-        <header className="space-y-2 border-b bg-muted/40 p-3 sm:p-4">
+        <CardSectionHeader className="space-y-2">
           <div
             className={
               mode === 'edit'
@@ -38,7 +39,7 @@ export function RoleEditorLoadingAnatomy({
             <Skeleton className="h-5 w-28" />
             <Skeleton className="h-4 w-full max-w-56" />
           </div>
-        </header>
+        </CardSectionHeader>
         <div className="space-y-3 p-3 sm:space-y-4 sm:p-4">
           <div className="flex min-w-0 items-center gap-3 rounded-lg border bg-primary/5 p-2.5 sm:p-3">
             <Skeleton className="size-9 shrink-0 rounded-md" />
@@ -74,10 +75,10 @@ export function RoleEditorLoadingAnatomy({
         </div>
       </section>
       <section className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs">
-        <header className="space-y-2 border-b bg-muted/40 p-4">
+        <CardSectionHeader className="space-y-2">
           <Skeleton className="h-5 w-40" />
           <Skeleton className="h-4 w-full max-w-sm" />
-        </header>
+        </CardSectionHeader>
         <div className="space-y-3 p-3 sm:p-4">
           <div className="flex min-w-0 flex-wrap gap-2">
             <Skeleton className="h-11 min-w-0 flex-1 basis-36 sm:h-10" />

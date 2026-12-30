@@ -19,6 +19,7 @@ import { Switch } from '@/components/ui/switch'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   Card,
+  CardAction,
   CardHeader,
   CardTitle,
   CardDescription,
@@ -332,31 +333,29 @@ function PolicyEditor({
           </AlertDescription>
         </Alert>
       )}
-      <Card className="gap-0 settings-panel">
-        <CardHeader className="border-b bg-muted/30 pb-3">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="space-y-1 min-w-0">
-              <CardTitle>
-                {section === 'registration'
-                  ? t('Account registration', 'Pendaftaran akun')
-                  : t('Password recovery', 'Pemulihan kata sandi')}
-              </CardTitle>
-              <CardDescription>
-                {section === 'registration'
-                  ? t(
-                      'Control public registration and invitation-based account entry independently.',
-                      'Atur pendaftaran publik dan masuk akun melalui undangan secara terpisah.',
-                    )
-                  : t(
-                      'Control self-service recovery and reset email independently.',
-                      'Atur pemulihan mandiri dan email reset secara terpisah.',
-                    )}
-              </CardDescription>
-            </div>
+      <Card className="gap-0 py-0">
+        <CardHeader variant="section">
+          <CardTitle>
+            {section === 'registration'
+              ? t('Account registration', 'Pendaftaran akun')
+              : t('Password recovery', 'Pemulihan kata sandi')}
+          </CardTitle>
+          <CardDescription>
+            {section === 'registration'
+              ? t(
+                  'Control public registration and invitation-based account entry independently.',
+                  'Atur pendaftaran publik dan masuk akun melalui undangan secara terpisah.',
+                )
+              : t(
+                  'Control self-service recovery and reset email independently.',
+                  'Atur pemulihan mandiri dan email reset secara terpisah.',
+                )}
+          </CardDescription>
+          <CardAction>
             <Badge variant="secondary">
               {t('Default: On', 'Default: Aktif')}
             </Badge>
-          </div>
+          </CardAction>
         </CardHeader>
         <CardContent className="space-y-4 py-4">
           {visibleFlags.map((flag) => (

@@ -64,8 +64,8 @@ function Panel({
   className?: string
 }) {
   return (
-    <Card className={cn('min-w-0 gap-0 settings-panel', className)}>
-      <CardHeader className="gap-2 border-b bg-muted/30 pb-3">
+    <Card className={cn('min-w-0 gap-0 py-0', className)}>
+      <CardHeader variant="section" className="gap-2">
         <Line className="h-5 w-40 max-w-full" />
         <Line className="h-3.5 w-72 max-w-full" />
       </CardHeader>
@@ -626,17 +626,26 @@ export function AnalyticsLoadingSkeleton({
           </div>
           {!teamScoped && (
             <div className="order-3 lg:order-2">
-              <Panel>
-                {[0, 1, 2, 3].map((i) => (
-                  <div
-                    className="flex h-8 items-center justify-between gap-3"
-                    key={i}
-                  >
-                    <Line className="h-4 w-20" />
-                    <Line className="h-5 w-16" />
-                  </div>
-                ))}
-              </Panel>
+              <Card className="min-w-0 gap-0 py-0">
+                <CardHeader className="gap-2 p-4">
+                  <Line className="h-5 w-32 max-w-full" />
+                  <Line className="h-3 w-40 max-w-full" />
+                </CardHeader>
+                <CardContent className="p-0">
+                  {[0, 1, 2, 3].map((i) => (
+                    <div
+                      className="flex min-h-14 min-w-0 flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5"
+                      key={i}
+                    >
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <Line className="h-4 w-20 max-w-full" />
+                        <Line className="h-3 w-24 max-w-full" />
+                      </div>
+                      <Line className="h-5 w-16 shrink-0" />
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
             </div>
           )}
           <div className="order-2 lg:order-3 lg:col-span-3">
