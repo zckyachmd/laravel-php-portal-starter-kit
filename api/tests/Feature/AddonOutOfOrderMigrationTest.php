@@ -1,6 +1,7 @@
 <?php
 
 use App\Installation\InstallationProfile;
+use App\Installation\TeamsMode;
 use App\Models\User;
 use App\Modules\Addons\AddonKey;
 use App\Modules\Addons\AddonPermissions;
@@ -35,17 +36,31 @@ it('applies 43 and 44 after existing 45 and 46 without replaying history or gran
         expect(Artisan::call('migrate', ['--database' => $connection, '--path' => $existing, '--realpath' => true, '--force' => true]))->toBe(0);
         expect(Schema::hasTable('chat_messages'))->toBeFalse()->and(Schema::hasTable('portal_announcements'))->toBeFalse();
         expect(Schema::hasColumn('portal_operations_exports', 'encrypted_xlsx'))->toBeTrue();
-        app(InstallationProfile::class)->verify();
+        $mode = app(InstallationProfile::class)->verify();
         $user = User::factory()->create(['name' => 'Synthetic rollforward account']);
         $role = Role::findOrCreate('Synthetic rollforward role', 'web');
         $role->givePermissionTo('users.view');
         $user->assignRole($role);
+        if ($mode === TeamsMode::TeamWorkspace) {
+            $team = (string) Str::uuid7();
+            $membership = (string) Str::uuid7();
+            $teamRole = (string) Str::uuid7();
+            DB::table('teams')->insert(['id' => $team, 'name' => 'Synthetic rollforward team', 'active' => true, 'created_at' => now(), 'updated_at' => now()]);
+            DB::table('team_memberships')->insert(['id' => $membership, 'team_id' => $team, 'user_id' => $user->id, 'active' => true, 'team_admin' => true, 'created_at' => now(), 'updated_at' => now()]);
+            DB::table('team_roles')->insert(['id' => $teamRole, 'team_id' => $team, 'name' => 'Synthetic team role', 'active' => true, 'created_at' => now(), 'updated_at' => now()]);
+            DB::table('team_role_permissions')->insert(['team_id' => $team, 'team_role_id' => $teamRole, 'permission_key' => 'team.members.view']);
+            DB::table('team_role_assignments')->insert(['id' => (string) Str::uuid7(), 'team_id' => $team, 'membership_id' => $membership, 'team_role_id' => $teamRole, 'created_at' => now(), 'updated_at' => now()]);
+        }
+
         DB::table('account_notification_preferences')->insert(['user_id' => $user->id, 'version' => 3, 'export_push_enabled' => true, 'created_at' => now(), 'updated_at' => now()]);
         DB::table('settings')->where('group', 'application')->where('name', 'support_phone')->update(['payload' => json_encode('+628123456789', JSON_THROW_ON_ERROR)]);
         $export = (string) Str::uuid7();
         DB::table('portal_operations_exports')->insert(['id' => $export, 'actor_user_id' => $user->id, 'workspace_team_id' => null, 'scope_key' => 'app', 'projection' => 'activity', 'state' => 'ready', 'encrypted_filters' => Crypt::encryptString('synthetic filters'), 'encrypted_csv' => null, 'format' => 'xlsx', 'filename' => 'synthetic.xlsx', 'encrypted_xlsx' => Crypt::encryptString('synthetic marker'), 'row_count' => 1, 'expires_at' => now()->addHour(), 'created_at' => now(), 'updated_at' => now()]);
+        $notice = (string) Str::uuid7();
+        DB::table('account_notices')->insert(['id' => $notice, 'user_id' => $user->id, 'type' => 'account.export_ready', 'created_at' => now(), 'read_at' => null]);
+        DB::table('account_notice_export_sources')->insert(['notice_id' => $notice, 'export_id' => $export, 'push_preference_version' => 3, 'actor_access_revision' => (int) $user->access_revision, 'operations_policy_version' => app(RuntimeSettings::class)->revision('operations')['version']]);
         $digest = static fn ($rows): string => hash('sha256', json_encode($rows, JSON_THROW_ON_ERROR));
-        $snapshot = static function () use ($digest): array {
+        $snapshot = static function () use ($digest, $mode): array {
             return [
                 'settings' => $digest(DB::table('settings')->whereNotIn('group', ['chat', 'announcements'])->orderBy('id')->get()),
                 'revisions' => $digest(DB::table('portal_settings_revisions')->whereNotIn('domain', ['chat', 'announcements', 'announcements_content'])->orderBy('domain')->get()),
@@ -55,6 +70,15 @@ it('applies 43 and 44 after existing 45 and 46 without replaying history or gran
                 'grants' => $digest(DB::table('role_has_permissions')->orderBy('role_id')->orderBy('permission_id')->get()),
                 'assigned' => $digest(DB::table('model_has_roles')->orderBy('role_id')->orderBy('model_id')->get()),
                 'exports' => $digest(DB::table('portal_operations_exports')->orderBy('id')->get()),
+                'notices' => $digest(DB::table('account_notices')->orderBy('id')->get()),
+                'exportSources' => $digest(DB::table('account_notice_export_sources')->orderBy('notice_id')->get()),
+                ...($mode === TeamsMode::TeamWorkspace ? [
+                    'teams' => $digest(DB::table('teams')->orderBy('id')->get()),
+                    'members' => $digest(DB::table('team_memberships')->orderBy('id')->get()),
+                    'teamRoles' => $digest(DB::table('team_roles')->orderBy('id')->get()),
+                    'teamGrants' => $digest(DB::table('team_role_permissions')->orderBy('team_role_id')->orderBy('permission_key')->get()),
+                    'teamAssigned' => $digest(DB::table('team_role_assignments')->orderBy('id')->get()),
+                ] : []),
                 'profile' => $digest(DB::table('portal_installation_profile')->orderBy('id')->get()),
                 'history' => $digest(DB::table('migrations')->where('migration', 'not like', '%_000043_%')->where('migration', 'not like', '%_000044_%')->orderBy('id')->get()),
             ];
