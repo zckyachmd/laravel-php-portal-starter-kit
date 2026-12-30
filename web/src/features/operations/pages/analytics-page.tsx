@@ -1,3 +1,4 @@
+import { useFilteredQuery } from '@/hooks/use-filtered-query'
 import { validateTeamTabSearch } from '@/features/teams/team-tab-state'
 import { usePageRouteState } from '@/hooks/use-page-route-state'
 import { ChevronLeft } from 'lucide-react'
@@ -148,7 +149,14 @@ function AnalyticsWorkspace({
     requestedScope !== undefined &&
     requestedScope !== 'all' &&
     requestedScope !== filters.scope
-  const q = useQuery({
+  const q = useFilteredQuery({
+    filterScope: [
+      accountId,
+      scope?.teamId,
+      scope?.context,
+      timezone,
+      'analytics',
+    ],
     queryKey: [...operationsKey(accountId, scope), 'analytics', filters],
     queryFn: ({ signal }) => getAnalytics(scope, filters, signal),
     retry: false,

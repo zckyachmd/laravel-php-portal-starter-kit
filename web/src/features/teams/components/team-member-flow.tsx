@@ -1,3 +1,4 @@
+import { useFilteredQuery } from '@/hooks/use-filtered-query'
 import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Crown } from 'lucide-react'
@@ -6,7 +7,6 @@ import { SearchableOptionSelect } from '@/components/shared/option-select'
 import { Checkbox } from '@/components/ui/checkbox'
 import { useAuthLanguage } from '@/features/auth'
 import { AccessActionDialog } from '@/features/access-management/components/access-action-dialog'
-import { useDebouncedSearch } from '@/features/access-management/api/use-access-list'
 import { AccessProofDialog } from '@/features/access-management/components/access-proof-dialog'
 import {
   assignTeamMember,
@@ -53,18 +53,18 @@ export function TeamMemberFlow({
   const pickedCandidate = useRef<TeamCandidate | null>(null)
   const [selectedCandidate, setSelectedCandidate] =
     useState<TeamCandidate | null>(null)
-  const debounced = useDebouncedSearch(search)
-  const candidates = useQuery({
+  const candidates = useFilteredQuery({
+    filterScope: [accountId, team.id, scope, 'member-candidates'],
     queryKey: [
       teamQueryPrefix(scope),
       accountId,
       team.id,
       'member-candidate',
-      debounced,
+      search,
     ],
     queryFn: ({ signal }) =>
-      getTeamCandidates(team.id, { search: debounced, page: 1 }, signal, scope),
-    enabled: !member && (globalDirectory || !!debounced.trim()),
+      getTeamCandidates(team.id, { search, page: 1 }, signal, scope),
+    enabled: !member && (globalDirectory || !!search.trim()),
     retry: false,
     staleTime: 0,
   })
@@ -92,7 +92,6 @@ export function TeamMemberFlow({
   const validUser = member
     ? member.active
     : !candidates.isError &&
-      search === debounced &&
       candidates.data?.items.some((item) => item.id === user)
   const validRoleGrants =
     roleQuery.isSuccess &&
@@ -236,9 +235,7 @@ export function TeamMemberFlow({
             label={t('Recipient', 'Penerima')}
             value={user}
             options={
-              candidates.isSuccess &&
-              !candidates.isFetching &&
-              search === debounced
+              candidates.isSuccess && !candidates.isFetching
                 ? candidates.data.items.map((item) => ({
                     value: item.id,
                     label:
@@ -257,7 +254,7 @@ export function TeamMemberFlow({
                     120,
                   ),
                 ),
-              pending: search !== debounced || candidates.isFetching,
+              pending: candidates.isFetching,
               selectedOption:
                 selectedCandidate?.id === user
                   ? { value: user, label: selectedCandidate.name }
@@ -286,9 +283,7 @@ export function TeamMemberFlow({
             }}
             onChange={(id) => {
               const actual =
-                candidates.isSuccess &&
-                !candidates.isFetching &&
-                search === debounced
+                candidates.isSuccess && !candidates.isFetching
                   ? candidates.data.items.find((item) => item.id === id)
                   : undefined
               if (id && !actual) return

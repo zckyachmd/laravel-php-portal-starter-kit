@@ -1,3 +1,4 @@
+import { useFilteredQuery } from '@/hooks/use-filtered-query'
 import { Eye, Plus, LogOut, UserRoundCheck, UserRoundX } from 'lucide-react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -21,7 +22,6 @@ import {
   AccessToolbar,
   AccountState,
 } from '@/features/access-management/components/access-presentation'
-import { useDebouncedSearch } from '@/features/access-management/api/use-access-list'
 import { useAccessDate } from '@/features/access-management/components/access-date'
 import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
 import { authBoundaryIdentity } from '@/features/auth/api/session-state'
@@ -145,9 +145,8 @@ export function UsersPage({
   currentShortcut.current = shortcut
   const activeId = onSelectUser ? selectedUserId : selected
   const tab = onTabChange ? (requestedTab ?? 'users') : localTab
-  const debounced = useDebouncedSearch(search)
   const input = {
-    q: debounced,
+    q: search,
     status,
     sort,
     direction,
@@ -162,7 +161,8 @@ export function UsersPage({
     input,
     authority,
   ] as const
-  const query = useQuery({
+  const query = useFilteredQuery({
+    filterScope: [accountId, 'users-directory'],
     queryKey: directoryKey,
     queryFn: ({ signal }) => getUsers(input, signal),
     enabled: canView,
@@ -180,7 +180,6 @@ export function UsersPage({
       query.isSuccess &&
       !query.isFetching &&
       !query.isPlaceholderData &&
-      search === debounced &&
       query.data.page !== page
     ) {
       const corrected = query.data.page
@@ -201,12 +200,10 @@ export function UsersPage({
     query.isPlaceholderData,
     query.data?.page,
     search,
-    debounced,
     page,
     onDirectorySettingsChange,
   ])
-  const retainingResults =
-    !!query.data && (query.isPlaceholderData || search !== debounced)
+  const retainingResults = !!query.data && query.isPlaceholderData
   const denied = accessDenied(query.error)
   useEffect(() => {
     if (denied || !canView)
@@ -545,12 +542,6 @@ export function UsersPage({
                 ascendingLabel={t('Ascending', 'Menaik')}
                 descendingLabel={t('Descending', 'Menurun')}
                 compact
-                disabled={
-                  query.isFetching ||
-                  query.isPending ||
-                  query.isPlaceholderData ||
-                  search !== debounced
-                }
                 onSelect={sortBy}
               />
             }
@@ -597,8 +588,7 @@ export function UsersPage({
                       rowCount={
                         query.isSuccess &&
                         !query.isFetching &&
-                        !query.isPlaceholderData &&
-                        search === debounced
+                        !query.isPlaceholderData
                           ? query.data.total
                           : null
                       }

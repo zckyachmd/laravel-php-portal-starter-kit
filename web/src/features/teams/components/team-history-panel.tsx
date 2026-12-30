@@ -1,5 +1,5 @@
+import { useFilteredQuery } from '@/hooks/use-filtered-query'
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { DataTable, type DataColumn } from '@/components/shared/data-table'
 import { AccessLoadState } from '@/features/access-management/components/access-presentation'
 import { useAccessDate } from '@/features/access-management/components/access-date'
@@ -24,7 +24,8 @@ export function TeamHistoryPanel({
   const { t, language } = useAuthLanguage(),
     format = useAccessDate(),
     [page, setPage] = useState(1)
-  const query = useQuery({
+  const query = useFilteredQuery({
+    filterScope: [accountId, teamId, scope, kind, 'team-history'],
     queryKey: [teamQueryPrefix(scope), accountId, teamId, kind, page],
     queryFn: ({ signal }) => getTeamHistory(teamId, kind, page, signal, scope),
     retry: false,

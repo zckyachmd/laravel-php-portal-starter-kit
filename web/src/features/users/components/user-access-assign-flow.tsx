@@ -1,3 +1,4 @@
+import { useFilteredQuery } from '@/hooks/use-filtered-query'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Label } from '@/components/ui/label'
@@ -8,10 +9,7 @@ import {
   SearchableOptionSelect,
   type SelectOption,
 } from '@/components/shared/option-select'
-import {
-  accessDenied,
-  useDebouncedSearch,
-} from '@/features/access-management/api/use-access-list'
+import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
 import { getTeam, getTeams } from '@/features/teams/api/teams-client'
 import { TeamMemberFlow } from '@/features/teams/components/team-member-flow'
@@ -47,9 +45,9 @@ export function UserAccessAssignFlow({
     [teamOption, setTeamOption] = useState<SelectOption>(),
     [stage, setStage] = useState(false)
   const teamId = teamOption?.value ?? ''
-  const search = useDebouncedSearch(teamSearch)
-  const searchPending = search !== teamSearch
-  const teams = useQuery({
+  const search = teamSearch
+  const teams = useFilteredQuery({
+    filterScope: [accountId, 'user-assignment-picker'],
     queryKey: ['team-admin', accountId, 'user-assignment-choices', search],
     queryFn: ({ signal }) =>
       getTeams(
@@ -198,7 +196,7 @@ export function UserAccessAssignFlow({
           label={t('Team', 'Tim')}
           value={teamId}
           options={
-            teams.isSuccess && !searchPending && !teams.isFetching
+            teams.isSuccess && !teams.isFetching
               ? teams.data.items.map((item) => ({
                   value: item.id,
                   label: item.name,
@@ -210,7 +208,7 @@ export function UserAccessAssignFlow({
           responsiveSheet
           remoteSearch={{
             onQueryChange: setTeamSearch,
-            pending: searchPending || teams.isPending || teams.isFetching,
+            pending: teams.isPending || teams.isFetching,
             selectedOption: teamOption,
             loadingLabel: t('Searching teams…', 'Mencari tim…'),
           }}
@@ -229,7 +227,7 @@ export function UserAccessAssignFlow({
           }}
           onChange={(id) => {
             if (!id) return setTeamOption(undefined)
-            if (!teams.isSuccess || teams.isFetching || searchPending) return
+            if (!teams.isSuccess || teams.isFetching) return
             const item = teams.data.items.find(
               (candidate) => candidate.id === id,
             )

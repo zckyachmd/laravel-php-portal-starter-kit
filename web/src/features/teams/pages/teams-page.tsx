@@ -1,3 +1,4 @@
+import { useFilteredQuery } from '@/hooks/use-filtered-query'
 import { usePageRouteState } from '@/hooks/use-page-route-state'
 import {
   Archive,
@@ -9,7 +10,7 @@ import {
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useEffect, useState } from 'react'
 import { validateTeamDirectorySearch } from '@/features/access-management/directory-filter-state'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import {
   DataTable,
@@ -24,7 +25,6 @@ import {
   AccessToolbar,
   TeamIdentity,
 } from '@/features/access-management/components/access-presentation'
-import { useDebouncedSearch } from '@/features/access-management/api/use-access-list'
 import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
 import { SettingsError } from '@/features/settings/components/settings-error'
 import { Badge } from '@/components/ui/badge'
@@ -87,9 +87,9 @@ export function TeamsPage({
       team: TeamSummary
       kind: 'edit' | 'archive' | 'restore'
     } | null>(null)
-  const debounced = useDebouncedSearch(search)
-  const input = { search: debounced, status, sort, direction, page }
-  const query = useQuery({
+  const input = { search, status, sort, direction, page }
+  const query = useFilteredQuery({
+    filterScope: [accountId, 'teams-directory'],
     queryKey: ['team-admin', accountId, 'directory', input],
     queryFn: ({ signal }) => getTeams(input, signal),
     enabled: view,
@@ -111,10 +111,7 @@ export function TeamsPage({
         row.active !== rowMutation.team.active,
     )
   const authorityReady =
-    query.isSuccess &&
-    !query.isFetching &&
-    !query.isPlaceholderData &&
-    search === debounced
+    query.isSuccess && !query.isFetching && !query.isPlaceholderData
   useEffect(() => {
     if (denied || !manage) queueMicrotask(() => setCreate(false))
   }, [denied, manage])
@@ -250,10 +247,7 @@ export function TeamsPage({
             <Button
               className="min-h-11 whitespace-nowrap"
               disabled={
-                !query.isSuccess ||
-                query.isFetching ||
-                query.isPlaceholderData ||
-                search !== debounced
+                !query.isSuccess || query.isFetching || query.isPlaceholderData
               }
               onClick={() => setCreate(true)}
             >
@@ -303,12 +297,6 @@ export function TeamsPage({
               ascendingLabel={t('Ascending', 'Menaik')}
               descendingLabel={t('Descending', 'Menurun')}
               compact
-              disabled={
-                query.isFetching ||
-                query.isPending ||
-                query.isPlaceholderData ||
-                search !== debounced
-              }
               onSelect={selectSort}
             />
           }
@@ -329,11 +317,7 @@ export function TeamsPage({
           {
             <DataTable
               rows={query.data?.items ?? []}
-              loading={
-                query.isPending ||
-                query.isPlaceholderData ||
-                search !== debounced
-              }
+              loading={query.isPending || query.isPlaceholderData}
               refreshing={query.isFetching}
               error={query.isError}
               onRetry={() => void query.refetch()}

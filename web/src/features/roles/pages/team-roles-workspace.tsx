@@ -1,3 +1,4 @@
+import { useFilteredQuery } from '@/hooks/use-filtered-query'
 import { validateRolesSearch } from '@/features/access-management/route-state'
 import { usePageRouteState } from '@/hooks/use-page-route-state'
 import { useEffect, useMemo, useState } from 'react'
@@ -36,10 +37,7 @@ import {
   AccessToolbar,
   AccessLoadState,
 } from '@/features/access-management/components/access-presentation'
-import {
-  accessDenied,
-  useDebouncedSearch,
-} from '@/features/access-management/api/use-access-list'
+import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { AuthError, useAuthLanguage, useSessionRefresh } from '@/features/auth'
 import { blocksAccountDraftNavigation } from '@/features/account/components/account-draft-navigation'
 import { SettingsError } from '@/features/settings/components/settings-error'
@@ -131,19 +129,13 @@ function TeamPicker({
 }) {
   const { t } = useAuthLanguage()
   const [search, setSearch] = useState('')
-  const debounced = useDebouncedSearch(search)
-  const query = useQuery({
-    queryKey: [
-      'team-admin',
-      accountId,
-      'role-team-picker',
-      activeOnly,
-      debounced,
-    ],
+  const query = useFilteredQuery({
+    filterScope: [accountId, 'team-role-picker'],
+    queryKey: ['team-admin', accountId, 'role-team-picker', activeOnly, search],
     queryFn: ({ signal }) =>
       getTeams(
         {
-          search: debounced,
+          search,
           page: 1,
           status: activeOnly ? 'active' : 'all',
           sort: 'name',
@@ -151,12 +143,12 @@ function TeamPicker({
         },
         signal,
       ),
-    enabled: !disabled && search === debounced,
+    enabled: !disabled,
     retry: false,
     staleTime: 0,
   })
   const options =
-    query.isSuccess && !query.isFetching && search === debounced
+    query.isSuccess && !query.isFetching
       ? query.data.items
           .filter((item) => !activeOnly || item.active)
           .map((item) => ({
@@ -186,7 +178,7 @@ function TeamPicker({
         allowClear={!activeOnly}
         remoteSearch={{
           onQueryChange: (value) => setSearch(value.slice(0, 100)),
-          pending: search !== debounced || query.isFetching || query.isPending,
+          pending: query.isFetching || query.isPending,
           selectedOption: team
             ? {
                 value: team.id,
@@ -293,56 +285,53 @@ export function TeamRolesWorkspace({
       : undefined
   const teamFresh = !!team && !teamQuery.isFetching
   const manage = teamFresh && team.active && team.capabilities.manage_roles
-  const querySearch = useDebouncedSearch(filters.search)
-  const listQuery = useQuery({
+  const listQuery = useFilteredQuery({
+    filterScope: [accountId, scopeTeamId, 'team-role-directory'],
     queryKey: [
       'team-admin',
       accountId,
       scopeTeamId,
       'roles',
       filters.page,
-      querySearch,
+      filters.search,
       filters.status,
       filters.direction,
     ],
     queryFn: ({ signal }) =>
       getTeamRoles(
         scopeTeamId,
-        { ...filters, search: querySearch, sort: 'name' },
+        { ...filters, search: filters.search, sort: 'name' },
         signal,
       ),
-    enabled: !!team && querySearch === filters.search,
+    enabled: !!team,
     retry: false,
     staleTime: 0,
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',
   })
-  const allQuery = useQuery({
+  const allQuery = useFilteredQuery({
+    filterScope: [accountId, 'all-team-role-directory'],
     queryKey: [
       'team-admin',
       accountId,
       'all-roles',
       filters.page,
-      querySearch,
+      filters.search,
       filters.status,
       filters.direction,
     ],
     queryFn: ({ signal }) =>
       getAllTeamRoles(
-        { ...filters, search: querySearch, sort: 'name' },
+        { ...filters, search: filters.search, sort: 'name' },
         signal,
       ),
-    enabled: !teamId && !route.editor && querySearch === filters.search,
+    enabled: !teamId && !route.editor,
     retry: false,
     staleTime: 0,
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',
   })
-  const fresh =
-    teamFresh &&
-    listQuery.isSuccess &&
-    !listQuery.isFetching &&
-    querySearch === filters.search
+  const fresh = teamFresh && listQuery.isSuccess && !listQuery.isFetching
   const detailId =
     route.editor !== 'create' && route.editor
       ? route.role
@@ -588,9 +577,7 @@ export function TeamRolesWorkspace({
   }
   const directoryFresh = teamId
     ? fresh
-    : allQuery.isSuccess &&
-      !allQuery.isFetching &&
-      querySearch === filters.search
+    : allQuery.isSuccess && !allQuery.isFetching
   const toDirectoryRole = (role: TeamRole): DirectoryTeamRole => ({
     ...role,
     team_id: team!.id,
@@ -599,7 +586,8 @@ export function TeamRolesWorkspace({
     team_version: team!.version,
     can_manage: !!manage && eligible(role),
   })
-  const assignmentQuery = useQuery({
+  const assignmentQuery = useFilteredQuery({
+    filterScope: [accountId, scopeTeamId, detailId, 'team-role-assignments'],
     queryKey: [
       'team-admin',
       accountId,
@@ -909,7 +897,6 @@ export function TeamRolesWorkspace({
                 ascendingLabel={t('Ascending', 'Naik')}
                 descendingLabel={t('Descending', 'Turun')}
                 compact
-                disabled={!directoryFresh}
                 onSelect={(_, direction) => filter({ direction })}
               />
             }
@@ -987,10 +974,7 @@ export function TeamRolesWorkspace({
                         (teamId ? listQuery.data : allQuery.data)?.total ?? 0,
                       onPageChange: (page) => filter({ page }),
                     }}
-                    loading={
-                      (teamId ? listQuery.isPending : allQuery.isPending) ||
-                      querySearch !== filters.search
-                    }
+                    loading={teamId ? listQuery.isPending : allQuery.isPending}
                     refreshing={
                       teamId ? listQuery.isFetching : allQuery.isFetching
                     }

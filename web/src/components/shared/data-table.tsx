@@ -183,22 +183,19 @@ export function DataTableOrder({
         <Button
           variant="outline"
           className="min-h-12 w-full min-w-0 justify-between gap-2 px-3"
-          aria-label={
-            updating ? t('Updating records', 'Memperbarui data') : label
-          }
+          aria-label={label}
+          aria-busy={updating || undefined}
           ref={triggerRef}
-          disabled={updating || disabled || !sortable.length}
+          disabled={disabled || !sortable.length}
         >
           <span className="min-w-0 truncate">
-            {updating
-              ? t('Updating…', 'Memperbarui…')
-              : selected
-                ? compact
-                  ? selected.label + (direction === 'asc' ? ' ↑' : ' ↓')
-                  : selected.label +
-                    ' · ' +
-                    (direction === 'asc' ? ascendingLabel : descendingLabel)
-                : label}
+            {selected
+              ? compact
+                ? selected.label + (direction === 'asc' ? ' ↑' : ' ↓')
+                : selected.label +
+                  ' · ' +
+                  (direction === 'asc' ? ascendingLabel : descendingLabel)
+              : label}
           </span>
           <ChevronDown
             aria-hidden
@@ -531,7 +528,6 @@ export function DataTable<T>({
                     <button
                       type="button"
                       className="flex min-h-9 items-center gap-2 font-medium"
-                      disabled={busy}
                       onClick={() => sort.onChange(column.id)}
                     >
                       {column.label}
@@ -726,7 +722,6 @@ export function DataTable<T>({
                 locale={locale}
                 ascendingLabel={compactMobile.ascendingLabel}
                 descendingLabel={compactMobile.descendingLabel}
-                disabled={busy}
               />
             </div>
           )
@@ -758,7 +753,6 @@ export function DataTable<T>({
                             : 'descending')
                         : '')
                     }
-                    disabled={busy}
                     onClick={() => sort.onChange(column.id)}
                   >
                     {column.label}

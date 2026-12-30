@@ -1,3 +1,4 @@
+import { useFilteredQuery } from '@/hooks/use-filtered-query'
 import { validateTeamTabSearch } from '@/features/teams/team-tab-state'
 import { usePageRouteState } from '@/hooks/use-page-route-state'
 import { Ban, Eye, RefreshCw } from 'lucide-react'
@@ -56,7 +57,6 @@ import {
 } from '@/components/ui/dialog'
 import { InvitationTarget, OfferSummary } from './offer-summary'
 import { useAccessDate } from './access-date'
-import { useDebouncedSearch } from '../api/use-access-list'
 import {
   getInvitations,
   invitationCacheNamespace,
@@ -216,18 +216,18 @@ function UsersScopeInvitations(
   const teamId = settings.inviteTeam ?? null
   const allow = scope.allowTeamScope === true
   const [teamSearch, setTeamSearch] = useState('')
-  const debounced = useDebouncedSearch(teamSearch)
-  const teams = useQuery({
+  const teams = useFilteredQuery({
+    filterScope: [scope.accountId, 'invitation-scope-picker'],
     queryKey: [
       'access-invitations',
       scope.accountId,
       'list-scope-teams',
-      debounced,
+      teamSearch,
     ],
     queryFn: ({ signal }) =>
       getTeams(
         {
-          search: debounced,
+          search: teamSearch,
           status: 'all',
           sort: 'name',
           direction: 'asc',
@@ -268,10 +268,7 @@ function UsersScopeInvitations(
   }
   const options = [
     appOption,
-    ...(allow &&
-    teamSearch === debounced &&
-    teams.isSuccess &&
-    !teams.isFetching
+    ...(allow && teams.isSuccess && !teams.isFetching
       ? teams.data.items
           .filter((item) => validTeamId(item.id))
           .map((item) => ({
@@ -299,10 +296,7 @@ function UsersScopeInvitations(
           allow
             ? {
                 onQueryChange: (value) => setTeamSearch(value.slice(0, 100)),
-                pending:
-                  teams.isPending ||
-                  teams.isFetching ||
-                  teamSearch !== debounced,
+                pending: teams.isPending || teams.isFetching,
                 selectedOption: verifiedTeam
                   ? { value: verifiedTeam.id, label: verifiedTeam.name }
                   : teamId === null
@@ -482,7 +476,6 @@ function ScopedInvitationsPanel({
       secret.current = null
     }
   }, [])
-  const debounced = useDebouncedSearch(search)
   const cacheKey = [
     invitationCacheNamespace(transport),
     accountId,
@@ -491,10 +484,11 @@ function ScopedInvitationsPanel({
   ] as const
   const listKey = [
     ...cacheKey,
-    { search: debounced, state, sort, direction, page },
+    { search, state, sort, direction, page },
     authority,
   ] as const
-  const query = useQuery<Awaited<ReturnType<typeof getInvitations>>>({
+  const query = useFilteredQuery<Awaited<ReturnType<typeof getInvitations>>>({
+    filterScope: [accountId, teamId, transport, 'invitations'],
     queryKey: listKey,
     placeholderData: (previous, previousQuery) =>
       sameRetainedListAuthority(previousQuery?.queryKey, listKey, 4)
@@ -503,7 +497,7 @@ function ScopedInvitationsPanel({
     queryFn: ({ signal }) =>
       getInvitations(
         teamId,
-        { search: debounced, state, sort, direction, page },
+        { search, state, sort, direction, page },
         signal,
         transport,
       ),
@@ -523,7 +517,6 @@ function ScopedInvitationsPanel({
       query.isSuccess &&
       !query.isFetching &&
       !query.isPlaceholderData &&
-      search === debounced &&
       query.data.page !== page
     ) {
       const corrected = query.data.page === 1 ? undefined : query.data.page
@@ -540,15 +533,13 @@ function ScopedInvitationsPanel({
     query.isPlaceholderData,
     query.data?.page,
     search,
-    debounced,
     page,
     usersSettings,
     onUsersSettingsChange,
     listSettings,
     onListSettingsChange,
   ])
-  const retainingResults =
-    !!query.data && (query.isPlaceholderData || search !== debounced)
+  const retainingResults = !!query.data && query.isPlaceholderData
   const denied =
     query.error instanceof ApiHttpError &&
     [401, 403, 404].includes(query.error.status)
@@ -563,11 +554,7 @@ function ScopedInvitationsPanel({
       setAction(null)
     })
   }, [denied])
-  const fresh =
-    query.isSuccess &&
-    !query.isFetching &&
-    !query.isPlaceholderData &&
-    search === debounced
+  const fresh = query.isSuccess && !query.isFetching && !query.isPlaceholderData
   const canIssue = fresh && query.data.can_issue
   const emailAvailable = query.isSuccess && query.data.email_available
   useEffect(() => {
@@ -805,7 +792,6 @@ function ScopedInvitationsPanel({
             ascendingLabel={t('Ascending', 'Menaik')}
             descendingLabel={t('Descending', 'Menurun')}
             compact
-            disabled={!fresh}
             onSelect={sortBy}
           />
         }
@@ -854,7 +840,7 @@ function ScopedInvitationsPanel({
                     <InvitationExportMenu
                       key={authority + ':' + (teamId ?? 'app')}
                       teamId={teamId}
-                      query={{ search: debounced, state, sort, direction }}
+                      query={{ search, state, sort, direction }}
                       hiddenColumns={hiddenColumns}
                       authorized={
                         query.isSuccess && !query.isPlaceholderData && !denied

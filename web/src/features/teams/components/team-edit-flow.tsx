@@ -1,5 +1,5 @@
+import { useFilteredQuery } from '@/hooks/use-filtered-query'
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
@@ -10,7 +10,6 @@ import {
   SearchableOptionSelect,
   type SelectOption,
 } from '@/components/shared/option-select'
-import { useDebouncedSearch } from '@/features/access-management/api/use-access-list'
 import { AccessProofDialog } from '@/features/access-management/components/access-proof-dialog'
 import {
   createTeam,
@@ -41,18 +40,17 @@ export function TeamEditFlow({
     [admin, setAdmin] = useState<SelectOption>(),
     [proof, setProof] = useState(false),
     [error, setError] = useState<unknown>(null)
-  const debounced = useDebouncedSearch(search)
-  const searchPending = search !== debounced
-  const candidate = useQuery({
-    queryKey: ['team-admin', accountId, 'create-candidates', debounced],
+  const candidate = useFilteredQuery({
+    filterScope: [accountId, 'team-create-candidates'],
+    queryKey: ['team-admin', accountId, 'create-candidates', search],
     queryFn: ({ signal }) =>
-      getTeamCandidates(null, { search: debounced, page: 1 }, signal),
+      getTeamCandidates(null, { search, page: 1 }, signal),
     enabled: !team,
     retry: false,
     staleTime: 0,
   })
   const title = team ? t('Edit team', 'Edit tim') : t('Create team', 'Buat tim')
-  const settled = candidate.isSuccess && !candidate.isFetching && !searchPending
+  const settled = candidate.isSuccess && !candidate.isFetching
   const currentAdmin = candidate.data?.items.find(
     (item) => item.id === admin?.value,
   )
@@ -156,8 +154,7 @@ export function TeamEditFlow({
           remoteSearch={{
             selectedOption: admin,
             onQueryChange: setSearch,
-            pending:
-              searchPending || candidate.isPending || candidate.isFetching,
+            pending: candidate.isPending || candidate.isFetching,
             loadingLabel: t('Searching accounts…', 'Mencari akun…'),
           }}
           messages={{

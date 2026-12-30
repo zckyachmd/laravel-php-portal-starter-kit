@@ -1,3 +1,4 @@
+import { useFilteredQuery } from '@/hooks/use-filtered-query'
 import { validateTeamTabSearch } from '../team-tab-state'
 import { usePageRouteState } from '@/hooks/use-page-route-state'
 import { useNavigate } from '@tanstack/react-router'
@@ -19,7 +20,6 @@ import {
   AccessToolbar,
   AccountState,
 } from '@/features/access-management/components/access-presentation'
-import { useDebouncedSearch } from '@/features/access-management/api/use-access-list'
 import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
 import {
   getTeamMembers,
@@ -122,7 +122,6 @@ export function TeamMembersPanel({
   const canFilterRole =
     team.capabilities.manage_members ||
     (scope === 'console' && session.capabilities.includes('teams.view'))
-  const debounced = useDebouncedSearch(search)
   const roleChoices = useQuery({
     queryKey: [
       teamQueryPrefix(scope),
@@ -151,18 +150,19 @@ export function TeamMembersPanel({
     refetchOnWindowFocus: 'always',
   })
   const filterRole = canFilterRole && roleId !== 'all' ? roleId : undefined
-  const query = useQuery({
+  const query = useFilteredQuery({
+    filterScope: [accountId, team.id, scope, 'members'],
     queryKey: [
       teamQueryPrefix(scope),
       accountId,
       team.id,
       'members',
-      { search: debounced, status, page, role_id: filterRole },
+      { search, status, page, role_id: filterRole },
     ],
     queryFn: ({ signal }) =>
       getTeamMembers(
         team.id,
-        { search: debounced, status, page, role_id: filterRole },
+        { search, status, page, role_id: filterRole },
         signal,
         scope,
       ),
@@ -195,7 +195,7 @@ export function TeamMembersPanel({
   useEffect(() => {
     if (denied) queueMicrotask(closeMember)
   }, [denied, closeMember])
-  const fresh = query.isSuccess && !query.isFetching && search === debounced
+  const fresh = query.isSuccess && !query.isFetching
   const manage = team.active && team.capabilities.manage_members
   const lostAction =
     denied ||
@@ -386,7 +386,7 @@ export function TeamMembersPanel({
         {
           <DataTable
             rows={denied ? [] : (query.data?.items ?? [])}
-            loading={query.isPending || search !== debounced}
+            loading={query.isPending}
             refreshing={query.isFetching}
             error={query.isError}
             onRetry={() => void query.refetch()}

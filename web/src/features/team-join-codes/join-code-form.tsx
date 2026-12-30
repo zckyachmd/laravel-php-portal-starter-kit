@@ -1,5 +1,5 @@
+import { useFilteredQuery } from '@/hooks/use-filtered-query'
 import { useState, useRef } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -29,7 +29,6 @@ import { useIsMobile } from '@/hooks/use-mobile'
 import { useAuthLanguage } from '@/features/auth'
 import { useAccountPreferences } from '@/features/account/api/account-queries'
 import { useApplicationDescriptor } from '@/features/settings/api/application-settings-client'
-import { useDebouncedSearch } from '../access-management/api/use-access-list'
 import type { InvitationTransport } from '../access-management/api/invitations-client'
 import {
   countJoinConditions,
@@ -287,15 +286,11 @@ export function JoinCodeForm({
     expiry ??
     (zone ? joinExpiryWall(new Date(initialNow + 24 * 3600000), zone) : '')
   const utcExpiry = zone ? joinExpiryInstant(effectiveExpiry, zone) : null
-  const debounced = useDebouncedSearch(search)
-  const roles = useQuery({
-    queryKey: [
-      ...joinCodesKey(accountId, teamId, transport),
-      'roles',
-      debounced,
-    ],
+  const roles = useFilteredQuery({
+    filterScope: [accountId, teamId, transport, 'join-code-roles'],
+    queryKey: [...joinCodesKey(accountId, teamId, transport), 'roles', search],
     queryFn: ({ signal }) =>
-      getJoinCodeRoles(teamId, transport, debounced, signal),
+      getJoinCodeRoles(teamId, transport, search, signal),
     enabled: authorityReady,
     gcTime: 0,
     retry: false,
@@ -415,7 +410,7 @@ export function JoinCodeForm({
               disabled={!authorityReady || roles.isError}
               remoteSearch={{
                 onQueryChange: setSearch,
-                pending: roles.isFetching || search !== debounced,
+                pending: roles.isFetching,
                 selectedOption: role
                   ? { value: role.id, label: role.name }
                   : undefined,

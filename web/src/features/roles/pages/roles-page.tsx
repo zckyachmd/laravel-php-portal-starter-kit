@@ -1,3 +1,4 @@
+import { useFilteredQuery } from '@/hooks/use-filtered-query'
 import { validateRolesSearch } from '@/features/access-management/route-state'
 import { usePageRouteState } from '@/hooks/use-page-route-state'
 import {
@@ -32,7 +33,6 @@ import {
   type DataRowAction,
 } from '@/components/shared/data-table'
 import { AccessToolbar } from '@/features/access-management/components/access-presentation'
-import { useDebouncedSearch } from '@/features/access-management/api/use-access-list'
 import { notifyPortal } from '@/components/shared/notify-portal'
 import {
   AuthError,
@@ -155,13 +155,11 @@ function RolesWorkspace({
     [detailBusy, setDetailBusy] = useState(false),
     [stale, setStale] = useState(false),
     [confirm, setConfirm] = useState<'discard' | 'reload' | null>(null)
-  const debouncedSearch = useDebouncedSearch(filters.search)
-  const queryFilters = { ...filters, search: debouncedSearch }
-  const pendingSearch = filters.search !== debouncedSearch
-  const query = useQuery({
+  const queryFilters = filters
+  const query = useFilteredQuery({
+    filterScope: [accountId, 'application-roles'],
     queryKey: ['roles', accountId, 'list', queryFilters],
     queryFn: ({ signal }) => getRoles(queryFilters, signal),
-    enabled: !pendingSearch,
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[1] === accountId ? previous : undefined,
     retry: false,
@@ -173,11 +171,7 @@ function RolesWorkspace({
     [query.data?.permission_groups],
   )
   const denied = accessDenied(query.error)
-  const fresh =
-    query.isSuccess &&
-    !query.isFetching &&
-    !query.isPlaceholderData &&
-    !pendingSearch
+  const fresh = query.isSuccess && !query.isFetching && !query.isPlaceholderData
   const canManage = manageCapability && fresh && query.data?.can_manage === true
   const canAssignments =
     assignmentsCapability && fresh && query.data?.can_view_assignments === true
@@ -329,7 +323,8 @@ function RolesWorkspace({
     selectedRole.data,
     t,
   ])
-  const assignmentQuery = useQuery({
+  const assignmentQuery = useFilteredQuery({
+    filterScope: [accountId, 'application-role-assignments', assigned?.id],
     queryKey: [
       'roles',
       accountId,
@@ -775,7 +770,6 @@ function RolesWorkspace({
                 ascendingLabel={t('Ascending', 'Naik')}
                 descendingLabel={t('Descending', 'Turun')}
                 compact
-                disabled={!fresh}
                 onSelect={(id, direction) => {
                   if (id === 'name' || id === 'assigned_users')
                     filter({ sort: id, direction })
@@ -840,9 +834,7 @@ function RolesWorkspace({
               total: query.data?.total ?? 0,
               onPageChange: (page) => filter({ page }),
             }}
-            loading={
-              query.isPending || query.isPlaceholderData || pendingSearch
-            }
+            loading={query.isPending || query.isPlaceholderData}
             refreshing={query.isFetching}
             error={query.isError}
             onRetry={() => void query.refetch()}
@@ -942,8 +934,12 @@ function RolesWorkspace({
         <RoleAssignmentsDialog
           name={assigned.name}
           protectedRole={assigned.protected}
-          data={assignmentQuery.data}
-          loading={assignmentQuery.isLoading}
+          data={
+            assignmentQuery.isSuccess && !assignmentQuery.isFetching
+              ? assignmentQuery.data
+              : undefined
+          }
+          loading={assignmentQuery.isPending || assignmentQuery.isFetching}
           error={assignmentQuery.error}
           search={assignmentSearch}
           onSearch={(value) => {

@@ -1,7 +1,8 @@
+import { useFilteredQuery } from '@/hooks/use-filtered-query'
 import { validateTeamTabSearch } from '@/features/teams/team-tab-state'
 import { usePageRouteState } from '@/hooks/use-page-route-state'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { validateTeamOfferSearch } from '@/features/access-management/team-offer-filter-state'
 import { Ban, Copy, Eye, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -32,10 +33,7 @@ import {
 import { AccessProofDialog } from '../access-management/components/access-proof-dialog'
 import { useAccessDate } from '../access-management/components/access-date'
 import { OfferSummary } from '../access-management/components/offer-summary'
-import {
-  useDebouncedSearch,
-  accessDenied,
-} from '../access-management/api/use-access-list'
+import { accessDenied } from '../access-management/api/use-access-list'
 import type { InvitationTransport } from '../access-management/api/invitations-client'
 import {
   joinEligibilitySummary,
@@ -517,19 +515,15 @@ export function JoinCodesPanel({
       active.current = null
     }
   }, [])
-  const debounced = useDebouncedSearch(search),
-    key = joinCodesKey(accountId, teamId, transport)
-  const q = useQuery({
-    queryKey: [
-      ...key,
-      'list',
-      { search: debounced, state, sort, direction, page },
-    ],
+  const key = joinCodesKey(accountId, teamId, transport)
+  const q = useFilteredQuery({
+    filterScope: [accountId, teamId, transport, 'join-codes'],
+    queryKey: [...key, 'list', { search, state, sort, direction, page }],
     queryFn: ({ signal }) =>
       getJoinCodes(
         teamId,
         transport,
-        { search: debounced, state, sort, direction, page },
+        { search, state, sort, direction, page },
         signal,
       ),
     enabled: authority,
@@ -538,25 +532,12 @@ export function JoinCodesPanel({
     refetchOnWindowFocus: 'always',
   })
   useEffect(() => {
-    if (
-      q.isSuccess &&
-      !q.isFetching &&
-      search === debounced &&
-      q.data.page !== page
-    ) {
+    if (q.isSuccess && !q.isFetching && q.data.page !== page) {
       updateFilters({ joinPage: q.data.page }, true)
     }
-  }, [
-    q.isSuccess,
-    q.isFetching,
-    q.data?.page,
-    search,
-    debounced,
-    page,
-    updateFilters,
-  ])
+  }, [q.isSuccess, q.isFetching, q.data?.page, search, page, updateFilters])
   const denied = !authority || accessDenied(q.error)
-  const fresh = !denied && q.isSuccess && !q.isFetching && search === debounced
+  const fresh = !denied && q.isSuccess && !q.isFetching
   const createAllowed = fresh && q.data.can_create
   const refresh = () => void qc.invalidateQueries({ queryKey: key })
   const closeReceipt = useCallback(() => {
@@ -726,7 +707,6 @@ export function JoinCodesPanel({
             ascendingLabel={t('Ascending', 'Menaik')}
             descendingLabel={t('Descending', 'Menurun')}
             compact
-            disabled={!fresh}
             onSelect={sortBy}
           />
         }
@@ -776,7 +756,7 @@ export function JoinCodesPanel({
           hiddenColumns={[]}
           actions={actions}
           locale={language}
-          loading={q.isPending || search !== debounced}
+          loading={q.isPending}
           refreshing={q.isFetching}
           error={q.isError}
           onRetry={() => void q.refetch()}

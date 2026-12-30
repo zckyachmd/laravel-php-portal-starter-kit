@@ -1,3 +1,4 @@
+import { useFilteredQuery } from '@/hooks/use-filtered-query'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { SearchableOptionSelect } from '@/components/shared/option-select'
@@ -8,7 +9,6 @@ import { Textarea } from '@/components/ui/textarea'
 import { useAuthLanguage } from '@/features/auth'
 import { ApiHttpError } from '@/services/api/client'
 import { getTeam, getTeams } from '@/features/teams/api/teams-client'
-import { useDebouncedSearch } from '../api/use-access-list'
 import {
   exactRecipientEmail,
   getInvitationRecipients,
@@ -131,15 +131,15 @@ export function InviteFlow({
     teamName?: string
   } | null>(null)
   const [error, setError] = useState<unknown>(null)
-  const teamDebounced = useDebouncedSearch(teamSearch)
   const wantsTeam =
     transport === 'console' && teamId === null && scopeChoice === 'team'
-  const teams = useQuery({
-    queryKey: ['access-invitations', accountId, 'scope-teams', teamDebounced],
+  const teams = useFilteredQuery({
+    filterScope: [accountId, 'invitation-team-picker'],
+    queryKey: ['access-invitations', accountId, 'scope-teams', teamSearch],
     queryFn: ({ signal }) =>
       getTeams(
         {
-          search: teamDebounced,
+          search: teamSearch,
           status: 'active',
           sort: 'name',
           direction: 'asc',
@@ -205,12 +205,17 @@ export function InviteFlow({
   const exactEmail = search.trim()
   const emailReady =
     exactEmail.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(exactEmail)
-  const effectiveEmail = useDebouncedSearch(exactEmail)
   const recipientEmail = exactRecipientEmail(search)
-  const lookup = useDebouncedSearch(recipientEmail, 350)
-  const lookupReady = !!recipientEmail && recipientEmail === lookup
-  const debouncedRole = useDebouncedSearch(roleSearch)
-  const recipients = useQuery({
+  const lookup = recipientEmail
+  const lookupReady = !!recipientEmail
+  const recipients = useFilteredQuery({
+    filterScope: [
+      accountId,
+      effectiveTeamId,
+      transport,
+      'invitation-recipient',
+    ],
+    filterDelay: 350,
     queryKey: [
       invitationCacheNamespace(transport),
       accountId,
@@ -239,29 +244,36 @@ export function InviteFlow({
       ? { id: null, name: null, email: exactEmail }
       : undefined
     : selectedRecipient
-  const roles = useQuery({
+  const roles = useFilteredQuery({
+    filterScope: [
+      accountId,
+      effectiveTeamId,
+      transport,
+      newRecipient ? 'new-account' : recipientId,
+      'invitation-roles',
+    ],
     queryKey: [
       invitationCacheNamespace(transport),
       accountId,
       effectiveTeamId,
       'roles',
       recipientKind,
-      newRecipient ? effectiveEmail : recipientId,
-      debouncedRole,
+      newRecipient ? exactEmail : recipientId,
+      roleSearch,
     ],
     queryFn: ({ signal }) =>
       newRecipient
         ? getNewAccountInvitationRoles(
             effectiveTeamId,
-            effectiveEmail,
-            debouncedRole,
+            exactEmail,
+            roleSearch,
             signal,
             transport,
           )
         : getInvitationRoles(
             effectiveTeamId,
             recipientId,
-            debouncedRole,
+            roleSearch,
             signal,
             transport,
           ),
@@ -269,9 +281,7 @@ export function InviteFlow({
       authorityReady &&
       selectedScopeReady &&
       !!recipient &&
-      (newRecipient
-        ? newAllowed && emailReady && effectiveEmail === exactEmail
-        : !!selectedRecipient),
+      (newRecipient ? newAllowed && emailReady : !!selectedRecipient),
     gcTime: 0,
     staleTime: 0,
     retry: false,
@@ -282,13 +292,12 @@ export function InviteFlow({
     selectedScopeReady &&
     recipient &&
     (newRecipient
-      ? newAllowed && emailReady && effectiveEmail === exactEmail
+      ? newAllowed && emailReady
       : !!selectedRecipient && recipient.id !== accountId) &&
     role &&
     role.definition_version > 0 &&
     roles.isSuccess &&
     !roles.isFetching &&
-    roleSearch === debouncedRole &&
     (method === 'manual_code' || emailAvailable)
   )
   const title = t('Invite user', 'Undang pengguna')
@@ -433,9 +442,7 @@ export function InviteFlow({
             label={t('Team', 'Tim')}
             value={selectedTeamId}
             options={
-              teamSearch === teamDebounced &&
-              teams.isSuccess &&
-              !teams.isFetching
+              teams.isSuccess && !teams.isFetching
                 ? teams.data.items
                     .filter((item) => item.active)
                     .map((item) => ({ value: item.id, label: item.name }))
@@ -445,10 +452,7 @@ export function InviteFlow({
             responsiveSheet
             remoteSearch={{
               onQueryChange: (query) => setTeamSearch(query.slice(0, 100)),
-              pending:
-                teams.isPending ||
-                teams.isFetching ||
-                teamSearch !== teamDebounced,
+              pending: teams.isPending || teams.isFetching,
               selectedOption: selectedTeam
                 ? { value: selectedTeam.id, label: selectedTeam.name }
                 : undefined,
@@ -473,9 +477,7 @@ export function InviteFlow({
             onChange={(id) => {
               if (id === selectedTeamId) return
               const item =
-                teamSearch === teamDebounced &&
-                teams.isSuccess &&
-                !teams.isFetching
+                teams.isSuccess && !teams.isFetching
                   ? teams.data.items.find(
                       (candidate) => candidate.id === id && candidate.active,
                     )
@@ -594,8 +596,7 @@ export function InviteFlow({
                 responsiveSheet
                 remoteSearch={{
                   onQueryChange: setSearch,
-                  pending:
-                    !!recipientEmail && (!lookupReady || recipients.isFetching),
+                  pending: !!recipientEmail && recipients.isFetching,
                   selectedOption: selectedRecipient
                     ? {
                         value: selectedRecipient.id,
@@ -645,44 +646,38 @@ export function InviteFlow({
               )}
             </>
           )}
-          {recipient &&
-            (newRecipient
-              ? newAllowed && effectiveEmail === exactEmail
-              : !!selectedRecipient) && (
-              <>
-                <div className="space-y-2">
-                  <Label htmlFor="invitation-role-search">
-                    {t('Find eligible role', 'Cari peran yang memenuhi syarat')}
-                  </Label>
-                  <Input
-                    id="invitation-role-search"
-                    value={roleSearch}
-                    maxLength={100}
-                    className="min-h-11"
-                    placeholder={t('Search roles…', 'Cari peran…')}
-                    onChange={(e) => {
-                      setRoleSearch(e.target.value)
-                      setRoleId('')
-                    }}
-                  />
-                </div>
-                <AccessSelect
-                  id="invitation-role"
-                  label={t('Offered role', 'Peran yang ditawarkan')}
-                  value={roleId}
-                  choices={(roles.data ?? []).map((r) => ({
-                    id: r.id,
-                    label: r.name,
-                  }))}
-                  onChange={setRoleId}
-                  disabled={
-                    !roles.isSuccess ||
-                    roles.isFetching ||
-                    roleSearch !== debouncedRole
-                  }
+          {recipient && (newRecipient ? newAllowed : !!selectedRecipient) && (
+            <>
+              <div className="space-y-2">
+                <Label htmlFor="invitation-role-search">
+                  {t('Find eligible role', 'Cari peran yang memenuhi syarat')}
+                </Label>
+                <Input
+                  id="invitation-role-search"
+                  value={roleSearch}
+                  maxLength={100}
+                  className="min-h-11"
+                  placeholder={t('Search roles…', 'Cari peran…')}
+                  onChange={(e) => {
+                    setRoleSearch(e.target.value)
+                    setRoleId('')
+                  }}
                 />
-              </>
-            )}
+              </div>
+              <AccessSelect
+                id="invitation-role"
+                label={t('Offered role', 'Peran yang ditawarkan')}
+                value={roleId}
+                choices={(roles.data ?? []).map((r) => ({
+                  id: r.id,
+                  label: r.name,
+                }))}
+                onChange={setRoleId}
+                pending={roles.isFetching || roles.isPending}
+                disabled={!roles.isSuccess || roles.isFetching}
+              />
+            </>
+          )}
           <fieldset className="min-w-0 space-y-2">
             <legend className="text-sm font-medium">
               {t('Delivery method', 'Metode pengiriman')}

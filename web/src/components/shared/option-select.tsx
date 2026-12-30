@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Popover,
   PopoverAnchor,
@@ -357,13 +358,29 @@ export function SearchableOptionSelect({
               )}
             </CommandItem>
           ))}
-          {!visible.length && (
+          {remoteSearch?.pending ? (
+            <div
+              role="status"
+              aria-busy="true"
+              aria-label={remoteSearch.loadingLabel}
+              className="space-y-1 px-2 py-1"
+            >
+              <div aria-hidden="true">
+                {[0, 1, 2].map((row) => (
+                  <div
+                    key={row}
+                    className="portal-option-row flex min-h-10 items-center gap-2 px-2.5"
+                  >
+                    <Skeleton className="h-4 w-3/4 max-w-full" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : !visible.length ? (
             <p role="status" className="portal-option-empty">
-              {remoteSearch?.pending
-                ? remoteSearch.loadingLabel
-                : messages.empty}
+              {messages.empty}
             </p>
-          )}
+          ) : null}
         </CommandList>
       </Command>
       {visible.length > 0 && (

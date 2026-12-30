@@ -1,3 +1,4 @@
+import { Skeleton } from '@/components/ui/skeleton'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useRef } from 'react'
 import type { ReactNode } from 'react'
@@ -611,6 +612,7 @@ export function AccessSelect({
   choices,
   onChange,
   disabled,
+  pending = false,
   placeholder,
 }: {
   id: string
@@ -619,6 +621,7 @@ export function AccessSelect({
   choices: readonly AccessChoice[]
   onChange: (value: string) => void
   disabled?: boolean
+  pending?: boolean
   placeholder?: string
 }) {
   const { t } = useAuthLanguage()
@@ -626,7 +629,7 @@ export function AccessSelect({
     <div className="min-w-0 space-y-1.5">
       <Label htmlFor={id}>{label}</Label>
       <Select
-        disabled={disabled || choices.length === 0}
+        disabled={pending || disabled || choices.length === 0}
         value={
           choices.some((choice) => choice.id === value) && value !== ''
             ? 'v:' + value
@@ -646,11 +649,23 @@ export function AccessSelect({
           id={id}
           className="w-full"
           size="lg"
+          aria-busy={pending || undefined}
           aria-describedby={
-            !disabled && choices.length === 0 ? id + '-empty' : undefined
+            !pending && !disabled && choices.length === 0
+              ? id + '-empty'
+              : undefined
           }
         >
-          <SelectValue placeholder={placeholder ?? t('Select…', 'Pilih…')} />
+          {pending ? (
+            <>
+              <span className="sr-only">
+                {t('Loading options', 'Memuat pilihan')}
+              </span>
+              <Skeleton className="h-4 w-32 max-w-[80%]" aria-hidden="true" />
+            </>
+          ) : (
+            <SelectValue placeholder={placeholder ?? t('Select…', 'Pilih…')} />
+          )}
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="clear">
@@ -665,7 +680,7 @@ export function AccessSelect({
             ))}
         </SelectContent>
       </Select>
-      {!disabled && choices.length === 0 && (
+      {!pending && !disabled && choices.length === 0 && (
         <p id={id + '-empty'} className="text-sm text-muted-foreground">
           {t(
             'No eligible options available.',

@@ -1,3 +1,4 @@
+import { useFilteredQuery } from '@/hooks/use-filtered-query'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { usePageRouteState } from '@/hooks/use-page-route-state'
 import { useQuery } from '@tanstack/react-query'
@@ -15,10 +16,7 @@ import {
   AccessPageHeader,
   AccessToolbar,
 } from '@/features/access-management/components/access-presentation'
-import {
-  accessDenied,
-  useDebouncedSearch,
-} from '@/features/access-management/api/use-access-list'
+import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useAuthLanguage, useSessionIdentity, AuthError } from '@/features/auth'
 import { SettingsError } from '@/features/settings/components/settings-error'
 import {
@@ -300,16 +298,15 @@ function LogsTable({
     )
       globalRoute.onChange(resolved.route, true)
   }, [globalRoute, resolved])
-  const debounced = useDebouncedSearch(filters.search),
-    pendingSearch = debounced !== filters.search
-  const queryFilters = { ...filters, search: debounced }
-  const q = useQuery({
+  const queryFilters = filters
+  const q = useFilteredQuery({
+    filterScope: [accountId, scope?.teamId, scope?.context, kind, 'logs'],
     queryKey: [...operationsKey(accountId, scope), kind, 'list', queryFilters],
     queryFn: ({ signal }) => getLogs(scope, kind, queryFilters, signal),
-    enabled: !pendingSearch,
     placeholderData: (previous, previousQuery) => {
       if (!previous) return undefined
       const prior = previousQuery?.queryKey.at(-1) as LogFilters | undefined
+      if (prior?.scope !== queryFilters.scope) return undefined
       // The summary may survive a change to its own facet or page; never reuse
       // counts after a change to another filter or date window.
       return globalRoute &&
@@ -324,7 +321,7 @@ function LogsTable({
     refetchOnReconnect: 'always',
   })
   const denied = accessDenied(q.error),
-    loading = pendingSearch || q.isPending || q.isPlaceholderData,
+    loading = q.isPending || q.isPlaceholderData,
     busy = loading || q.isFetching,
     close = useCallback(() => setSelected(null), [])
   useEffect(() => {
@@ -353,7 +350,6 @@ function LogsTable({
       globalRoute &&
       q.isSuccess &&
       !q.isPlaceholderData &&
-      !pendingSearch &&
       !q.isFetching &&
       q.data.current_page !== filters.page
     ) {
@@ -372,7 +368,6 @@ function LogsTable({
     q.isPlaceholderData,
     q.isFetching,
     q.data,
-    pendingSearch,
     filters,
     hidden,
     kind,
@@ -530,9 +525,7 @@ function LogsTable({
       {globalRoute && (
         <LogOverview
           kind={kind}
-          summary={
-            !pendingSearch && !q.isError ? (data?.summary ?? null) : null
-          }
+          summary={!q.isError ? (data?.summary ?? null) : null}
           filters={filters}
           canTeam={scopes.some((s) => s.id === 'team')}
           pending={loading}
@@ -649,7 +642,6 @@ function LogsTable({
             label={t('Order', 'Urutan')}
             ascendingLabel={t('Oldest first', 'Terlama dulu')}
             descendingLabel={t('Newest first', 'Terbaru dulu')}
-            disabled={busy}
             compact
           />
         }

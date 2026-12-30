@@ -1,3 +1,4 @@
+import { useFilteredQuery } from '@/hooks/use-filtered-query'
 import { validateTeamTabSearch } from '@/features/teams/team-tab-state'
 import { validateUsersSearch } from '../route-state'
 import { usePageRouteState } from '@/hooks/use-page-route-state'
@@ -63,7 +64,8 @@ export function AccessRequestsPanel({
     kind: 'view' | 'review'
     request: AccessRequest
   } | null>(null)
-  const query = useQuery({
+  const query = useFilteredQuery({
+    filterScope: [accountId, teamId, scoped, 'access-requests'],
     queryKey: [
       scoped ? 'workspace-admission' : 'access-admission',
       accountId,
@@ -359,7 +361,8 @@ function RequestReview({
           onChange={(value) =>
             setRole(roles.data?.find((r) => r.id === value) ?? null)
           }
-          disabled={!roles.isSuccess}
+          pending={roles.isFetching || roles.isPending}
+          disabled={!roles.isSuccess || roles.isFetching}
         />
       )}
       <div className="space-y-1.5">
