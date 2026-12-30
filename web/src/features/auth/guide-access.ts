@@ -49,6 +49,7 @@ export function matchesGuideTopic(
   topic: {
     title: string
     description: string
+    location?: string
     steps: readonly { title: string; description: string }[]
   },
   query: string,
@@ -57,6 +58,7 @@ export function matchesGuideTopic(
   const text = [
     topic.title,
     topic.description,
+    topic.location ?? '',
     ...topic.steps.flatMap((step) => [step.title, step.description]),
   ]
     .join(' ')

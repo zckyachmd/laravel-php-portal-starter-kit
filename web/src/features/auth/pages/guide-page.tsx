@@ -12,7 +12,12 @@ import { useAuthLanguage } from '../components/auth-language-context'
 import { useSessionIdentity } from '../components/auth-session-context'
 import { helpPageFilters, validateHelpSearch } from '../api/session-state'
 import { matchesGuideTopic } from '../guide-access'
-import { guideGroups, guideTopics, type GuideTopic } from '../guide-topics'
+import {
+  guideGroups,
+  guideTopics,
+  type GuideTopic,
+  type GuideSection,
+} from '../guide-topics'
 import { InstallArticle, StepList } from './help-page'
 
 type Translation = (en: string, id: string) => string
@@ -71,8 +76,8 @@ function GuideSupport({ t }: { t: Translation }) {
           </p>
           <p className="text-sm leading-relaxed text-muted-foreground">
             {t(
-              'Describe the page and action, the time when it happened, and the visible error. If access is unavailable, contact the administrator responsible for your account.',
-              'Jelaskan halaman dan tindakan, waktu kejadian, serta kesalahan yang terlihat. Jika akses tidak tersedia, hubungi administrator yang bertanggung jawab atas akun Anda.',
+              'Describe the page, intended action, visible result or error, and when it happened (including your time zone). Include only information the recipient is authorized to see. If access is unavailable, contact the administrator responsible for your account.',
+              'Jelaskan halaman, tindakan yang dituju, hasil atau kesalahan yang terlihat, serta waktu kejadian termasuk zona waktu. Sertakan hanya informasi yang berhak dilihat penerima. Jika akses tidak tersedia, hubungi administrator penanggung jawab akun Anda.',
             )}
           </p>
           {address ? (
@@ -104,6 +109,75 @@ function GuideSupport({ t }: { t: Translation }) {
   )
 }
 
+function GuideContentSection({ section }: { section: GuideSection }) {
+  return (
+    <Card className="gap-0 py-0">
+      <CardContent className="@container/guidearticle min-w-0 space-y-4 p-4 sm:p-6">
+        <section
+          id={'guide-' + section.id}
+          className="scroll-mt-4 space-y-4"
+          aria-labelledby={'guide-heading-' + section.id}
+        >
+          <h2
+            id={'guide-heading-' + section.id}
+            className="text-base font-semibold tracking-tight"
+          >
+            {section.title}
+          </h2>
+          {section.kind === 'steps' ? (
+            <StepList steps={section.entries} />
+          ) : section.kind === 'concepts' ? (
+            <dl className="divide-y">
+              {section.entries.map((entry) => (
+                <div
+                  key={entry.title}
+                  className="min-w-0 space-y-1 py-3 first:pt-0 last:pb-0"
+                >
+                  <dt className="text-sm font-semibold wrap-break-word">
+                    {entry.title}
+                  </dt>
+                  <dd className="text-sm leading-relaxed text-muted-foreground wrap-break-word">
+                    {entry.description}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          ) : section.kind === 'choices' ? (
+            <ul className="grid min-w-0 gap-3 @min-[640px]/guidearticle:grid-cols-2">
+              {section.entries.map((entry) => (
+                <li
+                  key={entry.title}
+                  className="min-w-0 rounded-lg border bg-muted/20 p-3 space-y-1.5"
+                >
+                  <h3 className="text-sm font-semibold wrap-break-word">
+                    {entry.title}
+                  </h3>
+                  <p className="text-sm leading-relaxed text-muted-foreground wrap-break-word">
+                    {entry.description}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="min-w-0 space-y-4 rounded-r-md border-l-2 border-sidebar-primary bg-secondary/50 p-3 sm:p-4">
+              {section.entries.map((entry) => (
+                <div key={entry.title} className="min-w-0 space-y-1">
+                  <h3 className="text-sm font-semibold wrap-break-word">
+                    {entry.title}
+                  </h3>
+                  <p className="text-sm leading-relaxed text-muted-foreground wrap-break-word">
+                    {entry.description}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </CardContent>
+    </Card>
+  )
+}
+
 function GuideArticle({
   item,
   items,
@@ -122,26 +196,35 @@ function GuideArticle({
     group.key === 'management' && !teamContextEnabled
       ? t('Management', 'Pengelolaan')
       : t(group.title[0], group.title[1])
-  const related = items
-    .filter((other) => other.key !== item.key && other.group === item.group)
-    .slice(0, 4)
+  const related = item.related
+    .map((key) => items.find((entry) => entry.key === key))
+    .filter((entry): entry is GuideTopic => !!entry)
   const onThisPage = (
     <>
-      <a
-        href={item.key === 'install' ? '#install-device' : '#article-steps'}
-        className="block min-h-11 py-2 text-sm hover:text-primary"
-      >
-        {item.key === 'install'
-          ? t('Install on your device', 'Pasang pada perangkat Anda')
-          : t('What to do', 'Langkah yang perlu dilakukan')}
-      </a>
-      {item.key === 'install' && (
+      {item.sections.map((section) => (
         <a
-          href="#after-install"
-          className="block min-h-11 py-2 text-sm hover:text-primary"
+          key={section.id}
+          href={'#guide-' + section.id}
+          className="block min-h-11 py-2 text-sm hover:text-primary wrap-break-word"
         >
-          {t('After installation', 'Setelah pemasangan')}
+          {section.title}
         </a>
+      ))}
+      {item.key === 'install' && (
+        <>
+          <a
+            href="#install-device"
+            className="block min-h-11 py-2 text-sm hover:text-primary"
+          >
+            {t('Install on your device', 'Pasang pada perangkat Anda')}
+          </a>
+          <a
+            href="#after-install"
+            className="block min-h-11 py-2 text-sm hover:text-primary"
+          >
+            {t('After installation', 'Setelah pemasangan')}
+          </a>
+        </>
       )}
     </>
   )
@@ -176,20 +259,18 @@ function GuideArticle({
           </summary>
           <nav className="border-t text-muted-foreground">{onThisPage}</nav>
         </details>
-        {item.key === 'install' ? (
-          <InstallArticle t={t} />
-        ) : (
-          <Card className="gap-0 py-0">
-            <CardContent className="min-w-0 space-y-5 p-4 sm:p-6">
-              <section id="article-steps" className="scroll-mt-4 space-y-4">
-                <h2 className="text-base font-semibold tracking-tight">
-                  {t('What to do', 'Langkah yang perlu dilakukan')}
-                </h2>
-                <StepList steps={item.steps} />
-              </section>
-            </CardContent>
-          </Card>
-        )}
+        <div className="rounded-lg border bg-muted/20 px-4 py-3 min-w-0">
+          <p className="text-xs font-semibold text-muted-foreground">
+            {t('Where to find it', 'Tempat menemukannya')}
+          </p>
+          <p className="mt-1 text-sm leading-relaxed font-medium wrap-break-word">
+            {item.location}
+          </p>
+        </div>
+        {item.sections.map((section) => (
+          <GuideContentSection key={section.id} section={section} />
+        ))}
+        {item.key === 'install' && <InstallArticle t={t} />}
         {related.length > 0 && (
           <section className="space-y-3 lg:hidden">
             <h2 className="font-semibold">
@@ -331,8 +412,8 @@ export function GuidePage() {
           <PageHeader
             title={t('Guide', 'Panduan')}
             description={t(
-              'Find practical steps for the account features, workspace and modules available to you.',
-              'Temukan langkah praktis untuk fitur akun, ruang kerja, dan modul yang tersedia bagi Anda.',
+              'Understand what available features do, where to find them, and the impact of the choices you make.',
+              'Pahami fungsi fitur yang tersedia, tempat menemukannya, dan dampak pilihan yang Anda buat.',
             )}
             actions={
               <div className="relative w-full max-w-full shrink-0 sm:w-72">
