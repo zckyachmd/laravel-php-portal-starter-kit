@@ -1618,23 +1618,7 @@ button.portal-toast-content:hover {
   }
 }
 
-/* Match the approved settings hierarchy and standalone/authorized error layouts. */
-.settings-panel [data-slot='card-header'] {
-  position: relative;
-}
-.settings-panel [data-slot='card-header']::before {
-  content: '';
-  position: absolute;
-  width: 2px;
-  inset-block: 2px 14px;
-  inset-inline-start: 0;
-  border-radius: 2px;
-  background: var(--sidebar-primary);
-  opacity: 0.65;
-}
-.settings-panel [data-slot='card-title'] {
-  font-weight: 600;
-}
+/* Match approved standalone and authorized error layouts. */
 .portal-error-center {
   min-height: min(580px, calc(100dvh - 180px));
   display: flex;

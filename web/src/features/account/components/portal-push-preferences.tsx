@@ -326,8 +326,8 @@ export function PortalPushMenuAction() {
 export function PortalPushPreferences() {
   const { t } = useAuthLanguage()
   return (
-    <Card className="gap-0 settings-panel">
-      <CardHeader className="border-b bg-muted/30 pb-3">
+    <Card className="gap-0 py-0">
+      <CardHeader variant="section">
         <CardTitle className="flex items-center gap-2">
           <Bell className="size-4" aria-hidden="true" />
           {t('Browser notifications', 'Notifikasi browser')}

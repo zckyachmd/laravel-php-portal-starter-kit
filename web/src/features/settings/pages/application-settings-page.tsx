@@ -313,8 +313,8 @@ function Editor({
       }
     >
       <div className="grid gap-4 lg:grid-cols-2 items-stretch">
-        <Card className="gap-0 settings-panel">
-          <CardHeader className="border-b bg-muted/30 pb-3">
+        <Card className="gap-0 py-0">
+          <CardHeader variant="section">
             <CardTitle>
               {t('Identity & branding', 'Identitas dan merek')}
             </CardTitle>
@@ -400,8 +400,8 @@ function Editor({
             </p>
           </CardContent>
         </Card>
-        <Card className="gap-0 settings-panel">
-          <CardHeader className="border-b bg-muted/30 pb-3">
+        <Card className="gap-0 py-0">
+          <CardHeader variant="section">
             <CardTitle>
               {t('Authentication appearance', 'Tampilan autentikasi')}
             </CardTitle>
@@ -449,8 +449,8 @@ function Editor({
           </CardContent>
         </Card>
       </div>
-      <Card className="gap-0 settings-panel">
-        <CardHeader className="border-b bg-muted/30 pb-3">
+      <Card className="gap-0 py-0">
+        <CardHeader variant="section">
           <CardTitle>
             {t('Application preferences', 'Preferensi aplikasi')}
           </CardTitle>

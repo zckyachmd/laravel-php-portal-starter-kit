@@ -283,8 +283,8 @@ function OperationsEditor({
           </TabsTrigger>
         </TabsList>
       </Tabs>
-      <Card className="gap-0 settings-panel">
-        <CardHeader className="border-b bg-muted/30 pb-3">
+      <Card className="gap-0 py-0">
+        <CardHeader variant="section">
           <CardTitle>
             {tab === 'analytics'
               ? t('Analytics collection', 'Pengumpulan analitik')

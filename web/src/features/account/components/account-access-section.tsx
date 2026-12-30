@@ -93,7 +93,7 @@ export function AccountAccessSection({
       role="region"
       aria-label={t('Access', 'Akses')}
     >
-      <CardHeader className="border-b px-4 py-4 sm:px-6">
+      <CardHeader variant="section" className="px-4 py-4 sm:px-6">
         <CardTitle role="heading" aria-level={2} className="font-semibold">
           {t('Access', 'Akses')}
         </CardTitle>

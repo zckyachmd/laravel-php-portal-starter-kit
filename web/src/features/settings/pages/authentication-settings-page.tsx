@@ -270,14 +270,14 @@ function PolicyEditor({
         </Alert>
       )}
       <SecuritySectionNav />
-      <Card
-        id="security-mfa"
-        tabIndex={-1}
-        className="gap-0 settings-panel scroll-mt-[var(--security-section-offset,80px)]"
-      >
-        <CardHeader className="border-b bg-muted/30 pb-3">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="space-y-1 min-w-0">
+      <SecurityPolicyFields
+        mfa={
+          <Card
+            id="security-mfa"
+            tabIndex={-1}
+            className="gap-0 py-0 scroll-mt-[var(--security-section-offset,80px)]"
+          >
+            <CardHeader variant="section">
               <CardTitle>
                 {t('Multi-factor authentication', 'Autentikasi multifaktor')}
               </CardTitle>
@@ -287,88 +287,91 @@ function PolicyEditor({
                   'Wajibkan verifikasi tambahan sebelum akun dapat mengakses fitur terlindungi.',
                 )}
               </CardDescription>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4 py-4">
-          <div className="flex items-start justify-between rounded-lg border border-accent bg-accent/45 text-accent-foreground p-4 gap-4 min-w-0">
-            <div className="min-w-0 space-y-1">
-              <label className="font-semibold" htmlFor="force-mfa">
-                {t(
-                  'Require MFA for everyone',
-                  'Wajibkan MFA untuk semua pengguna',
-                )}
-              </label>
-              <p id="force-mfa-help" className="text-sm text-muted-foreground">
-                {t(
-                  'Require eligible MFA enrollment before protected access. Turning this off retains targeted rules and enrolled required factors.',
-                  'Wajibkan pendaftaran MFA yang memenuhi syarat sebelum akses terlindungi. Menonaktifkannya mempertahankan aturan target dan faktor wajib yang terdaftar.',
-                )}
-              </p>
-            </div>
-            <Switch
-              id="force-mfa"
-              aria-describedby="force-mfa-help"
-              checked={viewValue.force_mfa}
-              disabled={
-                !canManage || authorityPending || action.busy || conflict
-              }
-              onCheckedChange={(checked) => {
-                action.clear()
-                setDraft(
-                  updateAuthenticationDraft(draft, current, {
-                    force_mfa: checked,
-                  }),
-                )
-              }}
-            />
-          </div>
-          <MfaRuleEditor
-            rules={viewValue.rules}
-            targets={current.targets}
-            teams={current.teams_mode === 'team_workspace'}
-            disabled={!canManage || authorityPending || action.busy || conflict}
-            canManage={canManage}
-            onChange={(rules) => {
-              action.clear()
-              setDraft(updateAuthenticationDraft(draft, current, { rules }))
-            }}
-          />
-          {!canManage && (
-            <p className="text-sm text-muted-foreground">
-              {t(
-                'You have view-only access.',
-                'Anda hanya memiliki akses lihat.',
-              )}
-            </p>
-          )}
-          {conflict && (
-            <Alert variant="destructive">
-              <ShieldAlert aria-hidden="true" />
-              <AlertTitle>
-                {t('Policy changed', 'Kebijakan berubah')}
-              </AlertTitle>
-              <AlertDescription className="min-w-0 space-y-3 text-pretty">
-                <span className="block">
+            </CardHeader>
+            <CardContent className="space-y-4 py-4">
+              <div className="flex items-start justify-between gap-4 min-w-0">
+                <div className="min-w-0 space-y-1">
+                  <label className="font-semibold" htmlFor="force-mfa">
+                    {t(
+                      'Require MFA for everyone',
+                      'Wajibkan MFA untuk semua pengguna',
+                    )}
+                  </label>
+                  <p
+                    id="force-mfa-help"
+                    className="text-sm text-muted-foreground"
+                  >
+                    {t(
+                      'Require eligible MFA enrollment before protected access. Turning this off retains targeted rules and enrolled required factors.',
+                      'Wajibkan pendaftaran MFA yang memenuhi syarat sebelum akses terlindungi. Menonaktifkannya mempertahankan aturan target dan faktor wajib yang terdaftar.',
+                    )}
+                  </p>
+                </div>
+                <Switch
+                  id="force-mfa"
+                  aria-describedby="force-mfa-help"
+                  checked={viewValue.force_mfa}
+                  disabled={
+                    !canManage || authorityPending || action.busy || conflict
+                  }
+                  onCheckedChange={(checked) => {
+                    action.clear()
+                    setDraft(
+                      updateAuthenticationDraft(draft, current, {
+                        force_mfa: checked,
+                      }),
+                    )
+                  }}
+                />
+              </div>
+              <MfaRuleEditor
+                rules={viewValue.rules}
+                targets={current.targets}
+                teams={current.teams_mode === 'team_workspace'}
+                disabled={
+                  !canManage || authorityPending || action.busy || conflict
+                }
+                canManage={canManage}
+                onChange={(rules) => {
+                  action.clear()
+                  setDraft(updateAuthenticationDraft(draft, current, { rules }))
+                }}
+              />
+              {!canManage && (
+                <p className="text-sm text-muted-foreground">
                   {t(
-                    'Reloading will discard your unsaved draft.',
-                    'Muat ulang akan membuang draf yang belum tersimpan.',
+                    'You have view-only access.',
+                    'Anda hanya memiliki akses lihat.',
                   )}
-                </span>
-                <Button
-                  variant="outline"
-                  className="h-auto min-h-11 max-w-full whitespace-normal"
-                  onClick={() => void reload().then(discard)}
-                >
-                  {t('Reload current policy', 'Muat ulang kebijakan')}
-                </Button>
-              </AlertDescription>
-            </Alert>
-          )}
-          {!confirm && !conflict && <AuthError error={action.error} />}
-        </CardContent>
-      </Card>
-      <SecurityPolicyFields
+                </p>
+              )}
+              {conflict && (
+                <Alert variant="destructive">
+                  <ShieldAlert aria-hidden="true" />
+                  <AlertTitle>
+                    {t('Policy changed', 'Kebijakan berubah')}
+                  </AlertTitle>
+                  <AlertDescription className="min-w-0 space-y-3 text-pretty">
+                    <span className="block">
+                      {t(
+                        'Reloading will discard your unsaved draft.',
+                        'Muat ulang akan membuang draf yang belum tersimpan.',
+                      )}
+                    </span>
+                    <Button
+                      variant="outline"
+                      className="h-auto min-h-11 max-w-full whitespace-normal"
+                      onClick={() => void reload().then(discard)}
+                    >
+                      {t('Reload current policy', 'Muat ulang kebijakan')}
+                    </Button>
+                  </AlertDescription>
+                </Alert>
+              )}
+              {!confirm && !conflict && <AuthError error={action.error} />}
+            </CardContent>
+          </Card>
+        }
         value={viewValue}
         disabled={disabled}
         change={(patch) => {

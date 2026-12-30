@@ -1,3 +1,4 @@
+import { CardSectionHeader } from '@/components/ui/card'
 import {
   ArrowLeft,
   ChevronDown,
@@ -200,7 +201,7 @@ export function RoleEditorPage({
         </header>
         <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(16rem,0.85fr)_minmax(0,2fr)] xl:items-stretch">
           <section className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs">
-            <header className="border-b bg-muted/40 p-3 sm:p-4">
+            <CardSectionHeader>
               <h2
                 className={
                   mode === 'edit'
@@ -245,7 +246,7 @@ export function RoleEditorPage({
                   'Identifikasi peran dan lingkupnya.',
                 )}
               </p>
-            </header>
+            </CardSectionHeader>
             <div className="space-y-3 p-3 sm:space-y-4 sm:p-4">
               <div
                 className="flex min-w-0 items-center gap-3 rounded-lg border bg-primary/5 p-2.5 sm:p-3"
@@ -358,7 +359,7 @@ export function RoleEditorPage({
             </div>
           </section>
           <section className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs">
-            <header className="border-b bg-muted/40 p-3 sm:p-4">
+            <CardSectionHeader>
               <h2 className="font-semibold">
                 {t('Permission catalogue', 'Katalog izin')}
               </h2>
@@ -368,7 +369,7 @@ export function RoleEditorPage({
                   'Pilih tindakan terdaftar yang dapat Anda delegasikan.',
                 )}
               </p>
-            </header>
+            </CardSectionHeader>
             <div className="p-3 sm:p-4">
               <RolePermissionEditor
                 key={scopeKey}

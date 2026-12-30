@@ -39,6 +39,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import {
   Card,
+  CardAction,
   CardHeader,
   CardTitle,
   CardDescription,
@@ -686,19 +687,19 @@ function WorkspaceContent({
             <TabsContent value="overview" className="mt-3 min-w-0 space-y-4">
               <div className="grid gap-4 lg:grid-cols-2">
                 <Card>
-                  <CardHeader className="border-b">
-                    <div className="flex items-start justify-between gap-2">
-                      <CardTitle>{t('Your access', 'Akses Anda')}</CardTitle>
+                  <CardHeader variant="section">
+                    <CardTitle>{t('Your access', 'Akses Anda')}</CardTitle>
+                    <CardDescription>
+                      {t('Membership in ', 'Keanggotaan di ') + team.name}
+                    </CardDescription>
+                    <CardAction>
                       <Badge
                         variant="outline"
                         className="border-emerald-600/35 text-emerald-700 dark:text-emerald-300"
                       >
                         {t('Active', 'Aktif')}
                       </Badge>
-                    </div>
-                    <CardDescription>
-                      {t('Membership in ', 'Keanggotaan di ') + team.name}
-                    </CardDescription>
+                    </CardAction>
                   </CardHeader>
                   <CardContent>
                     <dl className="space-y-4">
@@ -729,7 +730,7 @@ function WorkspaceContent({
                   </CardContent>
                 </Card>
                 <Card>
-                  <CardHeader className="border-b">
+                  <CardHeader variant="section">
                     <CardTitle>
                       {t('Available sections', 'Bagian yang tersedia')}
                     </CardTitle>
