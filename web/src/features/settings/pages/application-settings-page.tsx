@@ -422,30 +422,47 @@ function Editor({
               brandName={value.name}
               brandTagline={value.tagline}
             />
-            <div className="space-y-2">
-              <Label htmlFor="app-support">
-                {t('Support email', 'Email bantuan')}
-              </Label>
-              <Input
-                id="app-support"
-                type="email"
-                value={value.support_email ?? ''}
-                maxLength={255}
-                disabled={disabled}
-                onChange={(e) =>
-                  change({ support_email: e.target.value || null })
-                }
-              />
-              <p className="text-xs text-muted-foreground">
-                {t(
-                  'Optional. This address will be visible to users seeking help.',
-                  'Opsional. Alamat ini terlihat oleh pengguna yang membutuhkan bantuan.',
-                )}
-              </p>
-            </div>
           </CardContent>
         </Card>
       </div>
+      <Card className="gap-0 py-0">
+        <CardHeader variant="section">
+          <CardTitle>{t('Support contact', 'Kontak bantuan')}</CardTitle>
+          <CardDescription>
+            {t(
+              'Configure the public contact shown in Help and Guide.',
+              'Atur kontak publik yang ditampilkan di Bantuan dan Panduan.',
+            )}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="py-4">
+          <div className="min-w-0 max-w-lg space-y-2">
+            <Label htmlFor="app-support">
+              {t('Support email', 'Email bantuan')}
+            </Label>
+            <Input
+              id="app-support"
+              type="email"
+              value={value.support_email ?? ''}
+              maxLength={255}
+              disabled={disabled}
+              aria-describedby="app-support-description"
+              onChange={(e) =>
+                change({ support_email: e.target.value || null })
+              }
+            />
+            <p
+              id="app-support-description"
+              className="text-xs leading-relaxed text-muted-foreground"
+            >
+              {t(
+                'Optional. Use an organization-owned address suitable for public access, including before sign-in. Leave blank to show general support guidance only.',
+                'Opsional. Gunakan alamat milik organisasi yang sesuai untuk akses publik, termasuk sebelum masuk. Kosongkan untuk menampilkan panduan bantuan umum saja.',
+              )}
+            </p>
+          </div>
+        </CardContent>
+      </Card>
       <Card className="gap-0 py-0">
         <CardHeader variant="section">
           <CardTitle>
