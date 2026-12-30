@@ -3,9 +3,12 @@
 namespace App\Services\Settings;
 
 use App\Models\User;
+use App\Installation\InstallationProfile;
+use App\Installation\TeamsMode;
 use App\Settings\ApplicationSettings;
 use App\Settings\AuthenticationSettings;
 use App\Settings\BrandingSettings;
+use App\Settings\ChatSettings;
 use App\Settings\OperationsSettings;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -107,6 +110,26 @@ final class RuntimeSettings
             abort_unless(in_array($settings->username_pattern, ['standard', 'alphanumeric', 'underscore', 'hyphen', 'custom'], true) && $settings->username_min_length >= 3 && $settings->username_max_length <= 32 && $settings->username_min_length <= $settings->username_max_length, 503, 'Runtime settings are unavailable.');
             abort_unless(count(array_unique($settings->username_allowed_separators, SORT_REGULAR)) === count($settings->username_allowed_separators) && count($settings->username_allowed_separators) <= 3 && array_filter($settings->username_allowed_separators, fn ($value) => ! in_array($value, ['dot', 'underscore', 'hyphen'], true)) === [], 503, 'Runtime settings are unavailable.');
             abort_unless($settings->username_allowed_separators === UsernamePolicy::separators($settings->username_pattern, $settings->username_allowed_separators), 503, 'Runtime settings are unavailable.');
+        }
+        if ($settings instanceof ChatSettings) {
+            // This foundation deliberately has no active routes or content storage.
+            abort_unless(! $settings->enabled && ! $settings->oversight_enabled
+                && $settings->recipient_policy === 'all_eligible'
+                && in_array($settings->notification_category, ['dm_mentions', 'all_messages'], true)
+                && (! $settings->team_channels_enabled || app(InstallationProfile::class)->verifyMarker() === TeamsMode::TeamWorkspace), 503, 'Chat settings are unavailable.');
+            foreach ([
+                [$settings->message_max_characters, 256, 8000],
+                [$settings->account_messages_per_minute, 5, 60],
+                [$settings->conversation_messages_per_minute, 3, 30],
+                [$settings->channel_max_participants, 2, 200],
+                [$settings->team_max_channels, 1, 100],
+                [$settings->message_max_mentions, 0, 20],
+                [$settings->edit_window_minutes, 0, 60],
+                [$settings->retention_days, 7, 365],
+            ] as [$value, $minimum, $maximum]) {
+                abort_unless($value >= $minimum && $value <= $maximum, 503, 'Chat settings are unavailable.');
+            }
+            abort_unless($settings->conversation_messages_per_minute <= $settings->account_messages_per_minute, 503, 'Chat settings are unavailable.');
         }
         if ($settings instanceof OperationsSettings) {
             foreach ([[$settings->analytics_retention_days, 90], [$settings->activity_visibility_days, 90], [$settings->audit_visibility_days, 365], [$settings->export_expiry_hours, 24]] as [$value, $cap]) {
