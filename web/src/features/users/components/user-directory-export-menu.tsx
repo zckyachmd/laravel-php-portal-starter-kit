@@ -2,7 +2,8 @@ import {
   advertisedExportFormats,
   type ExportFormat,
 } from '@/services/api/export-file'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { ExportMenu } from '@/components/shared/export-menu'
 import { notifyPortal } from '@/components/shared/notify-portal'
 import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
@@ -25,6 +26,7 @@ export function UserDirectoryExportMenu({
   teamsEnabled: boolean
   rowCount: number | null
 }) {
+  const operationId = 'user-directory-export.' + useId()
   const formats = advertisedExportFormats(useSessionIdentity().export_formats)
   const { t, language } = useAuthLanguage(),
     [pending, setPending] = useState(false),
@@ -33,8 +35,9 @@ export function UserDirectoryExportMenu({
   useEffect(
     () => () => {
       generation.current++
+      if (running.current) toast.dismiss(operationId)
     },
-    [],
+    [operationId],
   )
   async function run(format: ExportFormat) {
     if (!formats.includes(format)) return
@@ -55,7 +58,7 @@ export function UserDirectoryExportMenu({
         `Menyiapkan ${format.toUpperCase()}…`,
       ),
       variant: 'loading',
-      operationId: 'user-directory-export',
+      operationId,
     })
     try {
       const blob = await exportUserDirectory(request, format)
@@ -64,7 +67,7 @@ export function UserDirectoryExportMenu({
       notifyPortal({
         title: t('Download started', 'Unduhan dimulai'),
         variant: 'success',
-        operationId: 'user-directory-export',
+        operationId,
       })
     } catch (error) {
       if (generation.current !== operation) return
@@ -81,7 +84,7 @@ export function UserDirectoryExportMenu({
               'Muat ulang direktori dan coba lagi jika masih memiliki akses.',
             ),
         variant: 'error',
-        operationId: 'user-directory-export',
+        operationId,
       })
     } finally {
       running.current = false

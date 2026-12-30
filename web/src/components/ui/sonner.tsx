@@ -3,13 +3,7 @@ import './sonner.css'
 import { buttonVariants } from './button-variants'
 import { useTheme } from '@/lib/theme-context'
 import { Toaster as Sonner, type ToasterProps } from 'sonner'
-import {
-  CircleCheckIcon,
-  InfoIcon,
-  TriangleAlertIcon,
-  OctagonXIcon,
-  Loader2Icon,
-} from 'lucide-react'
+import { portalToastIcons } from '../shared/portal-toast-icons'
 
 const mobileToastQuery = '(max-width: 640px)'
 function subscribeMobileToast(onChange: () => void) {
@@ -38,11 +32,13 @@ const Toaster = ({
       theme={theme as ToasterProps['theme']}
       className="toaster group"
       icons={{
-        success: <CircleCheckIcon className="size-4" />,
-        info: <InfoIcon className="size-4" />,
-        warning: <TriangleAlertIcon className="size-4" />,
-        error: <OctagonXIcon className="size-4" />,
-        loading: <Loader2Icon className="size-4 animate-spin" />,
+        success: <portalToastIcons.success className="size-4" />,
+        info: <portalToastIcons.info className="size-4" />,
+        warning: <portalToastIcons.warning className="size-4" />,
+        error: <portalToastIcons.error className="size-4" />,
+        loading: (
+          <portalToastIcons.loading className="size-4 animate-spin motion-reduce:animate-none" />
+        ),
       }}
       style={
         {

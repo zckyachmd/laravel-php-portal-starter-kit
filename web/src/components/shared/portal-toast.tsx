@@ -1,54 +1,68 @@
-import { useEffect, useRef, type ReactNode } from 'react'
-import {
-  CheckCircle2,
-  Info,
-  X,
-  XCircle,
-  TriangleAlert,
-  LoaderCircle,
-} from 'lucide-react'
+import { useLayoutEffect, useRef } from 'react'
+import { X } from 'lucide-react'
 import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-type ToastVariant =
-  'success' | 'info' | 'error' | 'warning' | 'plain' | 'loading'
+import { portalToastIcons } from './portal-toast-icons'
+import {
+  advanceToastClock,
+  portalToastPresentation,
+  toastClockPaused,
+  type PortalToastVariant,
+} from './portal-toast-state'
+
+type ToastAction = { label: string; onSelect?: () => void }
 export interface PortalToastOptions {
   title: string
   description?: string
-  variant?: ToastVariant
+  variant?: PortalToastVariant
   duration?: number | null
+  showIcon?: boolean
+  dismissible?: boolean
+  closeButton?: boolean
   onOpen?: () => void
-  action?: { label: string; onSelect: () => void }
+  action?: ToastAction
+  cancel?: ToastAction
   operationId?: string
   dismissLabel?: string
 }
-const icons = {
-  success: CheckCircle2,
-  info: Info,
-  error: XCircle,
-  warning: TriangleAlert,
-  loading: LoaderCircle,
-}
 export function TimedToast({
   id,
+  revision,
   title,
   description,
-  variant = 'plain',
-  duration = 6000,
+  variant,
+  duration,
+  showIcon,
+  closeButton,
+  dismissible,
   onOpen,
   action,
+  cancel,
   dismissLabel = 'Dismiss notification',
   operationId,
-}: { id: string | number } & PortalToastOptions) {
+}: { id: string | number; revision: number } & PortalToastOptions) {
   const root = useRef<HTMLDivElement>(null)
   const bar = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (duration === null || duration <= 0) return
-    let remain = duration
+  const presentation = portalToastPresentation({
+    variant,
+    duration,
+    showIcon,
+    closeButton,
+    dismissible,
+  })
+  const timedDuration = presentation.duration
+  useLayoutEffect(() => {
+    if (timedDuration === null) return
+    let remain = timedDuration
     let last = performance.now()
     let frame = 0
     let touchHeld = false
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const mobile = window.matchMedia('(max-width: 640px)')
+    const hover = window.matchMedia('(hover: hover)')
     const element = root.current
+    if (bar.current) bar.current.style.transform = 'scaleX(1)'
     const touchStart = (event: PointerEvent) => {
       if (event.pointerType === 'touch') touchHeld = true
     }
@@ -63,16 +77,23 @@ export function TimedToast({
       touchHeld = false
     }
     const tick = (now: number) => {
-      const host = root.current?.closest('[data-sonner-toaster]')
-      const paused =
-        document.hidden ||
-        touchHeld ||
-        !!host?.matches(':hover') ||
-        !!host?.contains(document.activeElement)
-      if (!paused) remain = Math.max(0, remain - (now - last))
+      const host = element?.closest<HTMLElement>('[data-sonner-toaster]')
+      const item = element?.closest<HTMLElement>('[data-sonner-toast]')
+      const paused = toastClockPaused({
+        hidden: document.hidden,
+        focused: !!host?.contains(document.activeElement),
+        hovered: !!host?.matches(':hover') && hover.matches,
+        touchHeld,
+        mounted: item?.dataset.mounted === 'true',
+        visible: item?.dataset.visible === 'true',
+        front: item?.dataset.front === 'true',
+        expanded: item?.dataset.expanded === 'true',
+        mobile: mobile.matches,
+      })
+      remain = advanceToastClock(remain, now - last, paused)
       last = now
       if (bar.current && !reducedMotion.matches)
-        bar.current.style.transform = 'scaleX(' + remain / duration + ')'
+        bar.current.style.transform = 'scaleX(' + remain / timedDuration + ')'
       if (remain <= 0) {
         toast.dismiss(id)
         return
@@ -88,84 +109,93 @@ export function TimedToast({
       window.removeEventListener('pointerup', touchEnd)
       window.removeEventListener('pointercancel', touchEnd)
     }
-  }, [duration, id])
-  const Icon = variant === 'plain' ? null : icons[variant]
-  const contents: ReactNode = (
+  }, [timedDuration, id, revision])
+  const Icon =
+    presentation.icon && presentation.variant !== 'plain'
+      ? portalToastIcons[presentation.variant]
+      : null
+  const clickable = !!onOpen && !action && !cancel
+  const contents = (
     <>
       {Icon && (
         <Icon
-          aria-hidden="true"
           className={cn(
-            'mt-0.5 size-4 shrink-0',
-            variant === 'loading' && 'animate-spin motion-reduce:animate-none',
-            variant === 'success'
-              ? 'text-success'
-              : variant === 'error'
-                ? 'text-destructive'
-                : variant === 'warning'
-                  ? 'text-warning'
-                  : 'text-sidebar-primary',
+            'portal-toast-icon',
+            presentation.variant === 'loading' &&
+              'animate-spin motion-reduce:animate-none',
           )}
+          aria-hidden="true"
         />
       )}
-      <span className="min-w-0 flex-1">
-        <strong className="block text-[13px] leading-[1.4] font-semibold">
-          {title}
-        </strong>
+      <span className="portal-toast-message">
+        <strong className="portal-toast-title">{title}</strong>
         {description && (
-          <span className="mt-0.5 block text-xs leading-[1.5] text-muted-foreground">
-            {description}
-          </span>
+          <span className="portal-toast-description">{description}</span>
         )}
       </span>
     </>
   )
+  const select = (callback?: () => void) => {
+    toast.dismiss(id)
+    callback?.()
+  }
   return (
     <div
       className="portal-toast"
       ref={root}
       data-portal-operation={operationId}
+      data-portal-variant={presentation.variant}
+      data-portal-close={presentation.closeButton || undefined}
     >
-      {onOpen && !action ? (
+      {clickable ? (
         <button
           type="button"
           className="portal-toast-content text-left"
-          onClick={() => {
-            toast.dismiss(id)
-            onOpen()
-          }}
+          onClick={() => select(onOpen)}
         >
           {contents}
         </button>
       ) : (
-        <div
-          className="portal-toast-content"
-          role={variant === 'error' ? 'alert' : 'status'}
-        >
-          {contents}
-          {action && (
-            <button
+        <div className="portal-toast-content">{contents}</div>
+      )}
+      {(action || cancel) && (
+        <div className="portal-toast-actions">
+          {cancel && (
+            <Button
               type="button"
+              variant="text"
+              size="xs"
               className="portal-toast-action"
-              onClick={() => {
-                toast.dismiss(id)
-                action.onSelect()
-              }}
+              onClick={() => select(cancel.onSelect)}
+            >
+              {cancel.label}
+            </Button>
+          )}
+          {action && (
+            <Button
+              type="button"
+              size="xs"
+              className="portal-toast-action"
+              onClick={() => select(action.onSelect)}
             >
               {action.label}
-            </button>
+            </Button>
           )}
         </div>
       )}
-      <button
-        className="portal-toast-close"
-        type="button"
-        aria-label={dismissLabel}
-        onClick={() => toast.dismiss(id)}
-      >
-        <X size={14} aria-hidden="true" />
-      </button>
-      {duration !== null && duration > 0 && (
+      {presentation.closeButton && (
+        <Button
+          variant="text"
+          size="icon-xs"
+          className="portal-toast-close"
+          type="button"
+          aria-label={dismissLabel}
+          onClick={() => toast.dismiss(id)}
+        >
+          <X size={14} aria-hidden="true" />
+        </Button>
+      )}
+      {timedDuration !== null && (
         <div
           className="portal-toast-timer motion-reduce:hidden"
           aria-hidden="true"
