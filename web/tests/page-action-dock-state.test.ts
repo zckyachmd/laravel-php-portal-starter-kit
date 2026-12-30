@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  defaultDockMode,
   pageActionDetail,
   pageActionLabels,
   pageActionState,
@@ -8,6 +9,10 @@ import {
   dockDistanceFromEnd,
   type DockScrollSample,
 } from '../src/components/shared/page-action-dock-state.ts'
+
+test('new docks default to pinned, with explicit Auto still supported', () => {
+  assert.equal(defaultDockMode, 'pinned')
+})
 
 test('page action state reflects conflict, invalid, busy and dirty before clean', () => {
   assert.equal(pageActionState({}), 'clean')
@@ -49,24 +54,24 @@ const sample = (
 test('Auto collapses only after deliberate downward travel and expands after upward travel', () => {
   let r = nextDockScroll(null, sample(0), false, false)
   assert.equal(r.action, null)
-  r = nextDockScroll(r.tracker, sample(9), false, false)
+  r = nextDockScroll(r.tracker, sample(5), false, false)
   assert.equal(r.action, null)
-  r = nextDockScroll(r.tracker, sample(19), false, false)
+  r = nextDockScroll(r.tracker, sample(10), false, false)
   assert.equal(r.action, 'collapse')
   // Rebase when the dock shrinks and the scrollport gains height.
-  r = nextDockScroll(r.tracker, sample(19, 560), true, false)
+  r = nextDockScroll(r.tracker, sample(10, 560), true, false)
   assert.equal(r.action, null)
   r = nextDockScroll(r.tracker, sample(40, 560), true, false)
   assert.equal(r.action, null)
   r = nextDockScroll(r.tracker, sample(35, 560), true, false)
   assert.equal(r.action, null)
-  r = nextDockScroll(r.tracker, sample(27, 560), true, false)
+  r = nextDockScroll(r.tracker, sample(30, 560), true, false)
   assert.equal(r.action, 'expand')
 })
 
 test('Auto treats geometry and focus/safety changes as baselines, not scroll intent', () => {
   let r = nextDockScroll(null, sample(100), false, false)
-  r = nextDockScroll(r.tracker, sample(112), false, false)
+  r = nextDockScroll(r.tracker, sample(108), false, false)
   assert.equal(r.action, null)
   r = nextDockScroll(r.tracker, sample(200, 600), false, false)
   assert.equal(r.action, null)

@@ -3,6 +3,7 @@ import { createContext } from 'react'
 export type PageActionDockState =
   'clean' | 'dirty' | 'invalid' | 'busy' | 'conflict'
 export type DockMode = 'auto' | 'pinned'
+export const defaultDockMode: DockMode = 'pinned'
 export type Labels = {
   showActions: string
   pinActions: string
@@ -118,8 +119,8 @@ export function nextDockScroll(
     Math.sign(delta) === Math.sign(previous.travel)
       ? previous.travel + delta
       : delta
-  if (!collapsed && travel >= 18) return { ...reset, action: 'collapse' }
-  if (collapsed && travel <= -12) return { ...reset, action: 'expand' }
+  if (!collapsed && travel >= 10) return { ...reset, action: 'collapse' }
+  if (collapsed && travel <= -10) return { ...reset, action: 'expand' }
   return { ...reset, tracker: { sample, travel } }
 }
 

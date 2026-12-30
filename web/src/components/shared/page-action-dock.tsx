@@ -24,6 +24,7 @@ import './page-action-dock.css'
 import {
   PageActionDockHostContext,
   defaultLabels,
+  defaultDockMode,
   dockDistanceFromEnd,
   dockScrollSample,
   nextDockScroll,
@@ -100,11 +101,12 @@ export function PageActionLayout({
   className,
 }: PageActionLayoutProps) {
   const portal = useContext(PageActionDockHostContext)
-  const [localMode, setLocalMode] = useState<DockMode>('auto')
+  const [localMode, setLocalMode] = useState<DockMode>(defaultDockMode)
   const [autoCollapsed, setAutoCollapsed] = useState(false)
   const dockRef = useRef<HTMLElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const revealRef = useRef<HTMLButtonElement>(null)
+  const pinRef = useRef<HTMLButtonElement>(null)
   const contentId = useId()
   const keyboardReveal = useRef(false)
   const preserveEnd = useRef(false)
@@ -125,10 +127,9 @@ export function PageActionLayout({
     const focusedAction = Boolean(
       focus &&
       (contentRef.current?.contains(focus) ||
-        revealRef.current?.contains(focus)),
+        revealRef.current?.contains(focus) ||
+        pinRef.current?.contains(focus)),
     )
-    // The pin stays mounted and visible in both modes, so its own focus never
-    // becomes hidden when Auto collapses.
     const decision = nextDockScroll(
       tracker.current,
       dockScrollSample(scrollport),
@@ -266,35 +267,45 @@ export function PageActionLayout({
           </span>
         </button>
       )}
-      <div className="page-action-mode" data-slot="page-action-mode">
-        {loading ? (
-          <Skeleton className="size-11 rounded-md" />
-        ) : (
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant={mode === 'pinned' ? 'secondary' : 'text'}
-                  size="icon"
-                  className="page-action-pin size-11 shrink-0"
-                  aria-label={
-                    mode === 'pinned' ? labels.unpinActions : labels.pinActions
-                  }
-                  aria-pressed={mode === 'pinned'}
-                  aria-controls={contentId}
-                  onClick={toggleMode}
-                >
-                  <Pin aria-hidden="true" className="size-5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="top">
-                {mode === 'pinned' ? labels.unpinActions : labels.pinActions}
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-        )}
-      </div>
+      {!collapsed && (
+        <div className="page-action-mode" data-slot="page-action-mode">
+          {loading ? (
+            <Skeleton className="size-11 rounded-md" />
+          ) : (
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant={mode === 'pinned' ? 'secondary' : 'text'}
+                    size="icon"
+                    className="page-action-pin size-11 shrink-0"
+                    aria-label={
+                      mode === 'pinned'
+                        ? labels.unpinActions
+                        : labels.pinActions
+                    }
+                    aria-pressed={mode === 'pinned'}
+                    aria-controls={contentId}
+                    ref={pinRef}
+                    onClick={(event) => {
+                      // Pointer unpin is explicit permission to Auto-hide; keyboard focus stays safe.
+                      if (mode === 'pinned' && event.detail > 0)
+                        event.currentTarget.blur()
+                      toggleMode()
+                    }}
+                  >
+                    <Pin aria-hidden="true" className="size-5" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="top">
+                  {mode === 'pinned' ? labels.unpinActions : labels.pinActions}
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          )}
+        </div>
+      )}
     </footer>
   ) : null
   return (
