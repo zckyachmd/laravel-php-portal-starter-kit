@@ -59,6 +59,13 @@ it('keeps historical bootstrap separate from registered add-on role settings and
     $page = $this->getJson('/api/v1/roles')->assertOk()->json('permission_groups');
     $item = collect($page)->flatMap(fn ($group) => $group['permissions'])->firstWhere('key', $key);
     expect($item['grantable'])->toBeFalse();
+    if ($addon === AddonKey::News) {
+        $group = collect($page)->firstWhere('key', 'announcements');
+        expect($group['label_en'])->toBe('Announcements')
+            ->and($group['label_id'])->toBe('Pengumuman')
+            ->and($item['label_en'])->toBe('View Announcement settings')
+            ->and($item['label_id'])->toBe('Lihat pengaturan pengumuman');
+    }
     $this->postJson('/api/v1/roles', ['name' => 'Synthetic optional role', 'description' => null, 'permissions' => [$key]])->assertForbidden();
     $args = ['addon' => $addon->value, 'role' => (string) $role->id, 'user' => (string) $actor->id, 'version' => '1', 'change' => 'grant', 'permission' => [$key, $manage]];
     $this->artisan('app:addons:review-protected-permissions', [...$args, '--no-interaction' => true])->assertExitCode(1);
