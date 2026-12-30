@@ -28,6 +28,8 @@ test('production assets exclude development-only routes, navigation and interact
     'Component sizing',
     'Registry expansion',
     'Open component preview',
+    'Synthetic chat fixture.',
+    'data-chat-synthetic-specimen',
   ])
     assert.ok(
       !source.includes(marker),
@@ -35,7 +37,7 @@ test('production assets exclude development-only routes, navigation and interact
     )
   assert.ok(
     !files.some((file) =>
-      /preview-page|preview-shell|overlay-specimen|registry-specimen|table-specimen/.test(
+      /preview-page|preview-shell|overlay-specimen|registry-specimen|table-specimen|chat-workspace-specimen/.test(
         file,
       ),
     ),

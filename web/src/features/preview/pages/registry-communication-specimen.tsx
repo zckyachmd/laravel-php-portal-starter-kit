@@ -73,6 +73,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Badge } from '@/components/ui/badge'
 import { useHighlightedCode } from '@/hooks/use-highlighted-code'
 import { Specimen } from './registry-specimen'
+import { ChatWorkspaceSpecimen } from './chat-workspace-specimen'
 
 const fixture =
   '{ "event": "session.revoked", "actor": "usr_912", "status": "ok", "duration_ms": 142 }'
@@ -321,6 +322,14 @@ export default function Communication() {
           </Button>
         </div>
       </Specimen>
+      <div className="min-w-0 xl:col-span-2">
+        <Specimen
+          title="Chat workspace"
+          description="Synthetic presentation only; no server connection or delivery."
+        >
+          <ChatWorkspaceSpecimen />
+        </Specimen>
+      </div>
       <Specimen
         title="Questionnaire"
         description="Radio choices, optional notes, skip and submit states."
