@@ -43,6 +43,11 @@ export function UserDirectoryExportMenu({
       operation = generation.current
     running.current = true
     setPending(true)
+    notifyPortal({
+      title: t('Preparing CSV…', 'Menyiapkan CSV…'),
+      variant: 'loading',
+      operationId: 'user-directory-export',
+    })
     try {
       const blob = await exportUserDirectory(request)
       if (generation.current !== operation) return

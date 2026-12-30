@@ -1,14 +1,23 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { CheckCircle2, Info, X, XCircle, TriangleAlert } from 'lucide-react'
+import {
+  CheckCircle2,
+  Info,
+  X,
+  XCircle,
+  TriangleAlert,
+  LoaderCircle,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
-type ToastVariant = 'success' | 'info' | 'error' | 'warning' | 'plain'
+type ToastVariant =
+  'success' | 'info' | 'error' | 'warning' | 'plain' | 'loading'
 export interface PortalToastOptions {
   title: string
   description?: string
   variant?: ToastVariant
   duration?: number | null
   onOpen?: () => void
+  action?: { label: string; onSelect: () => void }
   operationId?: string
   dismissLabel?: string
 }
@@ -17,6 +26,7 @@ const icons = {
   info: Info,
   error: XCircle,
   warning: TriangleAlert,
+  loading: LoaderCircle,
 }
 export function TimedToast({
   id,
@@ -25,6 +35,7 @@ export function TimedToast({
   variant = 'plain',
   duration = 6000,
   onOpen,
+  action,
   dismissLabel = 'Dismiss notification',
   operationId,
 }: { id: string | number } & PortalToastOptions) {
@@ -86,6 +97,7 @@ export function TimedToast({
           aria-hidden="true"
           className={cn(
             'mt-0.5 size-4 shrink-0',
+            variant === 'loading' && 'animate-spin motion-reduce:animate-none',
             variant === 'success'
               ? 'text-success'
               : variant === 'error'
@@ -114,7 +126,7 @@ export function TimedToast({
       ref={root}
       data-portal-operation={operationId}
     >
-      {onOpen ? (
+      {onOpen && !action ? (
         <button
           type="button"
           className="portal-toast-content text-left"
@@ -131,6 +143,18 @@ export function TimedToast({
           role={variant === 'error' ? 'alert' : 'status'}
         >
           {contents}
+          {action && (
+            <button
+              type="button"
+              className="portal-toast-action"
+              onClick={() => {
+                toast.dismiss(id)
+                action.onSelect()
+              }}
+            >
+              {action.label}
+            </button>
+          )}
         </div>
       )}
       <button

@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import {
   Bell,
@@ -10,11 +10,14 @@ import {
 } from 'lucide-react'
 import type { PortalInbox } from '@/components/shared/portal-shell'
 import { notifyPortal } from '@/components/shared/notify-portal'
-import { useAuthLanguage } from '@/features/auth'
+import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
+import { authBoundaryIdentity } from '@/features/auth/api/session-state'
 import {
-  getAccountNotifications,
-  markAccountNotificationsRead,
-} from '../api/account-notifications'
+  accountInboxPrefix,
+  useAccountInboxPages,
+} from '../api/account-inbox-query'
+import { useExportFeedback } from './export-feedback'
+import { markAccountNotificationsRead } from '../api/account-notifications'
 
 export function useAccountInbox(
   accountId: string,
@@ -27,23 +30,15 @@ export function useAccountInbox(
   const [unreadOnly, setUnreadOnly] = useState(false)
   const [busy, setBusy] = useState(false)
   const running = useRef(false)
-  const prefix = ['account', accountId, 'notifications'] as const
-  const query = useInfiniteQuery({
-    queryKey: [...prefix, unreadOnly],
-    initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) =>
-      getAccountNotifications(unreadOnly, pageParam, signal),
-    getNextPageParam: (page, pages, _last, params) =>
-      page.next_cursor && !params.includes(page.next_cursor) && pages.length
-        ? page.next_cursor
-        : undefined,
-    enabled: !!accountId,
-    retry: false,
-    staleTime: 0,
-    refetchInterval: 30_000,
-    refetchIntervalInBackground: false,
-    refetchOnWindowFocus: 'always',
-  })
+  const session = useSessionIdentity()
+  const feedback = useExportFeedback()
+  const prefix = accountInboxPrefix(accountId)
+  const query = useAccountInboxPages(
+    accountId,
+    authBoundaryIdentity(session),
+    unreadOnly,
+    !!accountId && feedback?.available === true,
+  )
   async function mark(noticeId?: string) {
     if (running.current || activeIdentity.current !== accountId || !accountId)
       return false
@@ -109,8 +104,8 @@ export function useAccountInbox(
     'account.export_ready': [
       t('Export ready', 'Ekspor siap'),
       t(
-        'An export you requested has finished. Check the relevant export screen for availability.',
-        'Ekspor yang Anda minta telah selesai. Periksa layar ekspor terkait untuk melihat ketersediaannya.',
+        'An export you requested has finished.',
+        'Ekspor yang Anda minta telah selesai.',
       ),
     ],
     'account.push_test': [
@@ -195,7 +190,24 @@ export function useAccountInbox(
     items: records.map((item) => ({
       id: item.id,
       title: labels[item.type][0],
-      description: labels[item.type][1],
+      description:
+        item.type === 'account.export_ready' && item.download_available !== true
+          ? t(
+              'This export is no longer available for download.',
+              'Ekspor ini tidak lagi tersedia untuk diunduh.',
+            )
+          : labels[item.type][1],
+      ...(item.type === 'account.export_ready' &&
+      item.download_available === true &&
+      !query.isError &&
+      feedback?.available
+        ? {
+            action: {
+              label: t('Download', 'Unduh'),
+              onSelect: () => feedback.download(item.id),
+            },
+          }
+        : {}),
       time: relative(item.created_at),
       timeLabel: format(item.created_at),
       icon: icons[item.type],
@@ -203,11 +215,8 @@ export function useAccountInbox(
       onOpen: async () => {
         if (item.read_at === null && !(await mark(item.id))) return false
         if (activeIdentity.current !== accountId) return false
-        if (
-          item.type !== 'account.push_test' &&
-          item.type !== 'account.export_ready'
-        )
-          navigate()
+        if (item.type === 'account.export_ready') return false
+        if (item.type !== 'account.push_test') navigate()
         return true
       },
     })),

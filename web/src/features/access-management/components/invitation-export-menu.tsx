@@ -53,6 +53,11 @@ export function InvitationExportMenu({
     const operation = generation.current
     running.current = true
     setPending(true)
+    notifyPortal({
+      title: t('Preparing CSV…', 'Menyiapkan CSV…'),
+      variant: 'loading',
+      operationId: 'user-invitation-export',
+    })
     try {
       const csv = await exportUserInvitations(
         invitationExportInput(teamId, query, hiddenColumns),

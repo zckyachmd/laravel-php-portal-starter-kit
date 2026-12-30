@@ -44,3 +44,38 @@ test('notification decoder rejects invalid event types, cursors, counts and date
   ])
     assert.throws(() => decodeAccountNotifications(value))
 })
+
+test('export-ready download availability is explicit, optional for old responses and never copied from unrelated events', () => {
+  const ready = { ...item, type: 'account.export_ready' }
+  assert.deepEqual(
+    decodeAccountNotifications({ ...page, items: [ready] }).items,
+    [{ ...ready, download_available: false }],
+  )
+  assert.deepEqual(
+    decodeAccountNotifications({
+      ...page,
+      items: [
+        {
+          ...ready,
+          download_available: true,
+          export_id: 'private',
+          download_url: 'https://example.invalid',
+        },
+      ],
+    }).items,
+    [{ ...ready, download_available: true }],
+  )
+  assert.deepEqual(
+    decodeAccountNotifications({
+      ...page,
+      items: [{ ...item, download_available: true }],
+    }).items,
+    [item],
+  )
+  assert.throws(() =>
+    decodeAccountNotifications({
+      ...page,
+      items: [{ ...ready, download_available: 'true' }],
+    }),
+  )
+})

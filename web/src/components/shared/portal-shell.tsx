@@ -104,6 +104,7 @@ export interface PortalNotice {
   icon?: LucideIcon
   unread: boolean
   onOpen: () => void | Promise<boolean>
+  action?: { label: string; onSelect: () => void | Promise<boolean> }
 }
 export interface PortalInbox {
   items: readonly PortalNotice[]
@@ -840,53 +841,81 @@ function NotificationMenu({
         </div>
       ) : visible.length ? (
         visible.map((notice) => (
-          <button
-            type="button"
+          <div
+            key={notice.id}
             className={cn(
-              'portal-inbox-row',
+              'portal-inbox-entry',
+              notice.action && 'portal-inbox-action-entry',
               notice.unread && 'portal-inbox-unread',
             )}
-            key={notice.id}
-            disabled={inbox?.busy}
-            onClick={() => {
-              void Promise.resolve(notice.onOpen())
-                .then((result) => {
-                  if (result !== false) setOpen(false)
-                })
-                .catch(() => {})
-            }}
           >
-            <span className="portal-inbox-event-icon">
-              {notice.icon ? (
-                <notice.icon aria-hidden="true" />
-              ) : (
-                <ShieldCheck aria-hidden="true" />
+            <button
+              type="button"
+              className={cn(
+                'portal-inbox-row',
+                notice.unread && 'portal-inbox-unread',
               )}
-            </span>
-            <span className="min-w-0 flex-1 space-y-1">
-              <span className="flex min-w-0 items-start gap-2 justify-between">
-                <strong className="min-w-0 text-sm font-medium">
-                  {notice.title}
-                </strong>
-                <span
-                  className="shrink-0 text-[11px] text-muted-foreground"
-                  title={notice.timeLabel}
-                  aria-label={notice.timeLabel}
-                >
-                  {notice.time}
+              disabled={inbox?.busy}
+              onClick={() => {
+                void Promise.resolve(notice.onOpen())
+                  .then((result) => {
+                    if (result !== false) setOpen(false)
+                  })
+                  .catch(() => {})
+              }}
+            >
+              <span className="portal-inbox-event-icon">
+                {notice.icon ? (
+                  <notice.icon aria-hidden="true" />
+                ) : (
+                  <ShieldCheck aria-hidden="true" />
+                )}
+              </span>
+              <span className="min-w-0 flex-1 space-y-1">
+                <span className="flex min-w-0 items-start gap-2 justify-between">
+                  <strong className="min-w-0 text-sm font-medium">
+                    {notice.title}
+                  </strong>
+                  <span
+                    className="shrink-0 text-[11px] text-muted-foreground"
+                    title={notice.timeLabel}
+                    aria-label={notice.timeLabel}
+                  >
+                    {notice.time}
+                  </span>
+                </span>
+                <span className="block text-xs leading-relaxed text-muted-foreground">
+                  {notice.description}
                 </span>
               </span>
-              <span className="block text-xs leading-relaxed text-muted-foreground">
-                {notice.description}
-              </span>
-            </span>
-            <span
-              className={cn('portal-notice-dot', !notice.unread && 'invisible')}
-              aria-label={
-                notice.unread ? t('Unread', 'Belum dibaca') : undefined
-              }
-            />
-          </button>
+              <span
+                className={cn(
+                  'portal-notice-dot',
+                  !notice.unread && 'invisible',
+                )}
+                aria-label={
+                  notice.unread ? t('Unread', 'Belum dibaca') : undefined
+                }
+              />
+            </button>
+            {notice.action && (
+              <div className="portal-inbox-notice-action">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="min-h-11 sm:min-h-8"
+                  disabled={inbox?.busy}
+                  onClick={() =>
+                    void Promise.resolve(notice.action?.onSelect()).catch(
+                      () => {},
+                    )
+                  }
+                >
+                  {notice.action.label}
+                </Button>
+              </div>
+            )}
+          </div>
         ))
       ) : (
         !inbox?.failed && (
