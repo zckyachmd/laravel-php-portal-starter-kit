@@ -42,6 +42,16 @@
   grid-template-columns: minmax(0, 1fr) auto auto;
   grid-template-areas: 'left right mode';
 }
+.page-action-dock-expanded[data-auto-available='false'] {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: 'left center right';
+}
+.page-action-dock-expanded[data-auto-available='false']:not(
+    :has(.page-action-center)
+  ) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'left right';
+}
 .page-action-left {
   grid-area: left;
   min-width: 0;
@@ -216,6 +226,16 @@
   .page-action-dock-expanded:not(:has(.page-action-center)) {
     grid-template-columns: minmax(0, 1fr) 44px;
     grid-template-areas: 'left mode' 'right right';
+  }
+  .page-action-dock-expanded[data-auto-available='false'] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'left' 'center' 'right';
+  }
+  .page-action-dock-expanded[data-auto-available='false']:not(
+      :has(.page-action-center)
+    ) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'left' 'right';
   }
   .page-action-mode {
     border-inline-start: 0;

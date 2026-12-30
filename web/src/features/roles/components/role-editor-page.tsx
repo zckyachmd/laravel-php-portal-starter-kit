@@ -142,7 +142,7 @@ export function RoleEditorPage({
                     ? t('Refreshing permissions', 'Memperbarui izin')
                     : dirty
                       ? t('Unsaved changes', 'Perubahan belum disimpan')
-                      : t('No unsaved changes', 'Tidak ada perubahan')
+                      : ''
           }
         />
       }

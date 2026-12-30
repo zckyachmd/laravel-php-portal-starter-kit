@@ -25,6 +25,8 @@ import {
   PageActionDockHostContext,
   defaultLabels,
   defaultDockMode,
+  dockAutoAvailable,
+  DOCK_SETTLE_MS,
   dockDistanceFromEnd,
   dockScrollSample,
   nextDockScroll,
@@ -48,6 +50,7 @@ export function PageActionStatus({
   return (
     <div
       className="page-action-status"
+      data-state={state}
       role="status"
       aria-live="polite"
       aria-atomic="true"
@@ -57,10 +60,12 @@ export function PageActionStatus({
       )}
       <div className="page-action-status-copy">
         <span className="page-action-status-title">{title}</span>
-        <span className="page-action-status-detail" data-state={state}>
-          <span aria-hidden="true" className="page-action-status-dot" />
-          <span>{detail}</span>
-        </span>
+        {state !== 'clean' && (
+          <span className="page-action-status-detail" data-state={state}>
+            <span aria-hidden="true" className="page-action-status-dot" />
+            <span>{detail}</span>
+          </span>
+        )}
       </div>
     </div>
   )
@@ -103,6 +108,7 @@ export function PageActionLayout({
   const portal = useContext(PageActionDockHostContext)
   const [localMode, setLocalMode] = useState<DockMode>(defaultDockMode)
   const [autoCollapsed, setAutoCollapsed] = useState(false)
+  const [autoAvailable, setAutoAvailable] = useState(false)
   const dockRef = useRef<HTMLElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const revealRef = useRef<HTMLButtonElement>(null)
@@ -112,72 +118,140 @@ export function PageActionLayout({
   const preserveEnd = useRef(false)
   const transitionTop = useRef<number | null>(null)
   const tracker = useRef<DockScrollTracker | null>(null)
+  const settleTimer = useRef<number | null>(null)
+  const expandedHostHeight = useRef<number | null>(null)
+  const lastWidth = useRef<number | null>(null)
   const previousCollapsed = useRef(false)
   const scrollport = portal?.scrollport
   const mode = controlledMode ?? localMode
   const forcedOpen = dirty || !valid || busy || conflict || loading
-  const mustExpand = forcedOpen || mode === 'pinned' || !enabled
+  const mustExpand =
+    forcedOpen || mode === 'pinned' || !enabled || !autoAvailable
   // Clear latent Auto collapse when a safety condition or an explicit lock opens the dock.
   // Clearing the condition must not resurrect a stale collapsed state.
   if (mustExpand && autoCollapsed) setAutoCollapsed(false)
   const collapsed = !mustExpand && autoCollapsed
 
-  const observeScroll = useEffectEvent(() => {
-    if (!scrollport) return
+  const cancelGesture = () => {
+    if (settleTimer.current !== null) window.clearTimeout(settleTimer.current)
+    settleTimer.current = null
+  }
+  const focusInDock = () => {
     const focus = document.activeElement
-    const focusedAction = Boolean(
+    return Boolean(
       focus &&
       (contentRef.current?.contains(focus) ||
         revealRef.current?.contains(focus) ||
         lockRef.current?.contains(focus)),
     )
+  }
+  const measureAvailability = useEffectEvent(() => {
+    if (!scrollport || !enabled || !portal?.host) return
+    const hostHeight = portal.host.offsetHeight
+    if (!collapsed) expandedHostHeight.current = hostHeight
+    const sample = dockScrollSample(scrollport)
+    const expandedViewport = Math.max(
+      1,
+      sample.viewport + hostHeight - (expandedHostHeight.current ?? hostHeight),
+    )
+    const next = dockAutoAvailable(
+      { ...sample, viewport: expandedViewport },
+      autoAvailable,
+    )
+    if (next !== autoAvailable) setAutoAvailable(next)
+  })
+  const settleScroll = useEffectEvent(
+    (decision: ReturnType<typeof nextDockScroll>) => {
+      settleTimer.current = null
+      if (!scrollport) return
+      const sample = dockScrollSample(scrollport)
+      tracker.current = { sample, travel: 0 }
+      if (
+        mustExpand ||
+        focusInDock() ||
+        !decision.action ||
+        Math.abs(sample.top - decision.tracker.sample.top) > 1 ||
+        sample.viewport !== decision.tracker.sample.viewport ||
+        sample.content !== decision.tracker.sample.content
+      )
+        return
+      transitionTop.current = sample.top
+      if (decision.action === 'collapse') setAutoCollapsed(true)
+      else {
+        preserveEnd.current = decision.preserveEnd
+        setAutoCollapsed(false)
+      }
+    },
+  )
+  const observeScroll = useEffectEvent(() => {
+    if (!scrollport) return
+    cancelGesture()
+    const blocked = mustExpand || focusInDock()
     const decision = nextDockScroll(
       tracker.current,
       dockScrollSample(scrollport),
       collapsed,
-      mustExpand || focusedAction,
-      // Reserve enough scroll travel before collapsing so the expanded
-      // viewport cannot immediately trigger near-end auto-reveal.
+      blocked,
       Math.max(64, (dockRef.current?.offsetHeight ?? 44) - 44 + 64 + 8),
     )
     tracker.current = decision.tracker
-    if (decision.action) transitionTop.current = decision.tracker.sample.top
-    if (decision.action === 'collapse') setAutoCollapsed(true)
-    else if (decision.action === 'expand') {
-      preserveEnd.current = decision.preserveEnd
+    // Trackpad/touch momentum can reverse many times before settling. Nothing
+    // changes height during that burst; small gestures expire independently.
+    if (!blocked)
+      settleTimer.current = window.setTimeout(
+        () => settleScroll(decision),
+        DOCK_SETTLE_MS,
+      )
+  })
+  const observeGeometry = useEffectEvent(() => {
+    if (!scrollport) return
+    const sample = dockScrollSample(scrollport)
+    const before = tracker.current?.sample
+    const width = scrollport.clientWidth
+    if (
+      lastWidth.current !== null &&
+      lastWidth.current !== width &&
+      collapsed
+    ) {
+      // Re-measure the real expanded layout after a responsive breakpoint.
       setAutoCollapsed(false)
     }
+    lastWidth.current = width
+    if (
+      !before ||
+      before.viewport !== sample.viewport ||
+      before.content !== sample.content
+    ) {
+      cancelGesture()
+      tracker.current = { sample, travel: 0 }
+    }
+    measureAvailability()
   })
   useEffect(() => {
     if (!scrollport || !enabled) return
     const onScroll = () => observeScroll()
+    const onGeometry = () => observeGeometry()
     scrollport.addEventListener('scroll', onScroll, { passive: true })
-    // A route or sibling can settle after the initial layout effect. Refresh the
-    // geometry before the next deliberate scroll, not on each scroll event.
-    const resize = new ResizeObserver(() => {
-      const sample = dockScrollSample(scrollport)
-      const before = tracker.current?.sample
-      if (
-        !before ||
-        before.viewport !== sample.viewport ||
-        before.content !== sample.content
-      )
-        tracker.current = { sample, travel: 0 }
-    })
+    const resize = new ResizeObserver(onGeometry)
     resize.observe(scrollport)
     if (scrollport.firstElementChild)
       resize.observe(scrollport.firstElementChild)
+    if (portal?.host) resize.observe(portal.host)
     return () => {
       scrollport.removeEventListener('scroll', onScroll)
       resize.disconnect()
+      cancelGesture()
     }
-  }, [scrollport, enabled])
+  }, [scrollport, enabled, portal?.host])
   useLayoutEffect(() => {
+    cancelGesture()
     if (!scrollport || !enabled) {
       tracker.current = null
       preserveEnd.current = false
       transitionTop.current = null
       previousCollapsed.current = false
+      expandedHostHeight.current = null
+      lastWidth.current = null
       return
     }
     const wasAtEnd =
@@ -201,7 +275,8 @@ export function PageActionLayout({
     tracker.current = { sample: dockScrollSample(scrollport), travel: 0 }
     preserveEnd.current = false
     previousCollapsed.current = collapsed
-  }, [collapsed, mustExpand, scrollport, enabled])
+    measureAvailability()
+  }, [collapsed, mustExpand, scrollport, enabled, autoAvailable])
   useLayoutEffect(() => {
     if (!collapsed && keyboardReveal.current) {
       keyboardReveal.current = false
@@ -241,6 +316,7 @@ export function PageActionLayout({
     }
   }, [enabled, portal?.host])
   const toggleMode = () => {
+    cancelGesture()
     const next = mode === 'auto' ? 'pinned' : 'auto'
     if (scrollport)
       tracker.current = { sample: dockScrollSample(scrollport), travel: 0 }
@@ -257,6 +333,7 @@ export function PageActionLayout({
       )}
       data-slot="page-action-dock"
       data-mode={mode}
+      data-auto-available={autoAvailable}
       data-collapsed={collapsed}
       data-loading={loading || undefined}
       aria-hidden={loading || undefined}
@@ -288,6 +365,7 @@ export function PageActionLayout({
           aria-controls={contentId}
           aria-label={labels.showActions}
           onClick={(event) => {
+            cancelGesture()
             keyboardReveal.current = event.detail === 0
             if (scrollport)
               transitionTop.current = dockScrollSample(scrollport).top
@@ -300,7 +378,7 @@ export function PageActionLayout({
           </span>
         </button>
       )}
-      {!collapsed && (
+      {!collapsed && autoAvailable && (
         <div className="page-action-mode" data-slot="page-action-mode">
           {loading ? (
             <Skeleton className="size-11 rounded-md" />

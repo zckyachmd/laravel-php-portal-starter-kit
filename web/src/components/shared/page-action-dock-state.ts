@@ -56,7 +56,7 @@ export function pageActionDetail(
     case 'dirty':
       return t('Unsaved changes', 'Perubahan belum disimpan')
     case 'clean':
-      return t('No unsaved changes', 'Tidak ada perubahan belum disimpan')
+      return ''
   }
 }
 
@@ -66,6 +66,8 @@ export type DockScrollSample = {
   viewport: number
   content: number
 }
+export const DOCK_SETTLE_MS = 220
+
 export type DockScrollTracker = {
   sample: DockScrollSample
   travel: number
@@ -79,6 +81,15 @@ export function dockScrollSample(scrollport: HTMLElement): DockScrollSample {
     viewport,
     content,
   }
+}
+
+/** Use the expanded viewport, never the temporarily enlarged collapsed viewport. */
+export function dockAutoAvailable(sample: DockScrollSample, previous: boolean) {
+  const overflow = Math.max(0, sample.content - sample.viewport)
+  const threshold = previous
+    ? Math.max(240, sample.viewport * 0.65)
+    : Math.max(320, sample.viewport * 0.85)
+  return sample.viewport > 0 && overflow >= threshold
 }
 
 export function dockDistanceFromEnd(sample: DockScrollSample) {
@@ -124,11 +135,15 @@ export function nextDockScroll(
   // Only accumulate travel toward the opposite state. Small reversals cancel
   // travel instead of repeatedly toggling during a touch/momentum gesture.
   const travel = collapsed
-    ? Math.min(0, previous.travel + delta)
-    : Math.max(0, previous.travel + delta)
-  if (!collapsed && travel >= 24) return { ...reset, action: 'collapse' }
-  if (collapsed && travel <= -32) return { ...reset, action: 'expand' }
-  return { ...reset, tracker: { sample, travel } }
+    ? Math.max(-64, Math.min(0, previous.travel + delta))
+    : Math.min(48, Math.max(0, previous.travel + delta))
+  // A candidate can change during momentum. The caller commits it only after
+  // the entire gesture settles, not on the event that crosses the threshold.
+  const tracker = { sample, travel }
+  if (!collapsed && travel >= 24)
+    return { ...reset, tracker, action: 'collapse' }
+  if (collapsed && travel <= -32) return { ...reset, tracker, action: 'expand' }
+  return { ...reset, tracker }
 }
 
 export const PageActionDockHostContext = createContext<{

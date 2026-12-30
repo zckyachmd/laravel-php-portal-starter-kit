@@ -7,6 +7,8 @@ import {
   pageActionState,
   nextDockScroll,
   dockScrollSample,
+  dockAutoAvailable,
+  DOCK_SETTLE_MS,
   dockDistanceFromEnd,
   type DockScrollSample,
 } from '../src/components/shared/page-action-dock-state.ts'
@@ -32,7 +34,8 @@ test('page action state reflects conflict, invalid, busy and dirty before clean'
 test('page action labels preserve locale-specific status and mode names', () => {
   const english = (en: string) => en
   const indonesian = (_: string, id: string) => id
-  assert.equal(pageActionDetail(english, 'clean'), 'No unsaved changes')
+  assert.equal(pageActionDetail(english, 'clean'), '')
+  assert.equal(pageActionDetail(indonesian, 'clean'), '')
   assert.equal(
     pageActionDetail(indonesian, 'dirty'),
     'Perubahan belum disimpan',
@@ -135,4 +138,31 @@ test('clamp browser rubber-band overscroll to the actual scroll range', () => {
     ({ scrollTop, clientHeight: 500, scrollHeight: 1200 }) as HTMLElement
   assert.equal(dockScrollSample(mock(-30)).top, 0)
   assert.equal(dockScrollSample(mock(750)).top, 700)
+})
+
+test('auto is unavailable on short natural overflow, with expanded baseline hysteresis', () => {
+  assert.equal(dockAutoAvailable(sample(0, 700, 950), false), false)
+  assert.equal(dockAutoAvailable(sample(0, 700, 950), true), false)
+  assert.equal(dockAutoAvailable(sample(0, 700, 1450), false), true)
+  assert.equal(dockAutoAvailable(sample(0, 700, 1200), false), false)
+  assert.equal(dockAutoAvailable(sample(0, 700, 1200), true), true)
+  assert.equal(dockAutoAvailable(sample(0, 300, 460), false), false)
+})
+
+test('pending collapse clears on meaningful reversal before the 220ms gesture settles', () => {
+  assert.ok(DOCK_SETTLE_MS >= 200)
+  let r = nextDockScroll(null, sample(100), false, false)
+  r = nextDockScroll(r.tracker, sample(250), false, false)
+  assert.equal(r.action, 'collapse')
+  r = nextDockScroll(r.tracker, sample(240), false, false)
+  assert.equal(r.action, 'collapse')
+  r = nextDockScroll(r.tracker, sample(215), false, false)
+  assert.equal(r.action, null)
+  r = nextDockScroll(r.tracker, sample(210), false, false)
+  assert.equal(r.action, null)
+  r = nextDockScroll(r.tracker, sample(260), false, false)
+  assert.equal(r.action, 'collapse')
+  r = nextDockScroll(r.tracker, sample(271), false, true)
+  assert.equal(r.action, null)
+  assert.equal(r.tracker.travel, 0)
 })
