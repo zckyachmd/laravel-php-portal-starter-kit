@@ -76,6 +76,7 @@ function useDesktopCalendar() {
 
 function PickerSurface({
   label,
+  description,
   open,
   onOpenChange,
   trigger,
@@ -85,6 +86,7 @@ function PickerSurface({
   rangeSurface = false,
 }: {
   label: string
+  description?: string
   open: boolean
   onOpenChange: (open: boolean) => void
   trigger: ReactElement
@@ -94,6 +96,7 @@ function PickerSurface({
   rangeSurface?: boolean
 }) {
   const surface = useRef<HTMLDivElement>(null)
+  const descriptionId = useId()
   const focusSurface = (event: Event) => {
     event.preventDefault()
     surface.current?.focus({ preventScroll: true })
@@ -106,12 +109,19 @@ function PickerSurface({
       <PopoverContent
         ref={surface}
         tabIndex={-1}
+        aria-label={label}
+        aria-describedby={description ? descriptionId : undefined}
         onOpenAutoFocus={focusSurface}
         align="start"
         sideOffset={7}
         collisionPadding={12}
         className="portal-picker-popover w-auto max-w-[calc(100vw-24px)] p-3 shadow-inspector"
       >
+        {description && (
+          <p id={descriptionId} className="sr-only">
+            {description}
+          </p>
+        )}
         {children}
       </PopoverContent>
     </Popover>
@@ -128,7 +138,7 @@ function PickerSurface({
         <SheetHeader className="portal-picker-sheet-header border-b pr-12">
           <SheetTitle>{label}</SheetTitle>
           <SheetDescription className="sr-only">
-            Choose a value below.
+            {description || 'Choose a value below.'}
           </SheetDescription>
         </SheetHeader>
         <div
@@ -746,6 +756,7 @@ export function DateField({
       <PickerSurface
         desktop={desktop}
         label={label}
+        description={kind !== 'date' ? timezone : undefined}
         open={open}
         onOpenChange={(next) => {
           if (next && !open) setPanelRevision((v) => v + 1)
@@ -995,7 +1006,6 @@ function DateRangePanel({
   onClose,
   min,
   max,
-  help,
   validate,
   messages = defaultDateRangeMessages,
 }: {
@@ -1005,7 +1015,6 @@ function DateRangePanel({
   onClose: () => void
   min?: string
   max?: string
-  help?: string
   validate?: (range: { start: string; end: string }) => boolean
   messages?: DateRangeMessages
 }) {
@@ -1027,8 +1036,13 @@ function DateRangePanel({
     to = parseDateOnly(end)
   const inBounds =
     rangeDateInBounds(start, min, max) && rangeDateInBounds(end, min, max)
+  const suppliedOutside =
+    (!!from && !rangeDateInBounds(start, min, max)) ||
+    (!!to && !rangeDateInBounds(end, min, max))
   const valid =
     range === 'valid' && inBounds && (validate?.({ start, end }) ?? true)
+  const outside = suppliedOutside || (range === 'valid' && !valid)
+  const invalidStatus = range === 'reversed' || range === 'invalid' || outside
   const dayCount =
     valid && from && to
       ? Math.round((to.getTime() - from.getTime()) / 86400000) + 1
@@ -1047,12 +1061,12 @@ function DateRangePanel({
         messages={messages}
         fixedWeeks
       />
-      {help && <p className="px-1 text-xs text-muted-foreground">{help}</p>}
       <div className="portal-picker-actions portal-range-footer flex flex-wrap justify-between items-center gap-2 border-t pt-2">
         <span
           className={cn(
             'portal-range-summary min-w-0 text-xs text-muted-foreground',
             valid && 'portal-range-summary-selected',
+            invalidStatus && 'text-destructive',
           )}
           aria-live="polite"
         >
@@ -1060,7 +1074,7 @@ function DateRangePanel({
             ? messages.reversed
             : range === 'invalid'
               ? messages.invalid
-              : range === 'valid' && !valid
+              : outside
                 ? messages.outside
                 : dayCount > 0
                   ? messages.selected(dayCount)
@@ -1756,6 +1770,7 @@ export function DateRange({
           desktop={desktop}
           rangeSurface
           label={label}
+          description={kind === 'date' ? help : timezone}
           open={open}
           onOpenChange={(next) => {
             if (next && !open) setPanelRevision((v) => v + 1)
@@ -1844,7 +1859,6 @@ export function DateRange({
               initial={{ start, end }}
               min={min}
               max={max}
-              help={help}
               validate={validate}
               messages={dateMessages}
               onApply={onChange}

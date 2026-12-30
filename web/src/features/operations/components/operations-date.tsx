@@ -23,6 +23,10 @@ export function OperationsDate({
   const { t, language } = useAuthLanguage()
   const max = today ?? value.to
   const min = dateOffset(max, -(historyDays - 1))
+  const limit = t(
+    'Choose dates within the last ' + historyDays + ' days.',
+    'Pilih tanggal dalam ' + historyDays + ' hari terakhir.',
+  )
   return (
     <DateRange
       label={t('Date range', 'Rentang tanggal')}
@@ -34,10 +38,8 @@ export function OperationsDate({
         dateLabel(value.from, language) + ' – ' + dateLabel(value.to, language)
       }
       help={
-        t(
-          'Choose within the last ' + historyDays + ' days.',
-          'Pilih dalam ' + historyDays + ' hari terakhir.',
-        ) + (timezone ? ' · ' + timezone : '')
+        limit +
+        (timezone ? ' ' + t('Time zone:', 'Zona waktu:') + ' ' + timezone : '')
       }
       validate={({ start, end }) =>
         dateWindowValid({ from: start, to: end }, historyDays, max)
@@ -52,10 +54,7 @@ export function OperationsDate({
           'End must not precede start.',
           'Tanggal akhir tidak boleh mendahului awal.',
         ),
-        outside: t(
-          'Choose dates within the allowed period.',
-          'Pilih tanggal dalam periode yang diizinkan.',
-        ),
+        outside: limit,
         selectStart: t('Select start date.', 'Pilih tanggal awal.'),
         selectEnd: t('Select end date.', 'Pilih tanggal akhir.'),
         selected: (days) =>
