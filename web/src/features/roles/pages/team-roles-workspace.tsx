@@ -108,17 +108,21 @@ function teamGroups(catalog: readonly RolePermission[]): PermissionGroup[] {
 function TeamPicker({
   accountId,
   team,
+  teamId,
+  pendingLabel,
   activeOnly,
   disabled,
-  hideLabel = false,
+  compact = false,
   onChange,
 }: {
   accountId: string
   team?: TeamDetail
+  teamId: string
+  pendingLabel?: string
   activeOnly: boolean
   disabled?: boolean
-  hideLabel?: boolean
-  onChange: (value: string) => void
+  compact?: boolean
+  onChange: (value: string, label?: string) => void
 }) {
   const { t } = useAuthLanguage()
   const [search, setSearch] = useState('')
@@ -158,11 +162,18 @@ function TeamPicker({
           }))
       : []
   return (
-    <div className="min-w-0 space-y-2">
+    <div
+      className={
+        compact
+          ? 'min-w-0 max-w-full flex-[1_1_10rem] max-[359px]:basis-full sm:max-w-72 sm:flex-initial'
+          : 'min-w-0 space-y-2'
+      }
+    >
       <SearchableOptionSelect
         label={t('Team', 'Tim')}
-        hideLabel={hideLabel}
-        value={team?.id ?? ''}
+        hideLabel={compact}
+        compact={compact}
+        value={teamId}
         options={options}
         disabled={disabled}
         searchable
@@ -172,8 +183,18 @@ function TeamPicker({
           onQueryChange: (value) => setSearch(value.slice(0, 100)),
           pending: search !== debounced || query.isFetching || query.isPending,
           selectedOption: team
-            ? { value: team.id, label: team.name }
-            : undefined,
+            ? {
+                value: team.id,
+                label:
+                  team.name +
+                  (team.active ? '' : ' · ' + t('Archived', 'Diarsipkan')),
+              }
+            : teamId
+              ? {
+                  value: teamId,
+                  label: pendingLabel ?? t('Loading team…', 'Memuat tim…'),
+                }
+              : undefined,
           loadingLabel: t('Finding teams…', 'Mencari tim…'),
         }}
         messages={{
@@ -192,8 +213,8 @@ function TeamPicker({
           collapse: t('Collapse options', 'Perkecil opsi'),
         }}
         onChange={(value) => {
-          if (!value || options.some((option) => option.value === value))
-            onChange(value)
+          const option = options.find((item) => item.value === value)
+          if (!value || option) onChange(value, option?.label)
         }}
       />
       {query.isError && <AuthError error={query.error} />}
@@ -231,6 +252,10 @@ export function TeamRolesWorkspace({
     direction: route.direction ?? 'asc',
     page: route.page ?? 1,
   }
+  const [pickedTeam, setPickedTeam] = useState<{
+    id: string
+    label: string
+  } | null>(null)
   const [draftState, setDraftState] = useState<{
     key: string
     editor: RoleEditorState
@@ -342,6 +367,22 @@ export function TeamRolesWorkspace({
   const unavailable =
     detail && (!detail.role.active || !eligible(detail.role, catalog))
   const editor = draftState?.key === routeKey ? draftState.editor : null
+  // A new create scope keeps the form shell mounted, never the previous team's draft.
+  const displayEditor =
+    editor ??
+    (route.editor === 'create'
+      ? {
+          mode: 'create' as const,
+          id: null,
+          version: null,
+          assignedUsers: 0,
+          original: emptyDraft,
+          draft: emptyDraft,
+        }
+      : null)
+  const pendingTeamLabel =
+    pickedTeam?.id === teamId ? pickedTeam.label : undefined
+  const scopeReady = !!editor && !!manage && fresh && editor.version !== null
   const dirty = !!editor && !roleDraftSame(editor.original, editor.draft)
   const conflict =
     stale ||
@@ -493,15 +534,16 @@ export function TeamRolesWorkspace({
     if (dirty) setDiscard('close')
     else directory()
   }
-  function pickTeam(id: string) {
+  function pickTeam(id: string, label?: string) {
     if (id === teamId) return
+    if (label) setPickedTeam({ id, label })
     update(
       {
         tab: 'team',
         ...(id ? { team: id } : {}),
         ...(route.editor === 'create' ? { editor: 'create' } : {}),
       },
-      { reset: true, resetScroll: true },
+      { reset: true, resetScroll: route.editor !== 'create' },
     )
   }
   function select(role: TeamRole, kind: Action['kind'] | 'edit') {
@@ -538,6 +580,7 @@ export function TeamRolesWorkspace({
   async function save() {
     if (
       !manage ||
+      !fresh ||
       !team ||
       !editor ||
       conflict ||
@@ -664,6 +707,8 @@ export function TeamRolesWorkspace({
     <TeamPicker
       accountId={accountId}
       team={team}
+      teamId={teamId}
+      pendingLabel={pendingTeamLabel}
       activeOnly={route.editor === 'create'}
       disabled={proof}
       onChange={pickTeam}
@@ -696,26 +741,63 @@ export function TeamRolesWorkspace({
               })
             }
           />
-          <div className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="font-semibold">{t('Team', 'Tim')}</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {t(
-                  'Definitions for this team only.',
-                  'Definisi hanya untuk tim ini.',
-                )}
-              </p>
-            </div>
-            <div className="min-w-0 sm:w-80">
+          <AccessToolbar
+            search={filters.search}
+            onSearch={(search) => filter({ search: search.slice(0, 100) })}
+            placeholder={t('Search roles…', 'Cari peran…')}
+            filters={[
+              {
+                label: t('Role status', 'Status peran'),
+                value: filters.status,
+                options: [
+                  {
+                    value: 'all',
+                    label: t('All statuses', 'Semua status'),
+                  },
+                  { value: 'active', label: t('Active', 'Aktif') },
+                  {
+                    value: 'archived',
+                    label: t('Archived', 'Diarsipkan'),
+                  },
+                ],
+                onChange: (status) => {
+                  if (
+                    status === 'all' ||
+                    status === 'active' ||
+                    status === 'archived'
+                  )
+                    filter({ status })
+                },
+              },
+            ]}
+            facets={
               <TeamPicker
                 accountId={accountId}
                 team={team}
+                teamId={teamId}
+                pendingLabel={pendingTeamLabel}
                 activeOnly={false}
-                hideLabel
+                compact
                 onChange={pickTeam}
               />
-            </div>
-          </div>
+            }
+            order={
+              <DataTableOrder
+                locale={language}
+                columns={columns}
+                columnId="name"
+                direction={filters.direction}
+                label={t('Sort roles', 'Urutkan peran')}
+                ascendingLabel={t('Ascending', 'Naik')}
+                descendingLabel={t('Descending', 'Turun')}
+                compact
+                disabled={!fresh}
+                onSelect={(_, direction) => filter({ direction })}
+              />
+            }
+            canClear={!!filters.search || filters.status !== 'all'}
+            onClear={() => filter({ search: '', status: 'all' })}
+          />
           {denied ? (
             <SettingsError code={403} />
           ) : !teamId ? (
@@ -738,54 +820,6 @@ export function TeamRolesWorkspace({
             >
               {team && (
                 <>
-                  <AccessToolbar
-                    search={filters.search}
-                    onSearch={(search) =>
-                      filter({ search: search.slice(0, 100) })
-                    }
-                    placeholder={t('Search roles…', 'Cari peran…')}
-                    filters={[
-                      {
-                        label: t('Role status', 'Status peran'),
-                        value: filters.status,
-                        options: [
-                          {
-                            value: 'all',
-                            label: t('All statuses', 'Semua status'),
-                          },
-                          { value: 'active', label: t('Active', 'Aktif') },
-                          {
-                            value: 'archived',
-                            label: t('Archived', 'Diarsipkan'),
-                          },
-                        ],
-                        onChange: (status) => {
-                          if (
-                            status === 'all' ||
-                            status === 'active' ||
-                            status === 'archived'
-                          )
-                            filter({ status })
-                        },
-                      },
-                    ]}
-                    order={
-                      <DataTableOrder
-                        locale={language}
-                        columns={columns}
-                        columnId="name"
-                        direction={filters.direction}
-                        label={t('Sort roles', 'Urutkan peran')}
-                        ascendingLabel={t('Ascending', 'Naik')}
-                        descendingLabel={t('Descending', 'Turun')}
-                        compact
-                        disabled={!fresh}
-                        onSelect={(_, direction) => filter({ direction })}
-                      />
-                    }
-                    canClear={!!filters.search || filters.status !== 'all'}
-                    onClear={() => filter({ search: '', status: 'all' })}
-                  />
                   <DataTable
                     rows={listQuery.data?.items ?? []}
                     rowId={(role) => role.id}
@@ -875,32 +909,39 @@ export function TeamRolesWorkspace({
               error={teamQuery.error ?? detailQuery.error ?? listQuery.error}
             />
           </>
-        ) : !editor ? (
+        ) : !displayEditor ? (
           <RoleEditorSkeleton mode={route.editor} />
         ) : (
           <RoleEditorPage
-            editor={editor}
+            editor={displayEditor}
             groups={groups}
             busy={proof}
             readOnly={
               !!teamId &&
-              (!manage || !fresh || (route.editor !== 'create' && !detailFresh))
+              (!scopeReady || (route.editor !== 'create' && !detailFresh))
             }
             conflict={conflict}
             error={error}
             scope={{
               kind: 'team',
-              teamName: team?.name ?? null,
-              ready: !!manage && fresh,
+              teamId,
+              teamName:
+                team?.name ??
+                pendingTeamLabel ??
+                (teamId ? t('Loading team…', 'Memuat tim…') : null),
+              ready: scopeReady,
               picker: route.editor === 'create' ? teamPicker : undefined,
             }}
             onChange={(draft) => {
-              setDraftState({ key: routeKey, editor: { ...editor, draft } })
+              setDraftState({
+                key: routeKey,
+                editor: { ...displayEditor, draft },
+              })
               setError(null)
             }}
             onClose={closeEditor}
             onSave={() => {
-              if (manage && fresh && !conflict) setProof(true)
+              if (scopeReady && !conflict) setProof(true)
             }}
             onReload={() => setDiscard('reload')}
           />
@@ -1112,7 +1153,6 @@ export function TeamRolesWorkspace({
             <AlertDialogAction
               onClick={() => {
                 if (blocker.status === 'blocked') {
-                  setDraftState(null)
                   blocker.proceed()
                 } else if (discard === 'reload') {
                   setDraftState(null)

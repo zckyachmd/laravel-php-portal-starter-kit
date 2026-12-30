@@ -18,7 +18,10 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { useAuthLanguage, AuthError } from '@/features/auth'
-import { RolePermissionEditor } from './role-permission-editor'
+import {
+  RolePermissionEditor,
+  rolePermissionListHeight,
+} from './role-permission-editor'
 import { roleDraftSame, type PermissionGroup } from '../permission-draft'
 export type RoleDraft = {
   name: string
@@ -61,6 +64,7 @@ export function RoleEditorPage({
     | {
         kind: 'team'
         teamName: string | null
+        teamId: string
         picker?: ReactNode
         ready: boolean
       }
@@ -68,9 +72,13 @@ export function RoleEditorPage({
   const { t } = useAuthLanguage()
   const { draft, original, mode } = editor
   const [definitionOpen, setDefinitionOpen] = useState(mode !== 'edit')
-  const [nameTouched, setNameTouched] = useState(false)
+  const scopeKey = scope.kind === 'team' ? scope.teamId : 'application'
+  const [validation, setValidation] = useState({ scopeKey, touched: false })
+  if (validation.scopeKey !== scopeKey)
+    setValidation({ scopeKey, touched: false })
   const definitionExpanded = definitionOpen || !draft.name.trim()
-  const nameInvalid = nameTouched && !draft.name.trim()
+  const nameInvalid =
+    validation.scopeKey === scopeKey && validation.touched && !draft.name.trim()
   const dirty =
     mode === 'edit'
       ? !roleDraftSame(draft, original)
@@ -192,7 +200,7 @@ export function RoleEditorPage({
                 )}
           </p>
         </header>
-        <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(16rem,0.85fr)_minmax(0,2fr)]">
+        <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(16rem,0.85fr)_minmax(0,2fr)] xl:items-stretch">
           <section className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs">
             <header className="border-b bg-muted/40 p-3 sm:p-4">
               <h2
@@ -284,7 +292,7 @@ export function RoleEditorPage({
                   <Input
                     id="role-name"
                     aria-invalid={nameInvalid || undefined}
-                    onBlur={() => setNameTouched(true)}
+                    onBlur={() => setValidation({ scopeKey, touched: true })}
                     className="min-h-11"
                     value={draft.name}
                     maxLength={teamRole ? 120 : 80}
@@ -295,7 +303,7 @@ export function RoleEditorPage({
                       'mis. Peninjau Mutu',
                     )}
                     onChange={(e) => {
-                      setNameTouched(true)
+                      setValidation({ scopeKey, touched: true })
                       onChange({ ...draft, name: e.target.value })
                     }}
                   />
@@ -364,24 +372,21 @@ export function RoleEditorPage({
               </p>
             </header>
             <div className="p-3 sm:p-4">
-              {scope.kind === 'team' && !scope.teamName ? (
-                <div className="rounded-lg border bg-muted/20 p-5 text-center text-sm text-muted-foreground">
-                  {t(
-                    'Choose a team to load its eligible permission catalogue.',
-                    'Pilih tim untuk memuat katalog izin yang memenuhi syarat.',
-                  )}
-                </div>
-              ) : (
-                <RolePermissionEditor
-                  presentation="page"
-                  groups={groups}
-                  selected={draft.permissions}
-                  readOnly={busy || conflict || readOnly || !scopeReady}
-                  onChange={(permissions) =>
-                    onChange({ ...draft, permissions })
-                  }
-                />
-              )}
+              <RolePermissionEditor
+                key={scopeKey}
+                presentation="page"
+                groups={groups}
+                selected={draft.permissions}
+                catalogueState={
+                  scope.kind === 'team' && !scope.teamId
+                    ? 'choose'
+                    : scope.kind === 'team' && !scope.ready
+                      ? 'loading'
+                      : 'ready'
+                }
+                readOnly={busy || conflict || readOnly || !scopeReady}
+                onChange={(permissions) => onChange({ ...draft, permissions })}
+              />
             </div>
           </section>
         </div>
@@ -455,7 +460,7 @@ export function RoleEditorSkeleton({
           </p>
         </header>
         <div
-          className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(16rem,0.85fr)_minmax(0,2fr)]"
+          className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(16rem,0.85fr)_minmax(0,2fr)] xl:items-stretch"
           aria-hidden="true"
         >
           <section className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs">
@@ -488,19 +493,23 @@ export function RoleEditorSkeleton({
             </header>
             <div className="space-y-3 p-3 sm:p-4">
               <Skeleton className="h-11 w-full" />
-              {Array.from({ length: 5 }, (_, index) => (
-                <div
-                  key={index}
-                  className="flex min-h-14 items-center gap-3 rounded-lg border px-3"
-                >
-                  <Skeleton className="size-4 shrink-0" />
-                  <div className="min-w-0 flex-1 space-y-2">
-                    <Skeleton className="h-4 w-2/5" />
-                    <Skeleton className="h-3 w-3/5" />
+              <div
+                className={`space-y-2 overflow-hidden ${rolePermissionListHeight}`}
+              >
+                {Array.from({ length: 5 }, (_, index) => (
+                  <div
+                    key={index}
+                    className="flex min-h-14 items-center gap-3 rounded-lg border px-3"
+                  >
+                    <Skeleton className="size-4 shrink-0" />
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <Skeleton className="h-4 w-2/5" />
+                      <Skeleton className="h-3 w-3/5" />
+                    </div>
+                    <Skeleton className="size-4 shrink-0" />
                   </div>
-                  <Skeleton className="size-4 shrink-0" />
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           </section>
         </div>
