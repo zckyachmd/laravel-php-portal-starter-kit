@@ -60,7 +60,7 @@ it('retains each public caller validation key and exact error wording', function
     foreach ($fixtures as [$normalize, $field, $message]) {
         try {
             $normalize();
-            test()->fail('Invalid crop should be rejected.');
+            $this->fail('Invalid crop should be rejected.');
         } catch (ValidationException $exception) {
             expect($exception->errors())->toBe([$field => [$message]]);
         }
