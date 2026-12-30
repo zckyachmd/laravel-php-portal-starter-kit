@@ -91,7 +91,7 @@ final class AccountInbox
         return $id;
     }
 
-    /** @return array{items: list<array{id: string,type:string,created_at:string,read_at:?string,download_available?:bool}>, unread_count:int,next_cursor:?string} */
+    /** @return array{items: list<array{id: string,type:string,created_at:string,read_at:?string,download_available?:bool,download_expires_at?:string}>, unread_count:int,next_cursor:?string} */
     public function page(User $user, string $filter, ?string $cursor): array
     {
         $query = $this->owned($user);
@@ -107,8 +107,19 @@ final class AccountInbox
         $page = $rows->take(self::PAGE_SIZE);
         $exportNoticeIds = $page->filter(fn ($row) => $row->type === AccountNoticeType::ExportReady->value)->map(fn ($row) => (string) $row->id)->values()->all();
         $downloads = [];
+        $expiries = [];
         try {
             $downloads = app(OperationsExports::class)->noticeDownloadAvailability($user, $exportNoticeIds);
+            // Expiry is owned notice lifecycle metadata, not source authorization or a scope identifier.
+            // The source link disappears when the encrypted artifact is pruned; never guess its old expiry.
+            if ($exportNoticeIds !== []) {
+                foreach (DB::table('account_notice_export_sources as source')->useWritePdo()
+                    ->join('portal_operations_exports as export', 'export.id', '=', 'source.export_id')
+                    ->whereIn('source.notice_id', $exportNoticeIds)
+                    ->where('export.actor_user_id', $user->getKey())->pluck('export.expires_at', 'source.notice_id') as $id => $expiry) {
+                    $expiries[(string) $id] = Carbon::parse($expiry, 'UTC')->utc()->toISOString();
+                }
+            }
         } catch (Throwable) {
             // The private inbox remains usable if optional export lookup is unavailable.
         }
@@ -119,7 +130,10 @@ final class AccountInbox
                 'type' => (string) $row->type,
                 'created_at' => Carbon::parse($row->created_at)->utc()->toISOString(),
                 'read_at' => $row->read_at === null ? null : Carbon::parse($row->read_at)->utc()->toISOString(),
-                ...($row->type === AccountNoticeType::ExportReady->value ? ['download_available' => $downloads[(string) $row->id] ?? false] : []),
+                ...($row->type === AccountNoticeType::ExportReady->value ? [
+                    'download_available' => isset($expiries[(string) $row->id]) && Carbon::parse($expiries[(string) $row->id])->isFuture() && ($downloads[(string) $row->id] ?? false),
+                    ...(isset($expiries[(string) $row->id]) ? ['download_expires_at' => $expiries[(string) $row->id]] : []),
+                ] : []),
             ];
         }
 

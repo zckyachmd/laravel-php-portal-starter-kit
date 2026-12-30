@@ -1,5 +1,11 @@
 import type { ExportFormat } from '@/services/api/export-file'
 import {
+  exportExpiryState,
+  formatExportExpiry,
+} from '../api/export-expiry-state'
+import { useExportExpiryClock } from './use-export-expiry-clock'
+import { useAccountPreferences } from '../api/account-queries'
+import {
   createContext,
   useContext,
   useEffect,
@@ -76,7 +82,7 @@ export function ExportFeedbackProvider({
   blocked: boolean
   children: ReactNode
 }) {
-  const { t } = useAuthLanguage(),
+  const { t, language } = useAuthLanguage(),
     client = useQueryClient()
   const accountId = session.user?.id ?? '',
     identity = authBoundaryIdentity(session),
@@ -128,6 +134,14 @@ export function ExportFeedbackProvider({
     // Ownership changes never retain old callbacks, requests, or actionable toasts.
   }, [available, identity])
   const inbox = useAccountInboxPages(accountId, identity, false, available)
+  const preferences = useAccountPreferences(accountId, available)
+  const timezone =
+    preferences.isSuccess && !preferences.isError
+      ? preferences.data.timezone
+      : undefined
+  const expiryNow = useExportExpiryClock(
+    (inbox.data?.pages[0]?.items ?? []).map((item) => item.download_expires_at),
+  )
   const status = useQuery({
     queryKey: [
       'account',
@@ -350,7 +364,12 @@ export function ExportFeedbackProvider({
       items
         .filter(
           (i) =>
-            i.type === 'account.export_ready' && i.download_available === true,
+            i.type === 'account.export_ready' &&
+            exportExpiryState(
+              i.download_expires_at,
+              i.download_available === true,
+              expiryNow,
+            ) === 'available',
         )
         .map((i) => i.id),
     )
@@ -360,14 +379,24 @@ export function ExportFeedbackProvider({
         readyIds.current.delete(id)
       }
     // First hydration is silent. A burst is bounded; the inbox still contains every owned event.
-    for (const item of result.fresh.slice(-3)) {
+    for (const item of result.fresh
+      .filter((item) => eligible.has(item.id))
+      .slice(-3)) {
+      const expiry = item.download_expires_at
+        ? formatExportExpiry(item.download_expires_at, language, timezone)
+        : undefined
       readyIds.current.add(item.id)
       notifyPortal({
         title: t('Export ready', 'Ekspor siap'),
-        description: t(
-          'Your private result is available in Notifications.',
-          'Hasil privat Anda tersedia di Notifikasi.',
-        ),
+        description: expiry
+          ? t(
+              `Available in Notifications until ${expiry}.`,
+              `Tersedia di Notifikasi hingga ${expiry}.`,
+            )
+          : t(
+              'Your private result is available in Notifications.',
+              'Hasil privat Anda tersedia di Notifikasi.',
+            ),
         variant: 'success',
         operationId: readyToast(item.id),
         duration: 10000,
@@ -377,7 +406,13 @@ export function ExportFeedbackProvider({
         },
       })
     }
-  }, [available, inbox.dataUpdatedAt, inbox.isSuccess, inbox.isFetching])
+  }, [
+    available,
+    inbox.dataUpdatedAt,
+    inbox.isSuccess,
+    inbox.isFetching,
+    expiryNow,
+  ])
   return (
     <ExportFeedbackContext.Provider
       value={{ request, requesting, available, download }}

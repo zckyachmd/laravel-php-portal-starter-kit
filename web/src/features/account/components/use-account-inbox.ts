@@ -1,3 +1,8 @@
+import {
+  exportExpiryState,
+  formatExportExpiry,
+} from '../api/export-expiry-state'
+import { useExportExpiryClock } from './use-export-expiry-clock'
 import { useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import {
@@ -136,6 +141,9 @@ export function useAccountInbox(
       ]),
     ).values(),
   ]
+  const now = useExportExpiryClock(
+    records.map((item) => item.download_expires_at),
+  )
   function format(instant: string) {
     const options: Intl.DateTimeFormatOptions = {
       dateStyle: 'medium',
@@ -195,20 +203,51 @@ export function useAccountInbox(
     items: records.map((item) => {
       const identity = authBoundaryIdentity(session)
       const admitted = !query.isError && feedback?.available === true
-      const action = notificationAction(item, admitted)
+      const expiryState = exportExpiryState(
+        item.download_expires_at,
+        item.download_available === true,
+        now,
+      )
+      const action = notificationAction(
+        { ...item, download_available: expiryState === 'available' },
+        admitted,
+      )
+      const expiry = item.download_expires_at
+        ? formatExportExpiry(item.download_expires_at, language, timezone)
+        : undefined
+      const exportDescription =
+        action === 'download'
+          ? expiry
+            ? t(`Expires ${expiry}`, `Berlaku hingga ${expiry}`)
+            : labels[item.type][1]
+          : expiryState === 'expired' && expiry
+            ? t(`Expired ${expiry}`, `Kedaluwarsa ${expiry}`)
+            : expiry
+              ? t(
+                  `Download unavailable · Expires ${expiry}`,
+                  `Unduhan tidak tersedia · Berlaku hingga ${expiry}`,
+                )
+              : t(
+                  'This export has expired or is no longer available.',
+                  'Ekspor ini kedaluwarsa atau tidak lagi tersedia.',
+                )
       const current = () =>
         activeIdentity.current === accountId &&
         authBoundaryIdentity(client.getQueryData<Session>(sessionKey)) ===
           identity
       return {
         id: item.id,
-        title: labels[item.type][0],
+        title:
+          item.type === 'account.export_ready'
+            ? expiryState === 'expired'
+              ? t('Export expired', 'Ekspor kedaluwarsa')
+              : action !== 'download'
+                ? t('Export unavailable', 'Ekspor tidak tersedia')
+                : labels[item.type][0]
+            : labels[item.type][0],
         description:
-          item.type === 'account.export_ready' && action !== 'download'
-            ? t(
-                'This export is no longer available for download.',
-                'Ekspor ini tidak lagi tersedia untuk diunduh.',
-              )
+          item.type === 'account.export_ready'
+            ? exportDescription
             : labels[item.type][1],
         actionDisabled: !admitted,
         actionLabel: !admitted
@@ -246,10 +285,7 @@ export function useAccountInbox(
               description:
                 action === 'acknowledge'
                   ? labels[item.type][1]
-                  : t(
-                      'It may have expired or your access may have changed.',
-                      'Ekspor mungkin kedaluwarsa atau akses Anda berubah.',
-                    ),
+                  : exportDescription,
               variant: 'info',
               operationId: 'account.notification-status:' + item.id,
             })

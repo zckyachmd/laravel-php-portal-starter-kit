@@ -365,8 +365,8 @@ function OperationsEditor({
                 t('Export expiry (hours)', 'Kedaluwarsa ekspor (jam)'),
                 24,
                 t(
-                  'Controls expiry of newly created exports.',
-                  'Mengatur kedaluwarsa ekspor yang baru dibuat.',
+                  'New exports expire after this period. Expired files are inaccessible immediately and removed by hourly maintenance.',
+                  'Ekspor baru kedaluwarsa setelah periode ini. File langsung tidak dapat diakses dan dihapus oleh pemeliharaan setiap jam.',
                 ),
               )}
             </>

@@ -7273,6 +7273,10 @@ components:
         download_available:
           type: boolean
           description: Present only for export-ready notices; indicates current download eligibility, not a grant or permanent availability.
+        download_expires_at:
+          type: string
+          format: date-time
+          description: Exact UTC expiry of this account's linked export artifact, present only while the owned source exists. Never grants download access.
     AccountNotificationPage:
       type: object
       additionalProperties: false

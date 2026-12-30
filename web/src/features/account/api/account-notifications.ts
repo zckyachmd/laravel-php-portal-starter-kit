@@ -35,8 +35,12 @@ function date(value: unknown): value is string {
     Number.isFinite(Date.parse(value))
   )
 }
+function utcExpiry(value: unknown): value is string {
+  return date(value) && /Z$/.test(value)
+}
 export type PortalAccountNotification = AccountNotification & {
   download_available?: boolean
+  download_expires_at?: string
 }
 export type PortalAccountNotificationPage = Omit<
   AccountNotificationPage,
@@ -69,7 +73,10 @@ export function decodeAccountNotifications(
       !(item.read_at === null || date(item.read_at)) ||
       (type === 'account.export_ready' &&
         item.download_available !== undefined &&
-        typeof item.download_available !== 'boolean')
+        typeof item.download_available !== 'boolean') ||
+      (type === 'account.export_ready' &&
+        item.download_expires_at !== undefined &&
+        !utcExpiry(item.download_expires_at))
     )
       throw new ApiResponseError('Invalid notification')
     return {
@@ -78,7 +85,12 @@ export function decodeAccountNotifications(
       created_at: item.created_at,
       read_at: item.read_at,
       ...(type === 'account.export_ready'
-        ? { download_available: item.download_available === true }
+        ? {
+            download_available: item.download_available === true,
+            ...(utcExpiry(item.download_expires_at)
+              ? { download_expires_at: item.download_expires_at }
+              : {}),
+          }
         : {}),
     }
   })
