@@ -35,7 +35,7 @@ final class AccountNotificationPreferenceController
         $user = $this->user();
         abort_unless($input['account_id'] === (string) $user->getKey(), 409);
 
-        return response()->json($this->preferences->update($user, $request, $input['version'], $input['changes'][0]['enabled']));
+        abort(422, 'Required account and export alerts follow device notification settings.');
     }
 
     private function user(): User

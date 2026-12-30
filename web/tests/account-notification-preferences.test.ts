@@ -26,8 +26,8 @@ const exports = {
     inbox,
     {
       key: 'browser_push',
-      enabled: false,
-      configurable: true,
+      enabled: true,
+      configurable: false,
       available: true,
     },
   ],
@@ -64,7 +64,7 @@ test('preferences decode only the current category registry and strip extraneous
   )
 })
 
-test('mandatory inbox and security push never become optional channel switches', () => {
+test('mandatory inbox, security and export push never become optional channel switches', () => {
   assert.throws(() =>
     decodeNotificationPreferences({
       ...result,
@@ -101,7 +101,7 @@ test('mandatory inbox and security push never become optional channel switches',
             inbox,
             {
               key: 'browser_push',
-              enabled: false,
+              enabled: true,
               configurable: true,
               available: false,
             },
@@ -112,7 +112,7 @@ test('mandatory inbox and security push never become optional channel switches',
   )
 })
 
-test('an unavailable retained opt-in can be revoked but cannot be newly enabled', () => {
+test('unavailable device push remains required and non-configurable', () => {
   const unavailable = {
     ...exports,
     channels: [
@@ -120,7 +120,7 @@ test('an unavailable retained opt-in can be revoked but cannot be newly enabled'
       {
         key: 'browser_push',
         enabled: true,
-        configurable: true,
+        configurable: false,
         available: false,
       },
     ],

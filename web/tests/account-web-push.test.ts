@@ -38,6 +38,23 @@ test('test receipt contains only a valid opaque ID and sanitized provider outcom
       { id, status },
     )
   }
+  assert.deepEqual(
+    decodeWebPushTestResult({
+      id,
+      status: 'unavailable',
+      reason: 'provider_client_error',
+      endpoint: 'ignored',
+    }),
+    { id, status: 'unavailable', reason: 'provider_client_error' },
+  )
+  assert.deepEqual(
+    decodeWebPushTestResult({
+      id,
+      status: 'unavailable',
+      reason: 'arbitrary provider text',
+    }),
+    { id, status: 'unavailable' },
+  )
   assert.throws(() => decodeWebPushTestResult({ id, status: 'delivered' }))
   assert.throws(() =>
     decodeWebPushTestResult({ id: 'unknown', status: 'queued' }),

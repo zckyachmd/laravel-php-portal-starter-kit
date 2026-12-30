@@ -10,6 +10,15 @@ export function notifyPortal(options: PortalToastOptions) {
     (id) => <TimedToast key={revision} id={id} {...options} />,
     {
       id: options.operationId,
+      // Native Sonner updates merge fields. Clear them when replacing a native
+      // loading/action toast so the custom card never inherits old copy/actions.
+      description: undefined,
+      action: undefined,
+      cancel: undefined,
+      icon: null,
+      onDismiss: undefined,
+      onAutoClose: undefined,
+      dismissible: true,
       duration: Infinity,
       closeButton: false,
       unstyled: true,

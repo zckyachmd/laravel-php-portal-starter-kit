@@ -1,11 +1,18 @@
 <?php
 
 use App\Auth\PortalSession;
+use App\Inbox\Push\BrowserPushDelivery;
 use App\Inbox\Push\PushDelivery;
 use App\Inbox\Push\PushEndpoint;
 use App\Inbox\Push\PushSubscriptions;
 use App\Jobs\SendAccountPushTest;
 use App\Models\User;
+use GuzzleHttp\Client;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
+use GuzzleHttp\Psr7\HttpFactory;
+use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Session\ArraySessionHandler;
@@ -13,7 +20,11 @@ use Illuminate\Session\Store;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Minishlink\WebPush\MessageSentReport;
+use Minishlink\WebPush\Subscription;
 use Minishlink\WebPush\VAPID;
+use Minishlink\WebPush\WebPush;
+use Psr\Log\NullLogger;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 uses(RefreshDatabase::class);
@@ -95,6 +106,45 @@ it('allows only valid vendor endpoints and globally routable IPv4 addresses', fu
     expect(PushEndpoint::publicIpv4('10.0.0.1'))->toBeFalse();
     expect(PushEndpoint::publicIpv4('192.0.2.1'))->toBeFalse();
     expect(PushEndpoint::publicIpv4('8.8.8.8'))->toBeTrue();
+});
+
+it('classifies only the provider response class and prepares encrypted test traffic using a mock PSR client', function (): void {
+    $request = new GuzzleHttp\Psr7\Request('POST', 'https://fcm.googleapis.com/fcm/send/fixture-report');
+    foreach ([
+        [null, false, 'network_unavailable'],
+        [201, true, 'accepted'],
+        [302, true, 'provider_other_response'],
+        [400, false, 'provider_bad_request'],
+        [401, false, 'provider_auth_error'],
+        [403, false, 'provider_auth_error'],
+        [429, false, 'provider_rate_limited'],
+        [418, false, 'provider_client_error'],
+        [410, false, 'expired'],
+        [503, false, 'provider_server_error'],
+    ] as [$code, $success, $expected]) {
+        $report = new MessageSentReport($request, $code === null ? null : new Response($code), $success, 'untrusted diagnostic text');
+        expect(BrowserPushDelivery::classifyReport($report))->toBe($expected);
+    }
+
+    $history = [];
+    $handler = HandlerStack::create(new MockHandler([new Response(201)]));
+    $handler->push(Middleware::history($history));
+    $factory = new HttpFactory;
+    $keys = VAPID::createVapidKeys();
+    $push = new WebPush(
+        ['VAPID' => ['subject' => 'mailto:fixture@example.test', ...$keys]],
+        ['TTL' => 60, 'urgency' => 'normal', 'topic' => 'portal-test'],
+        new Client(['handler' => $handler, 'allow_redirects' => false, 'verify' => true, 'proxy' => '']),
+        $factory, $factory, logger: new NullLogger,
+    );
+    $report = $push->sendOneNotification(Subscription::create([...pushSubscription('mock-transport'), 'contentEncoding' => 'aes128gcm']), '{"version":1,"kind":"test"}');
+    expect(BrowserPushDelivery::classifyReport($report))->toBe('accepted');
+    expect($history)->toHaveCount(1);
+    $sent = $history[0]['request'];
+    expect($sent->getHeaderLine('TTL'))->toBe('60');
+    expect($sent->getHeaderLine('Topic'))->toBe('portal-test');
+    expect($sent->getHeaderLine('Content-Encoding'))->toBe('aes128gcm');
+    expect((string) $sent->getBody())->not->toContain('{"version":1,"kind":"test"}');
 });
 
 it('binds encrypted browser subscription to exact current account session and disallows transfer', function (): void {
@@ -223,7 +273,7 @@ it('queues an explicit test for the enrolled session only and prevents duplicate
     expect($delivery->endpoints)->toBe(['https://fcm.googleapis.com/fcm/send/fixture-test-current']);
 });
 
-it('returns only a short-lived own-device test result and never claims browser display', function (string $transport, string $status): void {
+it('returns only a short-lived own-device test result and never claims browser display', function (string $transport, string $status, ?string $reason): void {
     pushConfiguration();
     Queue::fake([SendAccountPushTest::class]);
     $actor = pushActor();
@@ -260,7 +310,7 @@ it('returns only a short-lived own-device test result and never claims browser d
     $service->deliverTest($id, $registration->id, $delivery);
     expect($delivery->calls)->toBe(1);
     expect($delivery->testFlags)->toBe([true]);
-    expect($service->testResult($actor, $session, $id))->toBe(['id' => $id, 'status' => $status]);
+    expect($service->testResult($actor, $session, $id))->toBe(['id' => $id, 'status' => $status, ...($reason ? ['reason' => $reason] : [])]);
     if ($transport === 'expired') {
         $this->assertDatabaseMissing('portal_push_subscriptions', ['id' => $registration->id]);
     }
@@ -269,9 +319,18 @@ it('returns only a short-lived own-device test result and never claims browser d
     $this->travel(6)->minutes();
     expect(fn () => $service->testResult($actor, $session, $id))->toThrow(HttpException::class);
 })->with([
-    ['accepted', 'provider_accepted'],
-    ['unavailable', 'unavailable'],
-    ['expired', 'expired'],
+    ['accepted', 'provider_accepted', null],
+    ['unavailable', 'unavailable', 'unavailable'],
+    ['dns_unavailable', 'unavailable', 'dns_unavailable'],
+    ['network_unavailable', 'unavailable', 'network_unavailable'],
+    ['provider_bad_request', 'unavailable', 'provider_bad_request'],
+    ['provider_auth_error', 'unavailable', 'provider_auth_error'],
+    ['provider_rate_limited', 'unavailable', 'provider_rate_limited'],
+    ['provider_client_error', 'unavailable', 'provider_client_error'],
+    ['configuration_unavailable', 'unavailable', 'configuration_unavailable'],
+    ['preparation_unavailable', 'unavailable', 'preparation_unavailable'],
+    ['provider_server_error', 'unavailable', 'provider_server_error'],
+    ['expired', 'expired', null],
 ]);
 
 it('does not deliver a queued test after logout or registration replacement', function (): void {

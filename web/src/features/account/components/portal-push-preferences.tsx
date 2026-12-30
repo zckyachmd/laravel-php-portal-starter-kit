@@ -281,6 +281,57 @@ function usePortalPushController(accountId: string) {
         })
         void query.refetch()
       } else if (result.status === 'unavailable') {
+        const messages = {
+          dns_unavailable: t(
+            'No verified public address for the push service. Check server DNS.',
+            'Alamat publik layanan push tidak terverifikasi. Periksa DNS server.',
+          ),
+          network_unavailable: t(
+            'No response from the push service. Check server network and TLS.',
+            'Layanan push tidak merespons. Periksa jaringan dan TLS server.',
+          ),
+          provider_bad_request: t(
+            'Push service rejected the request format. Check the server Web Push configuration.',
+            'Layanan push menolak format permintaan. Periksa konfigurasi Web Push server.',
+          ),
+          provider_auth_error: t(
+            'Push service rejected authentication. Check VAPID keys and renew this browser subscription.',
+            'Layanan push menolak autentikasi. Periksa kunci VAPID dan perbarui langganan browser.',
+          ),
+          provider_rate_limited: t(
+            'Push service rate limit reached. Try again later.',
+            'Batas layanan push tercapai. Coba lagi nanti.',
+          ),
+          provider_client_error: t(
+            'Push service rejected the request (4xx). Check push configuration.',
+            'Layanan push menolak permintaan (4xx). Periksa konfigurasi push.',
+          ),
+          provider_server_error: t(
+            'Push service reported an error (5xx). Try again later.',
+            'Layanan push melaporkan kesalahan (5xx). Coba lagi nanti.',
+          ),
+          provider_other_response: t(
+            'Unexpected push service response. Check server push configuration.',
+            'Respons layanan push tidak sesuai. Periksa konfigurasi push server.',
+          ),
+          configuration_unavailable: t(
+            'Server Web Push configuration could not be initialized.',
+            'Konfigurasi Web Push server gagal diinisialisasi.',
+          ),
+          preparation_unavailable: t(
+            'The server could not prepare the encrypted test. Check VAPID and browser subscription.',
+            'Server gagal menyiapkan uji terenkripsi. Periksa VAPID dan langganan browser.',
+          ),
+          registration_unavailable: t(
+            'Enable browser push again before another test.',
+            'Aktifkan kembali push browser sebelum menguji lagi.',
+          ),
+          unavailable: t(
+            'Check browser and server push configuration.',
+            'Periksa konfigurasi push browser dan server.',
+          ),
+        }
+        const detail = messages[result.reason ?? 'unavailable']
         notifyPortal({
           operationId,
           variant: 'error',
@@ -288,10 +339,7 @@ function usePortalPushController(accountId: string) {
             'Web Push could not be sent',
             'Web Push tidak dapat dikirim',
           ),
-          description: t(
-            'Check browser permissions and enable push again before another test.',
-            'Periksa izin browser dan aktifkan kembali push sebelum menguji lagi.',
-          ),
+          description: detail,
         })
         void query.refetch()
       } else {
@@ -472,8 +520,8 @@ export function PortalPushPreferences() {
                   className="text-sm text-muted-foreground"
                 >
                   {t(
-                    'Receive security alerts and selected updates.',
-                    'Terima peringatan keamanan dan pembaruan terpilih.',
+                    'Receive account and export alerts on this device.',
+                    'Terima peringatan akun dan ekspor pada perangkat ini.',
                   )}
                 </p>
               </div>

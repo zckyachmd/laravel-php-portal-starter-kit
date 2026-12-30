@@ -28,6 +28,13 @@ final class PushSubscriptions
 {
     private const MAX_DEVICES = 5;
 
+    private const TEST_FAILURE_REASONS = [
+        'registration_unavailable', 'dns_unavailable', 'network_unavailable',
+        'provider_bad_request', 'provider_auth_error', 'provider_rate_limited',
+        'provider_client_error', 'provider_server_error', 'provider_other_response',
+        'configuration_unavailable', 'preparation_unavailable', 'unavailable',
+    ];
+
     public function __construct(private readonly PushConfiguration $configuration, private readonly PortalSession $portal, private readonly DatabaseSessions $sessions) {}
 
     private function binding(User $user, string $session): string
@@ -149,7 +156,7 @@ final class PushSubscriptions
         return 'portal:push-test-result:'.$noticeId;
     }
 
-    /** @return array{id:string,status:string} */
+    /** @return array{id:string,status:string,reason?:string} */
     public function testResult(User $user, string $session, string $noticeId): array
     {
         $result = Cache::store('database')->get($this->testResultKey($noticeId));
@@ -166,17 +173,22 @@ final class PushSubscriptions
             ->where('session_binding', $binding)->first(['id']);
         abort_if($registration !== null && (string) $registration->id !== ($result['registration_id'] ?? null), 404);
 
-        return ['id' => $noticeId, 'status' => $registration === null && $result['status'] !== 'expired' ? 'unavailable' : $result['status']];
+        $status = $registration === null && $result['status'] !== 'expired' ? 'unavailable' : $result['status'];
+        $reason = in_array($result['reason'] ?? null, self::TEST_FAILURE_REASONS, true)
+            ? $result['reason']
+            : ($registration === null ? 'registration_unavailable' : 'unavailable');
+
+        return ['id' => $noticeId, 'status' => $status, ...($status === 'unavailable' ? ['reason' => $reason] : [])];
     }
 
-    private function completeTest(string $noticeId, string $registrationId, string $status): void
+    private function completeTest(string $noticeId, string $registrationId, string $status, ?string $reason = null): void
     {
         try {
             $cache = Cache::store('database');
             $key = $this->testResultKey($noticeId);
             $result = $cache->get($key);
             if (is_array($result) && ($result['registration_id'] ?? null) === $registrationId && ($result['status'] ?? null) === 'queued') {
-                $cache->put($key, [...$result, 'status' => $status], 300);
+                $cache->put($key, [...$result, 'status' => $status, ...($status === 'unavailable' ? ['reason' => in_array($reason, self::TEST_FAILURE_REASONS, true) ? $reason : 'unavailable'] : [])], 300);
             }
         } catch (Throwable) {
             // The status is best-effort. It never changes or retries transport.
@@ -242,7 +254,7 @@ final class PushSubscriptions
             $row = DB::table('portal_push_subscriptions')->useWritePdo()->where('id', $registrationId)->where('user_id', $notice->user_id)->first();
             $user = User::query()->useWritePdo()->find($notice->user_id);
             if (! $row || ! $user || ! $this->eligible($row, $user, $credentials['publicKey'])) {
-                $this->completeTest($noticeId, $registrationId, 'unavailable');
+                $this->completeTest($noticeId, $registrationId, 'unavailable', 'registration_unavailable');
 
                 return;
             }
@@ -252,7 +264,7 @@ final class PushSubscriptions
                 'accepted' => 'provider_accepted',
                 'expired' => 'expired',
                 default => 'unavailable',
-            });
+            }, $outcome);
             if ($outcome === 'expired') {
                 DB::table('portal_push_subscriptions')->where('id', $row->id)->where('updated_at', $row->updated_at)->delete();
             }

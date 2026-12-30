@@ -72,7 +72,25 @@ export function decodeWebPushTestResult(value: unknown): WebPushTestResult {
     )
   )
     throw new ApiResponseError('Invalid browser notification test result')
-  return { id: data.id, status: data.status! }
+  const reason =
+    data.status === 'unavailable' &&
+    [
+      'registration_unavailable',
+      'dns_unavailable',
+      'network_unavailable',
+      'provider_bad_request',
+      'provider_auth_error',
+      'provider_rate_limited',
+      'provider_client_error',
+      'provider_server_error',
+      'provider_other_response',
+      'configuration_unavailable',
+      'preparation_unavailable',
+      'unavailable',
+    ].includes(data.reason ?? '')
+      ? data.reason
+      : undefined
+  return { id: data.id, status: data.status!, ...(reason ? { reason } : {}) }
 }
 
 export async function getWebPushTestResult(id: string, signal?: AbortSignal) {

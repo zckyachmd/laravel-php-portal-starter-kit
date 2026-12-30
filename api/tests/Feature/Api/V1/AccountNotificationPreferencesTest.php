@@ -93,12 +93,12 @@ it('exposes only actual applicable categories and locks security and unsupported
                 ['key' => 'browser_push', 'enabled' => true, 'configurable' => false, 'available' => false],
             ],
         ]]]);
-    $this->patchJson($path, notificationPreferenceBody($ordinary, 1, true))->assertForbidden();
+    $this->patchJson($path, notificationPreferenceBody($ordinary, 1, true))->assertUnprocessable();
     $actor = notificationPreferenceActor();
     $this->actingAs($actor, 'web')->withSession(notificationPreferenceSession($actor));
     $this->getJson($path)->assertOk()->assertJsonCount(2, 'categories')
         ->assertJsonPath('categories.1.key', 'export_jobs')
-        ->assertJsonPath('categories.1.channels.1', ['key' => 'browser_push', 'enabled' => true, 'configurable' => true, 'available' => false]);
+        ->assertJsonPath('categories.1.channels.1', ['key' => 'browser_push', 'enabled' => true, 'configurable' => false, 'available' => false]);
     $valid = notificationPreferenceBody($actor, 1, true);
     $this->patchJson($path, [...$valid, 'account_id' => (string) $ordinary->id])->assertConflict();
     $this->patchJson($path, $valid)->assertUnprocessable();
@@ -111,28 +111,30 @@ it('exposes only actual applicable categories and locks security and unsupported
     $this->getJson($path)->assertOk()->assertJsonCount(1, 'categories');
 });
 
-it('updates only the current account with version CAS and permits revoking consent when delivery is unavailable', function (): void {
+it('rejects legacy category writes and retains existing rows without changing device consent', function (): void {
     notificationPreferencePushConfiguration();
     $path = '/api/v1/account/notification-preferences';
     $actor = notificationPreferenceActor();
     $other = notificationPreferenceActor();
+    DB::table('account_notification_preferences')->insert([
+        'user_id' => $actor->id, 'version' => 3, 'export_push_enabled' => false,
+        'created_at' => now(), 'updated_at' => now(),
+    ]);
     $this->actingAs($actor, 'web')->withSession(notificationPreferenceSession($actor));
-    $this->getJson($path)->assertOk()->assertJsonPath('version', 1)->assertJsonPath('categories.1.channels.1.configurable', true);
-    $this->patchJson($path, notificationPreferenceBody($actor, 1, false))->assertOk()->assertJsonPath('version', 2)->assertJsonPath('categories.1.channels.1.enabled', false);
-    $this->patchJson($path, notificationPreferenceBody($actor, 2, false))->assertOk()->assertJsonPath('version', 2);
-    $this->patchJson($path, notificationPreferenceBody($actor, 2, true))->assertOk()->assertJsonPath('version', 3)->assertJsonPath('categories.1.channels.1.enabled', true);
-    $this->patchJson($path, notificationPreferenceBody($actor, 1, false))->assertConflict();
-    $this->patchJson($path, notificationPreferenceBody($actor, 3, true))->assertOk()->assertJsonPath('version', 3);
+    $this->getJson($path)->assertOk()->assertJsonPath('version', 3)->assertJsonPath('categories.1.channels.1', [
+        'key' => 'browser_push', 'enabled' => true, 'configurable' => false, 'available' => true,
+    ]);
+    $this->patchJson($path, notificationPreferenceBody($actor, 3, false))->assertUnprocessable();
+    $this->patchJson($path, notificationPreferenceBody($actor, 1, true))->assertUnprocessable();
     $this->actingAs($other, 'web')->withSession(notificationPreferenceSession($other));
-    $this->getJson($path)->assertOk()->assertJsonPath('version', 1)->assertJsonPath('categories.1.channels.1.enabled', true);
     $this->patchJson($path, notificationPreferenceBody($actor, 3, false))->assertConflict();
     config(['webpush.enabled' => false]);
     $this->actingAs($actor, 'web')->withSession(notificationPreferenceSession($actor));
-    $this->getJson($path)->assertOk()->assertJsonPath('categories.1.channels.1', ['key' => 'browser_push', 'enabled' => true, 'configurable' => true, 'available' => false]);
-    $this->patchJson($path, notificationPreferenceBody($actor, 3, false))->assertOk()->assertJsonPath('version', 4)->assertJsonPath('categories.1.channels.1.enabled', false);
-    $this->patchJson($path, notificationPreferenceBody($actor, 4, true))->assertUnprocessable();
+    $this->getJson($path)->assertOk()->assertJsonPath('categories.1.channels.1', [
+        'key' => 'browser_push', 'enabled' => true, 'configurable' => false, 'available' => false,
+    ]);
     $this->assertDatabaseCount('account_notification_preferences', 1);
-    $this->assertDatabaseHas('account_notification_preferences', ['user_id' => $actor->id, 'version' => 4, 'export_push_enabled' => false]);
+    $this->assertDatabaseHas('account_notification_preferences', ['user_id' => $actor->id, 'version' => 3, 'export_push_enabled' => false]);
     $this->assertDatabaseCount('portal_push_subscriptions', 0);
 });
 
@@ -189,14 +191,13 @@ it('records a generic export-ready notice only for the requester and never retro
     expect($delivery->calls)->toBe(0);
 });
 
-it('defaults new export push preferences on only for already enrolled eligible devices and preserves stored opt-outs', function (): void {
+it('requires existing device enrollment for new official exports and never revives a legacy queued generation', function (): void {
     notificationPreferencePushConfiguration();
     $actor = notificationPreferenceActor();
-    [, $existingDevice] = notificationPreferenceRegister($actor, 'default-on');
-    // The existing enrolled device is older than the export notice.
+    [, $existingDevice] = notificationPreferenceRegister($actor, 'official-current');
     usleep(2000);
     [$exportId, $noticeId] = notificationPreferenceReadyExport($actor);
-    $this->assertDatabaseHas('account_notice_export_sources', ['notice_id' => $noticeId, 'export_id' => $exportId, 'push_preference_version' => 1]);
+    $this->assertDatabaseHas('account_notice_export_sources', ['notice_id' => $noticeId, 'export_id' => $exportId, 'push_preference_version' => 9007199254740991]);
     $this->assertDatabaseCount('account_notification_preferences', 0);
     notificationPreferenceRegister($actor, 'late-device');
     $delivery = new class implements PushDelivery
@@ -214,20 +215,25 @@ it('defaults new export push preferences on only for already enrolled eligible d
     $push->deliverNotice($noticeId, $delivery);
     expect($delivery->endpoints)->toBe([$existingDevice['endpoint']]);
     $other = notificationPreferenceActor();
-    notificationPreferenceRegister($other, 'legacy-disabled-device');
+    [, $otherDevice] = notificationPreferenceRegister($other, 'legacy-disabled-device');
     DB::table('account_notification_preferences')->insert([
         'user_id' => $other->id, 'version' => 1, 'export_push_enabled' => false,
         'created_at' => now(), 'updated_at' => now(),
     ]);
     $this->actingAs($other, 'web')->withSession(notificationPreferenceSession($other));
-    $this->getJson('/api/v1/account/notification-preferences')->assertOk()->assertJsonPath('categories.1.channels.1.enabled', false);
-    [, $disabledNotice] = notificationPreferenceReadyExport($other);
-    $this->assertDatabaseHas('account_notice_export_sources', ['notice_id' => $disabledNotice, 'push_preference_version' => null]);
-    $push->deliverNotice($disabledNotice, $delivery);
+    $this->getJson('/api/v1/account/notification-preferences')->assertOk()->assertJsonPath('categories.1.channels.1.enabled', true)->assertJsonPath('categories.1.channels.1.configurable', false);
+    [, $legacyNull] = notificationPreferenceReadyExport($other);
+    DB::table('account_notice_export_sources')->where('notice_id', $legacyNull)->update(['push_preference_version' => null]);
+    [, $legacyPositive] = notificationPreferenceReadyExport($other);
+    DB::table('account_notice_export_sources')->where('notice_id', $legacyPositive)->update(['push_preference_version' => 1]);
+    $push->deliverNotice($legacyNull, $delivery);
+    $push->deliverNotice($legacyPositive, $delivery);
     expect($delivery->endpoints)->toBe([$existingDevice['endpoint']]);
-    $this->patchJson('/api/v1/account/notification-preferences', notificationPreferenceBody($other, 1, true))->assertOk()->assertJsonPath('version', 2);
-    $push->deliverNotice($disabledNotice, $delivery);
-    expect($delivery->endpoints)->toHaveCount(1);
+    // Future required notices follow the opted-in device, not the historic category row.
+    [, $newOfficial] = notificationPreferenceReadyExport($other);
+    $push->deliverNotice($newOfficial, $delivery);
+    expect($delivery->endpoints)->toBe([$existingDevice['endpoint'], $otherDevice['endpoint']]);
+    $this->assertDatabaseHas('account_notification_preferences', ['user_id' => $other->id, 'version' => 1, 'export_push_enabled' => false]);
 });
 
 it('deduplicates exact eligible export push and suppresses stale consent, revoked authority and expired source', function (): void {
@@ -236,11 +242,8 @@ it('deduplicates exact eligible export push and suppresses stale consent, revoke
     [$request, $subscription] = notificationPreferenceRegister($actor, 'export-opt-in');
     $other = notificationPreferenceActor();
     notificationPreferenceRegister($other, 'export-unrelated');
-    $path = '/api/v1/account/notification-preferences';
-    $this->actingAs($actor, 'web')->withSession(notificationPreferenceSession($actor));
-    $this->patchJson($path, notificationPreferenceBody($actor, 1, true))->assertOk()->assertJsonPath('version', 2);
     [$firstExport, $firstNotice] = notificationPreferenceReadyExport($actor);
-    $this->assertDatabaseHas('account_notice_export_sources', ['notice_id' => $firstNotice, 'export_id' => $firstExport, 'push_preference_version' => 2]);
+    $this->assertDatabaseHas('account_notice_export_sources', ['notice_id' => $firstNotice, 'export_id' => $firstExport, 'push_preference_version' => 9007199254740991]);
     $delivery = new class implements PushDelivery
     {
         public array $endpoints = [];
@@ -260,8 +263,9 @@ it('deduplicates exact eligible export push and suppresses stale consent, revoke
     expect($delivery->endpoints)->toBe([$subscription['endpoint']]);
 
     [, $staleNotice] = notificationPreferenceReadyExport($actor);
-    $this->patchJson($path, notificationPreferenceBody($actor, 2, false))->assertOk()->assertJsonPath('version', 3);
-    $this->patchJson($path, notificationPreferenceBody($actor, 3, true))->assertOk()->assertJsonPath('version', 4);
+    $push->unregister($actor, $request->session()->getId());
+    usleep(2000);
+    $push->register($actor, $request, $subscription);
     $push->deliverNotice($staleNotice, $delivery);
     expect($delivery->endpoints)->toHaveCount(1);
     [, $revokedNotice] = notificationPreferenceReadyExport($actor);
@@ -278,14 +282,15 @@ it('deduplicates exact eligible export push and suppresses stale consent, revoke
     expect($delivery->endpoints)->toHaveCount(1);
 });
 
-it('preserves mandatory security delivery even when optional export push is disabled', function (): void {
+it('preserves mandatory security delivery regardless of legacy category rows', function (): void {
     notificationPreferencePushConfiguration();
     $actor = notificationPreferenceActor();
     [, $subscription] = notificationPreferenceRegister($actor, 'mandatory-security');
     $this->actingAs($actor, 'web')->withSession(notificationPreferenceSession($actor));
-    $path = '/api/v1/account/notification-preferences';
-    $this->patchJson($path, notificationPreferenceBody($actor, 1, true))->assertOk();
-    $this->patchJson($path, notificationPreferenceBody($actor, 2, false))->assertOk();
+    DB::table('account_notification_preferences')->insert([
+        'user_id' => $actor->id, 'version' => 2, 'export_push_enabled' => false,
+        'created_at' => now(), 'updated_at' => now(),
+    ]);
     $notice = (string) Str::uuid7();
     DB::table('account_notices')->insert(['id' => $notice, 'user_id' => $actor->id, 'type' => 'account.password_changed', 'created_at' => now(), 'read_at' => null]);
     $delivery = new class implements PushDelivery
@@ -322,29 +327,27 @@ it('keeps an export ready if its optional notice source cannot be written and le
     }
 });
 
-it('lets an account revoke retained export consent after losing the capability without exposing a scope', function (): void {
+it('does not show export categories after authority loss even with a retained legacy preference', function (): void {
     notificationPreferencePushConfiguration();
     $actor = notificationPreferenceActor();
     $path = '/api/v1/account/notification-preferences';
-    $this->actingAs($actor, 'web')->withSession(notificationPreferenceSession($actor));
-    $this->patchJson($path, notificationPreferenceBody($actor, 1, true))->assertOk()->assertJsonPath('version', 2);
-    $actor->revokePermissionTo('activity.export');
-    $this->getJson($path)->assertOk()->assertJsonPath('categories.1.channels.1', [
-        'key' => 'browser_push', 'enabled' => true, 'configurable' => true, 'available' => false,
+    DB::table('account_notification_preferences')->insert([
+        'user_id' => $actor->id, 'version' => 2, 'export_push_enabled' => true,
+        'created_at' => now(), 'updated_at' => now(),
     ]);
-    $this->patchJson($path, notificationPreferenceBody($actor, 2, true))->assertForbidden();
-    $this->patchJson($path, notificationPreferenceBody($actor, 2, false))->assertOk()->assertJsonPath('version', 3)->assertJsonCount(1, 'categories');
+    $this->actingAs($actor, 'web')->withSession(notificationPreferenceSession($actor));
+    $actor->revokePermissionTo('activity.export');
+    $this->getJson($path)->assertOk()->assertJsonCount(1, 'categories');
+    $this->patchJson($path, notificationPreferenceBody($actor, 2, false))->assertUnprocessable();
     $actor->givePermissionTo('activity.export');
-    $this->getJson($path)->assertOk()->assertJsonPath('categories.1.channels.1.enabled', false);
+    $this->getJson($path)->assertOk()->assertJsonPath('categories.1.channels.1.configurable', false);
+    $this->assertDatabaseHas('account_notification_preferences', ['user_id' => $actor->id, 'version' => 2, 'export_push_enabled' => true]);
 });
 
 it('does not revive an old export push after an authority or operations policy generation changes', function (): void {
     notificationPreferencePushConfiguration();
     $actor = notificationPreferenceActor();
     notificationPreferenceRegister($actor, 'old-revision');
-    $path = '/api/v1/account/notification-preferences';
-    $this->actingAs($actor, 'web')->withSession(notificationPreferenceSession($actor));
-    $this->patchJson($path, notificationPreferenceBody($actor, 1, true))->assertOk();
     [, $staleAccessNotice] = notificationPreferenceReadyExport($actor);
     $actor->increment('access_revision');
     notificationPreferenceRegister($actor, 'new-revision');

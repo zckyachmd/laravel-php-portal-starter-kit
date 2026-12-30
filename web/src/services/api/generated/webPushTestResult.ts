@@ -4,10 +4,13 @@
  * Portal API
  * OpenAPI spec version: 1.0.0
  */
+import type { WebPushTestResultReason } from './webPushTestResultReason';
 import type { WebPushTestResultStatus } from './webPushTestResultStatus';
 
 export interface WebPushTestResult {
   id: string;
   /** Provider acceptance does not prove device display. */
   status: WebPushTestResultStatus;
+  /** Sanitized stage or response class, only for unavailable status; no raw endpoints or response details. */
+  reason?: WebPushTestResultReason;
 }

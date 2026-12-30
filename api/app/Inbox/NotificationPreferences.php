@@ -2,14 +2,11 @@
 
 namespace App\Inbox;
 
-use App\Access\AccessMutationLock;
-use App\Auth\PortalSession;
 use App\Inbox\Push\PushConfiguration;
 use App\Models\User;
 use App\Services\Operations\OperationsAccess;
 use App\Services\Operations\OperationsExports;
 use App\Teams\TeamWorkspaceAccess;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -17,33 +14,29 @@ final class NotificationPreferences
 {
     private const MAX_VERSION = 9007199254740990;
 
+    // Required categories now follow device enrollment, not the old optional
+    // account preference. Reserve a disjoint generation so every old queued
+    // notice (including non-null legacy versions) stays ineligible.
+    private const OFFICIAL_EXPORT_POLICY_VERSION = 9007199254740991;
+
     public function __construct(
-        private readonly PortalSession $portal,
         private readonly PushConfiguration $push,
         private readonly OperationsAccess $operations,
         private readonly OperationsExports $exports,
     ) {}
 
-    /** @return array{version:int,export_push_enabled:bool,explicit:bool} */
-    private function snapshot(User $user): array
+    private function legacyVersion(User $user): int
     {
-        $row = DB::table('account_notification_preferences')->useWritePdo()->where('user_id', $user->getKey())->first(['version', 'export_push_enabled']);
-        if ($row === null) {
-            // Missing means the default preference; an existing false is an explicit opt-out.
-            return ['version' => 1, 'export_push_enabled' => true, 'explicit' => false];
-        }
-        $version = (int) $row->version;
+        // Keep the previous row/version available to legacy clients. Never
+        // rewrite or delete historical per-category selections.
+        $row = DB::table('account_notification_preferences')->useWritePdo()->where('user_id', $user->getKey())->first(['version']);
+        $version = $row === null ? 1 : (int) $row->version;
         abort_unless($version >= 1 && $version <= self::MAX_VERSION, 503, 'Notification preferences are unavailable.');
-        $enabled = match ($row->export_push_enabled) {
-            true, 1, '1', 't' => true,
-            false, 0, '0', 'f' => false,
-            default => abort(503, 'Notification preferences are unavailable.'),
-        };
 
-        return ['version' => $version, 'export_push_enabled' => $enabled, 'explicit' => true];
+        return $version;
     }
 
-    private function canConfigureExport(User $user): bool
+    private function hasExportCategory(User $user): bool
     {
         try {
             if (! $this->exports->available()) {
@@ -67,7 +60,7 @@ final class NotificationPreferences
                 }
             }
         } catch (Throwable) {
-            // An unavailable optional feature cannot prevent access to security preferences.
+            // An unavailable export feature cannot prevent access to security preferences.
         }
 
         return false;
@@ -82,7 +75,7 @@ final class NotificationPreferences
     /** @return array{account_id:string,version:int,categories:list<array{key:string,channels:list<array{key:string,enabled:bool,configurable:bool,available:bool}>}>} */
     public function current(User $user): array
     {
-        $snapshot = $this->snapshot($user);
+        $version = $this->legacyVersion($user);
         $browserAvailable = $this->push->credentials() !== null;
         $categories = [[
             'key' => NotificationCategory::AccountSecurity->value,
@@ -91,56 +84,28 @@ final class NotificationPreferences
                 $this->channel(NotificationChannel::BrowserPush, true, false, $browserAvailable),
             ],
         ]];
-        $exportAvailable = $this->canConfigureExport($user);
-        $enabled = $snapshot['export_push_enabled'];
-        if ($exportAvailable || ($snapshot['explicit'] && $enabled)) {
-            $available = $exportAvailable && $browserAvailable;
+        if ($this->hasExportCategory($user)) {
             $categories[] = [
                 'key' => NotificationCategory::ExportJobs->value,
                 'channels' => [
                     $this->channel(NotificationChannel::InApp, true, false, true),
-                    $this->channel(NotificationChannel::BrowserPush, $enabled, $available || $enabled, $available),
+                    $this->channel(NotificationChannel::BrowserPush, true, false, $browserAvailable),
                 ],
             ];
         }
 
-        return ['account_id' => (string) $user->getKey(), 'version' => $snapshot['version'], 'categories' => $categories];
+        return ['account_id' => (string) $user->getKey(), 'version' => $version, 'categories' => $categories];
     }
 
-    /** @return array{account_id:string,version:int,categories:list<array{key:string,channels:list<array{key:string,enabled:bool,configurable:bool,available:bool}>}>} */
-    public function update(User $user, Request $request, int $expected, bool $enabled): array
-    {
-        return DB::transaction(function () use ($user, $request, $expected, $enabled): array {
-            AccessMutationLock::acquire();
-            $locked = User::query()->useWritePdo()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
-            abort_unless(in_array($this->portal->stateForUser($request, $locked), ['authenticated', 'team_workspace'], true)
-                && (int) $locked->access_revision === (int) $user->access_revision, 409);
-            $snapshot = $this->snapshot($locked);
-            abort_unless($this->canConfigureExport($locked) || ($snapshot['explicit'] && $snapshot['export_push_enabled'] && ! $enabled), 403);
-            abort_unless($snapshot['version'] === $expected, 409, 'Notification preferences changed. Reload and try again.');
-            if ($snapshot['explicit'] && $snapshot['export_push_enabled'] === $enabled) {
-                return $this->current($locked);
-            }
-            abort_if($enabled && $this->push->credentials() === null, 422, 'Browser notifications are unavailable.');
-            abort_if($expected >= self::MAX_VERSION, 409);
-            DB::table('account_notification_preferences')->updateOrInsert(['user_id' => $locked->getKey()], [
-                'version' => $expected + 1,
-                'export_push_enabled' => $enabled,
-                'updated_at' => now(),
-                'created_at' => DB::table('account_notification_preferences')->useWritePdo()->where('user_id', $locked->getKey())->value('created_at') ?? now(),
-            ]);
-
-            return $this->current($locked);
-        });
-    }
-
-    /** The source notice stores the consent version, so turning off and back on cannot revive a queued delivery. */
+    /** The source/worker compare this policy generation in addition to actual device consent and current authority. */
     public function exportPushVersion(User $user): ?int
     {
         try {
-            $snapshot = $this->snapshot($user);
+            if (! $user->isActive() || ! $user->hasVerifiedEmail() || $this->push->credentials() === null) {
+                return null;
+            }
 
-            return $snapshot['export_push_enabled'] ? $snapshot['version'] : null;
+            return self::OFFICIAL_EXPORT_POLICY_VERSION;
         } catch (Throwable) {
             return null;
         }

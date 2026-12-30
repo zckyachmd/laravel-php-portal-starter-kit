@@ -1,11 +1,5 @@
-import {
-  ApiResponseError,
-  assertPortalPrefix,
-  getJson,
-} from '../../../services/api/client.ts'
-import { sessionMutation } from '../../../services/api/session-mutation.ts'
+import { ApiResponseError, getJson } from '../../../services/api/client.ts'
 import type { AccountNotificationPreferences } from '@/services/api/generated/accountNotificationPreferences'
-import type { AccountNotificationPreferencesInput } from '@/services/api/generated/accountNotificationPreferencesInput'
 
 const path = '/api/v1/account/notification-preferences' as const
 
@@ -44,15 +38,9 @@ export function decodeNotificationPreferences(
         typeof channel.enabled !== 'boolean' ||
         typeof channel.configurable !== 'boolean' ||
         typeof channel.available !== 'boolean' ||
-        (channel.configurable &&
-          (category.key !== 'export_jobs' ||
-            channel.key !== 'browser_push' ||
-            (!channel.available && !channel.enabled))) ||
-        (category.key === 'account_security' &&
-          channel.key === 'browser_push' &&
-          !channel.enabled) ||
-        (channel.key === 'in_app' &&
-          (!channel.enabled || !channel.available || channel.configurable))
+        channel.configurable ||
+        !channel.enabled ||
+        (channel.key === 'in_app' && !channel.available)
       )
         throw new ApiResponseError('Invalid notification channel')
       channels.add(channel.key)
@@ -91,16 +79,5 @@ export async function getNotificationPreferences(
   return assertAccount(
     await getJson(path, decodeNotificationPreferences, signal, 'no-store'),
     accountId,
-  )
-}
-
-export async function updateNotificationPreferences(
-  input: AccountNotificationPreferencesInput,
-) {
-  const response = await sessionMutation(path, 'PATCH', { ...input }, [200])
-  assertPortalPrefix(response)
-  return assertAccount(
-    decodeNotificationPreferences(await response.json()),
-    input.account_id,
   )
 }

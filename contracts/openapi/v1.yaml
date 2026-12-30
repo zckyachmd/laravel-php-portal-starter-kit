@@ -1029,7 +1029,7 @@ paths:
     get:
       operationId: getAccountNotificationPreferences
       summary: Read the current account's supported notification category preferences
-      description: Only actual supported and applicable categories are returned. Mandatory security inbox and transactional mail are not configurable; browser consent remains device-specific.
+      description: Only actual applicable required categories are returned. Security and export inbox alerts are mandatory; browser push follows explicit device enrollment. Per-category preferences are not configurable.
       security:
         - sessionCookie: []
       responses:
@@ -1047,8 +1047,9 @@ paths:
           description: Notification preferences unavailable.
     patch:
       operationId: updateAccountNotificationPreferences
-      summary: Update an actual optional category channel for the current account
-      description: Optimistic version check; accepts only the supported export-ready browser push preference. Does not register devices or suppress mandatory security notices.
+      summary: Reject legacy per-category notification preference updates
+      deprecated: true
+      description: Security and export notifications are required. Browser push follows device enrollment; legacy writes are rejected without changing stored preference history.
       security:
         - sessionCookie: []
       parameters:
@@ -1060,18 +1061,12 @@ paths:
             schema:
               $ref: "#/components/schemas/AccountNotificationPreferencesInput"
       responses:
-        "200":
-          description: Current account's updated versioned preferences
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AccountNotificationPreferences"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
         "409":
-          description: Account session or preference version changed.
+          description: Account session changed.
         "419":
           $ref: "#/components/responses/CsrfExpired"
         "422":
@@ -7142,6 +7137,10 @@ components:
           type: string
           enum: [queued, provider_accepted, unavailable, expired]
           description: Provider acceptance does not prove device display.
+        reason:
+          type: string
+          enum: [registration_unavailable, dns_unavailable, network_unavailable, provider_bad_request, provider_auth_error, provider_rate_limited, provider_client_error, provider_server_error, provider_other_response, configuration_unavailable, preparation_unavailable, unavailable]
+          description: Sanitized stage or response class, only for unavailable status; no raw endpoints or response details.
     WebPushSubscriptionInput:
       type: object
       required: [account_id, endpoint, keys]
