@@ -257,8 +257,12 @@ export function useAccountInbox(
         description:
           item.type === 'account.export_ready'
             ? exportDescription
-            : item.type === 'account.news_published' && item.news_available !== true
-              ? t('This announcement is no longer available.', 'Pengumuman ini tidak lagi tersedia.')
+            : item.type === 'account.news_published' &&
+                item.news_available !== true
+              ? t(
+                  'This announcement is no longer available.',
+                  'Pengumuman ini tidak lagi tersedia.',
+                )
               : labels[item.type][1],
         actionDisabled: !admitted,
         actionLabel: !admitted
