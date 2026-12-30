@@ -34,7 +34,6 @@ export function RolesDirectoryHeader({
   return (
     <>
       <AccessPageHeader
-        compactActions
         title={t('Roles', 'Peran')}
         description={t(
           'Define application and team permissions.',

@@ -280,7 +280,7 @@ function TeamDetailContent({
     await onSaved()
   }
   return (
-    <main className="min-w-0 space-y-5">
+    <main className="min-w-0 space-y-4">
       <AccessPageHeader
         title={team.name}
         titleIcon={
@@ -316,67 +316,69 @@ function TeamDetailContent({
           </span>
         }
         actions={
-          <>
-            {caps.manage && (
-              <Button
-                className="min-h-11 whitespace-nowrap"
-                variant="outline"
-                onClick={() => setAction(team.active ? 'edit' : 'restore')}
-              >
-                {team.active ? (
-                  <Pencil aria-hidden />
-                ) : (
-                  <ArchiveRestore aria-hidden />
-                )}
-                {team.active
-                  ? t('Edit team', 'Edit tim')
-                  : t('Restore team', 'Pulihkan tim')}
-              </Button>
-            )}
-            {(rolesShortcut || (caps.manage && team.active)) && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    className="size-11 shrink-0"
-                    aria-label={t('Team actions', 'Tindakan tim')}
-                  >
-                    <Ellipsis aria-hidden />
-                  </Button>
-                </DropdownMenuTrigger>
-                <RowActionMenuContent>
-                  {rolesShortcut && (
-                    <RowActionMenuItem
-                      label={t('Manage team roles', 'Kelola peran tim')}
-                      className="min-h-11 gap-2"
-                      onSelect={() =>
-                        void navigate({
-                          to: '/roles',
-                          search: { tab: 'team', team: team.id },
-                        })
-                      }
+          caps.manage || rolesShortcut ? (
+            <>
+              {caps.manage && (
+                <Button
+                  className="min-h-11 whitespace-nowrap"
+                  variant="outline"
+                  onClick={() => setAction(team.active ? 'edit' : 'restore')}
+                >
+                  {team.active ? (
+                    <Pencil aria-hidden />
+                  ) : (
+                    <ArchiveRestore aria-hidden />
+                  )}
+                  {team.active
+                    ? t('Edit team', 'Edit tim')
+                    : t('Restore team', 'Pulihkan tim')}
+                </Button>
+              )}
+              {(rolesShortcut || (caps.manage && team.active)) && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      className="size-11 shrink-0"
+                      aria-label={t('Team actions', 'Tindakan tim')}
                     >
-                      <ArrowUpRight aria-hidden />
-                    </RowActionMenuItem>
-                  )}
-                  {rolesShortcut && caps.manage && team.active && (
-                    <DropdownMenuSeparator />
-                  )}
-                  {caps.manage && team.active && (
-                    <RowActionMenuItem
-                      label={t('Archive team', 'Arsipkan tim')}
-                      className="min-h-11 gap-2"
-                      variant="destructive"
-                      onSelect={() => setAction('archive')}
-                    >
-                      <Archive aria-hidden />
-                    </RowActionMenuItem>
-                  )}
-                </RowActionMenuContent>
-              </DropdownMenu>
-            )}
-          </>
+                      <Ellipsis aria-hidden />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <RowActionMenuContent>
+                    {rolesShortcut && (
+                      <RowActionMenuItem
+                        label={t('Manage team roles', 'Kelola peran tim')}
+                        className="min-h-11 gap-2"
+                        onSelect={() =>
+                          void navigate({
+                            to: '/roles',
+                            search: { tab: 'team', team: team.id },
+                          })
+                        }
+                      >
+                        <ArrowUpRight aria-hidden />
+                      </RowActionMenuItem>
+                    )}
+                    {rolesShortcut && caps.manage && team.active && (
+                      <DropdownMenuSeparator />
+                    )}
+                    {caps.manage && team.active && (
+                      <RowActionMenuItem
+                        label={t('Archive team', 'Arsipkan tim')}
+                        className="min-h-11 gap-2"
+                        variant="destructive"
+                        onSelect={() => setAction('archive')}
+                      >
+                        <Archive aria-hidden />
+                      </RowActionMenuItem>
+                    )}
+                  </RowActionMenuContent>
+                </DropdownMenu>
+              )}
+            </>
+          ) : undefined
         }
       />
       {selected && (

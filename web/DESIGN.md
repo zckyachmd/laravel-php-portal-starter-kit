@@ -479,6 +479,8 @@ loaded comparison for changed representative layouts; audit remaining variants i
 source. The preview/dev-only routes remain intentionally separate from real
 production loading and do not become a fake interactive skeleton showroom.
 
+- Portal page headers use shared PageHeader and PageHeaderLoading: shell owns horizontal/top inset, title 24/30px with 32/36px line height, description 14px/20px with 6px gap, desktop top-aligned action slot with 44px minimum controls, mobile actions after description, 16px content gap. Back links, summary/status slots and tab dividers are intentional variants. The compact Dashboard clock stays beside its heading as non-interactive metadata. Avoid page-specific heading padding; public auth/error surfaces retain their own layouts.
+
 ## Dashboard operational overview
 
 Admin Console and Team workspace share the same greeting and clock header. The Console shows only authorized active account/team counts and distinct online accounts; pending invitations and exact permitted shortcuts are separate from Analytics. Online is a valid admitted focused heartbeat, not a page-derived count or an engagement metric; unavailable/incomplete counts use an em dash. Recent activity uses the Activity list's sanitized actor label and existing LogDetail on rows with current detail permission. Team Dashboard remains a compact current-team card with Open team, scoped active-member/online counts, and a short authorized activity list. The Team link opens the existing scoped details and its permitted tabs. No App Console grants or identity/session projections are inferred from a Team workspace. All loading shapes follow the visible capability-dependent metrics, queue, shortcuts and rows.

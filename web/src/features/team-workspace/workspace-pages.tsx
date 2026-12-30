@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/shared/page-header'
 import { TeamIcon, TeamGlyph } from '@/components/shared/team-icon'
 import { usePageRouteState } from '@/hooks/use-page-route-state'
 import {
@@ -636,31 +637,27 @@ function WorkspaceContent({
           onOpenActivity={() => setTab('activity')}
         />
       ) : (
-        <div className="min-w-0 space-y-5">
-          <header className="space-y-3">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h1 className="flex min-w-0 items-center gap-3 break-words text-2xl font-semibold tracking-tight sm:text-3xl">
-                  <TeamIcon
-                    name={team.name}
-                    icon={team.icon}
-                    className="size-11"
-                  />
-                  <span className="min-w-0 break-words">{team.name}</span>
-                </h1>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {team.description ??
-                    t(
-                      'Your current team workspace.',
-                      'Ruang kerja tim Anda saat ini.',
-                    )}
-                </p>
-              </div>
+        <div className="min-w-0 space-y-4">
+          <PageHeader
+            title={team.name}
+            leading={
+              <TeamIcon name={team.name} icon={team.icon} className="size-11" />
+            }
+            description={
+              team.description ??
+              t(
+                'Your current team workspace.',
+                'Ruang kerja tim Anda saat ini.',
+              )
+            }
+            divider={false}
+            actionLayout="compact"
+            actions={
               <Badge variant="secondary">
                 {membershipLabel(membership, t)}
               </Badge>
-            </div>
-          </header>
+            }
+          />
           {waitingForOperations ? (
             tab === 'analytics' ? (
               <AnalyticsLoadingSkeleton

@@ -4,6 +4,7 @@ import {
   type DataCellSkeletonShape,
 } from './data-cell-skeleton'
 import { cn } from '@/lib/utils'
+import { PageHeaderLoading } from './page-header'
 import { PolicyColumns } from './policy-columns'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -317,20 +318,7 @@ export function TeamDetailLoadingSkeleton({
             : 'members'
   return (
     <Loading label={label}>
-      <div className="min-w-0 space-y-3 border-b pb-4">
-        {hasBack && <Line className="h-11 w-24" />}
-        <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-5 gap-y-3">
-          <div className="min-w-0 flex-1 basis-56 space-y-2">
-            <Line className="h-8 w-48 max-w-full" />
-            <Line className="h-3.5 w-64 max-w-full" />
-            <div className="flex flex-wrap gap-3">
-              <Line className="h-5 w-16 rounded-full" />
-              <Line className="h-4 w-20" />
-              <Line className="h-4 w-24" />
-            </div>
-          </div>
-        </div>
-      </div>
+      <PageHeaderLoading actions back={hasBack} meta leading />
       <TabsPlaceholder count={4} />
       {variant !== 'requests' && (
         <ToolbarPlaceholder count={2} mobileOrder={variant !== 'members'} />
@@ -576,14 +564,7 @@ export function AnalyticsLoadingSkeleton({
     <Loading label={label}>
       {chrome && (
         <>
-          <div className="space-y-3 border-b pb-4">
-            {module && <Line className="h-11 w-36" />}
-            <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-              <Line className="h-8 w-40" />
-              <Line className="h-5 w-24 rounded-full" />
-            </div>
-            <Line className="h-3.5 w-64 max-w-full" />
-          </div>
+          <PageHeaderLoading actions back={module} actionLayout="compact" />
           <Card className="min-w-0 gap-0 py-0">
             <CardContent className="grid grid-cols-2 gap-3 p-3 sm:flex sm:flex-wrap">
               {[0, 1, 2].map((i) => (

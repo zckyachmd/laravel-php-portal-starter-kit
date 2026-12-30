@@ -1405,13 +1405,6 @@ button.portal-toast-content:hover {
       color-mix(in srgb, var(--portal-status-success) 15%, transparent);
   }
 }
-.portal-dashboard-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  min-width: 0;
-  gap: 12px;
-}
 .portal-dashboard-clock {
   display: grid;
   justify-items: end;
@@ -1434,12 +1427,6 @@ button.portal-toast-content:hover {
   .portal-account-name,
   .portal-account-chevron {
     display: none;
-  }
-  .portal-dashboard-header {
-    gap: 8px;
-  }
-  .portal-dashboard-clock {
-    max-width: 46%;
   }
   .portal-content-footer > span:first-child {
     flex: 1;

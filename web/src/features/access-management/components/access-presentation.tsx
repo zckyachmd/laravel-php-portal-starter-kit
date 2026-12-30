@@ -42,6 +42,7 @@ import { useAuthLanguage } from '@/features/auth'
 import { DirectoryLoadingSkeleton } from '@/components/shared/page-loading-skeleton'
 import { AuthError } from '@/features/auth'
 import { cn } from '@/lib/utils'
+import { PageHeader } from '@/components/shared/page-header'
 import { SettingsError } from '@/features/settings/components/settings-error'
 
 export function AccessPageHeader({
@@ -53,6 +54,7 @@ export function AccessPageHeader({
   back,
   summary = false,
   compactActions = false,
+  divider = true,
 }: {
   title: string
   titleIcon?: ReactNode
@@ -62,69 +64,20 @@ export function AccessPageHeader({
   back?: ReactNode
   summary?: boolean
   compactActions?: boolean
+  divider?: boolean
 }) {
   return (
-    <header className="min-w-0 space-y-3 border-b pb-4">
-      {back}
-      <div
-        className={cn(
-          'flex min-w-0 flex-wrap items-start justify-between gap-x-5 gap-y-3',
-          summary && 'flex-col items-stretch sm:flex-row sm:items-center',
-        )}
-      >
-        <div
-          className={cn(
-            'min-w-0 flex-1 basis-56',
-            summary && 'basis-auto sm:basis-56',
-            compactActions && 'basis-auto',
-          )}
-        >
-          <h1
-            className={cn(
-              'break-words text-2xl font-semibold tracking-tight sm:text-3xl',
-              titleIcon && 'flex min-w-0 items-center gap-3',
-            )}
-          >
-            {titleIcon ? (
-              <>
-                {titleIcon}
-                <span className="min-w-0 break-words">{title}</span>
-              </>
-            ) : (
-              title
-            )}
-          </h1>
-          {description && !compactActions && (
-            <p className="mt-1.5 text-sm text-muted-foreground">
-              {description}
-            </p>
-          )}
-          {stats && !summary && (
-            <p
-              className="mt-2 flex min-h-5 min-w-0 flex-wrap items-center text-xs text-muted-foreground sm:text-sm"
-              aria-live="polite"
-            >
-              {stats}
-            </p>
-          )}
-        </div>
-        {actions && (
-          <div
-            className={cn(
-              'flex max-w-full min-w-0 flex-wrap items-center gap-2',
-              summary &&
-                'w-full sm:w-auto sm:shrink-0 [&>button]:max-sm:w-full',
-            )}
-          >
-            {actions}
-          </div>
-        )}
-      </div>
-      {compactActions && description && (
-        <p className="text-sm text-muted-foreground">{description}</p>
-      )}
-      {summary && stats && <div aria-live="polite">{stats}</div>}
-    </header>
+    <PageHeader
+      title={title}
+      leading={titleIcon}
+      description={description}
+      back={back}
+      actions={actions}
+      actionLayout={compactActions ? 'compact' : 'full'}
+      meta={!summary && stats}
+      summary={summary && stats}
+      divider={divider}
+    />
   )
 }
 export function AccessStats({

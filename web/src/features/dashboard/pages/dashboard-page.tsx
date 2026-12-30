@@ -46,7 +46,7 @@ export function DashboardPage() {
   const refresh = useSessionRefresh()
   const action = useAuthAction()
   return (
-    <div className="w-full min-w-0 space-y-5">
+    <div className="w-full min-w-0 space-y-4">
       <DashboardHeader {...identity} />
       {access.isPending || access.isError ? (
         access.isPending || access.isFetching ? (

@@ -66,7 +66,7 @@ export function TeamDashboardContent({
     refetchOnReconnect: 'always',
   })
   return (
-    <div className="min-w-0 space-y-5">
+    <div className="min-w-0 space-y-4">
       <DashboardHeader {...identity} />
       <Card className="min-w-0 gap-0 py-0">
         <CardContent className="flex min-w-0 flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">

@@ -435,7 +435,7 @@ export function UsersPage({
     updateDirectory({ userSort: id, userDirection: next, userPage: undefined })
   }
   return (
-    <main className="min-w-0 space-y-5">
+    <main className="min-w-0 space-y-4">
       <AccessPageHeader
         summary
         title={t('Users', 'Pengguna')}

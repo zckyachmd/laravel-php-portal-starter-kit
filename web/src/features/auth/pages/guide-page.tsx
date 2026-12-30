@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/shared/page-header'
 import { Link, useSearch } from '@tanstack/react-router'
 import { ArrowLeft, ChevronRight, CircleHelp, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -62,9 +63,7 @@ function GuideSupport({ t }: { t: Translation }) {
   const address = descriptor.data?.support_email
   return (
     <article className="max-w-3xl space-y-4">
-      <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-        {t('Get support', 'Dapatkan bantuan')}
-      </h1>
+      <PageHeader title={t('Get support', 'Dapatkan bantuan')} />
       <Card className="gap-0 py-0">
         <CardContent className="space-y-3 p-4 sm:p-6">
           <p className="font-medium">
@@ -149,32 +148,28 @@ function GuideArticle({
   return (
     <div className="grid min-w-0 gap-7 lg:grid-cols-[minmax(0,1fr)_220px] lg:gap-10">
       <article className="min-w-0 max-w-3xl space-y-6">
-        <header className="space-y-3">
-          <p className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            <Link
-              to="/guide"
-              search={{ topic: undefined, q: query || undefined }}
-              className="hover:text-primary"
-            >
-              {t('Guide', 'Panduan')}
-            </Link>
-            <ChevronRight aria-hidden="true" className="size-3" />
-            {groupTitle}
-          </p>
-          <div className="flex items-start gap-3">
+        <PageHeader
+          title={item.title}
+          description={item.description}
+          back={
+            <p className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              <Link
+                to="/guide"
+                search={{ topic: undefined, q: query || undefined }}
+                className="hover:text-primary"
+              >
+                {t('Guide', 'Panduan')}
+              </Link>
+              <ChevronRight aria-hidden="true" className="size-3" />
+              {groupTitle}
+            </p>
+          }
+          leading={
             <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
               <item.icon className="size-5" aria-hidden="true" />
             </span>
-            <div className="min-w-0 flex-1 space-y-2">
-              <h1 className="break-words text-2xl font-semibold tracking-tight sm:text-3xl">
-                {item.title}
-              </h1>
-              <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
-                {item.description}
-              </p>
-            </div>
-          </div>
-        </header>
+          }
+        />
         <details className="rounded-lg border bg-card px-3 py-1 lg:hidden">
           <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">
             {t('On this page', 'Pada halaman ini')}
@@ -289,10 +284,7 @@ export function GuidePage() {
     workspaceList.isPending &&
     ['workspace', 'teams', 'roles'].includes(topic)
   return (
-    <div
-      data-guide-page
-      className="mx-auto w-full min-w-0 max-w-[1240px] space-y-6 px-4 py-5 sm:px-6 sm:py-7 lg:px-8"
-    >
+    <div data-guide-page className="w-full min-w-0 space-y-4">
       {topic && (
         <>
           <GuideBack query={query} t={t} />
@@ -336,46 +328,42 @@ export function GuidePage() {
       )}
       {!topic && (
         <>
-          <header className="flex min-w-0 flex-col gap-4 border-b pb-5 sm:flex-row sm:items-end sm:justify-between">
-            <div className="min-w-0 space-y-2">
-              <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-                {t('Guide', 'Panduan')}
-              </h1>
-              <p className="max-w-[64ch] text-sm leading-relaxed text-muted-foreground">
-                {t(
-                  'Find practical steps for the account features, workspace and modules available to you.',
-                  'Temukan langkah praktis untuk fitur akun, ruang kerja, dan modul yang tersedia bagi Anda.',
+          <PageHeader
+            title={t('Guide', 'Panduan')}
+            description={t(
+              'Find practical steps for the account features, workspace and modules available to you.',
+              'Temukan langkah praktis untuk fitur akun, ruang kerja, dan modul yang tersedia bagi Anda.',
+            )}
+            actions={
+              <div className="relative w-full max-w-full shrink-0 sm:w-72">
+                <Search
+                  aria-hidden="true"
+                  className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                />
+                <Input
+                  type="search"
+                  aria-label={t('Search guide topics', 'Cari topik panduan')}
+                  placeholder={t('Search guide…', 'Cari panduan…')}
+                  className="min-h-11 bg-card pl-10 pr-11"
+                  value={query}
+                  maxLength={120}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+                {query && (
+                  <Button
+                    type="button"
+                    variant="text"
+                    size="icon"
+                    aria-label={t('Clear search', 'Hapus pencarian')}
+                    className="absolute right-0 top-0 size-11"
+                    onClick={() => setQuery('')}
+                  >
+                    <X aria-hidden="true" />
+                  </Button>
                 )}
-              </p>
-            </div>
-            <div className="relative w-full max-w-full shrink-0 sm:w-72">
-              <Search
-                aria-hidden="true"
-                className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-              />
-              <Input
-                type="search"
-                aria-label={t('Search guide topics', 'Cari topik panduan')}
-                placeholder={t('Search guide…', 'Cari panduan…')}
-                className="min-h-11 bg-card pl-10 pr-11"
-                value={query}
-                maxLength={120}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-              {query && (
-                <Button
-                  type="button"
-                  variant="text"
-                  size="icon"
-                  aria-label={t('Clear search', 'Hapus pencarian')}
-                  className="absolute right-0 top-0 size-11"
-                  onClick={() => setQuery('')}
-                >
-                  <X aria-hidden="true" />
-                </Button>
-              )}
-            </div>
-          </header>
+              </div>
+            }
+          />
           <div className="space-y-8">
             {isSearching && (
               <p

@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/shared/page-header'
 import { SettingsAuditNote } from '../components/settings-audit-note'
 import { usePageFilters } from '@/hooks/use-page-filters'
 import { operationsSettingsFilters } from '../operations-route-state'
@@ -76,18 +77,14 @@ export function OperationsSettingsPage() {
       />
     )
   return (
-    <div className="min-w-0 space-y-5">
-      <header className="space-y-2 border-b pb-4">
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-          {t('Operations', 'Operasi')}
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          {t(
-            'Manage analytics, log visibility, and exports.',
-            'Kelola analitik, visibilitas log, dan ekspor.',
-          )}
-        </p>
-      </header>
+    <div className="min-w-0 space-y-4">
+      <PageHeader
+        title={t('Operations', 'Operasi')}
+        description={t(
+          'Manage analytics, log visibility, and exports.',
+          'Kelola analitik, visibilitas log, dan ekspor.',
+        )}
+      />
       {query.data ? (
         <OperationsEditor
           current={query.data}

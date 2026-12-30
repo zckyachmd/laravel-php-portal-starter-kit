@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/shared/page-header'
 import type { ReactNode } from 'react'
 import './account-actions.css'
 import { Link } from '@tanstack/react-router'
@@ -32,33 +33,30 @@ export function AccountLayout({
 }) {
   const { t } = useAuthLanguage()
   return (
-    <div className="min-w-0 flex flex-col gap-3 sm:gap-5">
-      <div className="relative min-h-11 sm:min-h-0">
-        {back ? (
-          <Button
-            asChild
-            variant="text"
-            size="sm"
-            className="-ml-2 mb-1 min-h-11 sm:min-h-9 self-start"
-          >
-            <Link to={back.to}>
-              <ArrowLeft aria-hidden="true" />
-              {back.label}
-            </Link>
-          </Button>
-        ) : null}
-        <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-            {t('My account', 'Akun saya')}
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            {t(
-              'Manage your personal information, preferences and security.',
-              'Kelola informasi pribadi, preferensi, dan keamanan Anda.',
-            )}
-          </p>
-        </div>
-      </div>
+    <div className="min-w-0 flex flex-col gap-4">
+      <PageHeader
+        title={t('My account', 'Akun saya')}
+        description={t(
+          'Manage your personal information, preferences and security.',
+          'Kelola informasi pribadi, preferensi, dan keamanan Anda.',
+        )}
+        divider={false}
+        back={
+          back ? (
+            <Button
+              asChild
+              variant="text"
+              size="sm"
+              className="-ml-2 min-h-11 self-start"
+            >
+              <Link to={back.to}>
+                <ArrowLeft aria-hidden="true" />
+                {back.label}
+              </Link>
+            </Button>
+          ) : null
+        }
+      />
       <nav
         data-portal-account-sections
         aria-label={t('Account sections', 'Bagian akun')}

@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/shared/page-header'
 import { Activity, RefreshCw } from 'lucide-react'
 import { useHealth } from '../api/use-health'
 import { Button } from '@/components/ui/button'
@@ -15,28 +16,26 @@ export function HealthPage() {
   const query = useHealth()
   return (
     <div className="space-y-4">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-[30px]">
-            API health
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Live request to the versioned OpenAPI contract.
-          </p>
-        </div>
-        <Button
-          variant="outline"
-          disabled={query.isFetching}
-          onClick={() => void query.refetch()}
-        >
-          <RefreshCw
-            className={
-              query.isFetching ? 'animate-spin motion-reduce:animate-none' : ''
-            }
-          />{' '}
-          Refresh
-        </Button>
-      </header>
+      <PageHeader
+        title="API health"
+        description="Live request to the versioned OpenAPI contract."
+        actions={
+          <Button
+            variant="outline"
+            disabled={query.isFetching}
+            onClick={() => void query.refetch()}
+          >
+            <RefreshCw
+              className={
+                query.isFetching
+                  ? 'animate-spin motion-reduce:animate-none'
+                  : ''
+              }
+            />{' '}
+            Refresh
+          </Button>
+        }
+      />
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">

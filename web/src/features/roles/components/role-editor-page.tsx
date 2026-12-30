@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/shared/page-header'
 import { CardSectionHeader } from '@/components/ui/card'
 import {
   ArrowLeft,
@@ -170,25 +171,11 @@ export function RoleEditorPage({
         </>
       }
     >
-      <section
-        className="min-w-0 space-y-3 sm:space-y-4"
-        data-slot="role-editor-page"
-      >
-        <Button
-          variant="text"
-          className="min-h-11 px-0"
-          disabled={busy}
-          onClick={onClose}
-        >
-          <ArrowLeft aria-hidden />
-          {t('Back to Roles', 'Kembali ke Peran')}
-        </Button>
-        <header className="space-y-1.5 border-b pb-3 sm:pb-4">
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-            {title}
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            {teamRole
+      <section className="min-w-0 space-y-4" data-slot="role-editor-page">
+        <PageHeader
+          title={title}
+          description={
+            teamRole
               ? t(
                   'Define permissions for the selected team.',
                   'Tentukan izin untuk tim terpilih.',
@@ -196,9 +183,20 @@ export function RoleEditorPage({
               : t(
                   'Define the application permissions this role can grant.',
                   'Tentukan izin aplikasi yang dapat diberikan peran ini.',
-                )}
-          </p>
-        </header>
+                )
+          }
+          back={
+            <Button
+              variant="text"
+              className="min-h-11 px-0"
+              disabled={busy}
+              onClick={onClose}
+            >
+              <ArrowLeft aria-hidden />
+              {t('Back to Roles', 'Kembali ke Peran')}
+            </Button>
+          }
+        />
         <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(16rem,0.85fr)_minmax(0,2fr)] xl:items-stretch">
           <section className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs">
             <CardSectionHeader>
@@ -443,19 +441,16 @@ export function RoleEditorSkeleton({
       }
     >
       <section
-        className="min-w-0 space-y-3 sm:space-y-4"
+        className="min-w-0 space-y-4"
         data-slot="role-editor-skeleton"
         role="status"
         aria-label={t('Loading role editor', 'Memuat editor peran')}
         aria-busy="true"
       >
-        <Skeleton className="h-11 w-28" aria-hidden />
-        <header className="space-y-1.5 border-b pb-3 sm:pb-4">
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-            {title}
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            {teamRole
+        <PageHeader
+          title={title}
+          description={
+            teamRole
               ? t(
                   'Define permissions for the selected team.',
                   'Tentukan izin untuk tim terpilih.',
@@ -463,9 +458,10 @@ export function RoleEditorSkeleton({
               : t(
                   'Define the application permissions this role can grant.',
                   'Tentukan izin aplikasi yang dapat diberikan peran ini.',
-                )}
-          </p>
-        </header>
+                )
+          }
+          back={<Skeleton className="h-11 w-28" aria-hidden />}
+        />
         <RoleEditorLoadingAnatomy mode={mode} teamRole={teamRole} />
       </section>
     </PageActionLayout>

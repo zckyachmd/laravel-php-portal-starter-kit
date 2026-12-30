@@ -1,3 +1,4 @@
+import { PageHeaderLoading } from '@/components/shared/page-header'
 import { RoleEditorLoadingAnatomy } from '@/components/shared/role-editor-loading-anatomy'
 import { useRouterState } from '@tanstack/react-router'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -86,15 +87,6 @@ export function ColdRoutePending() {
   )
 }
 
-function PageHeaderPending() {
-  return (
-    <div aria-hidden="true" className="min-w-0 space-y-2 border-b pb-4">
-      <Skeleton className="h-8 w-40 max-w-full" />
-      <Skeleton className="h-4 w-64 max-w-full" />
-    </div>
-  )
-}
-
 function RouteContentPending({
   pathname,
   search,
@@ -115,7 +107,7 @@ function RouteContentPending({
       />
     ) : pathname === '/logs' ? (
       <>
-        <PageHeaderPending />
+        <PageHeaderLoading divider={false} />
         <DirectoryLoadingSkeleton
           label={label}
           variant={search.tab === 'audit' ? 'logs-audit' : 'logs-activity'}
@@ -132,10 +124,9 @@ function RouteContentPending({
         role="status"
         aria-busy="true"
         aria-label={label}
-        className="min-w-0 space-y-3 sm:space-y-4"
+        className="min-w-0 space-y-4"
       >
-        <Skeleton className="h-11 w-28" aria-hidden="true" />
-        <PageHeaderPending />
+        <PageHeaderLoading back />
         <RoleEditorLoadingAnatomy
           mode={search.editor}
           teamRole={search.tab === 'team'}
@@ -143,7 +134,10 @@ function RouteContentPending({
       </div>
     ) : ['/roles', '/teams', '/users', '/modules'].includes(pathname) ? (
       <>
-        <PageHeaderPending />
+        <PageHeaderLoading
+          actions
+          summary={pathname === '/teams' || pathname === '/users'}
+        />
         <DirectoryLoadingSkeleton
           label={label}
           variant={
@@ -171,7 +165,7 @@ function RouteContentPending({
       />
     ) : pathname === '/settings/application' ? (
       <>
-        <PageHeaderPending />
+        <PageHeaderLoading />
         <SettingsLoadingSkeleton
           label={label}
           variant="application"
@@ -181,7 +175,7 @@ function RouteContentPending({
     ) : pathname === '/settings/authentication' ||
       pathname === '/settings/access-registration' ? (
       <>
-        <PageHeaderPending />
+        <PageHeaderLoading divider={false} />
         <SettingsLoadingSkeleton
           label={label}
           variant={
@@ -196,7 +190,7 @@ function RouteContentPending({
       </>
     ) : pathname === '/settings/operations' ? (
       <>
-        <PageHeaderPending />
+        <PageHeaderLoading />
         <SettingsLoadingSkeleton
           label={label}
           variant="operations"
@@ -213,9 +207,16 @@ function RouteContentPending({
         role="status"
         aria-busy="true"
         aria-label={label}
-        className="min-w-0 space-y-5"
+        className="min-w-0 space-y-4"
       >
-        <PageHeaderPending />
+        <PageHeaderLoading
+          divider={false}
+          back={
+            pathname === '/account/profile/edit' ||
+            pathname === '/account/security/totp' ||
+            pathname === '/account/security/passkeys/add'
+          }
+        />
         <div aria-hidden="true" className="flex gap-3 border-b pb-2">
           {[0, 1, 2].map((i) => (
             <Skeleton key={i} className="h-8 w-24 max-w-full min-w-0" />
@@ -242,20 +243,11 @@ function RouteContentPending({
       </div>
     ) : pathname === '/dashboard' ? (
       <div role="status" aria-busy="true" aria-label={label}>
-        <div className="portal-dashboard-header" aria-hidden="true">
-          <div className="min-w-0 space-y-2">
-            <Skeleton className="h-8 w-36" />
-            <Skeleton className="h-4 w-48 max-w-full" />
-          </div>
-          <div className="portal-dashboard-clock">
-            <Skeleton className="h-7 w-20" />
-            <Skeleton className="h-3 w-28" />
-          </div>
-        </div>
+        <PageHeaderLoading actions divider={false} actionLayout="inline" />
       </div>
     ) : portal ? (
       <>
-        <PageHeaderPending />
+        <PageHeaderLoading />
         <AuthScreenLoading
           pathname={pathname === '/guide' ? '/help' : pathname}
           label={label}

@@ -720,7 +720,7 @@ function RolesWorkspace({
         ? t('Restore role?', 'Pulihkan peran?')
         : t('Review role changes', 'Tinjau perubahan peran')
   return (
-    <div className="min-w-0 space-y-5">
+    <div className="min-w-0 space-y-4">
       {!routeKey && (
         <>
           <RolesDirectoryHeader

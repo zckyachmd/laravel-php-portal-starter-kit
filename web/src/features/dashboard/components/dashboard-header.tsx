@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/shared/page-header'
 import { useEffect, useState } from 'react'
 import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
 import { useAccountPreferences } from '@/features/account/api/account-queries'
@@ -46,31 +47,28 @@ export function DashboardHeader({
   const clock = dashboardClock(now, timezone, language)
   const greeting = greetingLabel(clock.hour, language)
   return (
-    <header className="portal-dashboard-header">
-      <div className="min-w-0">
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-[30px]">
-          {t('Dashboard', 'Dasbor')}
-        </h1>
-        <p className="mt-1.5 break-words text-sm text-muted-foreground sm:text-[15px]">
-          {greeting}
-          {name ? ', ' + name : ''}.
-        </p>
-      </div>
-      <div className="portal-dashboard-clock">
-        <time
-          dateTime={now.toISOString()}
-          title={timezone}
-          aria-label={clock.time}
-          className="text-xl font-semibold tracking-tight tabular-nums text-sidebar-primary sm:text-2xl"
-        >
-          <span aria-hidden="true">
-            {clock.time.slice(0, 2)}
-            <span className="portal-dashboard-clock-colon">:</span>
-            {clock.time.slice(3)}
-          </span>
-        </time>
-        <span className="text-xs text-muted-foreground">{clock.date}</span>
-      </div>
-    </header>
+    <PageHeader
+      title={t('Dashboard', 'Dasbor')}
+      description={greeting + (name ? ', ' + name : '') + '.'}
+      divider={false}
+      actionLayout="inline"
+      actions={
+        <div className="portal-dashboard-clock">
+          <time
+            dateTime={now.toISOString()}
+            title={timezone}
+            aria-label={clock.time}
+            className="text-xl font-semibold tracking-tight tabular-nums text-sidebar-primary sm:text-2xl"
+          >
+            <span aria-hidden="true">
+              {clock.time.slice(0, 2)}
+              <span className="portal-dashboard-clock-colon">:</span>
+              {clock.time.slice(3)}
+            </span>
+          </time>
+          <span className="text-xs text-muted-foreground">{clock.date}</span>
+        </div>
+      }
+    />
   )
 }

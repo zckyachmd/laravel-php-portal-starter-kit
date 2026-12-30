@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/shared/page-header'
 import {
   useEffect,
   useId,
@@ -263,12 +264,7 @@ export function AccessRequestPanel({
       }
     />
   ) : (
-    <div className="space-y-1">
-      <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-        {title}
-      </h1>
-      <p className="text-sm text-muted-foreground">{description}</p>
-    </div>
+    <PageHeader title={title} description={description} />
   )
 
   const content = (
@@ -611,7 +607,7 @@ export function AccessRequestPanel({
       </AuthContent>
     )
   return (
-    <div className="min-w-0 space-y-5">
+    <div className="min-w-0 space-y-4">
       {heading}
       <Card className="max-w-lg">
         <CardContent className="p-5 sm:p-6">{content}</CardContent>

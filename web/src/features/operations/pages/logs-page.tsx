@@ -96,8 +96,9 @@ export function LogsPage() {
   if (access.isSuccess && !activity && !audit)
     return <SettingsError code={403} />
   return (
-    <div className="min-w-0 space-y-4 [&>header]:border-b-0 [&>header]:pb-0">
+    <div className="min-w-0 space-y-4">
       <AccessPageHeader
+        divider={false}
         title={t('Logs', 'Log')}
         description={t(
           'Trace operational outcomes and audit history across permitted scopes.',

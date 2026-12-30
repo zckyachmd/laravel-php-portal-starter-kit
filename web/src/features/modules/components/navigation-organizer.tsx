@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/shared/page-header'
 import { CardSectionHeader } from '@/components/ui/card'
 import {
   PageActionLayout,
@@ -531,32 +532,25 @@ export function NavigationOrganizer({
       }
     >
       <section className="min-w-0 space-y-4" data-module-navigation-workspace>
-        <header className="space-y-2">
-          <Button
-            variant="text"
-            className="min-h-11 px-0"
-            onClick={onCancel}
-            disabled={busy}
-          >
-            <ArrowLeft aria-hidden="true" />
-            {t('Back to Modules', 'Kembali ke Modul')}
-          </Button>
-          <div className="flex min-w-0 flex-wrap items-end justify-between gap-3">
-            <div className="min-w-0 flex-1 basis-56">
-              <h1
-                data-module-organizer-heading
-                tabIndex={-1}
-                className="text-2xl font-semibold tracking-tight sm:text-3xl outline-none"
-              >
-                {t('Manage navigation', 'Kelola navigasi')}
-              </h1>
-              <p className="mt-2 text-sm text-muted-foreground">
-                {t(
-                  'Arrange groups, submenus and links. Scope and permissions do not change.',
-                  'Atur grup, submenu, dan tautan. Cakupan dan izin tidak berubah.',
-                )}
-              </p>
-            </div>
+        <PageHeader
+          title={t('Manage navigation', 'Kelola navigasi')}
+          description={t(
+            'Arrange groups, submenus and links. Scope and permissions do not change.',
+            'Atur grup, submenu, dan tautan. Cakupan dan izin tidak berubah.',
+          )}
+          focusableTitle
+          back={
+            <Button
+              variant="text"
+              className="min-h-11 px-0"
+              onClick={onCancel}
+              disabled={busy}
+            >
+              <ArrowLeft aria-hidden="true" />
+              {t('Back to Modules', 'Kembali ke Modul')}
+            </Button>
+          }
+          actions={
             <div className="grid w-full grid-cols-2 gap-2 sm:w-auto sm:flex">
               <Button
                 variant="outline"
@@ -591,8 +585,9 @@ export function NavigationOrganizer({
                 {t('New submenu', 'Submenu baru')}
               </Button>
             </div>
-          </div>
-        </header>
+          }
+          divider={false}
+        />
         {conflict && (
           <Alert variant="destructive" className="w-auto">
             <AlertDescription className="space-y-2">

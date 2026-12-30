@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/shared/page-header'
 import { SettingsAuditNote } from '../components/settings-audit-note'
 import {
   PageActionLayout,
@@ -85,18 +86,14 @@ export function ApplicationSettingsPage() {
       />
     )
   return (
-    <div className="min-w-0 space-y-5">
-      <header className="space-y-2 border-b pb-4">
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-          {t('Application', 'Aplikasi')}
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          {t(
-            'Configure application identity and default preferences.',
-            'Atur identitas aplikasi dan preferensi bawaan.',
-          )}
-        </p>
-      </header>
+    <div className="min-w-0 space-y-4">
+      <PageHeader
+        title={t('Application', 'Aplikasi')}
+        description={t(
+          'Configure application identity and default preferences.',
+          'Atur identitas aplikasi dan preferensi bawaan.',
+        )}
+      />
       {!query.data ? (
         <SettingsLoadingSkeleton
           label={t(

@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/shared/page-header'
 import {
   RowActionMenuContent,
   RowActionMenuItem,
@@ -104,7 +105,7 @@ export function ModulesPage() {
   })
   if (!canView || accessDenied(query.error)) return <SettingsError code={403} />
   return (
-    <div className="min-w-0 space-y-5">
+    <div className="min-w-0 space-y-4">
       {!query.data && (
         <ModulesHeader
           loading={
@@ -166,33 +167,34 @@ function ModulesHeader({
 }) {
   const { t } = useAuthLanguage()
   return (
-    <header className="flex min-w-0 flex-wrap items-start justify-between gap-3 border-b pb-4">
-      <div className="min-w-0 flex-[1_1_220px]">
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-          {t('Modules', 'Modul')}
-        </h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          {t(
-            'View application modules and organize their navigation.',
-            'Lihat modul aplikasi dan atur navigasinya.',
-          )}
-        </p>
-      </div>
-      {loading && (
-        <Skeleton aria-hidden="true" className="h-11 w-full sm:w-44" />
+    <PageHeader
+      title={t('Modules', 'Modul')}
+      description={t(
+        'View application modules and organize their navigation.',
+        'Lihat modul aplikasi dan atur navigasinya.',
       )}
-      {onManage && (
-        <Button
-          ref={manageRef}
-          className="min-h-11 w-full whitespace-nowrap sm:w-auto"
-          onClick={onManage}
-          disabled={disabled}
-        >
-          <SlidersHorizontal className="shrink-0" />
-          {t('Manage navigation', 'Kelola navigasi')}
-        </Button>
-      )}
-    </header>
+      actions={
+        loading || onManage ? (
+          <>
+            {' '}
+            {loading && (
+              <Skeleton aria-hidden="true" className="h-11 w-full sm:w-44" />
+            )}
+            {onManage && (
+              <Button
+                ref={manageRef}
+                className="min-h-11 w-full whitespace-nowrap sm:w-auto"
+                onClick={onManage}
+                disabled={disabled}
+              >
+                <SlidersHorizontal className="shrink-0" />
+                {t('Manage navigation', 'Kelola navigasi')}
+              </Button>
+            )}{' '}
+          </>
+        ) : undefined
+      }
+    />
   )
 }
 function ModuleRowActions({
@@ -397,7 +399,9 @@ function RegistryEditor({
         main.scrollTo({ top: 0 })
       else window.scrollTo({ top: 0 })
       document
-        .querySelector<HTMLElement>('[data-module-organizer-heading]')
+        .querySelector<HTMLElement>(
+          '[data-module-navigation-workspace] [data-page-header-title]',
+        )
         ?.focus({ preventScroll: true })
     })
   }

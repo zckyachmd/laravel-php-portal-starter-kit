@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/shared/page-header'
 import { usePageRouteState } from '@/hooks/use-page-route-state'
 import { useEffect } from 'react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -62,18 +63,15 @@ export function UnifiedAuthenticationSettingsPage() {
 
   if (!tab) return <SettingsError code={403} />
   return (
-    <div className="min-w-0 space-y-3">
-      <header className="space-y-2">
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-          {t('Authentication', 'Autentikasi')}
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          {t(
-            'Manage application-wide security, registration and password recovery policies.',
-            'Kelola kebijakan keamanan, pendaftaran, dan pemulihan kata sandi aplikasi.',
-          )}
-        </p>
-      </header>
+    <div className="min-w-0 space-y-4">
+      <PageHeader
+        title={t('Authentication', 'Autentikasi')}
+        description={t(
+          'Manage application-wide security, registration and password recovery policies.',
+          'Kelola kebijakan keamanan, pendaftaran, dan pemulihan kata sandi aplikasi.',
+        )}
+        divider={false}
+      />
       <Tabs
         value={tab}
         onValueChange={change}

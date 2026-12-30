@@ -216,7 +216,7 @@ export function TeamsPage({
     updateFilters({ sort: id, direction: next, page: undefined })
   }
   return (
-    <main className="min-w-0 space-y-5">
+    <main className="min-w-0 space-y-4">
       <AccessPageHeader
         summary
         title={t('Teams', 'Tim')}
