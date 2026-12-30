@@ -27,6 +27,7 @@ import type { ThemeMode } from '@/lib/theme-context'
 import { useTheme } from '@/lib/theme-context'
 import { revealAppearance } from '@/lib/appearance-transition'
 import { PortalCommand } from './portal-command'
+import { PageActionDockHostContext } from './page-action-dock-state'
 import { NavigationIcon } from './navigation-icon'
 import { showMarkAllAsRead } from './notification-menu-state'
 import { Button } from '@/components/ui/button'
@@ -940,6 +941,12 @@ function NotificationMenu({
 }
 
 export function PortalShell(props: PortalShellProps) {
+  const [dockHost, setDockHost] = useState<HTMLDivElement | null>(null)
+  const [dockScrollport, setDockScrollport] = useState<HTMLElement | null>(null)
+  const dockContext = useMemo(
+    () => ({ host: dockHost, scrollport: dockScrollport }),
+    [dockHost, dockScrollport],
+  )
   const t = props.translate ?? ((en: string) => en)
   const [internalCompact, setInternalCompact] = useState(false)
   const compact = props.sidebarCollapsed ?? internalCompact
@@ -1174,12 +1181,16 @@ export function PortalShell(props: PortalShellProps) {
             </DropdownMenu>
           </div>
         </header>
-        <main
-          className="portal-main"
-          data-scroll-restoration-id="portal-content"
-        >
-          {props.children}
-        </main>
+        <PageActionDockHostContext.Provider value={dockContext}>
+          <main
+            ref={setDockScrollport}
+            className="portal-main"
+            data-scroll-restoration-id="portal-content"
+          >
+            {props.children}
+          </main>
+        </PageActionDockHostContext.Provider>
+        <div ref={setDockHost} className="portal-action-dock-host" />
         <footer className="portal-content-footer">{props.footer}</footer>
       </div>
       <PortalCommand

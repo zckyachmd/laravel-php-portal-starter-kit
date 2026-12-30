@@ -1,3 +1,12 @@
+import {
+  PageActionLayout,
+  PageActionStatus,
+} from '@/components/shared/page-action-dock'
+import {
+  pageActionLabels,
+  pageActionState,
+  pageActionDetail,
+} from '@/components/shared/page-action-dock-state'
 import { usePasskeySupport } from '@/features/auth/api/use-passkey-support'
 import { useState } from 'react'
 import { useBlocker } from '@tanstack/react-router'
@@ -13,7 +22,6 @@ import {
   CardTitle,
   CardDescription,
   CardContent,
-  CardFooter,
 } from '@/components/ui/card'
 import {
   Dialog,
@@ -252,8 +260,48 @@ function PolicyEditor({
     )
   }
 
+  const dockState = pageActionState({
+    dirty,
+    busy: action.busy || confirm || authorityPending,
+    conflict,
+  })
   return (
-    <>
+    <PageActionLayout
+      className="space-y-4 min-w-0"
+      enabled={canManage}
+      dirty={dirty}
+      busy={action.busy || confirm || authorityPending}
+      conflict={conflict}
+      labels={pageActionLabels(t)}
+      left={
+        <PageActionStatus
+          title={t('Access policy', 'Kebijakan akses')}
+          state={dockState}
+          detail={pageActionDetail(t, dockState)}
+        />
+      }
+      right={
+        <>
+          <Button
+            variant="outline"
+            disabled={!dirty || action.busy}
+            onClick={discard}
+          >
+            {t('Discard', 'Buang')}
+          </Button>
+          <Button
+            disabled={!dirty || authorityPending || conflict || action.busy}
+            onClick={() => {
+              setPassword('')
+              action.clear()
+              setConfirm(true)
+            }}
+          >
+            {t('Save changes', 'Simpan perubahan')}
+          </Button>
+        </>
+      }
+    >
       {refreshError !== undefined && (
         <Alert variant="destructive">
           <AlertDescription className="space-y-2">
@@ -386,37 +434,12 @@ function PolicyEditor({
           )}
           {!confirm && !conflict && <AuthError error={action.error} />}
         </CardContent>
-        <CardFooter className="flex flex-wrap justify-between gap-3">
-          <span className="text-xs text-muted-foreground">
-            {dirty
-              ? t('Unsaved policy change', 'Perubahan kebijakan belum disimpan')
-              : t(
-                  'Changes are recorded in the audit trail.',
-                  'Perubahan dicatat dalam jejak audit.',
-                )}
-          </span>
-          {canManage && (
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="outline"
-                disabled={!dirty || action.busy}
-                onClick={discard}
-              >
-                {t('Discard', 'Buang')}
-              </Button>
-              <Button
-                disabled={!dirty || authorityPending || conflict || action.busy}
-                onClick={() => {
-                  setPassword('')
-                  action.clear()
-                  setConfirm(true)
-                }}
-              >
-                {t('Save changes', 'Simpan perubahan')}
-              </Button>
-            </div>
+        <p className="text-xs text-muted-foreground">
+          {t(
+            'Changes are recorded in the audit trail.',
+            'Perubahan dicatat dalam jejak audit.',
           )}
-        </CardFooter>
+        </p>
       </Card>
       <Dialog
         open={confirm}
@@ -533,6 +556,6 @@ function PolicyEditor({
           blocker.proceed()
         }}
       />
-    </>
+    </PageActionLayout>
   )
 }

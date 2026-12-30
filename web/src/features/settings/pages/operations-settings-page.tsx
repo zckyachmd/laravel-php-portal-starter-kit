@@ -1,3 +1,12 @@
+import {
+  PageActionLayout,
+  PageActionStatus,
+} from '@/components/shared/page-action-dock'
+import {
+  pageActionLabels,
+  pageActionState,
+  pageActionDetail,
+} from '@/components/shared/page-action-dock-state'
 import { useState } from 'react'
 import { useBlocker, useNavigate, useSearch } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -8,7 +17,6 @@ import {
   CardTitle,
   CardDescription,
   CardContent,
-  CardFooter,
 } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
@@ -211,8 +219,42 @@ function OperationsEditor({
       />
     </div>
   )
+  const dockState = pageActionState({
+    dirty,
+    valid,
+    busy: confirm || pending,
+    conflict,
+  })
   return (
-    <div className="min-w-0 space-y-4">
+    <PageActionLayout
+      className="space-y-4 min-w-0"
+      enabled={canManage}
+      dirty={dirty}
+      valid={valid}
+      busy={confirm || pending}
+      conflict={conflict}
+      labels={pageActionLabels(t)}
+      left={
+        <PageActionStatus
+          title={t('Operations policy', 'Kebijakan operasi')}
+          state={dockState}
+          detail={pageActionDetail(t, dockState)}
+        />
+      }
+      right={
+        <>
+          <Button variant="outline" disabled={!dirty} onClick={discard}>
+            {t('Discard', 'Buang')}
+          </Button>
+          <Button
+            disabled={!dirty || !valid || disabled}
+            onClick={() => setConfirm(true)}
+          >
+            {t('Save changes', 'Simpan perubahan')}
+          </Button>
+        </>
+      }
+    >
       <Tabs
         value={tab}
         onValueChange={(next) => {
@@ -370,30 +412,15 @@ function OperationsEditor({
             </Alert>
           ) : null}
           <AuthError error={error} />
+          {canManage && (
+            <p className="text-xs text-muted-foreground">
+              {t(
+                'Changes are recorded in the audit trail.',
+                'Perubahan dicatat dalam audit.',
+              )}
+            </p>
+          )}
         </CardContent>
-        {canManage && (
-          <CardFooter className="flex flex-wrap justify-between gap-3">
-            <span className="text-xs text-muted-foreground">
-              {dirty
-                ? t('Unsaved changes', 'Perubahan belum disimpan')
-                : t(
-                    'Changes are recorded in the audit trail.',
-                    'Perubahan dicatat dalam audit.',
-                  )}
-            </span>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" disabled={!dirty} onClick={discard}>
-                {t('Discard', 'Buang')}
-              </Button>
-              <Button
-                disabled={!dirty || !valid || disabled}
-                onClick={() => setConfirm(true)}
-              >
-                {t('Save changes', 'Simpan perubahan')}
-              </Button>
-            </div>
-          </CardFooter>
-        )}
       </Card>
       {confirm && canManage && (
         <AccessProofDialog
@@ -459,6 +486,6 @@ function OperationsEditor({
           }
         }}
       />
-    </div>
+    </PageActionLayout>
   )
 }

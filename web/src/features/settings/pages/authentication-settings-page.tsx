@@ -1,3 +1,12 @@
+import {
+  PageActionLayout,
+  PageActionStatus,
+} from '@/components/shared/page-action-dock'
+import {
+  pageActionLabels,
+  pageActionState,
+  pageActionDetail,
+} from '@/components/shared/page-action-dock-state'
 import { SecuritySectionNav } from '../components/security-section-nav'
 import { SecurityPolicyFields } from '../components/security-policy-fields'
 import { useState } from 'react'
@@ -199,8 +208,51 @@ function PolicyEditor({
     }
   }
 
+  const dockState = pageActionState({
+    dirty,
+    valid,
+    busy: action.busy || confirm || authorityPending,
+    conflict,
+  })
   return (
-    <>
+    <PageActionLayout
+      className="space-y-4 min-w-0"
+      enabled={canManage}
+      dirty={dirty}
+      valid={valid}
+      busy={action.busy || confirm || authorityPending}
+      conflict={conflict}
+      labels={pageActionLabels(t)}
+      left={
+        <PageActionStatus
+          title={t('Security policy', 'Kebijakan keamanan')}
+          state={dockState}
+          detail={pageActionDetail(t, dockState)}
+        />
+      }
+      right={
+        <>
+          <Button
+            variant="outline"
+            disabled={!dirty || action.busy}
+            onClick={discard}
+          >
+            {t('Discard', 'Buang')}
+          </Button>
+          <Button
+            disabled={
+              !dirty || authorityPending || conflict || action.busy || !valid
+            }
+            onClick={() => {
+              action.clear()
+              setConfirm(true)
+            }}
+          >
+            {t('Save changes', 'Simpan perubahan')}
+          </Button>
+        </>
+      }
+    >
       {refreshError !== undefined && (
         <Alert variant="destructive">
           <AlertDescription className="space-y-2">
@@ -347,39 +399,12 @@ function PolicyEditor({
           )}
         </p>
       )}
-      <div className="flex flex-wrap justify-between gap-3 border-t pt-4">
-        <span className="text-xs text-muted-foreground">
-          {dirty
-            ? t('Unsaved policy change', 'Perubahan kebijakan belum disimpan')
-            : t(
-                'Changes are recorded in the audit trail.',
-                'Perubahan dicatat dalam jejak audit.',
-              )}
-        </span>
-        {canManage && (
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="outline"
-              disabled={!dirty || action.busy}
-              onClick={discard}
-            >
-              {t('Discard', 'Buang')}
-            </Button>
-            <Button
-              disabled={
-                !dirty || authorityPending || conflict || action.busy || !valid
-              }
-              onClick={() => {
-                action.clear()
-                setConfirm(true)
-              }}
-            >
-              {t('Save changes', 'Simpan perubahan')}
-            </Button>
-          </div>
+      <p className="text-xs text-muted-foreground">
+        {t(
+          'Changes are recorded in the audit trail.',
+          'Perubahan dicatat dalam jejak audit.',
         )}
-      </div>
-
+      </p>
       {confirm && canManage && (
         <AccessProofDialog
           accountId={id}
@@ -421,6 +446,6 @@ function PolicyEditor({
           blocker.proceed()
         }}
       />
-    </>
+    </PageActionLayout>
   )
 }

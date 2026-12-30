@@ -1,3 +1,12 @@
+import {
+  PageActionLayout,
+  PageActionStatus,
+} from '@/components/shared/page-action-dock'
+import {
+  pageActionLabels,
+  pageActionState,
+  pageActionDetail,
+} from '@/components/shared/page-action-dock-state'
 import { useState, type FormEvent } from 'react'
 import './account-presentation.css'
 import { useQueryClient } from '@tanstack/react-query'
@@ -142,9 +151,50 @@ function PreferenceForm({
   const options = Array.from(
     new Set([current.timezone, ...timezoneChoices]),
   ).map((value) => ({ value, label: value.replaceAll('_', ' ') }))
+  const dockState = pageActionState({ dirty, busy: action.busy })
   return (
-    <>
-      <form className="space-y-5 min-w-0" onSubmit={submit}>
+    <PageActionLayout
+      className="space-y-4 min-w-0"
+      dirty={dirty}
+      busy={action.busy}
+      labels={pageActionLabels(t)}
+      left={
+        <PageActionStatus
+          title={t('Preferences', 'Preferensi')}
+          state={dockState}
+          detail={pageActionDetail(t, dockState)}
+        />
+      }
+      right={
+        <>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!dirty || action.busy}
+            onClick={() => {
+              setDraft(current)
+              action.clear()
+            }}
+          >
+            {t('Discard', 'Batalkan')}
+          </Button>
+          <WorkingButton
+            type="submit"
+            form="account-preferences-form"
+            busy={action.busy}
+            disabled={!dirty}
+            className="w-full sm:w-auto"
+          >
+            {t('Save preferences', 'Simpan preferensi')}
+          </WorkingButton>
+        </>
+      }
+    >
+      <form
+        id="account-preferences-form"
+        className="space-y-5 min-w-0"
+        onSubmit={submit}
+      >
         <Card className="account-form-panel min-w-0">
           <CardHeader>
             <CardTitle>
@@ -316,36 +366,6 @@ function PreferenceForm({
             </RadioGroup>
           </CardContent>
         </Card>
-        <div className="space-y-2 border-t pt-4">
-          {dirty && (
-            <p className="text-xs text-muted-foreground sm:text-right">
-              {t('Unsaved changes', 'Perubahan belum disimpan')}
-            </p>
-          )}
-          <div className="account-action-row">
-            {dirty && (
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={action.busy}
-                onClick={() => {
-                  setDraft(current)
-                  action.clear()
-                }}
-              >
-                {t('Discard', 'Batalkan')}
-              </Button>
-            )}
-            <WorkingButton
-              type="submit"
-              busy={action.busy}
-              disabled={!dirty}
-              className="w-full sm:w-auto"
-            >
-              {t('Save preferences', 'Simpan preferensi')}
-            </WorkingButton>
-          </div>
-        </div>
       </form>
       <AlertDialog
         open={blocker.status === 'blocked'}
@@ -383,7 +403,7 @@ function PreferenceForm({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </>
+    </PageActionLayout>
   )
 }
 

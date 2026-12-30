@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Skeleton } from '@/components/ui/skeleton'
+import { PageActionLoadingLayout } from '@/components/shared/page-action-dock'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import './account-loading-skeleton.css'
 
@@ -127,7 +128,6 @@ function ProfileEdit() {
           </div>
         </Panel>
       </div>
-      <Actions />
     </div>
   )
 }
@@ -253,9 +253,17 @@ export function AccountLoadingSkeleton({
     case 'profile':
       return <Profile />
     case 'profile-edit':
-      return <ProfileEdit />
+      return (
+        <PageActionLoadingLayout>
+          <ProfileEdit />
+        </PageActionLoadingLayout>
+      )
     case 'preferences':
-      return <Preferences />
+      return (
+        <PageActionLoadingLayout>
+          <Preferences />
+        </PageActionLoadingLayout>
+      )
     case 'security-methods':
       return <SecurityMethods />
     case 'security-sessions':

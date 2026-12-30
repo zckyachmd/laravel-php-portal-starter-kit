@@ -1,3 +1,12 @@
+import {
+  PageActionLayout,
+  PageActionStatus,
+} from '@/components/shared/page-action-dock'
+import {
+  pageActionLabels,
+  pageActionState,
+  pageActionDetail,
+} from '@/components/shared/page-action-dock-state'
 import { useState } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -9,7 +18,6 @@ import {
   CardTitle,
   CardDescription,
   CardContent,
-  CardFooter,
 } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
@@ -260,8 +268,49 @@ function Editor({
       </Tooltip>
     </TooltipProvider>
   )
+  const dockState = pageActionState({
+    dirty,
+    valid,
+    busy: action.busy || confirm || authorityPending,
+    conflict,
+  })
   return (
-    <>
+    <PageActionLayout
+      className="space-y-4 min-w-0"
+      enabled={canManage}
+      dirty={dirty}
+      valid={valid}
+      busy={action.busy || confirm || authorityPending}
+      conflict={conflict}
+      labels={pageActionLabels(t)}
+      left={
+        <PageActionStatus
+          title={t('Application settings', 'Pengaturan aplikasi')}
+          state={dockState}
+          detail={pageActionDetail(t, dockState)}
+        />
+      }
+      right={
+        <>
+          <Button
+            variant="outline"
+            disabled={!dirty || action.busy}
+            onClick={discard}
+          >
+            {t('Discard', 'Buang')}
+          </Button>
+          <Button
+            disabled={!dirty || !valid || disabled}
+            onClick={() => {
+              setConfirm(true)
+              action.clear()
+            }}
+          >
+            {t('Save changes', 'Simpan perubahan')}
+          </Button>
+        </>
+      }
+    >
       <div className="grid gap-4 lg:grid-cols-2 items-stretch">
         <Card className="gap-0 settings-panel">
           <CardHeader className="border-b bg-muted/30 pb-3">
@@ -594,36 +643,12 @@ function Editor({
             </p>
           )}
         </CardContent>
-        <CardFooter className="flex flex-wrap justify-between gap-3">
-          <span className="text-xs text-muted-foreground">
-            {dirty
-              ? t('Unsaved changes', 'Perubahan belum disimpan')
-              : t(
-                  'Changes are recorded in the audit trail.',
-                  'Perubahan dicatat dalam audit.',
-                )}
-          </span>
-          {canManage && (
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                disabled={!dirty || action.busy}
-                onClick={discard}
-              >
-                {t('Discard', 'Buang')}
-              </Button>
-              <Button
-                disabled={!dirty || !valid || disabled}
-                onClick={() => {
-                  setConfirm(true)
-                  action.clear()
-                }}
-              >
-                {t('Save changes', 'Simpan perubahan')}
-              </Button>
-            </div>
+        <p className="text-xs text-muted-foreground">
+          {t(
+            'Changes are recorded in the audit trail.',
+            'Perubahan dicatat dalam jejak audit.',
           )}
-        </CardFooter>
+        </p>
       </Card>
       {confirm && canManage && (
         <AccessProofDialog
@@ -660,6 +685,6 @@ function Editor({
           }
         }}
       />
-    </>
+    </PageActionLayout>
   )
 }

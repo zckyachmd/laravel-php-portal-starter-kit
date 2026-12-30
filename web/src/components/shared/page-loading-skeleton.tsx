@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
-import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
+import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { PageActionLoadingLayout } from '@/components/shared/page-action-dock'
 
 function Loading({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -43,13 +44,7 @@ function ToggleRow({ border = false }: { border?: boolean }) {
   )
 }
 
-function Panel({
-  children,
-  footer = false,
-}: {
-  children: ReactNode
-  footer?: boolean
-}) {
+function Panel({ children }: { children: ReactNode }) {
   return (
     <Card className="min-w-0 gap-0 settings-panel">
       <CardHeader className="gap-2 border-b bg-muted/30 pb-3">
@@ -57,15 +52,6 @@ function Panel({
         <Line className="h-3.5 w-72 max-w-full" />
       </CardHeader>
       <CardContent className="min-w-0 space-y-4 py-4">{children}</CardContent>
-      {footer && (
-        <CardFooter className="flex flex-wrap justify-between gap-3">
-          <Line className="h-3 w-36 max-w-full" />
-          <div className="flex min-w-0 flex-wrap gap-2">
-            <Line className="h-10 w-20" />
-            <Line className="h-10 w-28" />
-          </div>
-        </CardFooter>
-      )}
     </Card>
   )
 }
@@ -196,83 +182,85 @@ export function SettingsLoadingSkeleton({
   canManage: boolean
 }) {
   return (
-    <Loading label={label}>
-      {variant === 'application' ? (
-        <>
-          <div className="grid items-stretch gap-4 lg:grid-cols-2">
-            <Panel>
-              <div className="flex items-center gap-3 rounded-lg border p-3">
-                <Line className="size-16 shrink-0" />
-                <div className="min-w-0 flex-1 space-y-2">
-                  <Line className="h-4 w-28 max-w-full" />
-                  <Line className="h-9 w-24 max-w-full" />
+    <PageActionLoadingLayout enabled={canManage}>
+      <Loading label={label}>
+        {variant === 'application' ? (
+          <>
+            <div className="grid items-stretch gap-4 lg:grid-cols-2">
+              <Panel>
+                <div className="flex items-center gap-3 rounded-lg border p-3">
+                  <Line className="size-16 shrink-0" />
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <Line className="h-4 w-28 max-w-full" />
+                    <Line className="h-9 w-24 max-w-full" />
+                  </div>
                 </div>
+                <ToggleRow border />
+                <Field />
+                <Field />
+                <Line className="h-3 w-4/5" />
+              </Panel>
+              <Panel>
+                <Line className="aspect-[16/7] w-full rounded-lg" />
+                <Field helper />
+              </Panel>
+            </div>
+            <Panel>
+              <div className="grid gap-4 lg:grid-cols-3">
+                {[0, 1, 2].map((i) => (
+                  <Field key={i} helper />
+                ))}
               </div>
               <ToggleRow border />
-              <Field />
-              <Field />
-              <Line className="h-3 w-4/5" />
+            </Panel>
+          </>
+        ) : variant === 'security' ? (
+          <>
+            <Panel>
+              <ToggleRow border />
+              <div className="space-y-2 rounded-lg border p-3">
+                <Line className="h-4 w-40 max-w-full" />
+                <Line className="h-3 w-4/5" />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Line className="h-4 w-36 max-w-full" />
+                <Line className="h-10 w-28" />
+              </div>
+              <Line className="h-12 w-full" />
             </Panel>
             <Panel>
-              <Line className="aspect-[16/7] w-full rounded-lg" />
+              <ToggleRow />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field helper />
+                <Field helper />
+              </div>
+              <ToggleRow />
+            </Panel>
+          </>
+        ) : variant === 'operations' ? (
+          <>
+            <TabsPlaceholder />
+            <Panel>
+              <ToggleRow />
               <Field helper />
             </Panel>
-          </div>
-          <Panel footer={canManage}>
-            <div className="grid gap-4 lg:grid-cols-3">
-              {[0, 1, 2].map((i) => (
-                <Field key={i} helper />
-              ))}
-            </div>
-            <ToggleRow border />
-          </Panel>
-        </>
-      ) : variant === 'security' ? (
-        <>
+          </>
+        ) : (
           <Panel>
-            <ToggleRow border />
-            <div className="space-y-2 rounded-lg border p-3">
-              <Line className="h-4 w-40 max-w-full" />
-              <Line className="h-3 w-4/5" />
+            <div className="divide-y">
+              <ToggleRow />
+              <ToggleRow />
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Line className="h-4 w-36 max-w-full" />
-              <Line className="h-10 w-28" />
-            </div>
-            <Line className="h-12 w-full" />
+            {variant === 'registration' && (
+              <div className="space-y-2 rounded-lg border p-3">
+                <Line className="h-4 w-36" />
+                <Line className="h-3 w-4/5" />
+              </div>
+            )}
           </Panel>
-          <Panel footer={canManage}>
-            <ToggleRow />
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field helper />
-              <Field helper />
-            </div>
-            <ToggleRow />
-          </Panel>
-        </>
-      ) : variant === 'operations' ? (
-        <>
-          <TabsPlaceholder />
-          <Panel footer={canManage}>
-            <ToggleRow />
-            <Field helper />
-          </Panel>
-        </>
-      ) : (
-        <Panel footer={canManage}>
-          <div className="divide-y">
-            <ToggleRow />
-            <ToggleRow />
-          </div>
-          {variant === 'registration' && (
-            <div className="space-y-2 rounded-lg border p-3">
-              <Line className="h-4 w-36" />
-              <Line className="h-3 w-4/5" />
-            </div>
-          )}
-        </Panel>
-      )}
-    </Loading>
+        )}
+      </Loading>
+    </PageActionLoadingLayout>
   )
 }
 

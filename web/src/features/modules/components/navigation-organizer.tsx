@@ -1,4 +1,13 @@
 import {
+  PageActionLayout,
+  PageActionStatus,
+} from '@/components/shared/page-action-dock'
+import {
+  pageActionLabels,
+  pageActionState,
+  pageActionDetail,
+} from '@/components/shared/page-action-dock-state'
+import {
   RowActionMenuContent,
   RowActionMenuItem,
 } from '@/components/shared/action-menu'
@@ -479,146 +488,27 @@ export function NavigationOrganizer({
       </Tabs>
     </section>
   )
+  const dockState = pageActionState({
+    dirty,
+    busy: busy || !!active || !!edit || !!moving || !!removing,
+    conflict,
+  })
   return (
-    <section className="min-w-0 space-y-4" data-module-navigation-workspace>
-      <header className="space-y-2">
-        <Button
-          variant="text"
-          className="min-h-11 px-0"
-          onClick={onCancel}
-          disabled={busy}
-        >
-          <ArrowLeft aria-hidden="true" />
-          {t('Back to Modules', 'Kembali ke Modul')}
-        </Button>
-        <div className="flex min-w-0 flex-wrap items-end justify-between gap-3">
-          <div className="min-w-0 flex-1 basis-56">
-            <h1
-              data-module-organizer-heading
-              tabIndex={-1}
-              className="text-2xl font-semibold tracking-tight sm:text-3xl outline-none"
-            >
-              {t('Manage navigation', 'Kelola navigasi')}
-            </h1>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t(
-                'Arrange groups, submenus and links. Scope and permissions do not change.',
-                'Atur grup, submenu, dan tautan. Cakupan dan izin tidak berubah.',
-              )}
-            </p>
-          </div>
-          <div className="grid w-full grid-cols-2 gap-2 sm:w-auto sm:flex">
-            <Button
-              variant="outline"
-              disabled={locked || tree.length >= 100}
-              className="min-h-11 min-w-0 h-auto whitespace-normal"
-              onClick={() =>
-                setEdit({ kind: 'group', parent: null, label: '', labelId: '' })
-              }
-            >
-              <Plus className="shrink-0" />
-              {t('New group', 'Grup baru')}
-            </Button>
-            <Button
-              variant="outline"
-              disabled={locked || tree.length >= 100}
-              className="min-h-11 min-w-0 h-auto whitespace-normal"
-              onClick={() =>
-                setEdit({
-                  kind: 'folder',
-                  parent: null,
-                  label: '',
-                  labelId: '',
-                })
-              }
-            >
-              <Plus className="shrink-0" />
-              {t('New submenu', 'Submenu baru')}
-            </Button>
-          </div>
-        </div>
-      </header>
-      {conflict && (
-        <Alert variant="destructive" className="w-auto">
-          <AlertDescription className="space-y-2">
-            {t(
-              'Navigation was changed elsewhere. Your draft is retained. Reload to discard it and get the latest version.',
-              'Navigasi berubah di tempat lain. Draf tetap disimpan. Muat ulang untuk membuangnya dan mengambil versi terbaru.',
-            )}
-            <div>
-              <Button variant="outline" onClick={onReload}>
-                {t('Reload latest', 'Muat versi terbaru')}
-              </Button>
-            </div>
-          </AlertDescription>
-        </Alert>
-      )}
-      {wide ? (
-        <div
-          data-organizer-layout="split"
-          className="grid min-w-0 grid-cols-[minmax(0,1.7fr)_minmax(16rem,1fr)] items-stretch gap-3"
-        >
-          {treePanel}
-          {previewPanel}
-        </div>
-      ) : (
-        <Tabs
-          value={mobileView}
-          onValueChange={(value) => {
-            setMobileView(value as typeof mobileView)
-            requestAnimationFrame(() =>
-              document
-                .querySelector('[data-organizer-view-tabs]')
-                ?.scrollIntoView({ block: 'nearest' }),
-            )
-          }}
-          className="min-w-0 gap-3"
-          data-organizer-layout="tabs"
-        >
-          <TabsList
-            data-organizer-view-tabs
-            variant="line"
-            className="w-full h-auto min-h-11 border-b rounded-none gap-1 px-0 py-0"
-          >
-            <TabsTrigger
-              value="organize"
-              className="min-h-11 after:bottom-0"
-              disabled={!!active}
-            >
-              {t('Organize', 'Atur')}
-            </TabsTrigger>
-            <TabsTrigger
-              value="preview"
-              className="min-h-11 after:bottom-0"
-              disabled={!!active}
-            >
-              {t('Preview', 'Pratinjau')}
-            </TabsTrigger>
-          </TabsList>
-          <TabsContent value="organize" className="min-w-0">
-            {treePanel}
-          </TabsContent>
-          <TabsContent value="preview" className="min-w-0">
-            {previewPanel}
-          </TabsContent>
-        </Tabs>
-      )}
-      <footer
-        data-nav-draft-footer
-        className="sticky bottom-0 z-10 flex min-w-0 flex-wrap items-center justify-between gap-2 border-t bg-card p-3 shadow-[0_-3px_12px_rgb(0_0_0/0.04)] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-4"
-      >
-        <span
-          role="status"
-          className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
-        >
-          {dirty && (
-            <>
-              <span className="size-2 shrink-0 rounded-full bg-warning" />
-              {t('Unsaved navigation', 'Navigasi belum disimpan')}
-            </>
-          )}
-        </span>
-        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+    <PageActionLayout
+      className="space-y-4 min-w-0"
+      dirty={dirty}
+      busy={busy || !!active || !!edit || !!moving || !!removing}
+      conflict={conflict}
+      labels={pageActionLabels(t)}
+      left={
+        <PageActionStatus
+          title={t('Navigation draft', 'Draf navigasi')}
+          state={dockState}
+          detail={pageActionDetail(t, dockState)}
+        />
+      }
+      right={
+        <>
           <Button
             variant="outline"
             className="min-h-11 h-auto min-w-0 whitespace-normal"
@@ -636,233 +526,372 @@ export function NavigationOrganizer({
               ? t('Saving...', 'Menyimpan...')
               : t('Save changes', 'Simpan perubahan')}
           </Button>
-        </div>
-      </footer>
-      <Dialog
-        open={!!edit}
-        onOpenChange={(open) => {
-          if (!open) setEdit(null)
-        }}
-      >
-        {edit && (
-          <DialogContent>
+        </>
+      }
+    >
+      <section className="min-w-0 space-y-4" data-module-navigation-workspace>
+        <header className="space-y-2">
+          <Button
+            variant="text"
+            className="min-h-11 px-0"
+            onClick={onCancel}
+            disabled={busy}
+          >
+            <ArrowLeft aria-hidden="true" />
+            {t('Back to Modules', 'Kembali ke Modul')}
+          </Button>
+          <div className="flex min-w-0 flex-wrap items-end justify-between gap-3">
+            <div className="min-w-0 flex-1 basis-56">
+              <h1
+                data-module-organizer-heading
+                tabIndex={-1}
+                className="text-2xl font-semibold tracking-tight sm:text-3xl outline-none"
+              >
+                {t('Manage navigation', 'Kelola navigasi')}
+              </h1>
+              <p className="mt-2 text-sm text-muted-foreground">
+                {t(
+                  'Arrange groups, submenus and links. Scope and permissions do not change.',
+                  'Atur grup, submenu, dan tautan. Cakupan dan izin tidak berubah.',
+                )}
+              </p>
+            </div>
+            <div className="grid w-full grid-cols-2 gap-2 sm:w-auto sm:flex">
+              <Button
+                variant="outline"
+                disabled={locked || tree.length >= 100}
+                className="min-h-11 min-w-0 h-auto whitespace-normal"
+                onClick={() =>
+                  setEdit({
+                    kind: 'group',
+                    parent: null,
+                    label: '',
+                    labelId: '',
+                  })
+                }
+              >
+                <Plus className="shrink-0" />
+                {t('New group', 'Grup baru')}
+              </Button>
+              <Button
+                variant="outline"
+                disabled={locked || tree.length >= 100}
+                className="min-h-11 min-w-0 h-auto whitespace-normal"
+                onClick={() =>
+                  setEdit({
+                    kind: 'folder',
+                    parent: null,
+                    label: '',
+                    labelId: '',
+                  })
+                }
+              >
+                <Plus className="shrink-0" />
+                {t('New submenu', 'Submenu baru')}
+              </Button>
+            </div>
+          </div>
+        </header>
+        {conflict && (
+          <Alert variant="destructive" className="w-auto">
+            <AlertDescription className="space-y-2">
+              {t(
+                'Navigation was changed elsewhere. Your draft is retained. Reload to discard it and get the latest version.',
+                'Navigasi berubah di tempat lain. Draf tetap disimpan. Muat ulang untuk membuangnya dan mengambil versi terbaru.',
+              )}
+              <div>
+                <Button variant="outline" onClick={onReload}>
+                  {t('Reload latest', 'Muat versi terbaru')}
+                </Button>
+              </div>
+            </AlertDescription>
+          </Alert>
+        )}
+        {wide ? (
+          <div
+            data-organizer-layout="split"
+            className="grid min-w-0 grid-cols-[minmax(0,1.7fr)_minmax(16rem,1fr)] items-stretch gap-3"
+          >
+            {treePanel}
+            {previewPanel}
+          </div>
+        ) : (
+          <Tabs
+            value={mobileView}
+            onValueChange={(value) => {
+              setMobileView(value as typeof mobileView)
+              requestAnimationFrame(() =>
+                document
+                  .querySelector('[data-organizer-view-tabs]')
+                  ?.scrollIntoView({ block: 'nearest' }),
+              )
+            }}
+            className="min-w-0 gap-3"
+            data-organizer-layout="tabs"
+          >
+            <TabsList
+              data-organizer-view-tabs
+              variant="line"
+              className="w-full h-auto min-h-11 border-b rounded-none gap-1 px-0 py-0"
+            >
+              <TabsTrigger
+                value="organize"
+                className="min-h-11 after:bottom-0"
+                disabled={!!active}
+              >
+                {t('Organize', 'Atur')}
+              </TabsTrigger>
+              <TabsTrigger
+                value="preview"
+                className="min-h-11 after:bottom-0"
+                disabled={!!active}
+              >
+                {t('Preview', 'Pratinjau')}
+              </TabsTrigger>
+            </TabsList>
+            <TabsContent value="organize" className="min-w-0">
+              {treePanel}
+            </TabsContent>
+            <TabsContent value="preview" className="min-w-0">
+              {previewPanel}
+            </TabsContent>
+          </Tabs>
+        )}
+
+        <Dialog
+          open={!!edit}
+          onOpenChange={(open) => {
+            if (!open) setEdit(null)
+          }}
+        >
+          {edit && (
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>
+                  {edit.id
+                    ? t(
+                        'Rename navigation container',
+                        'Ubah nama wadah navigasi',
+                      )
+                    : edit.kind === 'group'
+                      ? t('Create group', 'Buat grup')
+                      : t('Create submenu', 'Buat submenu')}
+                </DialogTitle>
+                <DialogDescription>
+                  {t(
+                    'This organizes navigation only. It does not create a route or permission.',
+                    'Ini hanya mengatur navigasi, bukan membuat rute atau izin.',
+                  )}
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-3">
+                <Label htmlFor="nav-label-en">
+                  {t('English label', 'Label Inggris')}
+                </Label>
+                <Input
+                  id="nav-label-en"
+                  maxLength={80}
+                  value={edit.label}
+                  onChange={(e) => setEdit({ ...edit, label: e.target.value })}
+                />
+                <Label htmlFor="nav-label-id">
+                  {t(
+                    'Indonesian label (optional)',
+                    'Label Indonesia (opsional)',
+                  )}
+                </Label>
+                <Input
+                  id="nav-label-id"
+                  maxLength={80}
+                  value={edit.labelId}
+                  onChange={(e) =>
+                    setEdit({ ...edit, labelId: e.target.value })
+                  }
+                />
+                {edit.kind === 'folder' && !edit.id && (
+                  <>
+                    <Label htmlFor="nav-container-parent">
+                      {t('Location', 'Lokasi')}
+                    </Label>
+                    <Select
+                      value={edit.parent ?? 'root'}
+                      onValueChange={(value) =>
+                        setEdit({
+                          ...edit,
+                          parent: value === 'root' ? null : value,
+                        })
+                      }
+                    >
+                      <SelectTrigger
+                        size="lg"
+                        id="nav-container-parent"
+                        className="min-h-11 w-full"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent position="popper" align="start">
+                        <SelectItem value="root">
+                          {t('Ungrouped', 'Tanpa grup')}
+                        </SelectItem>
+                        {groups.map((g) => (
+                          <SelectItem key={g.id} value={g.id}>
+                            {label(g)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </>
+                )}
+                {duplicate && (
+                  <p role="alert" className="text-sm text-destructive">
+                    {t(
+                      'A container with this label already exists here.',
+                      'Wadah dengan label ini sudah ada di sini.',
+                    )}
+                  </p>
+                )}
+              </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setEdit(null)}>
+                  {t('Cancel', 'Batal')}
+                </Button>
+                <Button
+                  disabled={!edit.label.trim() || !!duplicate || locked}
+                  onClick={saveContainer}
+                >
+                  {edit.id ? t('Rename', 'Ubah nama') : t('Create', 'Buat')}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          )}
+        </Dialog>
+        <Dialog
+          open={!!movingNode}
+          onOpenChange={(open) => {
+            if (!open) setMoving(null)
+          }}
+        >
+          {movingNode && (
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>{t('Move menu', 'Pindahkan menu')}</DialogTitle>
+                <DialogDescription>
+                  {t(
+                    'Choose where this menu should appear. It is added to the end of the destination.',
+                    'Pilih tempat menu akan muncul. Menu ditambahkan di akhir lokasi tujuan.',
+                  )}
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-3">
+                <p className="rounded-lg border bg-muted/40 p-3 text-sm">
+                  {label(movingNode)} ·{' '}
+                  {locationLabel(tree, movingNode.parent_id, locale)}
+                </p>
+                <Label htmlFor="nav-move-destination">
+                  {t('Move to', 'Pindahkan ke')}
+                </Label>
+                <Select
+                  value={
+                    destination === movingNode.parent_id
+                      ? ''
+                      : (destination ?? 'root')
+                  }
+                  onValueChange={(value) =>
+                    setDestination(value === 'root' ? null : value)
+                  }
+                >
+                  <SelectTrigger
+                    size="lg"
+                    id="nav-move-destination"
+                    className="min-h-11 w-full"
+                  >
+                    <SelectValue
+                      placeholder={t('Choose destination', 'Pilih tujuan')}
+                    />
+                  </SelectTrigger>
+                  <SelectContent position="popper" align="start">
+                    {destinations.map((p) => (
+                      <SelectItem
+                        key={p ?? 'root'}
+                        value={p ?? 'root'}
+                        className="min-h-11 whitespace-normal"
+                      >
+                        {locationLabel(tree, p, locale)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    'Choose Ungrouped to leave a group or submenu.',
+                    'Pilih Tanpa grup untuk keluar dari grup atau submenu.',
+                  )}
+                </p>
+              </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setMoving(null)}>
+                  {t('Cancel', 'Batal')}
+                </Button>
+                <Button
+                  disabled={
+                    destination === movingNode.parent_id ||
+                    !canMove(tree, movingNode.id, {
+                      parent: destination,
+                      before: null,
+                    }) ||
+                    locked
+                  }
+                  onClick={() => {
+                    applyMove(movingNode.id, {
+                      parent: destination,
+                      before: null,
+                    })
+                    setMoving(null)
+                  }}
+                >
+                  {t('Move', 'Pindahkan')}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          )}
+        </Dialog>
+        <Dialog
+          open={!!removing}
+          onOpenChange={(open) => {
+            if (!open) setRemoving(null)
+          }}
+        >
+          <DialogContent size="compact">
             <DialogHeader>
               <DialogTitle>
-                {edit.id
-                  ? t('Rename navigation container', 'Ubah nama wadah navigasi')
-                  : edit.kind === 'group'
-                    ? t('Create group', 'Buat grup')
-                    : t('Create submenu', 'Buat submenu')}
+                {t('Delete empty container?', 'Hapus wadah kosong?')}
               </DialogTitle>
               <DialogDescription>
                 {t(
-                  'This organizes navigation only. It does not create a route or permission.',
-                  'Ini hanya mengatur navigasi, bukan membuat rute atau izin.',
+                  'Only this empty navigation container will be removed from the draft.',
+                  'Hanya wadah navigasi kosong ini yang dihapus dari draf.',
                 )}
               </DialogDescription>
             </DialogHeader>
-            <div className="space-y-3">
-              <Label htmlFor="nav-label-en">
-                {t('English label', 'Label Inggris')}
-              </Label>
-              <Input
-                id="nav-label-en"
-                maxLength={80}
-                value={edit.label}
-                onChange={(e) => setEdit({ ...edit, label: e.target.value })}
-              />
-              <Label htmlFor="nav-label-id">
-                {t('Indonesian label (optional)', 'Label Indonesia (opsional)')}
-              </Label>
-              <Input
-                id="nav-label-id"
-                maxLength={80}
-                value={edit.labelId}
-                onChange={(e) => setEdit({ ...edit, labelId: e.target.value })}
-              />
-              {edit.kind === 'folder' && !edit.id && (
-                <>
-                  <Label htmlFor="nav-container-parent">
-                    {t('Location', 'Lokasi')}
-                  </Label>
-                  <Select
-                    value={edit.parent ?? 'root'}
-                    onValueChange={(value) =>
-                      setEdit({
-                        ...edit,
-                        parent: value === 'root' ? null : value,
-                      })
-                    }
-                  >
-                    <SelectTrigger
-                      size="lg"
-                      id="nav-container-parent"
-                      className="min-h-11 w-full"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent position="popper" align="start">
-                      <SelectItem value="root">
-                        {t('Ungrouped', 'Tanpa grup')}
-                      </SelectItem>
-                      {groups.map((g) => (
-                        <SelectItem key={g.id} value={g.id}>
-                          {label(g)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </>
-              )}
-              {duplicate && (
-                <p role="alert" className="text-sm text-destructive">
-                  {t(
-                    'A container with this label already exists here.',
-                    'Wadah dengan label ini sudah ada di sini.',
-                  )}
-                </p>
-              )}
-            </div>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setEdit(null)}>
+              <Button variant="outline" onClick={() => setRemoving(null)}>
                 {t('Cancel', 'Batal')}
               </Button>
               <Button
-                disabled={!edit.label.trim() || !!duplicate || locked}
-                onClick={saveContainer}
-              >
-                {edit.id ? t('Rename', 'Ubah nama') : t('Create', 'Buat')}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        )}
-      </Dialog>
-      <Dialog
-        open={!!movingNode}
-        onOpenChange={(open) => {
-          if (!open) setMoving(null)
-        }}
-      >
-        {movingNode && (
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>{t('Move menu', 'Pindahkan menu')}</DialogTitle>
-              <DialogDescription>
-                {t(
-                  'Choose where this menu should appear. It is added to the end of the destination.',
-                  'Pilih tempat menu akan muncul. Menu ditambahkan di akhir lokasi tujuan.',
-                )}
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-3">
-              <p className="rounded-lg border bg-muted/40 p-3 text-sm">
-                {label(movingNode)} ·{' '}
-                {locationLabel(tree, movingNode.parent_id, locale)}
-              </p>
-              <Label htmlFor="nav-move-destination">
-                {t('Move to', 'Pindahkan ke')}
-              </Label>
-              <Select
-                value={
-                  destination === movingNode.parent_id
-                    ? ''
-                    : (destination ?? 'root')
-                }
-                onValueChange={(value) =>
-                  setDestination(value === 'root' ? null : value)
-                }
-              >
-                <SelectTrigger
-                  size="lg"
-                  id="nav-move-destination"
-                  className="min-h-11 w-full"
-                >
-                  <SelectValue
-                    placeholder={t('Choose destination', 'Pilih tujuan')}
-                  />
-                </SelectTrigger>
-                <SelectContent position="popper" align="start">
-                  {destinations.map((p) => (
-                    <SelectItem
-                      key={p ?? 'root'}
-                      value={p ?? 'root'}
-                      className="min-h-11 whitespace-normal"
-                    >
-                      {locationLabel(tree, p, locale)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <p className="text-xs text-muted-foreground">
-                {t(
-                  'Choose Ungrouped to leave a group or submenu.',
-                  'Pilih Tanpa grup untuk keluar dari grup atau submenu.',
-                )}
-              </p>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setMoving(null)}>
-                {t('Cancel', 'Batal')}
-              </Button>
-              <Button
-                disabled={
-                  destination === movingNode.parent_id ||
-                  !canMove(tree, movingNode.id, {
-                    parent: destination,
-                    before: null,
-                  }) ||
-                  locked
-                }
+                variant="destructive"
                 onClick={() => {
-                  applyMove(movingNode.id, {
-                    parent: destination,
-                    before: null,
-                  })
-                  setMoving(null)
+                  if (removing && !locked)
+                    onChange(deleteContainer(tree, removing))
+                  setRemoving(null)
                 }}
               >
-                {t('Move', 'Pindahkan')}
+                {t('Delete', 'Hapus')}
               </Button>
             </DialogFooter>
           </DialogContent>
-        )}
-      </Dialog>
-      <Dialog
-        open={!!removing}
-        onOpenChange={(open) => {
-          if (!open) setRemoving(null)
-        }}
-      >
-        <DialogContent size="compact">
-          <DialogHeader>
-            <DialogTitle>
-              {t('Delete empty container?', 'Hapus wadah kosong?')}
-            </DialogTitle>
-            <DialogDescription>
-              {t(
-                'Only this empty navigation container will be removed from the draft.',
-                'Hanya wadah navigasi kosong ini yang dihapus dari draf.',
-              )}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setRemoving(null)}>
-              {t('Cancel', 'Batal')}
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => {
-                if (removing && !locked)
-                  onChange(deleteContainer(tree, removing))
-                setRemoving(null)
-              }}
-            >
-              {t('Delete', 'Hapus')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </section>
+        </Dialog>
+      </section>
+    </PageActionLayout>
   )
 }
 function DropZone({

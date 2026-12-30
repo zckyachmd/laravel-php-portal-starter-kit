@@ -1,0 +1,201 @@
+.portal-action-dock-host:empty {
+  display: none;
+}
+.portal-action-dock-host {
+  flex: none;
+  min-width: 0;
+  padding: 0 var(--portal-panel-inset) max(8px, env(safe-area-inset-bottom));
+  background: var(--muted);
+}
+.dark .portal-action-dock-host {
+  background: color-mix(in srgb, var(--card) 80%, var(--muted));
+}
+.page-action-dock {
+  min-width: 0;
+}
+.page-action-dock-expanded {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  grid-template-areas: 'left center right mode';
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow:
+    0 -2px 6px rgb(0 0 0 / 3%),
+    0 4px 12px rgb(24 24 27 / 8%);
+}
+.dark .page-action-dock-expanded {
+  box-shadow:
+    0 -2px 6px rgb(0 0 0 / 12%),
+    0 4px 12px rgb(0 0 0 / 28%);
+}
+.page-action-left {
+  grid-area: left;
+  min-width: 0;
+}
+.page-action-center {
+  grid-area: center;
+  min-width: 0;
+}
+.page-action-mode {
+  grid-area: mode;
+  border-left: 1px solid var(--border);
+  padding-left: 12px;
+}
+.page-action-right {
+  grid-area: right;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+.page-action-center > :is(button, [role='button'], a[data-slot='button']),
+.page-action-right > :is(button, [role='button'], a[data-slot='button']) {
+  min-height: 44px;
+  height: auto;
+  min-width: 44px;
+  white-space: normal;
+}
+.page-action-status {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+.page-action-count {
+  flex: none;
+  color: var(--foreground);
+  font-size: 26px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+.page-action-status-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.page-action-status-title {
+  font-size: 13px;
+  color: var(--foreground);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+.page-action-status-detail {
+  min-width: 0;
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 5px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+.page-action-status-detail[data-state='dirty'] {
+  color: var(--portal-status-warning);
+}
+.page-action-status-detail[data-state='invalid'],
+.page-action-status-detail[data-state='conflict'] {
+  color: var(--destructive);
+}
+.page-action-status-detail[data-state='busy'] {
+  color: var(--sidebar-primary);
+}
+.page-action-status-dot {
+  background: currentColor;
+  border-radius: 999px;
+  width: 6px;
+  height: 6px;
+  margin-top: 0.4em;
+  flex: none;
+}
+.page-action-dock-collapsed {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+}
+.page-action-reveal {
+  display: grid;
+  place-items: center;
+  height: 44px;
+  min-width: 136px;
+  max-width: 100%;
+  padding: 0 8px;
+  border-radius: 9px;
+  background: transparent;
+  cursor: pointer;
+}
+.page-action-reveal:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.page-action-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 24px;
+  padding: 2px 12px;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 4%);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.page-action-handle svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+@media (max-width: 1023px) {
+  .portal-action-dock-host {
+    padding-inline: var(--portal-panel-inset-mobile);
+  }
+  .portal-workspace-panel:has(> .portal-action-dock-host:not(:empty)) {
+    min-height: 0;
+    height: calc(
+      var(--page-action-viewport-height, 100dvh) - 2 *
+        var(--portal-gutter-mobile)
+    );
+  }
+  .portal-workspace-panel:has(> .portal-action-dock-host:not(:empty))
+    > .portal-main {
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+}
+@media (max-width: 639px) {
+  .page-action-dock-expanded {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'left mode' 'center center' 'right right';
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .page-action-dock-expanded:not(:has(.page-action-center)) {
+    grid-template-areas: 'left mode' 'right right';
+  }
+  .page-action-mode {
+    border-left: 0;
+    padding-left: 0;
+  }
+  .page-action-right {
+    justify-content: stretch;
+  }
+  .page-action-right > * {
+    flex: 1 1 44%;
+  }
+}

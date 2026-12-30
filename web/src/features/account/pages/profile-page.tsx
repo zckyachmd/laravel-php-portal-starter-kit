@@ -1,3 +1,12 @@
+import {
+  PageActionLayout,
+  PageActionStatus,
+} from '@/components/shared/page-action-dock'
+import {
+  pageActionLabels,
+  pageActionState,
+  pageActionDetail,
+} from '@/components/shared/page-action-dock-state'
 import { usePasskeySupport } from '@/features/auth/api/use-passkey-support'
 import { AccountFactorProof } from '../components/account-factor-proof'
 import {
@@ -740,8 +749,76 @@ function ProfileEditor({
       },
     )
   }
+  const dockState = pageActionState({
+    dirty,
+    busy: action.busy || avatarEditing || proof,
+    conflict: coverConflict,
+    valid:
+      !!name.trim() &&
+      !nameRejected &&
+      !avatarUnavailable &&
+      !usernameInvalid &&
+      !usernameRejected &&
+      !emailInvalid &&
+      !emailRejected,
+  })
   return (
-    <>
+    <PageActionLayout
+      className="space-y-4 min-w-0"
+      dirty={dirty}
+      busy={action.busy || avatarEditing || proof}
+      conflict={coverConflict}
+      valid={
+        !!name.trim() &&
+        !nameRejected &&
+        !avatarUnavailable &&
+        !usernameInvalid &&
+        !usernameRejected &&
+        !emailInvalid &&
+        !emailRejected
+      }
+      labels={pageActionLabels(t)}
+      left={
+        <PageActionStatus
+          title={t('Profile changes', 'Perubahan profil')}
+          state={dockState}
+          detail={pageActionDetail(t, dockState)}
+        />
+      }
+      right={
+        <>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={action.busy}
+            onClick={() => void navigate({ to: '/account/profile' })}
+          >
+            {t('Cancel', 'Batal')}
+          </Button>
+          {(!proof || proofMethod) && (
+            <WorkingButton
+              type="submit"
+              form="profile-edit-form"
+              busy={action.busy}
+              disabled={
+                !dirty ||
+                coverConflict ||
+                avatarUnavailable ||
+                !name.trim() ||
+                nameRejected ||
+                usernameInvalid ||
+                usernameRejected ||
+                emailInvalid ||
+                emailRejected ||
+                (proof && proofMethod === 'password' && !password)
+              }
+            >
+              {t('Save changes', 'Simpan perubahan')}
+            </WorkingButton>
+          )}
+        </>
+      }
+    >
       <form
         ref={formRef}
         id="profile-edit-form"
@@ -1015,44 +1092,6 @@ function ProfileEditor({
             </CardContent>
           </Card>
         </div>
-        <div className="border-t pt-4 space-y-2">
-          {dirty && (
-            <p className="text-xs text-muted-foreground sm:text-right">
-              {t('Unsaved changes', 'Perubahan belum disimpan')}
-            </p>
-          )}
-          <div className="account-action-row">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={action.busy}
-              onClick={() => void navigate({ to: '/account/profile' })}
-            >
-              {t('Cancel', 'Batal')}
-            </Button>
-            {(!proof || proofMethod) && (
-              <WorkingButton
-                type="submit"
-                form="profile-edit-form"
-                busy={action.busy}
-                disabled={
-                  !dirty ||
-                  coverConflict ||
-                  avatarUnavailable ||
-                  !name.trim() ||
-                  nameRejected ||
-                  usernameInvalid ||
-                  usernameRejected ||
-                  emailInvalid ||
-                  emailRejected ||
-                  (proof && proofMethod === 'password' && !password)
-                }
-              >
-                {t('Save changes', 'Simpan perubahan')}
-              </WorkingButton>
-            )}
-          </div>
-        </div>
       </form>
 
       <AlertDialog
@@ -1091,6 +1130,6 @@ function ProfileEditor({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </>
+    </PageActionLayout>
   )
 }
