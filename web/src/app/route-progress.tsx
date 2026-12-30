@@ -21,6 +21,7 @@ export function RouteProgress() {
   const language = useDocumentLanguage()
   useLayoutEffect(() => {
     let target: string | null = null
+    let targetPathname: string | null = null
     let frame = 0
     let completion = 0
     let navigation = 0
@@ -28,10 +29,16 @@ export function RouteProgress() {
       window.cancelAnimationFrame(frame)
       window.clearTimeout(completion)
     }
-    function begin(href: string) {
+    function begin(href: string, pathname: string) {
       if (target === href) return
+      // A canonical query redirect during a path navigation keeps the same progress.
+      if (target !== null && targetPathname === pathname) {
+        target = href
+        return
+      }
       clearCompletion()
       target = href
+      targetPathname = pathname
       navigation += 1
       setStatus({ navigation, progress: stage.navigation })
     }
@@ -46,6 +53,7 @@ export function RouteProgress() {
       if (target !== href) return
       advance(href, stage.resolved)
       target = null
+      targetPathname = null
       // Show the committed full-width state briefly after a paint, without delaying routing.
       const committed = navigation
       frame = window.requestAnimationFrame(() => {
@@ -59,13 +67,19 @@ export function RouteProgress() {
     const unsubscribeStart = router.subscribe(
       'onBeforeNavigate',
       ({ fromLocation, toLocation }) => {
-        if (
-          target !== null ||
-          !fromLocation ||
-          fromLocation.pathname !== toLocation.pathname ||
-          fromLocation.searchStr !== toLocation.searchStr
-        ) {
-          begin(toLocation.href)
+        // Tabs, filters, pagination and inspector search state have local loading
+        // feedback. Do not flash the route bar for a query-only change.
+        if (!fromLocation || fromLocation.pathname !== toLocation.pathname) {
+          begin(toLocation.href, toLocation.pathname)
+        } else if (target !== null) {
+          if (targetPathname === toLocation.pathname) target = toLocation.href
+          else {
+            // Returning to the committed path cancels an abandoned navigation.
+            clearCompletion()
+            target = null
+            targetPathname = null
+            setStatus(null)
+          }
         }
       },
     )
@@ -86,9 +100,11 @@ export function RouteProgress() {
     // A lazy initial route may have started before this component mounts.
     if (
       router.state.status === 'pending' &&
-      router.state.location.href !== router.state.resolvedLocation?.href
+      (!router.state.resolvedLocation ||
+        router.state.location.pathname !==
+          router.state.resolvedLocation.pathname)
     ) {
-      begin(router.state.location.href)
+      begin(router.state.location.href, router.state.location.pathname)
       advance(router.state.location.href, stage.loading)
     }
     return () => {
@@ -104,15 +120,15 @@ export function RouteProgress() {
   const text =
     progress === stage.resolved
       ? language === 'id'
-        ? 'Halaman siap'
-        : 'Page ready'
+        ? 'Navigasi selesai'
+        : 'Navigation complete'
       : progress >= stage.loaded
         ? language === 'id'
-          ? 'Menyiapkan halaman'
-          : 'Preparing page'
+          ? 'Menyiapkan rute'
+          : 'Preparing route'
         : language === 'id'
-          ? 'Memuat halaman'
-          : 'Loading page'
+          ? 'Memuat rute'
+          : 'Loading route'
   return (
     <div
       data-route-progress
