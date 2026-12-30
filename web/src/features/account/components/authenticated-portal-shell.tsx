@@ -163,25 +163,8 @@ export function AuthenticatedPortalShell({
     workspaceOptions,
     session.chat_access?.teams,
   )
-  const teamChatItem =
-    chatWorkspaces.length === 1
-      ? {
-          id: 'workspace-chat:' + chatWorkspaces[0].id,
-          label: t('Chat', 'Chat'),
-          icon: MessageSquare,
-        }
-      : chatWorkspaces.length > 1
-        ? {
-            id: 'workspace-chat',
-            label: t('Chat', 'Chat'),
-            icon: MessageSquare,
-            children: chatWorkspaces.map((team) => ({
-              id: 'workspace-chat:' + team.id,
-              label: team.name,
-              icon: MessageSquare,
-            })),
-          }
-        : undefined
+  const canChat =
+    session.chat_access?.application === true || chatWorkspaces.length > 0
   const communicationItems = [
     ...(canNews
       ? [
@@ -192,11 +175,9 @@ export function AuthenticatedPortalShell({
           },
         ]
       : []),
-    ...(session.chat_access?.application
+    ...(canChat
       ? [{ id: '/chat', label: t('Chat', 'Chat'), icon: MessageSquare }]
-      : teamChatItem
-        ? [teamChatItem]
-        : []),
+      : []),
   ]
   const groups = withCommunicationNavigation(
     baseGroups,
@@ -262,20 +243,9 @@ export function AuthenticatedPortalShell({
     { label: t('My account', 'Akun saya'), items: accountItems },
   ]
   function go(to: string) {
-    if (to.startsWith('workspace-chat:')) {
-      const target = chatWorkspaces.find(
-        (team) => to === 'workspace-chat:' + team.id,
-      )
-      if (target && id)
-        void navigate({
-          to: '/workspace/$teamId/chat',
-          params: { teamId: target.id },
-        })
-      return
-    }
     switch (to) {
       case '/chat':
-        if (session.chat_access?.application) void navigate({ to })
+        if (canChat) void navigate({ to, search: {} })
         break
       case '/settings/modules/chat':
         if (session.chat_access?.settings) void navigate({ to })

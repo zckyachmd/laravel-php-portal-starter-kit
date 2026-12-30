@@ -1,3 +1,4 @@
+import { validateChatSearch } from '@/features/chat/chat-scope-state'
 import {
   validateNewsSearch,
   validateNewsManagementSearch,
@@ -270,6 +271,7 @@ const workspaceDetailRoute = createRoute({
 const chatRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/chat',
+  validateSearch: validateChatSearch,
   component: lazyRouteComponent(
     () => import('@/features/chat/pages/chat-page'),
     'ChatPage',

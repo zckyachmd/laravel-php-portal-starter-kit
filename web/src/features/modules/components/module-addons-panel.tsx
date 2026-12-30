@@ -239,8 +239,8 @@ function ModuleAddonsContent({ authorityReady }: { authorityReady: boolean }) {
                       <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                         {chatWorkspaces.length
                           ? t(
-                              'Chat opens in your eligible team workspace.',
-                              'Chat dibuka di ruang kerja tim yang memenuhi syarat.',
+                              'Open Chat and choose an eligible team without leaving the console.',
+                              'Buka Chat dan pilih tim yang memenuhi syarat tanpa meninggalkan konsol.',
                             )
                           : t(
                               'Chat needs an active team membership and View own team conversations permission. Sending or starting conversations requires the corresponding team permissions. App admin access alone does not grant team chat.',
