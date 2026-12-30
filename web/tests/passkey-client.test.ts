@@ -35,6 +35,7 @@ test('password-authenticated passkey challenge stays restricted and cannot enter
       email: 'sample@example.test',
       email_verified: true,
       avatar_revision: null,
+      access_revision: 1,
     },
     capabilities: [],
     mfa_required: true,

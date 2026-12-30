@@ -15,6 +15,7 @@ use App\Auth\RecoveryCodeRotation;
 use App\Installation\InstallationProfile;
 use App\Installation\TeamsMode;
 use App\Models\User;
+use App\Realtime\AuthorizationInvalidation;
 use App\Teams\TeamMembershipService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -260,6 +261,7 @@ final class UsersController
     {
         abort_if((int) $target->access_revision >= 9007199254740990, 503);
         $target->increment('access_revision');
+        app(AuthorizationInvalidation::class)->accounts([(int) $target->getKey()]);
     }
 
     private function record(User $actor, User $target, string $event, string $reason): void

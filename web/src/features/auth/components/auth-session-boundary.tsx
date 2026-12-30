@@ -14,7 +14,14 @@ import { PolicyRealtimeBridge } from '@/features/realtime/policy-realtime-bridge
 import { TeamAccountShell } from '@/features/team-workspace/team-context-shell'
 import { validTeamId } from '@/features/access-management/route-state'
 import { isWorkspacePath } from '@/features/team-workspace/workspace-state'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
+import { flushSync } from 'react-dom'
 import { PreferencesSync, AuthenticatedPortalShell } from '@/features/account'
 import {
   Navigate,
@@ -51,6 +58,9 @@ import {
 } from '../api/use-auth-session'
 import {
   type Session,
+  type AccessRevisionRequirement,
+  accessRevisionPending,
+  isPrivateQueryKey,
   ownsAuthFlowPath,
   isSelfAccountPath,
   permitsSessionPath,
@@ -80,6 +90,40 @@ function AuthFlowPage() {
   const query = useAuthSession()
   const client = useQueryClient()
   const [authorityGeneration, setAuthorityGeneration] = useState(0)
+  const [requiredRevision, setRequiredRevision] =
+    useState<AccessRevisionRequirement | null>(null)
+  const receivedRevision = useRef<AccessRevisionRequirement | null>(null)
+  const onAuthorizationRevision = useCallback(
+    (accountId: string, version: number) => {
+      const current = client.getQueryData<Session>(sessionKey)
+      if (
+        !current?.user ||
+        current.user.id !== accountId ||
+        current.user.access_revision >= version ||
+        (current.state !== 'authenticated' &&
+          current.state !== 'team_workspace')
+      )
+        return
+      if (
+        receivedRevision.current?.accountId === accountId &&
+        receivedRevision.current.version >= version
+      )
+        return
+      const requirement = { accountId, version }
+      receivedRevision.current = requirement
+      // A committed external authorization change is an immediate privacy boundary.
+      flushSync(() => setRequiredRevision(requirement))
+      void Promise.all([
+        client.cancelQueries({ queryKey: sessionKey, exact: true }),
+        client.cancelQueries({
+          predicate: (q) => isPrivateQueryKey(q.queryKey),
+        }),
+      ]).then(() =>
+        client.invalidateQueries({ queryKey: sessionKey, exact: true }),
+      )
+    },
+    [client],
+  )
   const browserOnline = useBrowserOnline()
   const health = useHealth(true)
   const transientSessionError =
@@ -284,10 +328,11 @@ function AuthFlowPage() {
     pathname !== committedPath &&
     requestedScope !== committedScope
 
+  const authorizationPending = accessRevisionPending(session, requiredRevision)
   const checking =
     (session?.state === 'authenticated' ||
       session?.state === 'team_workspace') &&
-    query.isFetching
+    (query.isFetching || authorizationPending)
   useLayoutEffect(() => {
     if (checking || signingOut || switchingScope)
       document.documentElement.dataset.portalCheckingSession = 'true'
@@ -296,6 +341,9 @@ function AuthFlowPage() {
       delete document.documentElement.dataset.portalCheckingSession
     }
   }, [checking, signingOut, switchingScope])
+  useLayoutEffect(() => {
+    if (authorizationPending) toast.dismiss()
+  }, [authorizationPending])
   if (signingOut)
     return (
       <SessionExitPending
@@ -399,9 +447,34 @@ function AuthFlowPage() {
       (session?.user && session.user.id !== receipt.userId))
   )
     setReceipt(null)
-  const workspaceLoading = (
-    <PortalSessionPending label={t('Checking session', 'Memeriksa sesi')} />
-  )
+  const workspaceLoading =
+    authorizationPending && !query.isFetching ? (
+      <AuthLayout full>
+        <main className="flex flex-1 items-center justify-center px-4">
+          <PortalErrorPanel
+            code="unexpected"
+            codeLabel={t('Access', 'Akses')}
+            standalone
+            title={t('Checking updated access', 'Memeriksa perubahan akses')}
+            description={t(
+              'Your updated access is not confirmed yet.',
+              'Perubahan akses Anda belum terkonfirmasi.',
+            )}
+            actions={
+              <RetryAction retry={() => void query.refetch()} translate={t} />
+            }
+          />
+        </main>
+      </AuthLayout>
+    ) : (
+      <PortalSessionPending
+        label={
+          authorizationPending
+            ? t('Checking updated access', 'Memeriksa perubahan akses')
+            : t('Checking session', 'Memeriksa sesi')
+        }
+      />
+    )
   const loading = permitsSessionPath('authenticated', pathname) ? (
     workspaceLoading
   ) : (
@@ -452,7 +525,10 @@ function AuthFlowPage() {
     <LogoutProvider value={() => void signout()}>
       <recoveryReceiptContext.Provider value={setReceipt}>
         <sessionContext.Provider value={session}>
-          <PolicyRealtimeBridge session={session}>
+          <PolicyRealtimeBridge
+            session={session}
+            onAuthorizationRevision={onAuthorizationRevision}
+          >
             {admitted && (
               <>
                 <ConnectionFeedback blocked={connectionBlocked} />

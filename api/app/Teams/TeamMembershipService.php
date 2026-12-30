@@ -10,6 +10,7 @@ use App\Models\TeamMembership;
 use App\Models\TeamRole;
 use App\Models\TeamRoleAssignment;
 use App\Models\User;
+use App\Realtime\AuthorizationInvalidation;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -239,12 +240,14 @@ final class TeamMembershipService
         $accounts = User::query()->whereIn('id', $members->select('user_id'));
         abort_if((clone $accounts)->where('access_revision', '>=', 9007199254740990)->exists(), 503, 'Account access version unavailable.');
         $accounts->increment('access_revision');
+        app(AuthorizationInvalidation::class)->affected($accounts);
     }
 
     private function bumpUserRevision(int $userId): void
     {
         $changed = User::query()->whereKey($userId)->where('access_revision', '<', 9007199254740990)->increment('access_revision');
         abort_unless($changed === 1, 503, 'Account access version unavailable.');
+        app(AuthorizationInvalidation::class)->accounts([$userId]);
     }
 
     public function eligibleAdmins(): Builder

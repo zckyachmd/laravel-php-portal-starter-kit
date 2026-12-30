@@ -65,6 +65,7 @@ test('restricted session cannot carry saved avatar revision; admitted actor may 
     email: 'fixture@example.test',
     email_verified: true,
     avatar_revision: revision,
+    access_revision: 1,
   }
   assert.throws(() =>
     decodeSession({

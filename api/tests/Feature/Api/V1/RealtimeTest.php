@@ -55,7 +55,7 @@ function configureRealtime(): void
     app('session')->forgetDrivers();
 }
 
-it('keeps realtime disabled by default and denies unauthenticated and unrelated roles', function (): void {
+it('keeps realtime disabled by default and allows own authorization channel without policy-view grants', function (): void {
     $this->getJson('/api/v1/realtime/channel')->assertUnauthorized();
     $user = realtimeActor();
     $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'fixture-password-123'])->assertOk();
@@ -66,7 +66,7 @@ it('keeps realtime disabled by default and denies unauthenticated and unrelated 
     auth()->forgetGuards();
     $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'fixture-password-123'])->assertOk();
     $this->withCredentials()->withCookie(config('session.cookie'), session()->getId());
-    $this->getJson('/api/v1/realtime/channel')->assertForbidden();
+    $this->getJson('/api/v1/realtime/channel')->assertOk()->assertJsonPath('enabled', true);
 });
 
 it('authorizes only exact opaque channel and full origin from current portal session', function (): void {
@@ -165,7 +165,7 @@ it('notifies both current authorized App Console viewers but not unrelated or st
     (new SendRealtimeInvalidation((int) $actor->id, InvalidationTopic::MfaPolicy, 3))->handle(app(PortalSession::class));
 });
 
-it('does not enroll a Team-only session in the App Console policy channel', function (): void {
+it('allows only the own authorization channel for a Team-only session without App Console policy grants', function (): void {
     if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
         $this->markTestSkipped('TeamWorkspace required.');
     }
@@ -176,5 +176,5 @@ it('does not enroll a Team-only session in the App Console policy channel', func
     $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'fixture-password-123'])->assertOk();
     $this->withCredentials()->withCookie(config('session.cookie'), session()->getId());
     $this->getJson('/api/v1/auth/session')->assertOk()->assertJsonPath('state', 'team_workspace');
-    $this->getJson('/api/v1/realtime/channel')->assertForbidden();
+    $this->getJson('/api/v1/realtime/channel')->assertOk()->assertJsonPath('enabled', true);
 });

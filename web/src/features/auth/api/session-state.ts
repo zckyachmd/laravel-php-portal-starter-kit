@@ -17,8 +17,49 @@ export function authBoundaryIdentity(session: Session | undefined) {
         ':' +
         (session.user?.id ?? '') +
         ':' +
+        (session.user?.access_revision ?? '') +
+        ':' +
         [...session.capabilities].sort().join(',')
     : ''
+}
+
+export function canUseBackgroundSessionCheck(session: Session | undefined) {
+  return (
+    session?.user?.email_verified === true &&
+    (session.state === 'authenticated' ||
+      session.state === 'team_workspace' ||
+      session.state === 'access_required')
+  )
+}
+
+export function shouldCheckRestrictedAccess(
+  session: Session | undefined,
+  visible: boolean,
+  focused: boolean,
+  online: boolean,
+) {
+  return (
+    session?.state === 'access_required' &&
+    canUseBackgroundSessionCheck(session) &&
+    visible &&
+    focused &&
+    online
+  )
+}
+
+export type AccessRevisionRequirement = { accountId: string; version: number }
+
+export function accessRevisionPending(
+  session: Session | undefined,
+  requirement: AccessRevisionRequirement | null,
+) {
+  return (
+    !!requirement &&
+    !!session?.user &&
+    (session.state === 'authenticated' || session.state === 'team_workspace') &&
+    session.user.id === requirement.accountId &&
+    session.user.access_revision < requirement.version
+  )
 }
 
 export const sessionRoutes = {
@@ -63,6 +104,9 @@ export function decodeSession(value: unknown): Session {
         !validUsername(value.user.username) ||
         typeof value.user.email !== 'string' ||
         typeof value.user.email_verified !== 'boolean' ||
+        typeof value.user.access_revision !== 'number' ||
+        !Number.isSafeInteger(value.user.access_revision) ||
+        value.user.access_revision < 1 ||
         (value.user.avatar_revision !== null &&
           (!validAvatarRevision(value.user.avatar_revision) ||
             (state !== 'authenticated' && state !== 'team_workspace'))))) ||

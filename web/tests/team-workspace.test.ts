@@ -53,6 +53,7 @@ test('Team admission is a verified state with no App Console capabilities and ex
       email: 's@example.test',
       email_verified: true,
       avatar_revision: null,
+      access_revision: 1,
     },
     capabilities: [],
     mfa_required: false,

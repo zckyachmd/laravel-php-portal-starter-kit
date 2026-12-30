@@ -6,6 +6,7 @@ use App\Access\AccessMutationLock;
 use App\Access\AppAdminInvariant;
 use App\Access\PermissionCatalog;
 use App\Models\User;
+use App\Realtime\AuthorizationInvalidation;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -69,6 +70,7 @@ final class BootstrapSuperAdminRole extends Command
                 $role->syncPermissions($desired);
                 DB::table('app_role_definitions')->where('role_id', (int) $roleId)->where('version', $version)->update(['system_kind' => 'super_admin', 'version' => $version + 1, 'definition_version' => (int) $definition->definition_version + 1]);
                 DB::table('users')->where('id', (int) $userId)->increment('access_revision');
+                app(AuthorizationInvalidation::class)->accounts([(int) $userId]);
                 AppAdminInvariant::assertPreserved($before);
                 if (AppAdminInvariant::before()['protected'] < 1) {
                     throw new RuntimeException('The protected administrator would not be eligible.');

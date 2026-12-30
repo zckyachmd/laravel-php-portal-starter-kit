@@ -9,6 +9,7 @@ use App\Models\Team;
 use App\Models\TeamMembership;
 use App\Models\TeamRole;
 use App\Models\User;
+use App\Realtime\AuthorizationInvalidation;
 use App\Teams\TeamAccess;
 use App\Teams\TeamMembershipService;
 use App\Teams\TeamWorkspaceAccess;
@@ -157,6 +158,7 @@ final class AdmissionAccess
         if ($team === null) {
             if ($this->roles->grantLocked($issuer, $recipient, $roleId)) {
                 User::query()->whereKey($recipient->getKey())->increment('access_revision');
+                app(AuthorizationInvalidation::class)->accounts([(int) $recipient->getKey()]);
             }
 
             return;

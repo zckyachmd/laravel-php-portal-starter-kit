@@ -49,6 +49,7 @@ final class AuthSessionController
                 'username' => $user->username,
                 'email' => $user->email,
                 'email_verified' => $user->hasVerifiedEmail(),
+                'access_revision' => (int) $user->access_revision,
                 'avatar_revision' => in_array($state, ['authenticated', 'team_workspace'], true) ? app(ProfileAvatar::class)->savedRevision($user) : null,
             ] : null,
             'capabilities' => $portal->capabilities($request),

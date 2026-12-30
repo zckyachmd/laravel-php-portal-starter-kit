@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Api\V1;
 use App\Auth\PortalSession;
 use App\Models\User;
 use App\Realtime\Invalidation;
-use App\Realtime\InvalidationTopic;
 use App\Realtime\Presence;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -70,10 +69,6 @@ final class RealtimeController
     private function eligibleChannel(Request $request): string
     {
         $user = $this->admittedUser($request);
-        if (! $this->presence->enabled()) {
-            $capabilities = $this->portal->grantedCapabilities($user);
-            abort_unless($this->portal->state($request) === 'authenticated' && array_intersect(array_map(fn (InvalidationTopic $topic): string => $topic->permission(), InvalidationTopic::cases()), $capabilities) !== [], 403);
-        }
 
         return Invalidation::channel($user, $request->session()->getId());
     }

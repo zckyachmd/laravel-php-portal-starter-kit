@@ -48,7 +48,7 @@ paths:
     get:
       operationId: getRealtimeChannel
       summary: Discover current optional private realtime invalidation channel
-      description: Realtime is opt-in for admitted portal sessions when presence is enabled, or authorized App Console policy viewers otherwise; disabled or unsuitable public endpoints return no channel. The opaque channel is session-bound and must never be persisted or logged. Transport exposes only the reviewed public endpoint and public application key; always read authoritative data from the API.
+      description: Realtime is opt-in for admitted portal sessions; own authorization revision invalidation is independent of optional presence; disabled or unsuitable public endpoints return no channel. The opaque channel is session-bound and must never be persisted or logged. Transport exposes only the reviewed public endpoint and public application key; always read authoritative data from the API.
       security:
         - sessionCookie: []
       responses:
@@ -199,6 +199,14 @@ paths:
       summary: Resolve current browser authentication and access state
       description: Always resolve current session (including guest and pending challenge) from the server. Restricted states never contain capabilities or privileged data.
       security: []
+      parameters:
+        - name: background
+          in: query
+          required: false
+          description: An explicit background authorization check does not renew unchanged session storage or its sliding cookie. Genuine security-state changes are persisted.
+          schema:
+            type: string
+            enum: ["1"]
       responses:
         "200":
           description: Current authorization state, including guest.
@@ -5527,7 +5535,7 @@ components:
     AuthIdentity:
       type: object
       additionalProperties: false
-      required: [id, name, username, email, email_verified, avatar_revision]
+      required: [id, name, username, email, email_verified, access_revision, avatar_revision]
       properties:
         id:
           type: string
@@ -5544,6 +5552,11 @@ components:
           format: email
         email_verified:
           type: boolean
+        access_revision:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+          description: Current own access revision for authoritative session reconciliation; never grants access.
         avatar_revision:
           type: [string, "null"]
           format: uuid

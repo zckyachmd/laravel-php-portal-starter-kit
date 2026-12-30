@@ -41,8 +41,13 @@ async function readJson(response: Response): Promise<unknown> {
   return response.json()
 }
 
-export function getSession(signal?: AbortSignal) {
-  return getJson('/api/v1/auth/session', decodeSession, signal, 'no-store')
+export function getSession(signal?: AbortSignal, background = false) {
+  return getJson(
+    background ? '/api/v1/auth/session?background=1' : '/api/v1/auth/session',
+    decodeSession,
+    signal,
+    'no-store',
+  )
 }
 
 export async function login(identifier: string, password: string) {

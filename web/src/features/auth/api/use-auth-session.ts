@@ -3,17 +3,24 @@ import { useCallback, useEffect, useState } from 'react'
 import { getAuthOptions, getSession } from './auth-client'
 import {
   authBoundaryIdentity,
+  canUseBackgroundSessionCheck,
   isPrivateQueryKey,
   sessionKey,
+  shouldCheckRestrictedAccess,
   type Session,
 } from './session-state'
 
 export { authBoundaryIdentity, sessionKey } from './session-state'
 
 export function useAuthSession() {
-  return useQuery({
+  const client = useQueryClient()
+  const query = useQuery({
     queryKey: sessionKey,
-    queryFn: ({ signal }) => getSession(signal),
+    queryFn: ({ signal }) =>
+      getSession(
+        signal,
+        canUseBackgroundSessionCheck(client.getQueryData<Session>(sessionKey)),
+      ),
     networkMode: 'always',
     retry: false,
     staleTime: 0,
@@ -21,6 +28,24 @@ export function useAuthSession() {
     refetchOnReconnect: 'always',
     gcTime: 0,
   })
+  const restricted = query.data?.state === 'access_required'
+  const refetch = query.refetch
+  useEffect(() => {
+    if (!restricted) return
+    const timer = setInterval(() => {
+      if (
+        shouldCheckRestrictedAccess(
+          client.getQueryData<Session>(sessionKey),
+          document.visibilityState === 'visible',
+          document.hasFocus(),
+          navigator.onLine,
+        )
+      )
+        void refetch({ cancelRefetch: false })
+    }, 30_000)
+    return () => clearInterval(timer)
+  }, [client, restricted, refetch])
+  return query
 }
 
 export function useAuthBoundary(session?: Session, generation = 0) {

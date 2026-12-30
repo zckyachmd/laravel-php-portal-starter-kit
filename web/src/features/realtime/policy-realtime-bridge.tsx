@@ -18,6 +18,7 @@ import {
   acceptPolicyVersion,
   decodeDiscovery,
   decodePolicyEvent,
+  decodeAuthorizationRevision,
   nextRetryDelay,
   POLICY_PERMISSION,
   policyQueryKey,
@@ -47,9 +48,11 @@ function sessionIdentity(s: Session | undefined) {
 /** Status describes the existing private subscription only. HTTP owns authorization. */
 export function PolicyRealtimeBridge({
   session,
+  onAuthorizationRevision,
   children,
 }: {
   session: Session
+  onAuthorizationRevision: (accountId: string, version: number) => void
   children: ReactNode
 }) {
   const client = useQueryClient()
@@ -151,11 +154,18 @@ export function PolicyRealtimeBridge({
       if (!current() || reconciling) return
       reconciling = true
       try {
-        const next = await getSession(abort.signal)
+        const next = await getSession(abort.signal, true)
         if (!current()) return
         const prev = client.getQueryData<Session>(sessionKey)
         if (
+          next.user &&
+          prev?.user?.id === next.user.id &&
+          next.user.access_revision < prev.user.access_revision
+        )
+          return
+        if (
           sessionIdentity(next) !== identity ||
+          next.user?.access_revision !== prev?.user?.access_revision ||
           next.mfa_required !== prev?.mfa_required
         ) {
           if (sessionIdentity(next) !== identity) closeConnection()
@@ -257,6 +267,11 @@ export function PolicyRealtimeBridge({
     }
     function received(value: unknown) {
       if (!current() || !connected) return
+      const authorization = decodeAuthorizationRevision(value)
+      if (authorization !== null) {
+        onAuthorizationRevision(id, authorization)
+        return
+      }
       const version = decodePresenceEvent(value)
       if (version !== null) {
         if (version <= presenceVersion) return
@@ -425,10 +440,8 @@ export function PolicyRealtimeBridge({
     }
     const refreshTimer = setInterval(() => {
       if (!current() || !focused()) return
-      if (activePolicy()) {
-        invalidate(topics)
-        void reconcile()
-      }
+      if (activePolicy()) invalidate(topics)
+      void reconcile()
     }, REFRESH_MS)
     const presenceTimer = setInterval(refreshPresence, PRESENCE_REFRESH_MS)
     const channelTimer = setInterval(() => {
@@ -504,7 +517,15 @@ export function PolicyRealtimeBridge({
       window.removeEventListener('offline', offline)
       closeConnection()
     }
-  }, [active, id, identity, capabilitiesKey, client, scopeKey])
+  }, [
+    active,
+    id,
+    identity,
+    capabilitiesKey,
+    client,
+    scopeKey,
+    onAuthorizationRevision,
+  ])
   return (
     <PolicyRealtimeStatusContext.Provider value={status}>
       {children}

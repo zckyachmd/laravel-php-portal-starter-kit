@@ -18,6 +18,12 @@ export interface AuthIdentity {
   email: string;
   email_verified: boolean;
   /**
+     * Current own access revision for authoritative session reconciliation; never grants access.
+     * @minimum 1
+     * @maximum 9007199254740991
+     */
+  access_revision: number;
+  /**
      * Current own avatar revision only for the security-complete authenticated or team workspace session; null for restrictions or initials fallback.
      * @nullable
      */

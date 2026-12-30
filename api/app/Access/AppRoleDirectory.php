@@ -4,6 +4,7 @@ namespace App\Access;
 
 use App\Auth\PortalSession;
 use App\Models\User;
+use App\Realtime\AuthorizationInvalidation;
 use App\Teams\TeamMembershipService;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -278,6 +279,7 @@ final class AppRoleDirectory
         $query = DB::table('users')->whereIn('id', DB::table('model_has_roles')->where('role_id', $this->id($id))->where('model_type', User::class)->select('model_id'));
         abort_if((clone $query)->where('access_revision', '>=', 9007199254740990)->exists(), 503, 'Account access revision is unavailable.');
         $query->increment('access_revision');
+        app(AuthorizationInvalidation::class)->affected($query);
     }
 
     /** @param array<string,mixed>|null $before

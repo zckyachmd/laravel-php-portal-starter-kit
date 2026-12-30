@@ -89,6 +89,18 @@ export function decodeDiscovery(
   }
 }
 
+export function decodeAuthorizationRevision(value: unknown): number | null {
+  const v = record(value)
+  return v &&
+    exact(v, ['topic', 'version']) &&
+    v.topic === 'authorization' &&
+    typeof v.version === 'number' &&
+    Number.isSafeInteger(v.version) &&
+    v.version > 0
+    ? v.version
+    : null
+}
+
 export function decodePolicyEvent(
   value: unknown,
   capabilities: readonly string[],

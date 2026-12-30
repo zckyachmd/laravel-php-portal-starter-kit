@@ -10,7 +10,7 @@ use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Session\SessionManager;
 use Symfony\Component\HttpFoundation\Response;
 
-/** Native session loading and validation; unchanged presence pulses are not user activity. */
+/** Native session lifecycle; unchanged presence and background access checks are not user activity. */
 final class PortalStartSession extends StartSession
 {
     public function __construct(SessionManager $manager, CacheFactory $cache)
@@ -21,7 +21,10 @@ final class PortalStartSession extends StartSession
     /** @param Session $session */
     protected function handleStatefulRequest(Request $request, $session, Closure $next): Response
     {
-        if (! $request->isMethod('POST') || ! $request->routeIs('api.v1.realtime.presence')) {
+        $presence = $request->isMethod('POST') && $request->routeIs('api.v1.realtime.presence');
+        $backgroundAccess = $request->isMethod('GET') && $request->routeIs('api.v1.auth.session')
+            && $request->query('background') === '1';
+        if (! $presence && ! $backgroundAccess) {
             return parent::handleStatefulRequest($request, $session, $next);
         }
 
@@ -33,7 +36,7 @@ final class PortalStartSession extends StartSession
         $response = $next($request);
 
         // Preserve genuine security-state mutations (including invalidation),
-        // but never slide the cookie or storage expiry for an unchanged pulse.
+        // but never slide the cookie or storage expiry for an unchanged check.
         if ($session->getId() !== $id || $session->all() !== $attributes) {
             $this->addCookieToResponse($response, $session);
             $this->saveSession($request);
