@@ -284,7 +284,7 @@ function TeamDetailContent({
       <AccessPageHeader
         title={team.name}
         titleIcon={
-          <TeamIcon name={team.name} icon={team.icon} className="size-11" />
+          <TeamIcon name={team.name} icon={team.icon} variant="header" />
         }
         description={team.description ?? undefined}
         back={

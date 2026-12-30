@@ -117,7 +117,9 @@ export function PageHeaderLoading({
     <div aria-hidden="true">
       <PageHeader
         divider={divider}
-        leading={leading && <Skeleton className="size-11 rounded-lg" />}
+        leading={
+          leading && <Skeleton className="size-14 sm:size-16 rounded-xl" />
+        }
         title={
           <span
             data-slot="skeleton"

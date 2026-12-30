@@ -641,7 +641,7 @@ function WorkspaceContent({
           <PageHeader
             title={team.name}
             leading={
-              <TeamIcon name={team.name} icon={team.icon} className="size-11" />
+              <TeamIcon name={team.name} icon={team.icon} variant="header" />
             }
             description={
               team.description ??

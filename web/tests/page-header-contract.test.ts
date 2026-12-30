@@ -103,3 +103,19 @@ test('cold route and team/analytics loading use the same header anatomy', () => 
     /\[data-module-navigation-workspace\] \[data-page-header-title\]/,
   )
 })
+
+test('team header identity scales both icon and initials with matching skeleton', () => {
+  const icon = source('components/shared/team-icon.tsx')
+  assert.match(icon, /header && 'size-14 sm:size-16 rounded-xl'/)
+  assert.match(icon, /header \? 'size-6 sm:size-7 shrink-0'/)
+  assert.match(icon, /header \? 'text-lg sm:text-xl'/)
+  assert.match(
+    source('components/shared/page-header.tsx'),
+    /leading && <Skeleton className="size-14 sm:size-16 rounded-xl"/,
+  )
+  for (const path of [
+    'features/teams/pages/team-detail-page.tsx',
+    'features/team-workspace/workspace-pages.tsx',
+  ])
+    assert.match(source(path), /<TeamIcon[^>]*variant="header"/)
+})
