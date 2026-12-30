@@ -244,3 +244,30 @@ it('supports an explicit all-statuses role list while preserving the active defa
     $this->getJson('/api/v1/roles?status=archived')->assertOk()->assertJsonCount(1, 'items')->assertJsonPath('items.0.id', (string) $archived->id);
     $this->getJson('/api/v1/roles?status=all')->assertOk()->assertJsonCount(2, 'items');
 });
+
+it('preserves exact role/list assignment projection, literal search and clamped pages', function (): void {
+    $literal = appRoleFixture('Read 100%_literal', ['roles.view', 'users.view']);
+    $other = appRoleFixture('Read 100xxliteral', ['roles.view']);
+    $target = User::factory()->create(['name' => 'Synthetic %_ Member']);
+    $second = User::factory()->create(['name' => 'Synthetic xx Member']);
+    $target->assignRole($literal);
+    $second->assignRole($literal);
+    $actor = appRoleActor(['roles.view', 'users.view']);
+    $this->actingAs($actor, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor)]);
+    $expected = [
+        'id' => (string) $literal->id, 'name' => 'Read 100%_literal', 'description' => null,
+        'protected' => false, 'archived' => false, 'version' => 1, 'assigned_users' => 2,
+        'permissions' => ['roles.view', 'users.view'],
+    ];
+    $this->getJson('/api/v1/roles?search='.rawurlencode('100%_').'&page=100')->assertOk()
+        ->assertJsonPath('page', 1)->assertJsonPath('total', 1)->assertJsonPath('items', [$expected]);
+    $this->getJson('/api/v1/roles?search=Read%20100&sort=assigned_users&direction=desc')->assertOk()
+        ->assertJsonPath('items.0.id', (string) $literal->id)->assertJsonPath('items.1.id', (string) $other->id);
+    $this->getJson('/api/v1/roles/'.$literal->id)->assertOk()->assertExactJson($expected);
+    $this->getJson('/api/v1/roles/'.$literal->id.'/assignments?search='.rawurlencode('%_').'&page=100')->assertOk()->assertExactJson([
+        'role_id' => (string) $literal->id, 'items' => [['id' => (string) $target->id, 'name' => $target->name, 'email' => $target->email, 'status' => 'active']],
+        'page' => 1, 'per_page' => 20, 'total' => 1,
+    ]);
+    $this->getJson('/api/v1/roles/0'.$literal->id)->assertNotFound();
+    $this->getJson('/api/v1/roles/0'.$literal->id.'/assignments')->assertNotFound();
+});
