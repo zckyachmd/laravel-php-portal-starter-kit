@@ -371,6 +371,64 @@ function RowActions<T>({
   )
 }
 
+/** Keep the row itself mounted while a same-authority refresh temporarily
+ * disables its actions. Changing its wrapper during a pointer press discards
+ * both the click and the local state of nested read-only controls. */
+function RowContextActions<T>({
+  row,
+  actions,
+  disabled,
+  children,
+}: {
+  row: T
+  actions: readonly DataRowAction<T>[]
+  disabled: boolean
+  children: ReactNode
+}) {
+  const enabled = !disabled && actions.length > 0
+  const [open, setOpen] = useState(false)
+  // Close rather than restoring a previously open action menu when a fresh
+  // result arrives. No action from a retained row can be selected.
+  if (!enabled && open) setOpen(false)
+  return (
+    <ContextMenu
+      open={enabled && open}
+      onOpenChange={(value) => setOpen(enabled && value)}
+    >
+      <ContextMenuTrigger
+        asChild
+        disabled={!enabled}
+        className={!enabled ? 'select-text' : undefined}
+      >
+        {children}
+      </ContextMenuTrigger>
+      {enabled && (
+        <RowActionContextContent>
+          {actions.map((action, index) => (
+            <Fragment key={action.label}>
+              {action.destructive &&
+                index > 0 &&
+                !actions[index - 1]?.destructive && <ContextMenuSeparator />}
+              <RowActionContextItem
+                label={action.label}
+                variant={action.destructive ? 'destructive' : 'default'}
+                onSelect={() => {
+                  if (enabled && (!action.available || action.available(row)))
+                    action.onSelect(row)
+                }}
+              >
+                {action.icon && (
+                  <action.icon aria-hidden="true" className="size-4" />
+                )}
+              </RowActionContextItem>
+            </Fragment>
+          ))}
+        </RowActionContextContent>
+      )}
+    </ContextMenu>
+  )
+}
+
 export function DataTable<T>({
   rows,
   rowId,
@@ -658,39 +716,15 @@ export function DataTable<T>({
                     )}
                   </TableRow>
                 )
-                return !busy && rowActions.length ? (
-                  <ContextMenu key={id}>
-                    <ContextMenuTrigger asChild>
-                      {rowElement}
-                    </ContextMenuTrigger>
-                    <RowActionContextContent>
-                      {rowActions.map((action, index) => (
-                        <Fragment key={action.label}>
-                          {action.destructive &&
-                            index > 0 &&
-                            !rowActions[index - 1]?.destructive && (
-                              <ContextMenuSeparator />
-                            )}
-                          <RowActionContextItem
-                            label={action.label}
-                            variant={
-                              action.destructive ? 'destructive' : 'default'
-                            }
-                            onSelect={() => action.onSelect(row)}
-                          >
-                            {action.icon && (
-                              <action.icon
-                                aria-hidden="true"
-                                className="size-4"
-                              />
-                            )}
-                          </RowActionContextItem>
-                        </Fragment>
-                      ))}
-                    </RowActionContextContent>
-                  </ContextMenu>
-                ) : (
-                  rowElement
+                return (
+                  <RowContextActions
+                    key={id}
+                    row={row}
+                    actions={rowActions}
+                    disabled={busy}
+                  >
+                    {rowElement}
+                  </RowContextActions>
                 )
               })}
           </TableBody>
