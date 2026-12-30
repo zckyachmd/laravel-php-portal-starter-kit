@@ -5,6 +5,7 @@ import {
   useCallback,
   useImperativeHandle,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -36,6 +37,8 @@ import { revealAppearance } from '@/lib/appearance-transition'
 import { PortalCommand } from './portal-command'
 import {
   bareShortcut,
+  contextSearchTarget,
+  globalShortcutId,
   hasOwnedLayer,
   isEditableShortcutTarget,
   isPaletteShortcut,
@@ -1293,6 +1296,12 @@ export function PortalShell(props: PortalShellProps) {
         ]
       : []),
   ]
+  const invokeGlobalShortcut = useEffectEvent((id: ShellCommand['id']) => {
+    const command = commands.find((item) => item.id === id)
+    if (!command) return false
+    command.run()
+    return true
+  })
   useEffect(() => {
     const blocked = new WeakSet<KeyboardEvent>()
     function capture(event: KeyboardEvent) {
@@ -1322,7 +1331,20 @@ export function PortalShell(props: PortalShellProps) {
       if (shortcutsEnabled && isPaletteShortcut(event, modifier)) {
         event.preventDefault()
         openCommand()
-      } else if (
+      } else if (shortcutsEnabled) {
+        const id = globalShortcutId(event, modifier)
+        if (id && invokeGlobalShortcut(id)) {
+          event.preventDefault()
+          return
+        }
+        const target = contextSearchTarget(event)
+        if (target) {
+          event.preventDefault()
+          target.focus({ preventScroll: false })
+          return
+        }
+      }
+      if (
         event.key === 'Escape' &&
         bareShortcut(event) &&
         !hasOwnedLayer(document)

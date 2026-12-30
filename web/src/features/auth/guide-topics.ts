@@ -17,7 +17,10 @@ import {
   MailPlus,
   type LucideIcon,
 } from 'lucide-react'
-import { shellShortcuts } from '../../components/shared/keyboard-shortcuts.ts'
+import {
+  globalShortcutLabel,
+  shellShortcuts,
+} from '../../components/shared/keyboard-shortcuts.ts'
 import type { HelpTopic } from './api/session-state'
 import { visibleGuideTopics, type GuideAudience } from './guide-access.ts'
 
@@ -168,10 +171,10 @@ export function guideTopics(
               ],
             ],
             [
-              ['Direct shortcut mode', 'Mode pintasan langsung'],
+              ['Direct combinations', 'Kombinasi langsung'],
               [
-                'With an empty command search, press Space to open the shortcut list, then press the displayed key. Only available actions appear. You can also select the action or disable keyboard shortcuts on this device.',
-                'Saat pencarian perintah kosong, tekan Spasi untuk membuka daftar pintasan, lalu tekan tombol yang ditampilkan. Hanya tindakan yang tersedia muncul. Anda juga dapat memilih tindakan atau menonaktifkan pintasan keyboard pada perangkat ini.',
+                'Hold Ctrl and Shift together, then press the shown key. Mac uses letters; Windows/Linux uses number keys. Global commands never run while typing or when another dialog/menu owns focus. The shortcut list in the account menu shows only available actions and lets you disable shortcuts on this device.',
+                'Tahan Ctrl dan Shift bersamaan, lalu tekan tombol yang ditampilkan. Mac menggunakan huruf; Windows/Linux menggunakan angka. Perintah global tidak berjalan saat mengetik atau ketika dialog/menu lain menguasai fokus. Daftar pintasan di menu akun menampilkan tindakan yang tersedia dan memungkinkan Anda menonaktifkan pintasan pada perangkat ini.',
               ],
             ],
           ],
@@ -182,8 +185,22 @@ export function guideTopics(
           'concepts',
           shellShortcuts.map((item) => [
             [
-              item.key + ' — ' + item.label[0],
-              item.key + ' — ' + item.label[1],
+              (globalShortcutLabel(item, '⌘')
+                ? globalShortcutLabel(item, '⌘') +
+                  ' (Mac) / ' +
+                  globalShortcutLabel(item, 'Ctrl') +
+                  ' (Windows/Linux)'
+                : 'T (focused table toolbar)') +
+                ' — ' +
+                item.label[0],
+              (globalShortcutLabel(item, '⌘')
+                ? globalShortcutLabel(item, '⌘') +
+                  ' (Mac) / ' +
+                  globalShortcutLabel(item, 'Ctrl') +
+                  ' (Windows/Linux)'
+                : 'T (fokus bilah alat tabel)') +
+                ' — ' +
+                item.label[1],
             ],
             item.detail,
           ]),

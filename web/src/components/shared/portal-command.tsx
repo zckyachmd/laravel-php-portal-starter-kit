@@ -26,7 +26,7 @@ import {
 import type { PortalNavGroup, PortalNavItem } from './portal-shell'
 import { NavigationIcon } from './navigation-icon'
 import {
-  bareShortcut,
+  globalShortcutLabel,
   shellShortcuts,
   type ShellCommand,
 } from './keyboard-shortcuts'
@@ -98,7 +98,6 @@ export function PortalCommand({
 }) {
   const t = translate ?? ((en: string) => en)
   const [query, setQuery] = useState('')
-  const typed = useRef(false)
   const shortcutPanel = useRef<HTMLDivElement>(null)
   const deferred = useRef<(() => void) | null>(null)
   useEffect(() => {
@@ -134,7 +133,6 @@ export function PortalCommand({
       : []),
   ]
   function close() {
-    typed.current = false
     setQuery('')
     setMode(false)
     onOpenChange(false)
@@ -225,22 +223,6 @@ export function PortalCommand({
               'Kontrol keyboard langsung',
             )}
             data-keyboard-shortcut-mode
-            onKeyDown={(event) => {
-              if (
-                !bareShortcut(event.nativeEvent) ||
-                !shortcutsEnabled ||
-                event.target instanceof HTMLInputElement
-              )
-                return
-              const entry = shellShortcuts.find(
-                (item) => item.key === event.key.toUpperCase(),
-              )
-              const command = commands.find((item) => item.id === entry?.id)
-              if (!command) return
-              event.preventDefault()
-              event.stopPropagation()
-              invoke(command)
-            }}
           >
             <div className="flex items-center justify-between gap-2 border-b p-3">
               <span className="font-semibold">
@@ -262,8 +244,8 @@ export function PortalCommand({
             <div className="space-y-1 overflow-y-auto max-h-[55dvh] p-3">
               <p className="text-xs text-muted-foreground pb-2">
                 {t(
-                  'Press a shortcut key in this list to run the action.',
-                  'Tekan tombol pintasan dalam daftar ini untuk menjalankan tindakan.',
+                  'Press a combination together in the app, or select an action below.',
+                  'Tekan kombinasi tombol secara bersamaan di aplikasi, atau pilih tindakan di bawah ini.',
                 )}
               </p>
               {shellShortcuts.map((item) => {
@@ -274,20 +256,24 @@ export function PortalCommand({
                     variant="ghost"
                     className="min-h-11 w-full justify-between gap-2"
                     onClick={() => invoke(command)}
-                    aria-keyshortcuts={shortcutsEnabled ? item.key : undefined}
                   >
                     <span className="min-w-0 whitespace-normal text-left">
                       {command.label}
                     </span>
                     {shortcutsEnabled && (
-                      <kbd className="shrink-0">{item.key}</kbd>
+                      <kbd className="shrink-0 text-xs">
+                        {globalShortcutLabel(item, modifier) ??
+                          t('T · table', 'T · tabel')}
+                      </kbd>
                     )}
                   </Button>
                 ) : null
               })}
               <p className="text-xs text-muted-foreground pt-2">
                 {shortcutsEnabled
-                  ? modifier + ' K · Space · ' + t('key', 'tombol')
+                  ? modifier +
+                    ' K · ' +
+                    t('Command search', 'Pencarian perintah')
                   : t(
                       'Keyboard shortcuts are disabled on this device.',
                       'Pintasan keyboard dinonaktifkan pada perangkat ini.',
@@ -319,23 +305,7 @@ export function PortalCommand({
                 aria-label={t('Search menu', 'Cari menu')}
                 placeholder={t('Search commands…', 'Cari perintah…')}
                 value={query}
-                onValueChange={(value) => {
-                  typed.current = true
-                  setQuery(value)
-                }}
-                onKeyDown={(event) => {
-                  if (
-                    shortcutsEnabled &&
-                    !query &&
-                    !typed.current &&
-                    event.key === ' ' &&
-                    bareShortcut(event.nativeEvent)
-                  ) {
-                    event.preventDefault()
-                    event.stopPropagation()
-                    setMode(true)
-                  }
-                }}
+                onValueChange={setQuery}
               />
               <Button
                 type="button"
@@ -407,7 +377,6 @@ export function PortalCommand({
                   <span className="min-w-0 flex-1">
                     {t('Show shortcut list', 'Tampilkan daftar pintasan')}
                   </span>
-                  {shortcutsEnabled && <kbd>Space</kbd>}
                 </CommandItem>
                 {commands.map((command) => (
                   <CommandItem
@@ -425,12 +394,14 @@ export function PortalCommand({
                       className="size-4 text-muted-foreground"
                     />
                     <span className="min-w-0 flex-1">{command.label}</span>
-                    {shortcutsEnabled && (
+                    {shortcutsEnabled && command.id !== 'search-table' && (
                       <kbd>
-                        {
-                          shellShortcuts.find((item) => item.id === command.id)
-                            ?.key
-                        }
+                        {globalShortcutLabel(
+                          shellShortcuts.find(
+                            (item) => item.id === command.id,
+                          )!,
+                          modifier,
+                        )}
                       </kbd>
                     )}
                   </CommandItem>

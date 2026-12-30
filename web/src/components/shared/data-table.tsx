@@ -1309,6 +1309,9 @@ export function DataTableToolbar({
     <div
       className="flex flex-wrap items-center gap-2"
       aria-label="Table toolbar"
+      data-portal-shortcut-context
+      role="group"
+      tabIndex={0}
     >
       <div className="relative min-w-0 flex-1 basis-full sm:basis-44 sm:max-w-[22rem]">
         <Search

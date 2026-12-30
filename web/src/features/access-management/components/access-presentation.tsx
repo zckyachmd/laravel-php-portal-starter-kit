@@ -365,6 +365,9 @@ export function AccessToolbar({
     <div
       className="flex min-w-0 flex-wrap items-center gap-2"
       aria-label={t('Table toolbar', 'Bilah alat tabel')}
+      data-portal-shortcut-context
+      role="group"
+      tabIndex={0}
     >
       <div className="relative min-w-0 basis-full sm:min-w-52 sm:max-w-[22rem] sm:flex-[0_1_22rem]">
         {searchControl ?? (
