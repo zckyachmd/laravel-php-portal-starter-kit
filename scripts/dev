@@ -7,10 +7,11 @@ realtime=0
 mailpit=0
 scheduler=0
 check_only=0
+preview=0
 
 usage() {
   cat <<'HELP'
-Usage: ./scripts/dev [--check] [--queue] [--realtime] [--mailpit] [--scheduler]
+Usage: ./scripts/dev [--check] [--queue] [--realtime] [--mailpit] [--scheduler] [--preview]
 
 Starts only loopback local development processes. Default: API + Vite.
 --check     Preflight only; starts nothing.
@@ -18,6 +19,8 @@ Starts only loopback local development processes. Default: API + Vite.
 --realtime  Start Reverb and its dedicated queue worker, plus normal queue.
 --mailpit   Reuse the verified shared local Mailpit and start normal queue.
 --scheduler Start one project-local Laravel scheduler and normal queue.
+--preview   Serve the already-built frontend (including PWA) instead of Vite HMR.
+            Build with (cd web && npm run build) before starting.
 Analytics enabled in Settings > Operations requires --scheduler (fresh installs default ON).
 Before runtime-settings cutover only, PORTAL_ANALYTICS_ENABLED=true is a process-local opt-in.
 No installation, migration, key rotation, .env modification or real email.
@@ -37,6 +40,7 @@ while (($#)); do
     --realtime) realtime=1; queue=1 ;;
     --mailpit) mailpit=1; queue=1 ;;
     --scheduler) scheduler=1; queue=1 ;;
+    --preview) preview=1 ;;
     --help|-h) usage; exit 0 ;;
     *) usage >&2; die "Unknown option: $1" ;;
   esac
@@ -49,6 +53,9 @@ done
 [[ -f "$root/api/.env" ]] || die 'Missing api/.env. Run the documented setup manually first.'
 [[ -f "$root/api/vendor/autoload.php" ]] || die 'Missing locked PHP dependencies. Run (cd api && composer install) manually.'
 [[ -x "$root/web/node_modules/.bin/vite" ]] || die 'Missing locked frontend dependencies. Run (cd web && npm ci) manually.'
+if ((preview)); then
+  [[ -f "$root/web/dist/index.html" && -f "$root/web/dist/manifest.webmanifest" && -f "$root/web/dist/service-worker.js" ]] || die 'Missing frontend production build. Run (cd web && npm run build) before preview.'
+fi
 [[ ! -f "$root/api/bootstrap/cache/config.php" ]] || die 'Laravel config is cached. Review local config and clear it manually first.'
 
 # Keep the pre-cutover launcher behavior for old source. Once the typed settings
@@ -102,7 +109,7 @@ check_port() {
   ports+=("$port")
 }
 check_port "$api_port" API
-check_port "$web_port" Vite
+check_port "$web_port" Web
 if ((realtime)); then check_port "$reverb_port" Reverb; fi
 if ((mailpit)); then
   # One deliberately managed, catch-only service shared across local projects.
@@ -243,7 +250,12 @@ if ((scheduler)); then
 fi
 launch API "$root/api" php artisan serve --host=127.0.0.1 --port="$api_port" --no-reload --no-interaction
 wait_http "http://127.0.0.1:$api_port/api/v1/health" API
-launch Vite "$root/web" "$root/web/node_modules/.bin/vite" --host 127.0.0.1 --port "$web_port" --strictPort
-wait_http "http://127.0.0.1:$web_port$prefix/" Vite
+if ((preview)); then
+  launch Preview "$root/web" "$root/web/node_modules/.bin/vite" preview --host 127.0.0.1 --port "$web_port" --strictPort
+  wait_http "http://127.0.0.1:$web_port$prefix/" Preview
+else
+  launch Vite "$root/web" "$root/web/node_modules/.bin/vite" --host 127.0.0.1 --port "$web_port" --strictPort
+  wait_http "http://127.0.0.1:$web_port$prefix/" Vite
+fi
 printf 'Ready: %s%s/ — Ctrl-C stops only this launch.\n' "$APP_URL" "$prefix"
 while :; do check_children; sleep 1; done
