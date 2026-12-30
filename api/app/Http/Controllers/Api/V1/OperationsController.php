@@ -8,6 +8,7 @@ use App\Services\Operations\OperationsAccess;
 use App\Services\Operations\OperationsAnalytics;
 use App\Services\Operations\OperationsExports;
 use App\Services\Operations\OperationsLogs;
+use App\Services\Operations\OperationsLogSearch;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -150,6 +151,10 @@ final class OperationsController
             'action' => ['sometimes', 'required', Rule::in(['all', ...array_column(OperationEvents::actions($projection), 'key')])],
             'outcome' => ['sometimes', 'required', Rule::in($projection === 'activity' ? ['all', 'succeeded', 'failed', 'queued', 'cancelled'] : ['all'])],
             'direction' => ['sometimes', 'required', 'in:asc,desc'],
+            'actor_kind' => ['sometimes', 'required', Rule::in(OperationsLogSearch::ACTORS)],
+            'target_type' => ['sometimes', 'required', Rule::in(OperationsLogSearch::TARGETS)],
+            'event_ref' => ['sometimes', 'required', 'string', 'max:80', 'regex:/\A[a-z_]+:[A-Za-z0-9-]+\z/'],
+            ...($paginated && $projection === 'audit' ? ['changed_key' => ['sometimes', 'required', Rule::in(OperationsLogSearch::keys())]] : []),
             ...($paginated ? ['page' => ['sometimes', 'integer', 'min:1', 'max:10000'], 'per_page' => ['sometimes', 'integer', 'in:20,50,100']] : []),
         ];
     }

@@ -1,3 +1,7 @@
+import {
+  validateAdvancedLogFields,
+  type AdvancedLogFields,
+} from './log-advanced-fields.ts'
 import { validTeamId } from '../access-management/route-state.ts'
 import type {
   LogFilters,
@@ -7,7 +11,7 @@ import type {
 } from './api/operations-client.ts'
 import { dateOffset, dateWindowValid } from './operations-format.ts'
 
-export type LogsSearch = {
+export type LogsSearch = AdvancedLogFields & {
   tab?: Projection
   search?: string
   module?: string
@@ -94,6 +98,7 @@ export function validateLogsSearch(input: Record<string, unknown>): LogsSearch {
   ]
   return {
     tab,
+    ...validateAdvancedLogFields(input),
     search: searchText(input.search),
     module: boundedKey(input.module),
     action: boundedKey(input.action),
@@ -136,7 +141,8 @@ export function logsSearchFromFilters(
   return validateLogsSearch({
     tab: kind,
     ...filters,
-    action: kind === 'audit' ? filters.action : undefined,
+    action: filters.action,
+    changed_key: kind === 'audit' ? filters.changed_key : undefined,
     outcome: kind === 'activity' ? filters.outcome : undefined,
     columns: optionalColumns[kind].filter((id) => hidden.includes(id)),
   })
@@ -166,10 +172,13 @@ export function resolveLogsSearch(
     module: options.modules.some((m) => m.key === search.module)
       ? search.module
       : undefined,
-    action:
-      kind === 'audit' && options.actions.some((a) => a.key === search.action)
-        ? search.action
-        : undefined,
+    action: options.actions.some((a) => a.key === search.action)
+      ? search.action
+      : undefined,
+    ...validateAdvancedLogFields({
+      ...search,
+      changed_key: kind === 'audit' ? search.changed_key : undefined,
+    }),
     outcome: kind === 'activity' ? search.outcome : undefined,
     scope:
       search.scope === 'all' ||
@@ -197,9 +206,69 @@ export function logSummaryKey(kind: Projection, filters: LogFilters) {
     search: filters.search,
     module: filters.module,
     action: filters.action,
+    ...validateAdvancedLogFields(filters),
     from: filters.from,
     to: filters.to,
-    scope: kind === 'activity' ? filters.scope : undefined,
+    scope:
+      kind === 'activity' || filters.changed_key ? filters.scope : undefined,
     outcome: kind === 'audit' ? filters.outcome : undefined,
   })
+}
+
+const scopedLogFields = {
+  search: 'Search',
+  module: 'Module',
+  action: 'Action',
+  outcome: 'Outcome',
+  from: 'From',
+  to: 'To',
+  direction: 'Direction',
+  page: 'Page',
+  per_page: 'PerPage',
+  columns: 'Columns',
+  actor_kind: 'ActorKind',
+  target_type: 'TargetType',
+  event_ref: 'EventRef',
+  changed_key: 'ChangedKey',
+} as const
+
+type ScopedLogSuffix = (typeof scopedLogFields)[keyof typeof scopedLogFields]
+type ScopedLogSearch = Partial<
+  Record<`${Projection}Log${ScopedLogSuffix}`, string | number | string[]>
+>
+
+export function readScopedLogsSearch(
+  input: Record<string, unknown>,
+  kind: Projection,
+): LogsSearch {
+  const search: Record<string, unknown> = { tab: kind, scope: 'all' }
+  for (const [field, suffix] of Object.entries(scopedLogFields))
+    search[field] = input[kind + 'Log' + suffix]
+  if (kind === 'activity') search.changed_key = undefined
+  return validateLogsSearch(search)
+}
+
+export function scopedLogsPatch(
+  kind: Projection,
+  search: LogsSearch,
+): ScopedLogSearch {
+  const result: ScopedLogSearch = {}
+  for (const [field, suffix] of Object.entries(scopedLogFields))
+    result[`${kind}Log${suffix}`] =
+      kind === 'activity' && field === 'changed_key'
+        ? undefined
+        : search[field as keyof typeof scopedLogFields]
+  return result
+}
+
+export function validateScopedLogsSearch(
+  input: Record<string, unknown>,
+): ScopedLogSearch {
+  return Object.fromEntries(
+    (['activity', 'audit'] as const).flatMap((kind) =>
+      Object.entries(
+        scopedLogsPatch(kind, readScopedLogsSearch(input, kind)),
+      ).filter(([, value]) => value !== undefined),
+    ),
+  )
 }

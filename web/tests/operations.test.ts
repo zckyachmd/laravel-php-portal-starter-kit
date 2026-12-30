@@ -540,7 +540,7 @@ test('global log URL validates actual authorized choices, configured dates, page
     from: '2026-12-29',
     to: '2026-12-30',
     module: undefined,
-    action: undefined,
+    action: 'role.role_updated',
     outcome: undefined,
   })
   assert.deepEqual(invalid.columns, [])
@@ -577,7 +577,7 @@ test('Console Team export always uses the exact team and selected filters on exi
     assert.deepEqual(body.filters, {
       search: 'fixture',
       module: 'teams',
-      action: kind === 'audit' ? requestFilters.action : undefined,
+      action: requestFilters.action,
       outcome: kind === 'activity' ? requestFilters.outcome : undefined,
       scope: team.teamId,
       from: requestFilters.from,
@@ -606,4 +606,85 @@ test('Console Team export always uses the exact team and selected filters on exi
       'time',
     ]),
   )
+})
+
+test('advanced log conditions round trip shareable exact fields and do not export detail evidence', () => {
+  const options = {
+    history_days: 90,
+    scopes: [{ id: 'app', label: 'App' }],
+    modules: [],
+    actions: [{ key: 'role.role_updated', label: 'Role updated' }],
+  }
+  const route = validateLogsSearch({
+    tab: 'audit',
+    scope: 'app',
+    actor_kind: 'account',
+    target_type: 'role',
+    event_ref: 'role:fixture-1',
+    changed_key: 'role.name',
+  })
+  const resolved = resolveLogsSearch(route, 'audit', options, '2026-12-30')
+  assert.equal(resolved.filters.changed_key, 'role.name')
+  assert.equal(resolved.route.event_ref, 'role:fixture-1')
+  assert.equal(resolved.route.actor_kind, 'account')
+  assert.equal(resolved.route.target_type, 'role')
+  assert.throws(() =>
+    logExportRequest(null, 'audit', resolved.filters, ['time']),
+  )
+  assert.equal(
+    resolveLogsSearch(route, 'activity', options, '2026-12-30').filters
+      .changed_key,
+    undefined,
+  )
+  const validExport = logExportRequest(
+    null,
+    'audit',
+    { ...resolved.filters, changed_key: undefined },
+    ['time'],
+  )
+  assert.equal(validExport.body.filters.event_ref, 'role:fixture-1')
+  assert.equal(validExport.body.filters.actor_kind, 'account')
+  assert.equal(validExport.body.filters.target_type, 'role')
+  const bad = validateLogsSearch({
+    changed_key: 'secret',
+    event_ref: 'not-an-event reference',
+    actor_kind: 'unknown',
+    target_type: 'raw',
+  })
+  for (const key of [
+    'changed_key',
+    'event_ref',
+    'actor_kind',
+    'target_type',
+  ] as const)
+    assert.equal(bad[key], undefined)
+})
+
+test('exact Team history keeps separate URL filters for Activity and Audit without a scope override', async () => {
+  const { readScopedLogsSearch, scopedLogsPatch } =
+    await import('../src/features/operations/logs-route-state.ts')
+  const { validateTeamTabSearch } =
+    await import('../src/features/teams/team-tab-state.ts')
+  const search = validateTeamTabSearch({
+    tab: 'audit',
+    auditLogChangedKey: 'team.access_requests_open',
+    auditLogEventRef: 'team:fixture',
+    auditLogScope: 'app',
+    activityLogActorKind: 'system',
+    activityLogChangedKey: 'role.name',
+    analyticsModule: 'roles',
+  })
+  assert.equal(search.auditLogChangedKey, 'team.access_requests_open')
+  assert.equal(search.activityLogChangedKey, undefined)
+  assert.equal(search.analyticsModule, 'roles')
+  const audit = readScopedLogsSearch(search, 'audit')
+  const activity = readScopedLogsSearch(search, 'activity')
+  assert.equal(audit.scope, 'all')
+  assert.equal(audit.event_ref, 'team:fixture')
+  assert.equal(activity.actor_kind, 'system')
+  assert.equal(activity.changed_key, undefined)
+  const clear = scopedLogsPatch('audit', {})
+  assert.equal(clear.auditLogChangedKey, undefined)
+  assert.equal(clear.auditLogEventRef, undefined)
+  assert.equal('activityLogActorKind' in clear, false)
 })

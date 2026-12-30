@@ -214,6 +214,7 @@ function TeamDetailContent({
                   kind="activity"
                   scope={opsScope}
                   detailAllowed={ops?.can_activity_detail === true}
+                  scopedOptions={ops?.log_options.activity ?? undefined}
                 />
               </AccessLoadState>
             ),
@@ -241,6 +242,7 @@ function TeamDetailContent({
                   kind="audit"
                   scope={opsScope}
                   detailAllowed={ops?.can_audit_detail === true}
+                  scopedOptions={ops?.log_options.audit ?? undefined}
                 />
               </AccessLoadState>
             ),

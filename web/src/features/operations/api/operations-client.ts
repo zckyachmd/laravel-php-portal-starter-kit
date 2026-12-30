@@ -16,6 +16,7 @@ import {
   validUserId,
 } from '../../access-management/route-state.ts'
 
+import type { LogTargetType } from '../log-advanced-fields.ts'
 import type { OperationsLogRecord } from '../../../services/api/generated/operationsLogRecord.ts'
 import type { OperationsLogPage } from '../../../services/api/generated/operationsLogPage.ts'
 import type { OperationsLogOptions } from '../../../services/api/generated/operationsLogOptions.ts'
@@ -42,6 +43,10 @@ export type LogFilters = {
   search: string
   module?: string
   action?: string
+  actor_kind?: 'account' | 'system'
+  target_type?: LogTargetType
+  event_ref?: string
+  changed_key?: string
   outcome?: Outcome
   scope?: string
   from: string
@@ -464,7 +469,8 @@ export function getLogs(
     accessPath(logPath(scope, kind), {
       ...filters,
       scope: scope ? undefined : filters.scope,
-      action: kind === 'audit' ? filters.action : undefined,
+      action: filters.action,
+      changed_key: kind === 'audit' ? filters.changed_key : undefined,
       outcome: kind === 'activity' ? filters.outcome : undefined,
     }),
     (v) => decodeLogs(v, scope, filters.scope, kind),
@@ -521,10 +527,14 @@ export function logExportRequest(
   filters: LogFilters,
   columns: ExportColumn[],
 ) {
+  if (filters.changed_key) invalid()
   const selected = {
     search: filters.search,
     module: filters.module,
-    action: kind === 'audit' ? filters.action : undefined,
+    action: filters.action,
+    ...(filters.actor_kind ? { actor_kind: filters.actor_kind } : {}),
+    ...(filters.target_type ? { target_type: filters.target_type } : {}),
+    ...(filters.event_ref ? { event_ref: filters.event_ref } : {}),
     outcome: kind === 'activity' ? filters.outcome : undefined,
     scope:
       scope?.context === 'console'

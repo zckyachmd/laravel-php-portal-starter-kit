@@ -4,8 +4,10 @@
  * Portal API
  * OpenAPI spec version: 1.0.0
  */
+import type { OperationsExportInputFiltersActorKind } from './operationsExportInputFiltersActorKind';
 import type { OperationsExportInputFiltersDirection } from './operationsExportInputFiltersDirection';
 import type { OperationsExportInputFiltersOutcome } from './operationsExportInputFiltersOutcome';
+import type { OperationsExportInputFiltersTargetType } from './operationsExportInputFiltersTargetType';
 
 export type OperationsExportInputFilters = {
   module?: string;
@@ -16,4 +18,11 @@ export type OperationsExportInputFilters = {
   action?: string;
   outcome?: OperationsExportInputFiltersOutcome;
   direction?: OperationsExportInputFiltersDirection;
+  actor_kind?: OperationsExportInputFiltersActorKind;
+  target_type?: OperationsExportInputFiltersTargetType;
+  /**
+     * @maxLength 80
+     * @pattern ^[a-z_]+:[A-Za-z0-9-]+$
+     */
+  event_ref?: string;
 };

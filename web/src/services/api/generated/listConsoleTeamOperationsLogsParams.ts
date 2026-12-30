@@ -4,9 +4,11 @@
  * Portal API
  * OpenAPI spec version: 1.0.0
  */
+import type { ListConsoleTeamOperationsLogsActorKind } from './listConsoleTeamOperationsLogsActorKind';
 import type { ListConsoleTeamOperationsLogsDirection } from './listConsoleTeamOperationsLogsDirection';
 import type { ListConsoleTeamOperationsLogsOutcome } from './listConsoleTeamOperationsLogsOutcome';
 import type { ListConsoleTeamOperationsLogsPerPage } from './listConsoleTeamOperationsLogsPerPage';
+import type { ListConsoleTeamOperationsLogsTargetType } from './listConsoleTeamOperationsLogsTargetType';
 
 export type ListConsoleTeamOperationsLogsParams = {
   module?: string;
@@ -23,4 +25,13 @@ export type ListConsoleTeamOperationsLogsParams = {
    */
   page?: number;
   per_page?: ListConsoleTeamOperationsLogsPerPage;
+  actor_kind?: ListConsoleTeamOperationsLogsActorKind;
+  target_type?: ListConsoleTeamOperationsLogsTargetType;
+  /**
+   * @maxLength 80
+   * @pattern ^[a-z_]+:[A-Za-z0-9-]+$
+   */
+  event_ref?: string;
+  /** Registered normalized audit change key only. Audit detail authorization for the whole scope and at most 31 days required; list-only and export calls cannot filter on detail evidence. */
+  changed_key?: string;
 };

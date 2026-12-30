@@ -5,6 +5,7 @@ import {
 } from '../access-management/directory-filter-state.ts'
 import { validateTeamOfferSearch } from '../access-management/team-offer-filter-state.ts'
 import { validateScopedAnalyticsSearch } from '../operations/analytics-route-state.ts'
+import { validateScopedLogsSearch } from '../operations/logs-route-state.ts'
 const tabs = [
   'overview',
   'members',
@@ -21,6 +22,7 @@ type TeamTabSearch = { tab?: TeamTab; member?: string } & Partial<
 > &
   Partial<ReturnType<typeof validateTeamDirectoryContext>> &
   Partial<ReturnType<typeof validateScopedAnalyticsSearch>> &
+  Partial<ReturnType<typeof validateScopedLogsSearch>> &
   Partial<ReturnType<typeof validateTeamOfferSearch>>
 export function validateTeamTabSearch(
   search: Record<string, unknown>,
@@ -34,6 +36,7 @@ export function validateTeamTabSearch(
     ...validateTeamMemberSearch(search),
     ...validateTeamDirectoryContext(search),
     ...validateScopedAnalyticsSearch(search),
+    ...validateScopedLogsSearch(search),
     ...validateTeamOfferSearch(search),
   }
   return {

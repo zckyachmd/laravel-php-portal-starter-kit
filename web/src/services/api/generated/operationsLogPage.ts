@@ -20,6 +20,6 @@ export interface OperationsLogPage {
   total: number;
   can_export: boolean;
   filters: OperationsLogPageFilters;
-  /** Global authorized event counts before pagination, neutralizing only the active summary facet. Null for exact team-scoped panels. */
+  /** Global authorized event counts before pagination, neutralizing only the active summary facet, except for changed-key audit searches which retain the selected scope. Null for exact team-scoped panels. */
   summary: OperationsLogSummary | null;
 }

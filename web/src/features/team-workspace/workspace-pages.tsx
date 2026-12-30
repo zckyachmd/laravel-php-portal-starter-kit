@@ -531,6 +531,7 @@ function WorkspaceContent({
                   kind="activity"
                   scope={opsScope}
                   detailAllowed={operations?.can_activity_detail === true}
+                  scopedOptions={operations?.log_options.activity ?? undefined}
                 />
               </Suspense>
             ),
@@ -560,6 +561,7 @@ function WorkspaceContent({
                   kind="audit"
                   scope={opsScope}
                   detailAllowed={operations?.can_audit_detail === true}
+                  scopedOptions={operations?.log_options.audit ?? undefined}
                 />
               </Suspense>
             ),

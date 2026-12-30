@@ -1,6 +1,7 @@
 import { useFilteredQuery } from '@/hooks/use-filtered-query'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { usePageRouteState } from '@/hooks/use-page-route-state'
+import { validateTeamTabSearch } from '@/features/teams/team-tab-state'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, Info, Lock } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -46,6 +47,9 @@ import {
   useOperationsTimezone,
 } from '../hooks/use-operations-time'
 import { LogDetail } from '../components/log-detail'
+import { LogAdvancedFilters } from '../components/log-advanced-filters'
+import { validateAdvancedLogFields } from '../log-advanced-fields'
+import { dateWindowValid } from '../operations-format'
 import { LogExport } from '../components/log-export'
 import { LogOverview } from '../components/log-overview'
 import { LogOutcome } from '../components/log-outcome'
@@ -55,6 +59,8 @@ import {
   logSummaryKey,
   logsSearchFromFilters,
   resolveLogsSearch,
+  readScopedLogsSearch,
+  scopedLogsPatch,
   validateLogsSearch,
   type LogsSearch,
 } from '../logs-route-state'
@@ -148,6 +154,7 @@ function LogsTabs({
               tab,
               page: 1,
               action: undefined,
+              changed_key: undefined,
               outcome: undefined,
               scope:
                 route.scope === 'team' && tab !== 'audit' ? 'all' : route.scope,
@@ -195,17 +202,31 @@ export function LogsPanel({
   scope,
   scopes = [],
   detailAllowed = true,
+  scopedOptions,
   globalRoute,
 }: {
   kind: Projection
   scope: OperationsScope
   scopes?: ScopeOption[]
   detailAllowed?: boolean
+  scopedOptions?: LogOptions
   globalRoute?: GlobalRoute
 }) {
   const { timezone, error, retry } = useOperationsTimezone(),
     { t } = useAuthLanguage(),
     session = useSessionIdentity()
+  const { value: teamRoute, update: updateTeamRoute } = usePageRouteState(
+    validateTeamTabSearch,
+  )
+  const scopedRoute: GlobalRoute | undefined =
+    scope && scopedOptions
+      ? {
+          search: readScopedLogsSearch(teamRoute, kind),
+          options: scopedOptions,
+          onChange: (search, replace) =>
+            updateTeamRoute(scopedLogsPatch(kind, search), { replace }),
+        }
+      : undefined
   if (error)
     return (
       <div className="space-y-3 rounded-lg border bg-card p-4">
@@ -248,6 +269,7 @@ export function LogsPanel({
       }
       detailAllowed={detailAllowed}
       globalRoute={globalRoute}
+      scopedRoute={scopedRoute}
     />
   )
 }
@@ -260,6 +282,7 @@ function LogsTable({
   exportPermission,
   detailAllowed,
   globalRoute,
+  scopedRoute,
 }: {
   accountId: string
   kind: Projection
@@ -269,11 +292,14 @@ function LogsTable({
   exportPermission: boolean
   detailAllowed: boolean
   globalRoute?: GlobalRoute
+  scopedRoute?: GlobalRoute
 }) {
+  const routeState = globalRoute ?? scopedRoute
   const { t, language } = useAuthLanguage()
+  const session = useSessionIdentity()
   const today = useOperationsDay(timezone)
   const historyDays =
-    globalRoute?.options.history_days ?? (kind === 'audit' ? 365 : 90)
+    routeState?.options.history_days ?? (kind === 'audit' ? 365 : 90)
   const defaults = () =>
     logDefaults(today, historyDays, scope ? undefined : 'all')
   const [localFilters, setLocalFilters] = useState<LogFilters>(defaults),
@@ -284,20 +310,20 @@ function LogsTable({
     } | null>(null)
   const rowsRef = useRef<HTMLDivElement>(null)
   const returnFocus = useRef<HTMLElement | null>(null)
-  const resolved = globalRoute
-    ? resolveLogsSearch(globalRoute.search, kind, globalRoute.options, today)
+  const resolved = routeState
+    ? resolveLogsSearch(routeState.search, kind, routeState.options, today)
     : null
   const filters = resolved?.filters ?? localFilters
   const hidden = resolved?.columns ?? localHidden
   const filterKey = JSON.stringify(filters)
   useEffect(() => {
     if (
-      globalRoute &&
+      routeState &&
       resolved &&
-      JSON.stringify(globalRoute.search) !== JSON.stringify(resolved.route)
+      JSON.stringify(routeState.search) !== JSON.stringify(resolved.route)
     )
-      globalRoute.onChange(resolved.route, true)
-  }, [globalRoute, resolved])
+      routeState.onChange(resolved.route, true)
+  }, [routeState, resolved])
   const queryFilters = filters
   const q = useFilteredQuery({
     filterScope: [accountId, scope?.teamId, scope?.context, kind, 'logs'],
@@ -347,13 +373,13 @@ function LogsTable({
   ])
   useEffect(() => {
     if (
-      globalRoute &&
+      routeState &&
       q.isSuccess &&
       !q.isPlaceholderData &&
       !q.isFetching &&
       q.data.current_page !== filters.page
     ) {
-      globalRoute.onChange(
+      routeState.onChange(
         logsSearchFromFilters(
           kind,
           { ...filters, page: q.data.current_page },
@@ -363,7 +389,7 @@ function LogsTable({
       )
     }
   }, [
-    globalRoute,
+    routeState,
     q.isSuccess,
     q.isPlaceholderData,
     q.isFetching,
@@ -381,12 +407,42 @@ function LogsTable({
   if (denied) {
     // A denied list cannot retain a selection for a later reauthorization.
     if (selected !== null) setSelected(null)
+    if (filters.changed_key)
+      return (
+        <div className="space-y-3 rounded-xl border bg-card p-4">
+          <p className="text-sm">
+            {t(
+              'The changed-field query is not authorized for this scope.',
+              'Pencarian field berubah tidak diizinkan untuk cakupan ini.',
+            )}
+          </p>
+          <Button
+            variant="outline"
+            onClick={() => filter({ changed_key: undefined })}
+          >
+            {t('Remove changed-field condition', 'Hapus kondisi field berubah')}
+          </Button>
+        </div>
+      )
     return <SettingsError code={403} />
   }
+  function canSearchChanged(selectedScope: string | undefined) {
+    return (
+      kind === 'audit' &&
+      detailAllowed &&
+      (!!scope ||
+        selectedScope === 'app' ||
+        !scopes.some((item) => item.id !== 'app' && item.id !== 'all') ||
+        session.capabilities.includes('teams.audit.detail'))
+    )
+  }
+  const allowChanged = canSearchChanged(filters.scope)
   function filter(v: Partial<LogFilters>) {
     const next = { ...filters, ...v, page: v.page ?? 1 }
-    if (globalRoute)
-      globalRoute.onChange(
+    if (next.changed_key && !canSearchChanged(next.scope))
+      next.changed_key = undefined
+    if (routeState)
+      routeState.onChange(
         logsSearchFromFilters(kind, next, hidden),
         'search' in v,
       )
@@ -394,8 +450,8 @@ function LogsTable({
     close()
   }
   function setHidden(next: string[]) {
-    if (globalRoute)
-      globalRoute.onChange(logsSearchFromFilters(kind, filters, next))
+    if (routeState)
+      routeState.onChange(logsSearchFromFilters(kind, filters, next))
     else setLocalHidden(next)
   }
   function openDetails(row: LogRow) {
@@ -414,7 +470,11 @@ function LogsTable({
     setSelected({ row, filterKey })
   }
   const data = q.data,
-    canExport = exportPermission && data?.can_export === true && !q.isError
+    canExport =
+      !filters.changed_key &&
+      exportPermission &&
+      data?.can_export === true &&
+      !q.isError
   const outcome = (row: LogRow) => <LogOutcome outcome={row.outcome} />
   const columns: DataColumn<LogRow>[] = [
     {
@@ -520,6 +580,23 @@ function LogsTable({
     ...(o ?? []).map((v) => ({ value: v.key, label: v.label })),
   ]
   const all = resolved?.defaults ?? defaults()
+  const advancedSummary = [
+    filters.actor_kind && [t('Actor kind', 'Jenis pelaku'), filters.actor_kind],
+    filters.target_type && [
+      t('Target type', 'Jenis target'),
+      filters.target_type,
+    ],
+    filters.event_ref && [
+      t('Event reference', 'Referensi peristiwa'),
+      filters.event_ref,
+    ],
+    kind === 'activity' &&
+      filters.action && [t('Event type', 'Jenis peristiwa'), filters.action],
+    filters.changed_key && [
+      t('Changed field', 'Field berubah'),
+      filters.changed_key,
+    ],
+  ].filter((item): item is string[] => Array.isArray(item))
   return (
     <div className="min-w-0 space-y-3">
       {globalRoute && (
@@ -529,6 +606,7 @@ function LogsTable({
           filters={filters}
           canTeam={scopes.some((s) => s.id === 'team')}
           pending={loading}
+          fixedScope={!!filters.changed_key}
           onFilter={filter}
         />
       )}
@@ -550,7 +628,7 @@ function LogsTable({
             label: t('Module filter', 'Filter modul'),
             value: filters.module ?? 'all',
             options: options(
-              globalRoute?.options.modules ?? data?.filters.modules,
+              routeState?.options.modules ?? data?.filters.modules,
               t('All modules', 'Semua modul'),
             ),
             onChange: (module) =>
@@ -561,7 +639,7 @@ function LogsTable({
                 label: t('Action filter', 'Filter tindakan'),
                 value: filters.action ?? 'all',
                 options: options(
-                  globalRoute?.options.actions ?? data?.filters.actions,
+                  routeState?.options.actions ?? data?.filters.actions,
                   t('All actions', 'Semua tindakan'),
                 ),
                 onChange: (action) =>
@@ -620,15 +698,14 @@ function LogsTable({
           !!filters.module ||
           !!filters.action ||
           !!filters.outcome ||
+          Object.keys(validateAdvancedLogFields(filters)).length > 0 ||
           filters.scope !== all.scope ||
           filters.from !== all.from ||
           filters.to !== all.to
         }
         onClear={() => {
-          if (globalRoute)
-            globalRoute.onChange(
-              logsSearchFromFilters(kind, defaults(), hidden),
-            )
+          if (routeState)
+            routeState.onChange(logsSearchFromFilters(kind, defaults(), hidden))
           else setLocalFilters(defaults())
           close()
         }}
@@ -659,34 +736,72 @@ function LogsTable({
           </>
         }
         actions={
-          <div className="flex min-w-0 basis-full gap-2 sm:basis-auto">
-            <div className="flex-1">
-              <DataTableColumnsMenu
-                columns={columns}
-                hiddenColumns={hidden}
-                onColumnsChange={setHidden}
-                locale={language}
-              />
-            </div>
-            {canExport && (
+          <>
+            <LogAdvancedFilters
+              kind={kind}
+              filters={filters}
+              actions={
+                routeState?.options.actions ?? data?.filters.actions ?? []
+              }
+              allowChanged={allowChanged}
+              shortRange={dateWindowValid(filters, 31, filters.to)}
+              onApply={filter}
+            />
+            <div className="flex min-w-0 basis-full gap-2 sm:basis-auto">
               <div className="flex-1">
-                <LogExport
-                  key={JSON.stringify([queryFilters, hidden])}
-                  columns={columns
-                    .filter((c) => c.id !== 'inspect' && !hidden.includes(c.id))
-                    .map((c) => c.id as ExportColumn)}
-                  accountId={accountId}
-                  scope={scope}
-                  kind={kind}
-                  filters={queryFilters}
-                  disabled={busy}
-                  total={busy ? null : (data?.total ?? null)}
+                <DataTableColumnsMenu
+                  columns={columns}
+                  hiddenColumns={hidden}
+                  onColumnsChange={setHidden}
+                  locale={language}
                 />
               </div>
-            )}
-          </div>
+              {canExport && (
+                <div className="flex-1">
+                  <LogExport
+                    key={JSON.stringify([queryFilters, hidden])}
+                    columns={columns
+                      .filter(
+                        (c) => c.id !== 'inspect' && !hidden.includes(c.id),
+                      )
+                      .map((c) => c.id as ExportColumn)}
+                    accountId={accountId}
+                    scope={scope}
+                    kind={kind}
+                    filters={queryFilters}
+                    disabled={busy}
+                    total={busy ? null : (data?.total ?? null)}
+                  />
+                </div>
+              )}
+            </div>
+          </>
         }
       />
+      {advancedSummary.length > 0 && (
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs">
+          <span className="text-muted-foreground">
+            {t('Match all:', 'Cocokkan semua:')}
+          </span>
+          {advancedSummary.map(([label, value]) => (
+            <span
+              key={label}
+              className="max-w-full rounded-md border bg-card px-2 py-1 text-muted-foreground break-all"
+            >
+              {label}:{' '}
+              <span className="font-medium text-foreground">{value}</span>
+            </span>
+          ))}
+          {filters.changed_key && (
+            <span className="text-muted-foreground">
+              {t(
+                'CSV export unavailable for changed fields.',
+                'Ekspor CSV tidak tersedia untuk field berubah.',
+              )}
+            </span>
+          )}
+        </div>
+      )}
       <div ref={rowsRef} className="rounded-xl bg-card">
         <DataTable
           rows={data?.data ?? []}

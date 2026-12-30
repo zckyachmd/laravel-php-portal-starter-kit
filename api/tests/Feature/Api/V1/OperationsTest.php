@@ -539,3 +539,87 @@ it('advertises exact Console Team exports only with existing global export and T
     $this->getJson($export.'/'.$receipt['id'])->assertNotFound();
     $this->get($export.'/'.$receipt['id'].'/download')->assertNotFound();
 })->with(['activity', 'audit']);
+
+it('combines registered advanced log conditions and keeps detail-only changed keys out of export', function (): void {
+    Queue::fake();
+    $actor = operationsActor(['activity.view', 'activity.export', 'audit.view', 'audit.export']);
+    $operator = User::factory()->create(['name' => 'Synthetic analyst']);
+    $changed = operationsRoleEvent($operator, 'Changed fixture');
+    $unchanged = operationsRoleEvent($operator, 'Unchanged fixture');
+    $unchangedId = substr($unchanged, 5);
+    DB::table('app_role_events')->where('id', $unchangedId)->update([
+        'previous' => json_encode(['name' => 'Same', 'description' => null, 'permissions' => []]),
+        'current' => json_encode(['name' => 'Same', 'description' => null, 'permissions' => [], 'token' => 'NEVER_EXPOSE']),
+    ]);
+    $old = operationsRoleEvent($operator, 'Old changed fixture', now()->subDays(40));
+    $base = '/api/v1/operations/logs';
+    $this->actingAs($actor, 'web')->withSession(operationsSession($actor));
+    $params = ['scope' => 'app', 'actor_kind' => 'account', 'target_type' => 'role', 'action' => 'role.role_updated', 'event_ref' => $changed];
+    $encoded = http_build_query($params);
+    $this->getJson($base.'/activity?'.$encoded)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $changed)->assertJsonPath('summary.total', 1);
+    $this->getJson($base.'/activity?'.http_build_query([...$params, 'actor_kind' => 'system']))->assertOk()->assertJsonPath('total', 0);
+    $this->getJson($base.'/activity?actor_kind=unknown')->assertUnprocessable();
+    $this->getJson($base.'/audit?changed_key=token')->assertUnprocessable();
+    $this->getJson($base.'/activity?changed_key=role.name')->assertUnprocessable();
+    $body = $this->getJson($base.'/audit?scope=app&changed_key=role.name&target_type=role')->assertOk()
+        ->assertJsonPath('total', 1)->assertJsonPath('summary.total', 1)->assertJsonPath('can_export', false)->assertJsonPath('data.0.id', $changed)->json();
+    expect(json_encode($body))->not->toContain('NEVER_EXPOSE', 'DO_NOT_RETURN_RAW');
+    $this->getJson($base.'/audit?scope=app&changed_key=role.description')->assertOk()->assertJsonPath('total', 1);
+    $this->getJson($base.'/audit?scope=app&changed_key=role.name&event_ref='.$old)->assertOk()->assertJsonPath('total', 0);
+    $this->getJson($base.'/audit?'.http_build_query(['scope' => 'app', 'changed_key' => 'role.name', 'from' => now()->subDays(40)->toDateString(), 'to' => now()->toDateString()]))->assertUnprocessable();
+    $this->postJson($base.'/audit/export', ['filters' => ['scope' => 'app', 'changed_key' => 'role.name']])->assertUnprocessable();
+    $job = $this->postJson($base.'/activity/export', ['filters' => $params, 'columns' => ['target']])->assertAccepted()->json();
+    app(OperationsExports::class)->generate($job['id']);
+    $csv = $this->get($base.'/activity/export/'.$job['id'].'/download')->assertOk()->getContent();
+    expect($csv)->toContain('Changed fixture')->not->toContain('Unchanged fixture');
+});
+
+it('requires exact audit detail authority before searching normalized Team change evidence', function (): void {
+    if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
+        $this->markTestSkipped('Team workspaces not installed.');
+    }
+    $actor = operationsActor(['audit.view', 'teams.view', 'teams.audit.view']);
+    $team = Team::create(['name' => 'Own fixture team', 'active' => true]);
+    $other = Team::create(['name' => 'Other fixture team', 'active' => true]);
+    $ownEvent = (string) Str::uuid7();
+    $foreign = (string) Str::uuid7();
+    foreach ([[$team, $ownEvent], [$other, $foreign]] as [$record, $id]) {
+        DB::table('team_events')->insert(['id' => $id, 'team_id' => $record->id, 'actor_user_id' => $actor->id, 'version' => 1, 'action' => 'team.updated', 'target_id' => $record->id, 'details' => json_encode(['before' => ['access_requests_open' => false], 'after' => ['access_requests_open' => true]]), 'created_at' => now()]);
+    }
+    $console = '/api/v1/teams/'.$team->id.'/operations/logs/audit';
+    $global = '/api/v1/operations/logs/audit';
+    $params = '?changed_key=team.access_requests_open';
+    $this->actingAs($actor, 'web')->withSession(operationsSession($actor));
+    $this->getJson($console.'?target_type=team')->assertOk()->assertJsonPath('total', 1);
+    $this->getJson($console.$params)->assertForbidden();
+    $this->getJson($global.$params)->assertForbidden();
+    $this->getJson($global.$params.'&scope=app')->assertOk()->assertJsonPath('total', 0)->assertJsonPath('summary.total', 0);
+    $actor->givePermissionTo('teams.audit.detail');
+    $this->actingAs($actor->fresh(), 'web')->withSession(operationsSession($actor->fresh()));
+    $this->getJson($console.$params)->assertOk()->assertJsonPath('total', 1)->assertJsonPath('data.0.id', 'team:'.$ownEvent);
+    $this->getJson($console.$params.'&event_ref=team:'.$foreign)->assertOk()->assertJsonPath('total', 0);
+    $this->getJson($global.$params.'&scope='.$team->id)->assertOk()->assertJsonPath('total', 1)->assertJsonPath('summary.total', 1);
+});
+
+it('finds normalized settings boolean and integer changes without searching raw values', function (): void {
+    $actor = operationsActor(['audit.view']);
+    $operator = User::factory()->create();
+    $changed = DB::table('portal_runtime_setting_changes')->insertGetId([
+        'actor_user_id' => $operator->id, 'domain' => 'authentication', 'version' => 998,
+        'previous_values' => json_encode(['allow_username_edit' => true, 'password_expiry_days' => null]),
+        'values' => json_encode(['allow_username_edit' => false, 'password_expiry_days' => 30, 'raw' => 'NEVER_EXPOSE']),
+        'created_at' => now(),
+    ]);
+    DB::table('portal_runtime_setting_changes')->insert([
+        'actor_user_id' => $operator->id, 'domain' => 'authentication', 'version' => 999,
+        'previous_values' => json_encode(['allow_username_edit' => false, 'password_expiry_days' => 30]),
+        'values' => json_encode(['allow_username_edit' => false, 'password_expiry_days' => 30, 'raw' => 'CHANGED']),
+        'created_at' => now(),
+    ]);
+    $this->actingAs($actor, 'web')->withSession(operationsSession($actor));
+    $base = '/api/v1/operations/logs/audit?scope=app&changed_key=settings.';
+    foreach (['allow_username_edit', 'password_expiry_days'] as $key) {
+        $body = $this->getJson($base.$key)->assertOk()->assertJsonPath('total', 1)->assertJsonPath('data.0.id', 'settings_runtime:'.$changed)->json();
+        expect(json_encode($body))->not->toContain('NEVER_EXPOSE', 'CHANGED');
+    }
+});

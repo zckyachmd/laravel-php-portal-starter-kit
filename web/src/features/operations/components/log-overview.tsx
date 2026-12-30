@@ -17,6 +17,7 @@ export function LogOverview({
   filters,
   canTeam,
   pending,
+  fixedScope = false,
   onFilter,
 }: {
   kind: Projection
@@ -24,6 +25,7 @@ export function LogOverview({
   filters: LogFilters
   canTeam: boolean
   pending: boolean
+  fixedScope?: boolean
   onFilter: (values: Partial<LogFilters>) => void
 }) {
   const { t, language } = useAuthLanguage()
@@ -98,6 +100,7 @@ export function LogOverview({
               key={item.id}
               type="button"
               aria-pressed={selected}
+              disabled={fixedScope}
               data-log-stat={item.id}
               className={cn(
                 'flex min-h-11 min-w-0 items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2 lg:min-h-20 lg:flex-col lg:items-start lg:justify-center',
@@ -113,7 +116,7 @@ export function LogOverview({
                 selected &&
                   item.id !== 'total' &&
                   'border-sidebar-primary/80 bg-sidebar-primary/8 ring-1 ring-inset ring-sidebar-primary/50',
-                !selected && 'hover:bg-muted/40',
+                !selected && !fixedScope && 'hover:bg-muted/40',
               )}
               onClick={() => {
                 if (kind === 'activity')

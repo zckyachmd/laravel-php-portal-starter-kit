@@ -4,9 +4,11 @@
  * Portal API
  * OpenAPI spec version: 1.0.0
  */
+import type { ListOperationsLogsActorKind } from './listOperationsLogsActorKind';
 import type { ListOperationsLogsDirection } from './listOperationsLogsDirection';
 import type { ListOperationsLogsOutcome } from './listOperationsLogsOutcome';
 import type { ListOperationsLogsPerPage } from './listOperationsLogsPerPage';
+import type { ListOperationsLogsTargetType } from './listOperationsLogsTargetType';
 
 export type ListOperationsLogsParams = {
   module?: string;
@@ -23,4 +25,13 @@ export type ListOperationsLogsParams = {
    */
   page?: number;
   per_page?: ListOperationsLogsPerPage;
+  actor_kind?: ListOperationsLogsActorKind;
+  target_type?: ListOperationsLogsTargetType;
+  /**
+   * @maxLength 80
+   * @pattern ^[a-z_]+:[A-Za-z0-9-]+$
+   */
+  event_ref?: string;
+  /** Registered normalized audit change key only. Audit detail authorization for the whole scope and at most 31 days required; list-only and export calls cannot filter on detail evidence. */
+  changed_key?: string;
 };

@@ -12,6 +12,7 @@ use App\Teams\TeamAccess;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use stdClass;
 
 final class OperationsLogs
@@ -26,7 +27,7 @@ final class OperationsLogs
     public function listing(User $actor, string $projection, ?string $workspace, array $filters, bool $consoleTeam = false): array
     {
         abort_unless($this->access->can($actor, $projection, $workspace, consoleTeam: $consoleTeam), 403);
-        $query = $this->filtered($actor, $projection, $workspace, $filters);
+        $query = $this->filtered($actor, $projection, $workspace, $filters, $consoleTeam);
         $perPage = (int) ($filters['per_page'] ?? 20);
         $total = $query->getCountForPagination();
         $page = $query->paginate($perPage, page: min((int) ($filters['page'] ?? 1), max(1, (int) ceil($total / $perPage))), total: $total);
@@ -41,7 +42,7 @@ final class OperationsLogs
                 return [...$this->present($row, $projection), 'can_detail' => $canDetail];
             }, $page->items()),
             'current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $total,
-            'can_export' => $this->access->can($actor, $projection, $workspace, export: true, consoleTeam: $consoleTeam) && app(OperationsExports::class)->available(),
+            'can_export' => ! isset($filters['changed_key']) && $this->access->can($actor, $projection, $workspace, export: true, consoleTeam: $consoleTeam) && app(OperationsExports::class)->available(),
             'summary' => $workspace === null ? $this->summary($actor, $projection, $filters) : null,
             'filters' => ['modules' => OperationEvents::modules(), 'actions' => OperationEvents::actions($projection),
                 'outcomes' => array_map(fn (string $key) => ['key' => $key, 'label' => ucfirst($key)], ['succeeded', 'failed', 'queued', 'cancelled']),
@@ -66,7 +67,7 @@ final class OperationsLogs
             return ['total' => array_sum($outcomes), 'outcomes' => $outcomes, 'scopes' => null];
         }
         $facet = "CASE WHEN scope_id IS NULL THEN 'app' ELSE 'team' END";
-        $counts = $this->filtered($actor, $projection, null, [...$filters, 'scope' => 'all'])
+        $counts = $this->filtered($actor, $projection, null, isset($filters['changed_key']) ? $filters : [...$filters, 'scope' => 'all'])
             ->reorder()->selectRaw($facet.' AS facet, COUNT(*) AS aggregate')->groupByRaw($facet)->pluck('aggregate', 'facet');
         $scopes = ['app' => (int) ($counts['app'] ?? 0), 'team' => (int) ($counts['team'] ?? 0)];
 
@@ -80,11 +81,28 @@ final class OperationsLogs
         return $projection === 'audit' ? $policy->audit_visibility_days : $policy->activity_visibility_days;
     }
 
-    public function filtered(User $actor, string $projection, ?string $workspace, array $filters): Builder
+    public function filtered(User $actor, string $projection, ?string $workspace, array $filters, bool $consoleTeam = false): Builder
     {
         $scope = $this->access->scope($actor, $workspace, $filters['scope'] ?? 'all', $projection);
         $range = $this->access->range($actor, $filters, self::visibilityDays($projection));
-        $query = $this->query($projection, $scope, $range['start'], $range['end'], $filters['outcome'] ?? 'all');
+        $changedKey = $filters['changed_key'] ?? null;
+        if ($changedKey !== null) {
+            abort_unless($projection === 'audit' && in_array($changedKey, OperationsLogSearch::keys(), true), 422);
+            // A change key is detail evidence. Every possible row in the resolved
+            // scope must be visible as detail, including counters.
+            abort_unless($workspace !== null
+                ? $this->access->canDetail($actor, $projection, $workspace, $consoleTeam)
+                : $this->access->canEventDetail($actor, $projection, null, $scope === 'app' ? null : 'team'), 403);
+            if (CarbonImmutable::parse($range['from'])->diffInDays(CarbonImmutable::parse($range['to'])) >= 31) {
+                throw ValidationException::withMessages(['changed_key' => ['Choose at most 31 days when searching changed fields.']]);
+            }
+        }
+        $query = $this->query($projection, $scope, $range['start'], $range['end'], $filters['outcome'] ?? 'all', changedKey: $changedKey);
+        foreach (['actor_kind', 'target_type', 'event_ref'] as $filter) {
+            if (isset($filters[$filter])) {
+                $query->where($filter === 'event_ref' ? 'id' : $filter, $filters[$filter]);
+            }
+        }
         foreach (['module', 'action'] as $filter) {
             if (($filters[$filter] ?? 'all') !== 'all') {
                 $query->where($filter, $filters[$filter]);
@@ -120,10 +138,13 @@ final class OperationsLogs
         ];
     }
 
-    private function query(string $projection, string $scope, CarbonImmutable $start, CarbonImmutable $end, string $outcome, bool $detail = false): Builder
+    private function query(string $projection, string $scope, CarbonImmutable $start, CarbonImmutable $end, string $outcome, bool $detail = false, ?string $changedKey = null): Builder
     {
         $queries = [];
-        $add = function (Builder $query, string $source, string $code, string $module, string $targetType, string $targetLabel, string $scopeId = 'NULL', string $scopeLabel = "'Application'", string $version = 'NULL', bool $actor = true, string $targetUserId = 'NULL', string $targetTeamId = 'NULL') use (&$queries, $projection, $scope, $start, $end, $outcome, $detail): void {
+        $add = function (Builder $query, string $source, string $code, string $module, string $targetType, string $targetLabel, string $scopeId = 'NULL', string $scopeLabel = "'Application'", string $version = 'NULL', bool $actor = true, string $targetUserId = 'NULL', string $targetTeamId = 'NULL') use (&$queries, $projection, $scope, $start, $end, $outcome, $detail, $changedKey): void {
+            if ($changedKey !== null) {
+                OperationsLogSearch::changed($query, $source, $changedKey);
+            }
             $codes = OperationEvents::codes($source, $projection);
             if ($outcome !== 'all') {
                 $codes = array_values(array_filter($codes, fn (string $key): bool => OperationEvents::EVENTS[$source][$key][1] === $outcome));
