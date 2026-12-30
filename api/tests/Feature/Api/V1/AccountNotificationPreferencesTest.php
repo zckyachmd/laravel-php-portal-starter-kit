@@ -234,3 +234,47 @@ it('deduplicates exact eligible export push and suppresses stale consent, revoke
     $push->deliverNotice($expiredNotice, $delivery);
     expect($delivery->endpoints)->toHaveCount(1);
 });
+
+it('preserves mandatory security delivery even when optional export push is disabled', function (): void {
+    notificationPreferencePushConfiguration();
+    $actor = notificationPreferenceActor();
+    [, $subscription] = notificationPreferenceRegister($actor, 'mandatory-security');
+    $this->actingAs($actor, 'web')->withSession(notificationPreferenceSession($actor));
+    $path = '/api/v1/account/notification-preferences';
+    $this->patchJson($path, notificationPreferenceBody($actor, 1, true))->assertOk();
+    $this->patchJson($path, notificationPreferenceBody($actor, 2, false))->assertOk();
+    $notice = (string) Str::uuid7();
+    DB::table('account_notices')->insert(['id' => $notice, 'user_id' => $actor->id, 'type' => 'account.password_changed', 'created_at' => now(), 'read_at' => null]);
+    $delivery = new class implements PushDelivery
+    {
+        public array $endpoints = [];
+
+        public function send(array $subscription, array $credentials): string
+        {
+            $this->endpoints[] = $subscription['endpoint'];
+
+            return 'accepted';
+        }
+    };
+    app(PushSubscriptions::class)->deliverNotice($notice, $delivery);
+    expect($delivery->endpoints)->toBe([$subscription['endpoint']]);
+    $this->getJson('/api/v1/account/notifications')->assertOk()->assertJsonPath('items.0.type', 'account.password_changed');
+});
+
+it('keeps an export ready if its optional notice source cannot be written and leaves no orphan notice', function (): void {
+    if (DB::getDriverName() !== 'sqlite') {
+        $this->markTestSkipped('SQLite-specific savepoint fixture.');
+    }
+    $actor = notificationPreferenceActor();
+    $service = app(OperationsExports::class);
+    $receipt = $service->enqueue($actor, 'activity', null, ['scope' => 'app'], ['time']);
+    DB::unprepared("CREATE TRIGGER fixture_export_notice_failure BEFORE INSERT ON account_notice_export_sources BEGIN SELECT RAISE(ABORT, 'synthetic source failure'); END");
+    try {
+        $service->generate($receipt['id']);
+        $this->assertDatabaseHas('portal_operations_exports', ['id' => $receipt['id'], 'state' => 'ready']);
+        $this->assertDatabaseCount('account_notices', 0);
+        $this->assertDatabaseCount('account_notice_export_sources', 0);
+    } finally {
+        DB::unprepared('DROP TRIGGER fixture_export_notice_failure');
+    }
+});
