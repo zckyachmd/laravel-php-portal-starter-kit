@@ -2533,6 +2533,25 @@ paths:
         "403": {"$ref": "#/components/responses/Forbidden"}
         "404": {"$ref": "#/components/responses/NotFound"}
         "422": {"$ref": "#/components/responses/Invalid"}
+  /api/v1/teams/roles:
+    get:
+      operationId: "listAllTeamRoles"
+      summary: "Read paginated role definitions across teams in App Console"
+      description: Requires App Console entry and global teams.view and teams.roles.manage; no workspace access.
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "search", "in": "query", "schema": {"type": "string", "maxLength": 100}}, {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["all", "active", "archived"]}}, {"name": "sort", "in": "query", "schema": {"type": "string", "enum": ["name"]}}, {"name": "direction", "in": "query", "schema": {"type": "string", "enum": ["asc", "desc"]}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamRoleDirectoryPage"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
+        "422": {"$ref": "#/components/responses/Invalid"}
   /api/v1/teams/{team}:
     get:
       operationId: "getTeam"
@@ -5131,6 +5150,34 @@ components:
         can_assign: {"type": "boolean"}
         can_invite: {"type": "boolean"}
         can_approve: {"type": "boolean"}
+    TeamRoleDirectoryItem:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "version", "name", "description", "active", "permissions", "members", "created_at", "updated_at", "team_id", "team_name", "team_active", "team_version", "can_manage"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
+        name: {"type": "string"}
+        description: {"type": ["string", "null"]}
+        active: {"type": "boolean"}
+        permissions: {"type": "array", "items": {"type": "string"}}
+        members: {"type": ["integer", "null"], "minimum": 0}
+        created_at: {"type": ["string", "null"], "format": "date-time"}
+        updated_at: {"type": ["string", "null"], "format": "date-time"}
+        team_id: {"type": "string", "format": "uuid"}
+        team_name: {"type": "string"}
+        team_active: {"type": "boolean"}
+        team_version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
+        can_manage: {"type": "boolean"}
+    TeamRoleDirectoryPage:
+      type: "object"
+      additionalProperties: false
+      required: ["items", "total", "page", "per_page"]
+      properties:
+        items: {"type": "array", "items": {"$ref": "#/components/schemas/TeamRoleDirectoryItem"}}
+        total: {"type": "integer", "minimum": 0}
+        page: {"type": "integer", "minimum": 1}
+        per_page: {"type": "integer", "minimum": 1}
     TeamRolesPage:
       type: "object"
       additionalProperties: false

@@ -386,6 +386,58 @@ export function getTeamCandidates(
     signal,
   )
 }
+export type DirectoryTeamRole =
+  import('@/services/api/generated/teamRoleDirectoryItem').TeamRoleDirectoryItem
+
+export function getAllTeamRoles(
+  query: {
+    page: number
+    search: string
+    status: string
+    sort?: 'name'
+    direction?: 'asc' | 'desc'
+  },
+  signal?: AbortSignal,
+) {
+  return accessGet(
+    accessPath('/api/v1/teams/roles', query),
+    (value) =>
+      page(value, (item): DirectoryTeamRole => {
+        const r = record(item)
+        if (!validTeamId(r.team_id) || !validTeamId(r.id))
+          throw new ApiResponseError('Invalid team role identity')
+        const version = int(r.version),
+          teamVersion = int(r.team_version)
+        if (
+          !version ||
+          !teamVersion ||
+          version >= Number.MAX_SAFE_INTEGER ||
+          teamVersion >= Number.MAX_SAFE_INTEGER
+        )
+          throw new ApiResponseError('Invalid team role version')
+        const permissions = list(r.permissions, string)
+        if (new Set(permissions).size !== permissions.length)
+          throw new ApiResponseError('Invalid team role permissions')
+        return {
+          id: r.id,
+          version,
+          name: string(r.name),
+          description: nullableString(r.description),
+          active: bool(r.active),
+          permissions,
+          members: r.members === null ? null : int(r.members),
+          created_at: nullableString(r.created_at),
+          updated_at: nullableString(r.updated_at),
+          team_id: r.team_id,
+          team_name: string(r.team_name),
+          team_active: bool(r.team_active),
+          team_version: teamVersion,
+          can_manage: bool(r.can_manage),
+        }
+      }),
+    signal,
+  )
+}
 export function getTeamRoles(
   team: string,
   query: {

@@ -11,6 +11,7 @@ import {
   Eye,
   Lock,
   Pencil,
+  UsersRound,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -47,6 +48,9 @@ import {
   changeTeamRoleState,
   getTeam,
   getTeamRoles,
+  getAllTeamRoles,
+  getTeamMembers,
+  type DirectoryTeamRole,
   getTeamRole,
   getTeams,
   saveTeamRole,
@@ -61,6 +65,7 @@ import {
   type RoleDraft,
   type RoleEditorState,
 } from '../components/role-editor-page'
+import { RoleAssignmentsDialog } from '../components/role-assignments-dialog'
 import { RoleReadDialog } from '../components/role-read-dialog'
 import { RoleChangeSummary } from '../components/role-change-summary'
 import { RoleProofDialog } from '../components/role-proof-dialog'
@@ -198,7 +203,9 @@ function TeamPicker({
           loadingLabel: t('Finding teams…', 'Mencari tim…'),
         }}
         messages={{
-          select: t('Select team', 'Pilih tim'),
+          select: compact
+            ? t('All teams', 'Semua tim')
+            : t('Select team', 'Pilih tim'),
           search: t('Search eligible teams…', 'Cari tim yang memenuhi syarat…'),
           clear: t('Clear', 'Hapus'),
           clearSearch: t('Clear search', 'Hapus pencarian'),
@@ -225,7 +232,7 @@ function TeamPicker({
 type Action = {
   teamId: string
   roleId: string
-  kind: 'view' | 'duplicate' | 'archive' | 'restore'
+  kind: 'view' | 'assignments' | 'duplicate' | 'archive' | 'restore'
   version: number
 }
 export function TeamRolesWorkspace({
@@ -252,6 +259,7 @@ export function TeamRolesWorkspace({
     direction: route.direction ?? 'asc',
     page: route.page ?? 1,
   }
+  const [returnTeam, setReturnTeam] = useState<{ team: string } | null>(null)
   const [pickedTeam, setPickedTeam] = useState<{
     id: string
     label: string
@@ -265,10 +273,13 @@ export function TeamRolesWorkspace({
   const [error, setError] = useState<unknown>(null),
     [stale, setStale] = useState(false),
     [discard, setDiscard] = useState<'close' | 'reload' | null>(null)
+  const scopeTeamId = teamId || action?.teamId || ''
+  const [assignmentSearch, setAssignmentSearch] = useState('')
+  const [assignmentPage, setAssignmentPage] = useState(1)
   const teamQuery = useQuery({
-    queryKey: ['team-admin', accountId, teamId, 'detail'],
-    queryFn: ({ signal }) => getTeam(teamId, signal),
-    enabled: !!teamId,
+    queryKey: ['team-admin', accountId, scopeTeamId, 'detail'],
+    queryFn: ({ signal }) => getTeam(scopeTeamId, signal),
+    enabled: !!scopeTeamId,
     retry: false,
     staleTime: 0,
     refetchOnWindowFocus: 'always',
@@ -276,7 +287,7 @@ export function TeamRolesWorkspace({
   })
   const team =
     teamQuery.isSuccess &&
-    teamQuery.data.id === teamId &&
+    teamQuery.data.id === scopeTeamId &&
     teamQuery.data.capabilities.view_roles
       ? teamQuery.data
       : undefined
@@ -287,7 +298,7 @@ export function TeamRolesWorkspace({
     queryKey: [
       'team-admin',
       accountId,
-      teamId,
+      scopeTeamId,
       'roles',
       filters.page,
       querySearch,
@@ -296,11 +307,32 @@ export function TeamRolesWorkspace({
     ],
     queryFn: ({ signal }) =>
       getTeamRoles(
-        teamId,
+        scopeTeamId,
         { ...filters, search: querySearch, sort: 'name' },
         signal,
       ),
     enabled: !!team && querySearch === filters.search,
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
+  })
+  const allQuery = useQuery({
+    queryKey: [
+      'team-admin',
+      accountId,
+      'all-roles',
+      filters.page,
+      querySearch,
+      filters.status,
+      filters.direction,
+    ],
+    queryFn: ({ signal }) =>
+      getAllTeamRoles(
+        { ...filters, search: querySearch, sort: 'name' },
+        signal,
+      ),
+    enabled: !teamId && !route.editor && querySearch === filters.search,
     retry: false,
     staleTime: 0,
     refetchOnWindowFocus: 'always',
@@ -314,12 +346,12 @@ export function TeamRolesWorkspace({
   const detailId =
     route.editor !== 'create' && route.editor
       ? route.role
-      : action?.teamId === teamId
+      : action?.teamId === scopeTeamId
         ? action.roleId
         : undefined
   const detailQuery = useQuery({
-    queryKey: ['team-admin', accountId, teamId, 'role-detail', detailId],
-    queryFn: ({ signal }) => getTeamRole(teamId, detailId!, signal),
+    queryKey: ['team-admin', accountId, scopeTeamId, 'role-detail', detailId],
+    queryFn: ({ signal }) => getTeamRole(scopeTeamId, detailId!, signal),
     enabled: !!team && !!detailId,
     retry: false,
     staleTime: 0,
@@ -328,7 +360,7 @@ export function TeamRolesWorkspace({
   })
   const detail =
     detailQuery.isSuccess &&
-    detailQuery.data.team_id === teamId &&
+    detailQuery.data.team_id === scopeTeamId &&
     detailQuery.data.role.id === detailId
       ? detailQuery.data
       : undefined
@@ -356,11 +388,14 @@ export function TeamRolesWorkspace({
     [listQuery.data?.permission_catalog],
   )
   const catalog = useMemo(() => permissionMap(groups), [groups])
-  const eligible = (role: TeamRole, source = listCatalog) =>
-    role.permissions.every((key) => source.get(key)?.grantable === true)
+  const eligible = (
+    role: Pick<TeamRole, 'permissions'>,
+    source = listCatalog,
+  ) => role.permissions.every((key) => source.get(key)?.grantable === true)
   const denied =
     accessDenied(teamQuery.error) ||
     accessDenied(listQuery.error) ||
+    (!teamId && accessDenied(allQuery.error)) ||
     (!!teamId && teamQuery.isSuccess && !team)
   const lostAuthority =
     denied || (!!team && (!team.active || !team.capabilities.manage_roles))
@@ -496,10 +531,12 @@ export function TeamRolesWorkspace({
   useEffect(() => {
     if (
       action &&
-      (action.teamId !== teamId ||
+      ((!!teamId && action.teamId !== teamId) ||
         denied ||
         accessDenied(detailQuery.error) ||
-        (action.kind !== 'view' && lostAuthority))
+        (action.kind !== 'view' &&
+          action.kind !== 'assignments' &&
+          lostAuthority))
     )
       queueMicrotask(() => setAction(null))
   }, [action, teamId, denied, detailQuery.error, lostAuthority])
@@ -519,13 +556,20 @@ export function TeamRolesWorkspace({
   }
   function directory() {
     setDraftState(null)
+    setReturnTeam(null)
     setProof(false)
     setDiscard(null)
     setError(null)
     setStale(false)
     void navigate({
       to: '/roles',
-      search: { ...route, tab: 'team', editor: undefined, role: undefined },
+      search: {
+        ...route,
+        tab: 'team',
+        team: returnTeam ? returnTeam.team || undefined : route.team,
+        editor: undefined,
+        role: undefined,
+      },
       replace: true,
       ignoreBlocker: true,
     })
@@ -538,36 +582,79 @@ export function TeamRolesWorkspace({
     if (id === teamId) return
     if (label) setPickedTeam({ id, label })
     update(
-      {
-        tab: 'team',
-        ...(id ? { team: id } : {}),
-        ...(route.editor === 'create' ? { editor: 'create' } : {}),
-      },
-      { reset: true, resetScroll: route.editor !== 'create' },
+      { tab: 'team', team: id || undefined, page: undefined },
+      { resetScroll: route.editor !== 'create' },
     )
   }
-  function select(role: TeamRole, kind: Action['kind'] | 'edit') {
-    if (!fresh || !team) return
-    if (kind !== 'view' && (!manage || !eligible(role))) return
+  const directoryFresh = teamId
+    ? fresh
+    : allQuery.isSuccess &&
+      !allQuery.isFetching &&
+      querySearch === filters.search
+  const toDirectoryRole = (role: TeamRole): DirectoryTeamRole => ({
+    ...role,
+    team_id: team!.id,
+    team_name: team!.name,
+    team_active: team!.active,
+    team_version: team!.version,
+    can_manage: !!manage && eligible(role),
+  })
+  const assignmentQuery = useQuery({
+    queryKey: [
+      'team-admin',
+      accountId,
+      scopeTeamId,
+      'role-assignments',
+      detailId,
+      assignmentSearch,
+      assignmentPage,
+    ],
+    queryFn: ({ signal }) =>
+      getTeamMembers(
+        scopeTeamId,
+        {
+          search: assignmentSearch,
+          status: 'all',
+          page: assignmentPage,
+          role_id: detailId,
+        },
+        signal,
+      ),
+    enabled:
+      action?.kind === 'assignments' &&
+      detailFresh &&
+      !!team?.capabilities.view_members,
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
+  })
+  function select(role: DirectoryTeamRole, kind: Action['kind'] | 'edit') {
+    if (!directoryFresh) return
+    if (kind !== 'view' && kind !== 'assignments' && !role.can_manage) return
+    if (kind === 'assignments') {
+      setAssignmentSearch('')
+      setAssignmentPage(1)
+    }
     if (kind === 'edit') {
       if (!role.active) return
+      setReturnTeam({ team: teamId })
       setAction(null)
       void navigate({
         to: '/roles',
         search: {
           ...route,
           tab: 'team',
-          team: team.id,
+          team: role.team_id,
           editor: 'edit',
           role: role.id,
         },
       })
     } else
       setAction({
-        teamId: team.id,
+        teamId: role.team_id,
         roleId: role.id,
         kind,
-        version: team.version,
+        version: role.team_version,
       })
   }
   async function refreshAll() {
@@ -622,7 +709,7 @@ export function TeamRolesWorkspace({
       void detailQuery.refetch()
     } else setError(cause)
   }
-  const columns: DataColumn<TeamRole>[] = [
+  const columns: DataColumn<DirectoryTeamRole>[] = [
     {
       id: 'name',
       label: t('Role', 'Peran'),
@@ -631,6 +718,13 @@ export function TeamRolesWorkspace({
       cell: (role) => (
         <div className="min-w-0">
           <p className="break-words font-semibold">{role.name}</p>
+          {!teamId && (
+            <p className="break-words text-xs text-muted-foreground">
+              {role.team_name}
+              {!role.team_active &&
+                ' · ' + t('Archived team', 'Tim diarsipkan')}
+            </p>
+          )}
           {role.description && (
             <p className="break-words text-xs text-muted-foreground">
               {role.description}
@@ -642,7 +736,24 @@ export function TeamRolesWorkspace({
     {
       id: 'members',
       label: t('Members', 'Anggota'),
-      cell: (role) => role.members ?? '—',
+      cell: (role) =>
+        directoryFresh ? (
+          <button
+            type="button"
+            className="min-h-11 tabular-nums font-medium underline-offset-4 hover:underline"
+            aria-label={
+              t('View assignments for ', 'Lihat penetapan untuk ') +
+              role.name +
+              ' · ' +
+              role.team_name
+            }
+            onClick={() => select(role, 'assignments')}
+          >
+            {role.members ?? '—'}
+          </button>
+        ) : (
+          (role.members ?? '—')
+        ),
     },
     {
       id: 'permissions',
@@ -655,42 +766,48 @@ export function TeamRolesWorkspace({
       cell: (role) => <TeamStatus active={role.active} />,
     },
   ]
-  const actions: DataRowAction<TeamRole>[] = [
+  const actions: DataRowAction<DirectoryTeamRole>[] = [
     {
       label: t('View details', 'Lihat detail'),
       icon: Eye,
-      available: () => fresh,
+      available: () => directoryFresh,
       onSelect: (role) => select(role, 'view'),
+    },
+    {
+      label: t('View assignments', 'Lihat penetapan'),
+      icon: UsersRound,
+      available: () => directoryFresh,
+      onSelect: (role) => select(role, 'assignments'),
     },
     {
       label: t('Edit role', 'Edit peran'),
       icon: Pencil,
-      available: (role) => manage && fresh && eligible(role) && role.active,
+      available: (role) => directoryFresh && role.can_manage && role.active,
       onSelect: (role) => select(role, 'edit'),
     },
     {
       label: t('Duplicate role', 'Duplikat peran'),
       icon: Copy,
-      available: (role) => manage && fresh && eligible(role) && role.active,
+      available: (role) => directoryFresh && role.can_manage && role.active,
       onSelect: (role) => select(role, 'duplicate'),
     },
     {
       label: t('Restore role', 'Pulihkan peran'),
       icon: ArchiveRestore,
-      available: (role) => manage && fresh && eligible(role) && !role.active,
+      available: (role) => directoryFresh && role.can_manage && !role.active,
       onSelect: (role) => select(role, 'restore'),
     },
     {
       label: t('Archive role', 'Arsipkan peran'),
       icon: Archive,
       destructive: true,
-      available: (role) => manage && fresh && eligible(role) && role.active,
+      available: (role) => directoryFresh && role.can_manage && role.active,
       onSelect: (role) => select(role, 'archive'),
     },
   ]
   const exactAction =
     action &&
-    action.teamId === teamId &&
+    action.teamId === scopeTeamId &&
     detailFresh &&
     detail &&
     detail.role.id === action.roleId
@@ -727,7 +844,8 @@ export function TeamRolesWorkspace({
             onTabChange={(tab) =>
               update({ tab }, { reset: true, resetScroll: true })
             }
-            onCreate={(kind) =>
+            onCreate={(kind) => {
+              setReturnTeam({ team: teamId })
               void navigate({
                 to: '/roles',
                 search:
@@ -739,7 +857,7 @@ export function TeamRolesWorkspace({
                         ...(team?.active ? { team: team.id } : {}),
                       },
               })
-            }
+            }}
           />
           <AccessToolbar
             search={filters.search}
@@ -773,7 +891,7 @@ export function TeamRolesWorkspace({
             facets={
               <TeamPicker
                 accountId={accountId}
-                team={team}
+                team={teamId ? team : undefined}
                 teamId={teamId}
                 pendingLabel={pendingTeamLabel}
                 activeOnly={false}
@@ -791,7 +909,7 @@ export function TeamRolesWorkspace({
                 ascendingLabel={t('Ascending', 'Naik')}
                 descendingLabel={t('Descending', 'Turun')}
                 compact
-                disabled={!fresh}
+                disabled={!directoryFresh}
                 onSelect={(_, direction) => filter({ direction })}
               />
             }
@@ -800,30 +918,22 @@ export function TeamRolesWorkspace({
           />
           {denied ? (
             <SettingsError code={403} />
-          ) : !teamId ? (
-            <div className="rounded-xl border bg-card p-6 text-center">
-              <p className="font-semibold">
-                {t('No team selected', 'Belum ada tim dipilih')}
-              </p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {t(
-                  'Select an eligible team to see its role definitions.',
-                  'Pilih tim yang memenuhi syarat untuk melihat definisi perannya.',
-                )}
-              </p>
-            </div>
           ) : (
             <AccessLoadState
-              loading={teamQuery.isPending}
-              error={teamQuery.error}
+              loading={!!teamId && teamQuery.isPending}
+              error={teamId ? teamQuery.error : null}
               onRetry={() => void teamQuery.refetch()}
             >
-              {team && (
+              {(!teamId || team) && (
                 <>
                   <DataTable
-                    rows={listQuery.data?.items ?? []}
+                    rows={
+                      teamId
+                        ? (listQuery.data?.items ?? []).map(toDirectoryRole)
+                        : (allQuery.data?.items ?? [])
+                    }
                     rowId={(role) => role.id}
-                    rowLabel={(role) => role.name}
+                    rowLabel={(role) => role.name + ' · ' + role.team_name}
                     columns={columns}
                     hiddenColumns={[]}
                     actions={actions}
@@ -835,6 +945,13 @@ export function TeamRolesWorkspace({
                           <p className="break-words font-semibold">
                             {role.name}
                           </p>
+                          {!teamId && (
+                            <p className="break-words text-xs text-muted-foreground">
+                              {role.team_name}
+                              {!role.team_active &&
+                                ' · ' + t('Archived team', 'Tim diarsipkan')}
+                            </p>
+                          )}
                           {role.description && (
                             <p className="break-words text-xs text-muted-foreground">
                               {role.description}
@@ -861,17 +978,26 @@ export function TeamRolesWorkspace({
                     }}
                     navigation={{
                       mode: 'pagination',
-                      page: listQuery.data?.page ?? 1,
-                      pageSize: listQuery.data?.per_page ?? 20,
-                      total: listQuery.data?.total ?? 0,
+                      page:
+                        (teamId ? listQuery.data : allQuery.data)?.page ?? 1,
+                      pageSize:
+                        (teamId ? listQuery.data : allQuery.data)?.per_page ??
+                        20,
+                      total:
+                        (teamId ? listQuery.data : allQuery.data)?.total ?? 0,
                       onPageChange: (page) => filter({ page }),
                     }}
                     loading={
-                      listQuery.isPending || querySearch !== filters.search
+                      (teamId ? listQuery.isPending : allQuery.isPending) ||
+                      querySearch !== filters.search
                     }
-                    refreshing={listQuery.isFetching}
-                    error={listQuery.isError}
-                    onRetry={() => void listQuery.refetch()}
+                    refreshing={
+                      teamId ? listQuery.isFetching : allQuery.isFetching
+                    }
+                    error={teamId ? listQuery.isError : allQuery.isError}
+                    onRetry={() =>
+                      void (teamId ? listQuery.refetch() : allQuery.refetch())
+                    }
                     emptyTitle={t(
                       'No matching roles',
                       'Tidak ada peran yang cocok',
@@ -997,28 +1123,67 @@ export function TeamRolesWorkspace({
           groups={groups}
           teamName={team.name}
           onClose={() => setAction(null)}
+          onAssignments={
+            team.capabilities.view_members
+              ? () => select(toDirectoryRole(detail.role), 'assignments')
+              : undefined
+          }
           onEdit={
             canAction && detail.role.active
-              ? () => select(detail.role, 'edit')
+              ? () => select(toDirectoryRole(detail.role), 'edit')
               : undefined
           }
           onDuplicate={
             canAction && detail.role.active
-              ? () => select(detail.role, 'duplicate')
+              ? () => select(toDirectoryRole(detail.role), 'duplicate')
               : undefined
           }
           onArchive={
             canAction && detail.role.active
-              ? () => select(detail.role, 'archive')
+              ? () => select(toDirectoryRole(detail.role), 'archive')
               : undefined
           }
           onRestore={
             canAction && !detail.role.active
-              ? () => select(detail.role, 'restore')
+              ? () => select(toDirectoryRole(detail.role), 'restore')
               : undefined
           }
         />
       )}
+      {exactAction?.kind === 'assignments' &&
+        detail &&
+        team &&
+        team.capabilities.view_members && (
+          <RoleAssignmentsDialog
+            name={detail.role.name}
+            teamName={team.name}
+            protectedRole={false}
+            data={
+              assignmentQuery.isSuccess && !assignmentQuery.isFetching
+                ? {
+                    ...assignmentQuery.data,
+                    role_id: detail.role.id,
+                    items: assignmentQuery.data.items.map((member) => ({
+                      id: member.id,
+                      name: member.name,
+                      username: member.username,
+                      status: member.effective ? 'active' : 'inactive',
+                    })),
+                  }
+                : undefined
+            }
+            loading={assignmentQuery.isPending || assignmentQuery.isFetching}
+            error={assignmentQuery.error}
+            search={assignmentSearch}
+            onSearch={(value) => {
+              setAssignmentSearch(value.slice(0, 100))
+              setAssignmentPage(1)
+            }}
+            onPage={setAssignmentPage}
+            onRetry={() => void assignmentQuery.refetch()}
+            onClose={() => setAction(null)}
+          />
+        )}
       {exactAction?.kind === 'duplicate' && detail && team && (
         <AlertDialog
           open
@@ -1044,6 +1209,7 @@ export function TeamRolesWorkspace({
               <AlertDialogAction
                 disabled={!canAction || !detail.role.active}
                 onClick={() => {
+                  setReturnTeam({ team: teamId })
                   setAction(null)
                   notifyPortal({
                     operationId: 'team-role.duplicate-draft',

@@ -146,14 +146,18 @@ final class TeamReadModel
     }
 
     /** @return array<string,mixed> */
-    public function roles(Team $team, int $page, string $search = '', string $status = 'all', string $direction = 'asc', ?string $roleId = null): array
+    public function roles(?Team $team, int $page, string $search = '', string $status = 'all', string $direction = 'asc', ?string $roleId = null): array
     {
         $count = DB::table('team_role_assignments as assignment')->whereColumn('assignment.team_role_id', 'role.id')
             ->whereColumn('assignment.team_id', 'role.team_id')->join('team_memberships as membership', function ($join): void {
                 $join->on('membership.team_id', '=', 'assignment.team_id')->on('membership.id', '=', 'assignment.membership_id');
             })->join('users as account', 'account.id', '=', 'membership.user_id')
             ->where('membership.active', true)->whereNull('account.deactivated_at')->whereNotNull('account.email_verified_at')->selectRaw('COUNT(*)');
-        $query = DB::table('team_roles as role')->useWritePdo()->where('role.team_id', $team->getKey());
+        $query = DB::table('team_roles as role')->useWritePdo()
+            ->join('teams as team', 'team.id', '=', 'role.team_id');
+        if ($team !== null) {
+            $query->where('role.team_id', $team->getKey());
+        }
         if ($roleId !== null) {
             $query->where('role.id', $roleId);
         }
@@ -165,15 +169,19 @@ final class TeamReadModel
             $query->where('role.active', $status === 'active');
         }
         $total = $query->count();
-        $result = $query->select('role.*')->selectSub($count, 'member_count')->orderByRaw('LOWER(role.name) '.($direction === 'desc' ? 'DESC' : 'ASC'))->orderBy('role.id')
+        $result = $query->select('role.*', 'team.name as team_name', 'team.active as team_active', 'team.version as team_version')->selectSub($count, 'member_count')->orderByRaw('LOWER(role.name) '.($direction === 'desc' ? 'DESC' : 'ASC'))->orderBy('role.id')
             ->paginate(20, page: min($page, max(1, (int) ceil($total / 20))), total: $total);
         $ids = array_column($result->items(), 'id');
-        $permissions = DB::table('team_role_permissions')->useWritePdo()->where('team_id', $team->getKey())->whereIn('team_role_id', $ids)
-            ->orderBy('permission_key')->get(['team_role_id', 'permission_key'])->groupBy('team_role_id');
+        $permissionQuery = DB::table('team_role_permissions')->useWritePdo()->whereIn('team_role_id', $ids);
+        if ($team !== null) {
+            $permissionQuery->where('team_id', $team->getKey());
+        }
+        $permissions = $permissionQuery->orderBy('permission_key')->get(['team_id', 'team_role_id', 'permission_key'])->groupBy(fn ($permission) => $permission->team_id.':'.$permission->team_role_id);
         $items = array_map(fn ($role) => [
             'id' => (string) $role->id, 'version' => (int) $role->version, 'name' => $role->name, 'description' => $role->description, 'active' => (bool) $role->active,
-            'permissions' => $permissions->get($role->id, collect())->pluck('permission_key')->all(),
-            'members' => $team->active && $role->active ? (int) $role->member_count : null,
+            'permissions' => $permissions->get($role->team_id.':'.$role->id, collect())->pluck('permission_key')->all(),
+            'members' => $role->team_active && $role->active ? (int) $role->member_count : null,
+            ...($team === null ? ['team_id' => (string) $role->team_id, 'team_name' => $role->team_name, 'team_active' => (bool) $role->team_active, 'team_version' => (int) $role->team_version] : []),
             'created_at' => $this->timestamp($role->created_at), 'updated_at' => $this->timestamp($role->updated_at),
         ], $result->items());
 

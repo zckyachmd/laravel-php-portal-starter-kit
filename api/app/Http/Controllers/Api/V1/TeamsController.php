@@ -108,6 +108,22 @@ final class TeamsController
         return $this->json($this->read->memberInspector($record, $membership));
     }
 
+    public function roleDirectory(Request $request): JsonResponse
+    {
+        $actor = $this->actor($request);
+        abort_unless(! TeamWorkspaceAccess::scopedRequest($request) && $this->access->global($actor, TeamAccess::ROLES), 403);
+        [$search, $page] = $this->searchPage($request);
+        $input = $request->validate(['status' => ['sometimes', 'in:active,archived,all'], 'sort' => ['sometimes', 'in:name'], 'direction' => ['sometimes', 'in:asc,desc']]);
+        $result = $this->read->roles(null, $page, $search, $input['status'] ?? 'all', $input['direction'] ?? 'asc');
+        $grantable = array_keys(array_filter(PermissionCatalog::availableTeam(), fn (array $entry) => $this->access->global($actor, $entry['delegate'])));
+        $result['items'] = array_map(fn ($role) => [
+            ...$role,
+            'can_manage' => $role['team_active'] && array_diff($role['permissions'], $grantable) === [],
+        ], $result['items']);
+
+        return $this->json($result);
+    }
+
     public function roles(Request $request, string $team): JsonResponse
     {
         $actor = $this->actor($request);

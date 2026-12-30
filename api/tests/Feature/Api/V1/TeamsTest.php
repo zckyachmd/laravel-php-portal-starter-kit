@@ -7,6 +7,7 @@ use App\Installation\TeamsMode;
 use App\Models\Team;
 use App\Models\TeamMembership;
 use App\Models\TeamRole;
+use App\Models\TeamRoleAssignment;
 use App\Models\User;
 use App\Teams\TeamAccess;
 use App\Teams\TeamMembershipService;
@@ -70,6 +71,43 @@ it('gates Teams by installed mode and explicit global directory capability', fun
     $restricted = teamApiActor();
     $this->actingAs($restricted, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($restricted)]);
     $this->getJson('/api/v1/teams')->assertForbidden();
+});
+
+it('lists all team roles only for global role managers and paginates exact team identities', function (): void {
+    if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
+        $this->markTestSkipped('TeamWorkspace required.');
+    }
+    $actor = teamApiActor([TeamAccess::VIEW, TeamAccess::ROLES]);
+    $owner = teamApiActor();
+    $team = teamFixture($owner);
+    $other = teamFixture($owner, 'Quality');
+    $viewer = teamRoleFixture($team);
+    $different = teamRoleFixture($other, 'Viewer', ['team.audit.view']);
+    $archived = teamRoleFixture($other, 'Archived Viewer');
+    $archived->update(['active' => false]);
+    $membership = TeamMembership::query()->where('team_id', $team->getKey())->firstOrFail();
+    TeamRoleAssignment::create(['team_id' => $team->getKey(), 'team_role_id' => $viewer->getKey(), 'membership_id' => $membership->getKey()]);
+    $this->actingAs($owner, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($owner)]);
+    $this->getJson('/api/v1/teams/roles')->assertForbidden();
+    $this->actingAs($actor, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor)]);
+    $result = $this->getJson('/api/v1/teams/roles?search=Viewer&status=active')->assertOk()
+        ->assertHeader('Cache-Control', 'no-store, private')->assertJsonPath('total', 2)->json('items');
+    $byId = collect($result)->keyBy('id');
+    expect($byId[$viewer->getKey()]['team_id'])->toBe((string) $team->getKey());
+    expect($byId[$different->getKey()]['team_id'])->toBe((string) $other->getKey());
+    expect($byId[$different->getKey()]['permissions'])->toBe(['team.audit.view']);
+    expect($byId[$different->getKey()]['can_manage'])->toBeFalse();
+    $this->getJson('/api/v1/teams/roles?status=archived&page=100')->assertOk()->assertJsonPath('page', 1)
+        ->assertJsonPath('items.0.id', (string) $archived->getKey());
+    foreach (range(1, 21) as $index) {
+        teamRoleFixture($other, 'Paged Role '.$index);
+    }
+    $this->getJson('/api/v1/teams/roles?search=Paged')->assertOk()->assertJsonPath('total', 21)->assertJsonCount(20, 'items');
+    $this->getJson('/api/v1/teams/roles?search=Paged&page=2')->assertOk()->assertJsonPath('page', 2)->assertJsonCount(1, 'items');
+    $this->getJson('/api/v1/teams/'.$team->getKey().'/members?role_id='.$different->getKey())->assertOk()->assertJsonPath('total', 0);
+    $this->getJson('/api/v1/teams/'.$team->getKey().'/members?role_id='.$viewer->getKey())
+        ->assertOk()->assertJsonPath('total', 1)->assertJsonPath('items.0.username', $owner->username)->assertJsonMissingPath('items.0.email');
+    $this->getJson('/api/v1/teams/'.$other->getKey().'/members?role_id='.$viewer->getKey())->assertOk()->assertJsonPath('total', 0);
 });
 
 it('creates a team with initial verified admin and records versioned events only after fresh proof', function (): void {

@@ -18,7 +18,8 @@ import { useIsMobile } from '@/hooks/use-mobile'
 export type RoleAssignedUser = {
   id: string
   name: string
-  email: string
+  email?: string
+  username?: string
   status: 'active' | 'inactive'
 }
 export type RoleAssignmentList = {
@@ -31,6 +32,7 @@ export type RoleAssignmentList = {
 export function RoleAssignmentsDialog({
   name,
   protectedRole,
+  teamName,
   data,
   loading,
   error,
@@ -44,6 +46,7 @@ export function RoleAssignmentsDialog({
 }: {
   name: string
   protectedRole: boolean
+  teamName?: string
   data?: RoleAssignmentList
   loading: boolean
   error: unknown
@@ -76,7 +79,7 @@ export function RoleAssignmentsDialog({
         <DialogHeader className="relative border-b p-5 pr-14">
           <DialogTitle>{t('Role assignments', 'Penetapan peran')}</DialogTitle>
           <DialogDescription>
-            {name} · {t('Application role', 'Peran aplikasi')}
+            {name} · {teamName ?? t('Application role', 'Peran aplikasi')}
           </DialogDescription>
           <DialogClose asChild>
             <Button
@@ -155,7 +158,8 @@ export function RoleAssignmentsDialog({
                         <p className="break-words font-medium">{user.name}</p>
                       )}
                       <p className="break-all text-xs text-muted-foreground">
-                        {user.email}
+                        {user.email ??
+                          (user.username ? '@' + user.username : '')}
                       </p>
                     </div>
                     <Badge variant="outline" className="shrink-0">
@@ -209,10 +213,15 @@ export function RoleAssignmentsDialog({
                   'Protected role. Assignments are managed in Users; the final eligible administrator cannot be removed.',
                   'Peran dilindungi. Penetapan dikelola pada Pengguna; administrator terakhir yang memenuhi syarat tidak dapat dihapus.',
                 )
-              : t(
-                  'Assignments are managed in Users.',
-                  'Penetapan dikelola pada Pengguna.',
-                )}
+              : teamName
+                ? t(
+                    'Assignments are managed in Team Members.',
+                    'Penetapan dikelola pada Anggota Tim.',
+                  )
+                : t(
+                    'Assignments are managed in Users.',
+                    'Penetapan dikelola pada Pengguna.',
+                  )}
           </p>
         </div>
         {onOpenUsers && (

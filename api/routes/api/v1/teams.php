@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::middleware([PortalAuthBoundary::class, 'auth:sanctum', RequirePortalAccess::class])->prefix('teams')->group(function (): void {
     Route::get('/', [TeamsController::class, 'index'])->name('api.v1.teams.index');
+    Route::get('/roles', [TeamsController::class, 'roleDirectory'])->name('api.v1.teams.roles.directory');
     Route::get('/candidates', [TeamsController::class, 'createCandidates'])->name('api.v1.teams.candidates');
     Route::post('/', [TeamsController::class, 'store'])->middleware('throttle:12,1,teams-write')->block(10, 10)->name('api.v1.teams.store');
     Route::prefix('{team}')->whereUuid('team')->group(function (): void {
