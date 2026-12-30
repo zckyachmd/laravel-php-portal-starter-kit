@@ -75,6 +75,24 @@ it('has an explicit Team Workspace mode gate without widening App Console access
     }
 });
 
+it('exposes the admitted console workspace list even without membership only when Teams mode is installed', function (): void {
+    $console = workspaceAccount([PortalSession::ENTRY_PERMISSION]);
+    $this->actingAs($console, 'web')->withSession(workspaceProof($console));
+    $this->getJson('/api/v1/auth/session')->assertOk()->assertJsonPath('state', 'authenticated');
+    if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
+        $this->getJson('/api/v1/workspace')->assertNotFound();
+        $this->getJson('/api/v1/teams')->assertNotFound();
+
+        return;
+    }
+    $this->getJson('/api/v1/workspace')->assertOk()->assertExactJson(['teams' => []]);
+    $this->getJson('/api/v1/teams')->assertForbidden();
+    $team = workspaceTeam('Own team');
+    workspaceMembership($team, $console, true);
+    $this->getJson('/api/v1/workspace')->assertOk()->assertJsonPath('teams.0.id', $team->id)->assertJsonCount(1, 'teams');
+    $this->getJson('/api/v1/teams')->assertForbidden();
+});
+
 it('admits only exact active same-team roles after security gates and denies cross-team or App Console access', function (): void {
     if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
         $this->markTestSkipped('TeamWorkspace required.');

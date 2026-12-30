@@ -50,6 +50,16 @@ export function getWorkspaces(signal?: AbortSignal) {
   return accessGet('/api/v1/workspace', decodeWorkspaceList, signal)
 }
 
+// A successful workspace response is the server's marker-gated availability
+// proof, even when the current console account has no eligible memberships.
+// Pending or failed reads must not expose stale team choices.
+export function consoleWorkspaceOptions(result: {
+  status: 'pending' | 'error' | 'success'
+  data?: readonly WorkspaceMembership[]
+}): readonly WorkspaceMembership[] | undefined {
+  return result.status === 'success' ? result.data : undefined
+}
+
 export const workspaceKey = (id: string) =>
   ['team-workspace', id, 'eligible'] as const
 export const isWorkspacePath = (path: string) =>

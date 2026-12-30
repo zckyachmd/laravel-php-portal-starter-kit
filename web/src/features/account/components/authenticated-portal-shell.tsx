@@ -4,6 +4,7 @@ import {
   workspaceInitials,
   workspaceSubtitle,
 } from '@/features/team-workspace/workspace-queries'
+import { consoleWorkspaceOptions } from '@/features/team-workspace/workspace-state'
 import { isTeamDetailPath } from '@/features/access-management/route-state'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useRouterState, useNavigate, useRouter } from '@tanstack/react-router'
@@ -99,9 +100,7 @@ export function AuthenticatedPortalShell({
     },
   ]
   const workspaceList = useWorkspaceList()
-  const workspaceOptions = !workspaceList.isError
-    ? (workspaceList.data ?? [])
-    : []
+  const workspaceOptions = consoleWorkspaceOptions(workspaceList)
   const consoleContext = {
     id: 'console',
     name: t('Admin Console', 'Konsol Admin'),
@@ -210,7 +209,7 @@ export function AuthenticatedPortalShell({
       onNavigate={go}
       translate={t}
       workspace={
-        workspaceOptions.length
+        workspaceOptions !== undefined
           ? {
               selected: consoleContext,
               options: [

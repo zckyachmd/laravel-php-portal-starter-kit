@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  consoleWorkspaceOptions,
   decodeWorkspaceList,
   eligibleWorkspace,
   isWorkspacePath,
@@ -42,6 +43,21 @@ test('only exact eligible workspace identities and distinct active own roles are
     }),
   )
   assert.notDeepEqual(workspaceKey('1'), workspaceKey('2'))
+})
+test('console switcher availability follows a successful marker-gated read, not membership count or stale data', () => {
+  const teams = decodeWorkspaceList({
+    teams: [{ id: a, name: 'Support', team_admin: true, roles: [] }],
+  })
+  assert.deepEqual(consoleWorkspaceOptions({ status: 'success', data: [] }), [])
+  assert.deepEqual(
+    consoleWorkspaceOptions({ status: 'success', data: teams }),
+    teams,
+  )
+  assert.equal(consoleWorkspaceOptions({ status: 'pending' }), undefined)
+  assert.equal(
+    consoleWorkspaceOptions({ status: 'error', data: teams }),
+    undefined,
+  )
 })
 test('Team admission is a verified state with no App Console capabilities and exact route boundary', () => {
   const session = {

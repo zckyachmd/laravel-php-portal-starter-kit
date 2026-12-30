@@ -306,7 +306,8 @@ function WorkspaceSelector({
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
   const { selected, options, onChange } = workspace
-  const multi = options.length > 1
+  const canOpen = options.length > 1 || selected.kind === 'console'
+  const hasTeams = options.some((team) => team.kind !== 'console')
   const label = t('Switch context', 'Ganti konteks')
   const filtered = options.filter(
     (team) =>
@@ -343,7 +344,7 @@ function WorkspaceSelector({
     changeOpen(false)
     if (id !== selected.id) onChange(id)
   }
-  if (!multi)
+  if (!canOpen)
     return (
       <div
         className="portal-workspace !cursor-default"
@@ -411,19 +412,21 @@ function WorkspaceSelector({
   const consoleOption = options.find((team) => team.kind === 'console')
   const choices = (
     <div className="min-h-0">
-      <div className="relative mb-2">
-        <Search
-          className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-          aria-hidden="true"
-        />
-        <Input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="h-11 pl-9"
-          placeholder={t('Filter teams…', 'Filter tim…')}
-          aria-label={t('Filter teams', 'Filter tim')}
-        />
-      </div>
+      {hasTeams && (
+        <div className="relative mb-2">
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="h-11 pl-9"
+            placeholder={t('Filter teams…', 'Filter tim…')}
+            aria-label={t('Filter teams', 'Filter tim')}
+          />
+        </div>
+      )}
       {consoleOption && (
         <div className="mb-2 border-b pb-2">
           <p className="px-2 py-1 text-xs font-medium text-muted-foreground">
@@ -439,7 +442,12 @@ function WorkspaceSelector({
         {filtered.map(optionButton)}
         {!filtered.length && (
           <p role="status" className="p-3 text-sm text-muted-foreground">
-            {t('No matching teams', 'Tidak ada tim yang cocok')}
+            {hasTeams
+              ? t('No matching teams', 'Tidak ada tim yang cocok')
+              : t(
+                  'No eligible team workspaces',
+                  'Tidak ada ruang kerja tim yang tersedia',
+                )}
           </p>
         )}
       </div>
