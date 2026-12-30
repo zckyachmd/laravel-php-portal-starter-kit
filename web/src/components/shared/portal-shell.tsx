@@ -20,6 +20,7 @@ import {
   Menu,
   Moon,
   PanelLeft,
+  PanelLeftOpen,
   Search,
   ShieldCheck,
   Sun,
@@ -1411,19 +1412,24 @@ export function PortalShell(props: PortalShellProps) {
             {focusMode && (
               <Button
                 ref={focusTrigger}
-                variant="outline"
+                variant="text"
                 size="sm"
-                className="min-h-11 shrink-0"
+                className="portal-focus-exit"
+                aria-label={t('Exit focus mode', 'Keluar mode fokus')}
+                title={t('Exit focus mode', 'Keluar mode fokus')}
                 onClick={exitFocusMode}
               >
-                {t('Exit focus mode', 'Keluar mode fokus')}
+                <PanelLeftOpen aria-hidden="true" />
+                <span>{t('Exit focus', 'Keluar fokus')}</span>
               </Button>
             )}
             {focusMode && (
               <Button
                 variant="text"
                 size="icon"
+                className="portal-focus-search"
                 aria-label={t('Search commands', 'Cari perintah')}
+                title={t('Search commands', 'Cari perintah')}
                 onClick={() => openCommand()}
               >
                 <Search aria-hidden />

@@ -2171,6 +2171,34 @@ html[data-portal-connection-blocked]
 .portal-shell-focus .portal-mobile-brand {
   display: none;
 }
+/* Keep both focus controls on the same compact topbar action axis. */
+.portal-focus-exit,
+.portal-focus-search {
+  height: 40px;
+  min-width: 40px;
+  flex-shrink: 0;
+  border-radius: 10px;
+}
+.portal-focus-exit {
+  gap: 6px;
+  padding-inline: 8px;
+}
+.portal-focus-search {
+  width: 40px;
+  padding: 0;
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .portal-focus-exit,
+  .portal-focus-search {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    padding: 0;
+  }
+  .portal-focus-exit span {
+    display: none;
+  }
+}
 @media (max-width: 640px) {
   .portal-shell.portal-shell-focus {
     padding-inline: var(--portal-gutter-mobile);
