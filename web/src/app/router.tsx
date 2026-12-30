@@ -517,6 +517,14 @@ function createDevelopmentRoutes() {
       })
     },
   })
+  const newsRoute = createRoute({
+    getParentRoute: () => shellRoute,
+    path: '/news',
+    component: lazyRouteComponent(
+      () => import('@/features/preview/pages/news-specimen'),
+      'NewsSpecimen',
+    ),
+  })
   const guideRoute = createRoute({
     getParentRoute: () => shellRoute,
     path: '/guide',
@@ -563,6 +571,7 @@ function createDevelopmentRoutes() {
         overviewRoute,
         componentsRoute,
         pagesRoute,
+        newsRoute,
         guideRoute,
       ]),
       registryRoute,

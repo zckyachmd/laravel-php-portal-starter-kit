@@ -17,6 +17,8 @@ test('production assets exclude development-only routes, navigation and interact
     '/preview/registry',
     '/preview/components/registry',
     '/preview/pages',
+    '/preview/news',
+    'News foundation · development-only synthetic fixture',
     'Choose a state',
     'Page previews',
     '/preview/preferences',
@@ -35,7 +37,7 @@ test('production assets exclude development-only routes, navigation and interact
     )
   assert.ok(
     !files.some((file) =>
-      /preview-page|preview-shell|overlay-specimen|registry-specimen|table-specimen/.test(
+      /preview-page|preview-shell|overlay-specimen|registry-specimen|table-specimen|news-specimen/.test(
         file,
       ),
     ),
