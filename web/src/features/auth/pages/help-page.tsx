@@ -1,6 +1,5 @@
 import { usePageFilters } from '@/hooks/use-page-filters'
 import { helpPageFilters, validatePublicHelpSearch } from '../api/session-state'
-import { useApplicationDescriptor } from '@/features/settings/api/application-settings-client'
 import { useState, type ReactNode } from 'react'
 import { Link, useSearch } from '@tanstack/react-router'
 import {
@@ -23,6 +22,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
+import { SupportContact } from '../components/support-contact'
 import { AuthLayout } from '../components/auth-layout'
 import { PortalInstallAction } from '../components/portal-install-action'
 import { useAuthLanguage } from '../components/auth-language-context'
@@ -498,7 +498,6 @@ export function StepList({ steps }: { steps: Topic['steps'] }) {
 
 function HelpContent({ guide }: { guide: boolean }) {
   const { t } = useAuthLanguage()
-  const descriptor = useApplicationDescriptor()
   const session = useSessionIdentity()
   const { topic } = useSearch({ strict: false })
   const filters = usePageFilters(helpPageFilters, validatePublicHelpSearch)
@@ -686,38 +685,7 @@ function HelpContent({ guide }: { guide: boolean }) {
           </aside>
         </div>
       ) : topic === 'support' ? (
-        <article className="max-w-[720px] space-y-4">
-          <h1 className="text-3xl font-semibold tracking-tight">
-            {t('Get support', 'Dapatkan bantuan')}
-          </h1>
-          <p className="text-sm leading-relaxed">
-            {descriptor.data?.support_email ? (
-              <a
-                className="text-primary underline break-all"
-                href={
-                  'mailto:' +
-                  descriptor.data.support_email
-                    .split('@')
-                    .map(encodeURIComponent)
-                    .join('@')
-                }
-              >
-                {descriptor.data.support_email}
-              </a>
-            ) : (
-              t(
-                'Contact your organization’s established support channel.',
-                'Hubungi kanal bantuan resmi organisasi Anda.',
-              )
-            )}
-          </p>
-          <p className="text-sm text-muted-foreground">
-            {t(
-              'Never include a password, passkey verification details, or recovery codes in a support request.',
-              'Jangan sertakan kata sandi, detail verifikasi passkey, atau kode pemulihan dalam permintaan bantuan.',
-            )}
-          </p>
-        </article>
+        <SupportContact t={t} />
       ) : (
         <>
           <header className="mx-auto mb-9 flex max-w-[570px] flex-col items-center gap-3 text-center sm:mb-12 sm:pt-6">

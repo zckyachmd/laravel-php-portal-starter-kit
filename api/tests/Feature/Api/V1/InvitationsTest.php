@@ -11,6 +11,8 @@ use App\Models\TeamRole;
 use App\Models\User;
 use App\Notifications\PortalInvitation;
 use App\Notifications\QueuedVerifyEmail;
+use App\Services\Exports\ExportDocument;
+use App\Services\Exports\ExportFormat;
 use Illuminate\Contracts\Notifications\Dispatcher;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -768,9 +770,10 @@ it('exports only the selected authorized invitation projection with current filt
     $filters = ['search' => 'Export QA', 'state' => 'pending', 'sort' => 'recipient', 'direction' => 'asc'];
     $this->getJson('/api/v1/users/invitations?'.http_build_query($filters))->assertOk()->assertJsonPath('total', 2);
     $input = ['filters' => $filters, 'columns' => ['recipient_name', 'role', 'state', 'expires_at']];
+    $this->freezeTime();
     $csv = $this->postJson('/api/v1/users/invitations/export', $input)
         ->assertOk()->assertHeader('Content-Type', 'text/csv; charset=UTF-8')
-        ->assertHeader('Content-Disposition', 'attachment; filename="invitations.csv"')
+        ->assertHeader('Content-Disposition', 'attachment; filename="'.ExportDocument::filename('users-invitations', now()->setTimezone('Asia/Jakarta'), ExportFormat::Csv).'"')
         ->assertHeader('Cache-Control', 'no-store, private')->getContent();
     expect($csv)->toContain('recipient_name,role,state,expires_at', "'=Export QA Alpha", 'Export QA Bravo', '+07:00')
         ->not->toContain($alpha['manual_code'], 'token_digest', 'alpha-invite@example.test', 'Ignored');
@@ -784,6 +787,12 @@ it('exports only the selected authorized invitation projection with current filt
     $exporter = invitationActor(['users.view', 'users.export']);
     $this->actingAs($exporter, 'web')->withSession(invitationSession($exporter))->postJson('/api/v1/users/invitations/export', $input)->assertForbidden();
     $this->assertDatabaseCount('user_directory_export_events', 1);
+    $this->actingAs($actor, 'web')->withSession(invitationSession($actor));
+    $response = $this->postJson('/api/v1/users/invitations/export', [...$input, 'format' => 'xlsx'])->assertOk()
+        ->assertHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    expect($response->headers->get('Content-Disposition'))->toMatch('/^attachment; filename="users-invitations-\d{8}-\d{6}\+0700\.xlsx"$/');
+    expect($response->getContent())->toStartWith("PK\x03\x04");
+
 });
 
 it('keeps exact team invitation exports confined to Users Console global authorization', function (): void {

@@ -1456,8 +1456,8 @@ export function guideTopics(
             [
               ['Support contact', 'Kontak bantuan'],
               [
-                'A configured support email provides an organizational help destination where shown, including Guide. Set a real responsible contact, rather than an unrelated address or a mailbox no one monitors.',
-                'Email bantuan yang dikonfigurasi menjadi tujuan bantuan organisasi jika ditampilkan, termasuk Panduan. Gunakan kontak penanggung jawab yang sebenarnya, bukan alamat lain atau kotak masuk yang tidak dipantau.',
+                'In Support contact, set an organization-owned support email suitable for public access. It appears in Help before sign-in and in Guide after sign-in. Leave it blank for general support guidance only.',
+                'Pada Kontak bantuan, atur email bantuan milik organisasi yang sesuai untuk akses publik. Email tampil di Bantuan sebelum masuk dan di Panduan setelah masuk. Kosongkan untuk panduan bantuan umum saja.',
               ],
             ],
             [

@@ -2,9 +2,9 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Auth\PendingEmailChange;
 use App\Auth\PortalSession;
 use App\Models\User;
+use App\Services\Account\PendingEmailChange;
 use App\Services\Account\ProfileAvatar;
 use App\Services\Account\ProfileCover;
 use App\Services\Settings\UsernamePolicy;

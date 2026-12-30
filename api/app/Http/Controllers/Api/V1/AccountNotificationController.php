@@ -27,9 +27,7 @@ final class AccountNotificationController
 
     public function download(Request $request, string $id, OperationsExports $exports): Response
     {
-        $csv = $exports->downloadFromNotice($this->user(), $request, $id);
-
-        return response($csv, 200, ['Content-Type' => 'text/csv; charset=UTF-8', 'Content-Disposition' => 'attachment; filename="operations-export.csv"', 'Cache-Control' => 'no-store, private', 'X-Content-Type-Options' => 'nosniff']);
+        return $exports->downloadFromNotice($this->user(), $request, $id)->response();
     }
 
     public function markRead(string $id): Response

@@ -8,6 +8,9 @@ use App\Inbox\AccountInbox;
 use App\Inbox\AccountNoticeType;
 use App\Jobs\BuildOperationsExport;
 use App\Models\User;
+use App\Services\Exports\ExportDocument;
+use App\Services\Exports\ExportFormat;
+use App\Services\Exports\SpreadsheetRenderer;
 use App\Services\Settings\OperationsPolicy;
 use App\Services\Settings\RuntimeSettings;
 use App\Settings\OperationsSettings;
@@ -28,8 +31,6 @@ final class OperationsExports
 
     private const MAX_ROWS = 2000;
 
-    private const MAX_BYTES = 8388608;
-
     public function __construct(private readonly OperationsAccess $access, private readonly OperationsLogs $logs) {}
 
     public function available(): bool
@@ -37,8 +38,8 @@ final class OperationsExports
         return app(RuntimeSettings::class)->read(OperationsSettings::class)->exports_enabled && app(OperationsPolicy::class)->exportsCapable();
     }
 
-    /** @return array{id:string,state:string,expires_at:string} */
-    public function enqueue(User $actor, string $projection, ?string $workspace, array $filters, ?array $columns): array
+    /** @return array{id:string,state:string,expires_at:string,format:string} */
+    public function enqueue(User $actor, string $projection, ?string $workspace, array $filters, ?array $columns, ExportFormat $format = ExportFormat::Csv): array
     {
         abort_unless($this->available(), 503);
         abort_unless($this->access->can($actor, $projection, $workspace, export: true), 403);
@@ -46,8 +47,9 @@ final class OperationsExports
         $range = $this->access->range($actor, $filters, OperationsLogs::visibilityDays($projection));
         $columns ??= $projection === 'audit' ? array_values(array_diff(self::COLUMNS, ['outcome'])) : self::COLUMNS;
         abort_if($projection === 'audit' && in_array('outcome', $columns, true), 422);
+        abort_unless(in_array($format->value, ExportFormat::supported(), true), 503);
         $id = (string) Str::uuid7();
-        DB::transaction(function () use ($actor, $projection, $workspace, $filters, $columns, $scope, $range, $id): void {
+        DB::transaction(function () use ($actor, $projection, $workspace, $filters, $columns, $scope, $range, $id, $format): void {
             AccessMutationLock::acquire();
             abort_unless($this->available(), 503);
             $current = User::query()->whereKey($actor->getKey())->lockForUpdate()->firstOrFail();
@@ -55,10 +57,12 @@ final class OperationsExports
             abort_if(DB::table('portal_operations_exports')->where('actor_user_id', $actor->getKey())->whereIn('state', ['queued', 'generating'])->where('expires_at', '>', now())->exists(), 409, 'A log export is already processing.');
             DB::table('portal_operations_exports')->insert([
                 'id' => $id, 'actor_user_id' => $actor->getKey(), 'projection' => $projection, 'workspace_team_id' => $workspace, 'scope_key' => $scope,
+                'format' => $format->value,
+                'filename' => ExportDocument::filename(($workspace === null ? 'logs-' : 'teams-').$projection, now()->setTimezone($range['timezone']), $format),
                 'state' => 'queued', 'encrypted_filters' => Crypt::encryptString(json_encode(['filters' => [...$filters, 'scope' => $scope, 'from' => $range['from'], 'to' => $range['to'], '_timezone' => $range['timezone']], 'columns' => $columns], JSON_THROW_ON_ERROR)),
                 'expires_at' => now()->addHours(app(RuntimeSettings::class)->read(OperationsSettings::class)->export_expiry_hours), 'created_at' => now(), 'updated_at' => now(),
             ]);
-            $this->event($id, $actor, $scope, 'queued');
+            $this->event($id, $actor, $scope, 'queued', $format);
         });
         try {
             Bus::dispatch(new BuildOperationsExport($id));
@@ -91,36 +95,28 @@ final class OperationsExports
             $payload = json_decode(Crypt::decryptString($row->encrypted_filters), true, 8, JSON_THROW_ON_ERROR);
             $records = $this->logs->filtered($actor, $row->projection, $row->workspace_team_id, $payload['filters'])->limit(self::MAX_ROWS + 1)->get();
             abort_if($records->count() > self::MAX_ROWS, 422);
-            $stream = fopen('php://temp', 'w+');
-            abort_unless(is_resource($stream), 503);
-            try {
-                fputcsv($stream, $payload['columns'], escape: '');
+            $format = ExportFormat::from($row->format);
+            $data = app(SpreadsheetRenderer::class)->render($format, $payload['columns'], (function () use ($records, $row, $payload) {
                 foreach ($records as $record) {
                     $entry = $this->logs->present($record, $row->projection);
                     $values = [
-                        'time' => CarbonImmutable::parse($entry['time'])->setTimezone($payload['filters']['_timezone'])->toIso8601String(),
+                        'time' => CarbonImmutable::parse($entry['time'])->setTimezone($payload['filters']['_timezone']),
                         'actor' => $entry['actor']['label'], 'action' => $entry['action_label'], 'target' => $entry['target']['label'],
                         'module' => $entry['module'], 'scope' => $entry['scope']['label'], 'outcome' => $entry['outcome'] ?? '',
                     ];
-                    fputcsv($stream, array_map(fn ($column) => $this->safeCell((string) $values[$column]), $payload['columns']), escape: '');
-                    abort_if(ftell($stream) > self::MAX_BYTES, 422);
+                    yield array_map(fn ($column) => $values[$column], $payload['columns']);
                 }
-                rewind($stream);
-                $csv = stream_get_contents($stream);
-                abort_unless(is_string($csv), 503);
-            } finally {
-                fclose($stream);
-            }
-            DB::transaction(function () use ($id, $csv, $records): void {
+            })());
+            DB::transaction(function () use ($id, $data, $format, $records): void {
                 AccessMutationLock::acquire();
                 $current = DB::table('portal_operations_exports')->where('id', $id)->lockForUpdate()->first();
                 abort_unless($current !== null && $current->state === 'generating' && CarbonImmutable::parse($current->expires_at)->isFuture(), 404);
                 $actor = User::query()->whereKey($current->actor_user_id)->lockForUpdate()->firstOrFail();
                 $this->authorizeStored($actor, $current);
                 DB::table('portal_operations_exports')->where('id', $id)->where('state', 'generating')->update([
-                    'state' => 'ready', 'encrypted_csv' => Crypt::encryptString($csv), 'row_count' => $records->count(), 'updated_at' => now(),
+                    'state' => 'ready', ($format === ExportFormat::Csv ? 'encrypted_csv' : 'encrypted_xlsx') => Crypt::encryptString($data), 'row_count' => $records->count(), 'updated_at' => now(),
                 ]);
-                $this->event($id, $actor, $current->scope_key, 'ready', $records->count());
+                $this->event($id, $actor, $current->scope_key, 'ready', $format, $records->count());
                 try {
                     DB::transaction(fn () => app(AccountInbox::class)->recordExportReady($actor, $id));
                 } catch (Throwable) {
@@ -139,29 +135,29 @@ final class OperationsExports
         DB::transaction(function () use ($id): void {
             $row = DB::table('portal_operations_exports')->where('id', $id)->lockForUpdate()->first();
             if ($row !== null && in_array($row->state, ['queued', 'generating'], true)) {
-                DB::table('portal_operations_exports')->where('id', $id)->update(['state' => 'failed', 'encrypted_csv' => null, 'updated_at' => now()]);
-                $this->event($id, null, $row->scope_key, 'failed');
+                DB::table('portal_operations_exports')->where('id', $id)->update(['state' => 'failed', 'encrypted_csv' => null, 'encrypted_xlsx' => null, 'updated_at' => now()]);
+                $this->event($id, null, $row->scope_key, 'failed', ExportFormat::from($row->format));
             }
         });
     }
 
-    /** @return array{id:string,state:string,expires_at:string} */
+    /** @return array{id:string,state:string,expires_at:string,format:string} */
     public function status(User $actor, string $projection, ?string $workspace, string $id): array
     {
         $row = $this->owned($actor, $projection, $workspace, $id);
         $this->authorizeStored($actor, $row);
 
-        return ['id' => (string) $row->id, 'state' => $row->state === 'generating' ? 'queued' : $row->state, 'expires_at' => CarbonImmutable::parse($row->expires_at, 'UTC')->utc()->toIso8601String()];
+        return ['id' => (string) $row->id, 'state' => $row->state === 'generating' ? 'queued' : $row->state, 'expires_at' => CarbonImmutable::parse($row->expires_at, 'UTC')->utc()->toIso8601String(), 'format' => $row->format];
     }
 
-    public function download(User $actor, string $projection, ?string $workspace, string $id): string
+    public function download(User $actor, string $projection, ?string $workspace, string $id): ExportDocument
     {
-        return DB::transaction(function () use ($actor, $projection, $workspace, $id): string {
+        return DB::transaction(function () use ($actor, $projection, $workspace, $id): ExportDocument {
             AccessMutationLock::acquire();
             $fresh = User::query()->whereKey($actor->getKey())->lockForUpdate()->firstOrFail();
             $row = $this->owned($fresh, $projection, $workspace, $id, lock: true);
 
-            return $this->readDownload($fresh, $row);
+            return $this->readDownload($fresh, $row, $projection.'.csv');
         });
     }
 
@@ -186,9 +182,9 @@ final class OperationsExports
         return $available;
     }
 
-    public function downloadFromNotice(User $actor, Request $request, string $noticeId): string
+    public function downloadFromNotice(User $actor, Request $request, string $noticeId): ExportDocument
     {
-        return DB::transaction(function () use ($actor, $request, $noticeId): string {
+        return DB::transaction(function () use ($actor, $request, $noticeId): ExportDocument {
             AccessMutationLock::acquire();
             $fresh = User::query()->useWritePdo()->whereKey($actor->getKey())->lockForUpdate()->firstOrFail();
             abort_unless(in_array(app(PortalSession::class)->stateForUser($request, $fresh), ['authenticated', 'team_workspace'], true)
@@ -199,7 +195,7 @@ final class OperationsExports
             abort_unless($source !== null, 404);
             $row = $this->owned($fresh, $source->projection, $source->workspace_team_id, (string) $source->id, lock: true);
 
-            return $this->readDownload($fresh, $row);
+            return $this->readDownload($fresh, $row, 'operations-export.csv');
         });
     }
 
@@ -210,17 +206,23 @@ final class OperationsExports
             ->join('portal_operations_exports as export', 'export.id', '=', 'source.export_id')
             ->where('notice.user_id', $actor->getKey())->where('notice.type', AccountNoticeType::ExportReady->value)
             ->where('export.actor_user_id', $actor->getKey())->where('export.state', 'ready')
-            ->whereNotNull('export.encrypted_csv')->where('export.expires_at', '>', now());
+            ->where(function (Builder $query): void {
+                $query->where(fn (Builder $q) => $q->where('export.format', 'csv')->whereNotNull('export.encrypted_csv'))
+                    ->orWhere(fn (Builder $q) => $q->where('export.format', 'xlsx')->whereNotNull('export.encrypted_xlsx'));
+            })->where('export.expires_at', '>', now());
     }
 
-    private function readDownload(User $fresh, stdClass $row): string
+    private function readDownload(User $fresh, stdClass $row, string $legacyFilename): ExportDocument
     {
         $this->authorizeStored($fresh, $row);
-        abort_unless($row->state === 'ready' && is_string($row->encrypted_csv), 409);
-        $csv = Crypt::decryptString($row->encrypted_csv);
-        $this->event((string) $row->id, $fresh, $row->scope_key, 'downloaded', (int) $row->row_count);
+        $format = ExportFormat::from($row->format);
+        $encrypted = $format === ExportFormat::Csv ? $row->encrypted_csv : $row->encrypted_xlsx;
+        abort_unless($row->state === 'ready' && is_string($encrypted), 409);
+        abort_if($format === ExportFormat::Xlsx && ! is_string($row->filename), 409);
+        $data = Crypt::decryptString($encrypted);
+        $this->event((string) $row->id, $fresh, $row->scope_key, 'downloaded', $format, (int) $row->row_count);
 
-        return $csv;
+        return new ExportDocument($data, $format, $row->filename ?? $legacyFilename);
     }
 
     /** Reuse source authorization, never expose the export identifier through the notice. */
@@ -254,14 +256,9 @@ final class OperationsExports
             && $this->access->scope($actor, $row->workspace_team_id, $row->scope_key, $row->projection) === $row->scope_key, 403);
     }
 
-    private function event(string $id, ?User $actor, string $scope, string $action, ?int $count = null): void
+    private function event(string $id, ?User $actor, string $scope, string $action, ExportFormat $format, ?int $count = null): void
     {
-        DB::table('portal_operations_export_events')->insert(['id' => (string) Str::uuid7(), 'team_id' => Str::isUuid($scope) ? $scope : null, 'actor_user_id' => $actor?->getKey(), 'export_id' => $id, 'action' => $action, 'row_count' => $count, 'created_at' => now()]);
-    }
-
-    private function safeCell(string $cell): string
-    {
-        return preg_match('/\A(?:\s*[=+\-@]|[\t\r\n])/u', $cell) === 1 ? "'".$cell : $cell;
+        DB::table('portal_operations_export_events')->insert(['id' => (string) Str::uuid7(), 'team_id' => Str::isUuid($scope) ? $scope : null, 'actor_user_id' => $actor?->getKey(), 'export_id' => $id, 'action' => $action, 'format' => $format->value, 'row_count' => $count, 'created_at' => now()]);
     }
 
     public function pruneExpired(): void

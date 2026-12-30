@@ -16,6 +16,7 @@
         "laravel/sanctum": "^4.5",
         "laravel/tinker": "^3.0",
         "minishlink/web-push": "^11.0",
+        "openspout/openspout": "^5.0",
         "spatie/laravel-permission": "^8.6",
         "spatie/laravel-settings": "^3.10"
     },

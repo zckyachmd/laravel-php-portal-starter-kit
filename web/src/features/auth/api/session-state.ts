@@ -1,4 +1,8 @@
 import {
+  advertisedExportFormats,
+  type ExportFormat,
+} from '../../../services/api/export-file.ts'
+import {
   filterText,
   pageFilterSchema,
 } from '../../../lib/page-filter-schema.ts'
@@ -12,7 +16,7 @@ import type { AuthSession } from '../../../services/api/generated/authSession.ts
 
 export const sessionStates = Object.values(AuthState)
 export type SessionState = AuthState
-export type Session = AuthSession
+export type Session = AuthSession & { export_formats?: ExportFormat[] }
 
 export const sessionKey = ['auth', 'session'] as const
 export function authBoundaryIdentity(session: Session | undefined) {
@@ -135,6 +139,10 @@ export function decodeSession(value: unknown): Session {
     state,
     user: value.user as Session['user'],
     capabilities,
+    ...((state === 'authenticated' || state === 'team_workspace') &&
+    value.export_formats !== undefined
+      ? { export_formats: [...advertisedExportFormats(value.export_formats)] }
+      : {}),
     mfa_required: value.mfa_required,
     ...(value.default_access_pending === true
       ? { default_access_pending: true as const }

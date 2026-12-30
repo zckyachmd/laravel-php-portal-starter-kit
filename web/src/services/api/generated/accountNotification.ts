@@ -14,4 +14,6 @@ export interface AccountNotification {
   read_at: string | null;
   /** Present only for export-ready notices; indicates current download eligibility, not a grant or permanent availability. */
   download_available?: boolean;
+  /** Exact UTC expiry of this account's linked export artifact, present only while the owned source exists. Never grants download access. */
+  download_expires_at?: string;
 }

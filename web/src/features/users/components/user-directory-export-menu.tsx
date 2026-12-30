@@ -1,7 +1,11 @@
+import {
+  advertisedExportFormats,
+  type ExportFormat,
+} from '@/services/api/export-file'
 import { useEffect, useRef, useState } from 'react'
 import { ExportMenu } from '@/components/shared/export-menu'
 import { notifyPortal } from '@/components/shared/notify-portal'
-import { useAuthLanguage } from '@/features/auth'
+import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
 import { ApiHttpError } from '@/services/api/client'
 import {
   DIRECTORY_EXPORT_MAX_ROWS,
@@ -21,6 +25,7 @@ export function UserDirectoryExportMenu({
   teamsEnabled: boolean
   rowCount: number | null
 }) {
+  const formats = advertisedExportFormats(useSessionIdentity().export_formats)
   const { t, language } = useAuthLanguage(),
     [pending, setPending] = useState(false),
     running = useRef(false),
@@ -31,7 +36,8 @@ export function UserDirectoryExportMenu({
     },
     [],
   )
-  async function run() {
+  async function run(format: ExportFormat) {
+    if (!formats.includes(format)) return
     if (
       running.current ||
       rowCount === null ||
@@ -44,12 +50,15 @@ export function UserDirectoryExportMenu({
     running.current = true
     setPending(true)
     notifyPortal({
-      title: t('Preparing CSV…', 'Menyiapkan CSV…'),
+      title: t(
+        `Preparing ${format.toUpperCase()}…`,
+        `Menyiapkan ${format.toUpperCase()}…`,
+      ),
       variant: 'loading',
       operationId: 'user-directory-export',
     })
     try {
-      const blob = await exportUserDirectory(request)
+      const blob = await exportUserDirectory(request, format)
       if (generation.current !== operation) return
       downloadUserDirectory(blob)
       notifyPortal({
@@ -88,11 +97,11 @@ export function UserDirectoryExportMenu({
       }
       rowCount={rowCount}
       pending={pending}
-      formats={['csv']}
+      formats={formats}
       maxRows={DIRECTORY_EXPORT_MAX_ROWS}
       locale={language}
       onRequest={(format) => {
-        if (format === 'csv') void run()
+        void run(format)
       }}
     />
   )

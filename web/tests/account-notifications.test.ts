@@ -79,3 +79,30 @@ test('export-ready download availability is explicit, optional for old responses
     }),
   )
 })
+
+test('owned export expiry is exact UTC metadata only, and absent source does not invent a date', () => {
+  const ready = {
+    ...item,
+    type: 'account.export_ready',
+    download_available: true,
+    download_expires_at: '2026-12-29T07:20:00Z',
+  }
+  assert.deepEqual(
+    decodeAccountNotifications({ ...page, items: [ready] }).items,
+    [ready],
+  )
+  assert.deepEqual(
+    decodeAccountNotifications({
+      ...page,
+      items: [{ ...item, download_expires_at: ready.download_expires_at }],
+    }).items,
+    [item],
+  )
+  for (const value of ['not-a-date', '2026-12-29T07:20:00', null, 42])
+    assert.throws(() =>
+      decodeAccountNotifications({
+        ...page,
+        items: [{ ...ready, download_expires_at: value }],
+      }),
+    )
+})

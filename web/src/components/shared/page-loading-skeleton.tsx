@@ -407,9 +407,13 @@ export function SettingsLoadingSkeleton({
               </Panel>
               <Panel>
                 <Line className="aspect-[16/7] w-full rounded-lg" />
-                <Field helper />
               </Panel>
             </div>
+            <Panel>
+              <div className="max-w-lg">
+                <Field helper />
+              </div>
+            </Panel>
             <Panel>
               <div className="grid gap-4 lg:grid-cols-3">
                 {[0, 1, 2].map((i) => (

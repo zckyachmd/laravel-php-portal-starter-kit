@@ -4,10 +4,12 @@
  * Portal API
  * OpenAPI spec version: 1.0.0
  */
+import type { ExportFormat } from './exportFormat';
 import type { UserInvitationExportFilters } from './userInvitationExportFilters';
 import type { UserInvitationExportInputColumnsItem } from './userInvitationExportInputColumnsItem';
 
 export interface UserInvitationExportInput {
+  format?: ExportFormat;
   /** @nullable */
   team_id?: string | null;
   filters: UserInvitationExportFilters;

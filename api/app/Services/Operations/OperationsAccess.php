@@ -2,12 +2,12 @@
 
 namespace App\Services\Operations;
 
-use App\Auth\AccountPreferences;
 use App\Auth\PortalSession;
 use App\Installation\InstallationProfile;
 use App\Installation\TeamsMode;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\Account\AccountPreferences;
 use App\Teams\TeamAccess;
 use App\Teams\TeamWorkspaceAccess;
 use Carbon\CarbonImmutable;

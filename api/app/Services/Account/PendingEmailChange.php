@@ -1,13 +1,14 @@
 <?php
 
-namespace App\Auth;
+namespace App\Services\Account;
 
 use App\Access\AccessMutationLock;
+use App\Auth\DatabaseSessions;
+use App\Auth\PortalSession;
+use App\Auth\VerificationLink;
 use App\Models\User;
 use App\Notifications\AccountEmailChanged;
 use App\Notifications\VerifyPendingEmailChange;
-use App\Services\Account\ProfileAvatar;
-use App\Services\Account\ProfileCover;
 use App\Services\Settings\RuntimeSettings;
 use App\Services\Settings\UsernamePolicy;
 use Illuminate\Auth\Passwords\PasswordBroker;

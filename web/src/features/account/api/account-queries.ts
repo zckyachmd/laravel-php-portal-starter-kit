@@ -15,9 +15,10 @@ export function useAccountProfile(id: string) {
     retry: false,
   })
 }
-export function useAccountPreferences(id: string) {
+export function useAccountPreferences(id: string, enabled = true) {
   return useQuery({
     queryKey: ['account', id, 'preferences'],
+    enabled,
     queryFn: ({ signal }) => getPreferences(signal),
     retry: false,
   })

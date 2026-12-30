@@ -1,3 +1,4 @@
+import type { ExportFormat } from '../../../services/api/export-file.ts'
 import { ApiResponseError } from '../../../services/api/client.ts'
 import {
   accessGet,
@@ -510,6 +511,10 @@ function decodeExport(v: unknown): ExportJob {
     id: string(j.id),
     state: enumValue(j.state, ['queued', 'ready', 'failed'] as const),
     expires_at: timestamp(j.expires_at),
+    format:
+      j.format === undefined
+        ? 'csv'
+        : enumValue(j.format, ['csv', 'xlsx'] as const),
   }
 }
 function logExportPath(scope: OperationsScope, kind: Projection) {
@@ -526,6 +531,7 @@ export function logExportRequest(
   kind: Projection,
   filters: LogFilters,
   columns: ExportColumn[],
+  format: ExportFormat = 'csv',
 ) {
   if (filters.changed_key) invalid()
   const selected = {
@@ -546,7 +552,11 @@ export function logExportRequest(
     to: filters.to,
     direction: filters.direction,
   }
-  const body: OperationsExportInput = { filters: selected, columns }
+  const body: OperationsExportInput & { format?: ExportFormat } = {
+    filters: selected,
+    columns,
+    ...(format === 'xlsx' ? { format } : {}),
+  }
   return { path: logExportPath(scope, kind), body }
 }
 export function createLogExport(
@@ -554,21 +564,34 @@ export function createLogExport(
   kind: Projection,
   filters: LogFilters,
   columns: ExportColumn[],
+  format: ExportFormat = 'csv',
 ) {
-  const { path, body } = logExportRequest(scope, kind, filters, columns)
-  return accessMutate(path, 'POST', { ...body }, decodeExport, [202])
+  const { path, body } = logExportRequest(scope, kind, filters, columns, format)
+  return accessMutate(
+    path,
+    'POST',
+    { ...body },
+    (value) => {
+      const job = decodeExport(value)
+      return job.format === format ? job : invalid()
+    },
+    [202],
+  )
 }
 export function getLogExport(
   scope: OperationsScope,
   kind: Projection,
   id: string,
   signal?: AbortSignal,
+  format?: ExportFormat,
 ) {
   return accessGet(
     `${logExportPath(scope, kind)}/${accessSegment(id)}`,
     (v) => {
       const job = decodeExport(v)
-      return job.id === id ? job : invalid()
+      return job.id === id && (format === undefined || job.format === format)
+        ? job
+        : invalid()
     },
     signal,
   )

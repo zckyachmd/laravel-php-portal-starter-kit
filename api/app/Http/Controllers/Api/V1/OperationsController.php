@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Models\User;
+use App\Services\Exports\ExportFormat;
 use App\Services\Operations\OperationEvents;
 use App\Services\Operations\OperationsAccess;
 use App\Services\Operations\OperationsAnalytics;
@@ -88,13 +89,14 @@ final class OperationsController
         $team = $this->team($request);
         abort_unless($this->access->can($actor, $projection, $team, export: true), 403);
         $input = $this->validated($request->all(), [
+            'format' => ['sometimes', Rule::in(ExportFormat::supported())],
             'filters' => ['present', 'array'],
             'columns' => ['sometimes', 'required', 'array', 'list', 'min:1', 'max:7'],
             'columns.*' => ['required', 'string', 'distinct:strict', Rule::in(OperationsExports::COLUMNS)],
         ]);
         $filters = $this->validated($input['filters'], $this->rules($projection));
 
-        return response()->json($this->exports->enqueue($actor, $projection, $team, $filters, $input['columns'] ?? null), 202);
+        return response()->json($this->exports->enqueue($actor, $projection, $team, $filters, $input['columns'] ?? null, ExportFormat::from($input['format'] ?? 'csv')), 202);
     }
 
     public function status(Request $request): JsonResponse
@@ -105,9 +107,8 @@ final class OperationsController
     public function download(Request $request): Response
     {
         $projection = $this->projection($request);
-        $csv = $this->exports->download($this->access->actor($request), $projection, $this->team($request), (string) $request->route('id'));
 
-        return response($csv, 200, ['Content-Type' => 'text/csv; charset=UTF-8', 'Content-Disposition' => 'attachment; filename="'.$projection.'.csv"', 'Cache-Control' => 'no-store, private', 'X-Content-Type-Options' => 'nosniff']);
+        return $this->exports->download($this->access->actor($request), $projection, $this->team($request), (string) $request->route('id'))->response();
     }
 
     private function projection(Request $request): string

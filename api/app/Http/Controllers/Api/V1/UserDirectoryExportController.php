@@ -3,12 +3,15 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Access\AccessMutationLock;
-use App\Auth\AccountPreferences;
 use App\Auth\PortalSession;
 use App\Installation\InstallationProfile;
 use App\Installation\TeamsMode;
 use App\Models\User;
 use App\Queries\Users\UserDirectoryQuery;
+use App\Services\Account\AccountPreferences;
+use App\Services\Exports\ExportDocument;
+use App\Services\Exports\ExportFormat;
+use App\Services\Exports\SpreadsheetRenderer;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
@@ -20,8 +23,6 @@ use Illuminate\Validation\ValidationException;
 final class UserDirectoryExportController
 {
     public const MAX_ROWS = 2000;
-
-    private const MAX_BYTES = 8388608;
 
     /** @var list<string> */
     public const COLUMNS = ['name', 'username', 'email', 'email_verified', 'status', 'app_roles', 'team_count', 'last_sign_in_at', 'created_at'];
@@ -36,11 +37,12 @@ final class UserDirectoryExportController
     public function __invoke(Request $request): Response
     {
         $actor = $this->authorize($request);
-        if (array_diff(array_keys($request->all()), ['filters', 'columns']) !== []) {
+        if (array_diff(array_keys($request->all()), ['filters', 'columns', 'format']) !== []) {
             throw ValidationException::withMessages(['request' => ['Only directory filters and columns may be exported.']]);
         }
 
         $rules = [
+            'format' => ['sometimes', Rule::in(ExportFormat::supported())],
             'filters' => ['present', 'array:q,status,role_id,sort,direction'],
             'columns' => ['required', 'array', 'list', 'min:1', 'max:'.count(self::COLUMNS)],
             'columns.*' => ['required', 'string', 'distinct:strict', Rule::in(self::COLUMNS)],
@@ -50,7 +52,7 @@ final class UserDirectoryExportController
         }
         $validated = $request->validate($rules);
 
-        $csv = DB::transaction(function () use ($request, $actor, $validated): string {
+        $document = DB::transaction(function () use ($request, $actor, $validated): ExportDocument {
             AccessMutationLock::acquire();
             $lockedActor = User::query()->whereKey($actor->getKey())->lockForUpdate()->firstOrFail();
             $actor->refresh();
@@ -68,35 +70,24 @@ final class UserDirectoryExportController
                 throw ValidationException::withMessages(['filters' => ['Too many matching users. Narrow the filters before exporting.']]);
             }
             $timezone = $this->preferences->effective($lockedActor)['timezone'];
-            $stream = fopen('php://memory', 'w+b');
-            abort_unless($stream !== false, 503);
-            try {
-                $this->write($stream, $columns);
+            $format = ExportFormat::from($validated['format'] ?? 'csv');
+            $filename = ExportDocument::filename('users-directory', now()->setTimezone($timezone), $format);
+            $data = app(SpreadsheetRenderer::class)->render($format, $columns, (function () use ($rows, $columns, $timezone) {
                 foreach (array_chunk($rows->all(), 100) as $chunk) {
                     foreach ($this->directory->summaries($chunk) as $summary) {
-                        $this->write($stream, array_map(fn (string $column): string => $this->cell($summary, $column, $timezone), $columns));
+                        yield array_map(fn (string $column) => $this->cell($summary, $column, $timezone), $columns);
                     }
                 }
-                rewind($stream);
-                $data = stream_get_contents($stream);
-                abort_unless(is_string($data), 503);
-            } finally {
-                fclose($stream);
-            }
+            })());
             DB::table('user_directory_export_events')->insert([
                 'id' => (string) Str::uuid7(), 'actor_user_id' => $lockedActor->getKey(),
-                'event' => 'users.exported', 'row_count' => $rows->count(), 'created_at' => now(),
+                'event' => 'users.exported', 'row_count' => $rows->count(), 'format' => $format->value, 'created_at' => now(),
             ]);
 
-            return $data;
+            return new ExportDocument($data, $format, $filename);
         });
 
-        return response($csv, 200, [
-            'Content-Type' => 'text/csv; charset=UTF-8',
-            'Content-Disposition' => 'attachment; filename="users.csv"',
-            'Cache-Control' => 'no-store, private',
-            'X-Content-Type-Options' => 'nosniff',
-        ]);
+        return $document->response();
     }
 
     private function authorize(Request $request): User
@@ -110,27 +101,15 @@ final class UserDirectoryExportController
         return $actor;
     }
 
-    /** @param resource $stream @param list<string> $cells */
-    private function write($stream, array $cells): void
-    {
-        abort_unless(fputcsv($stream, $cells, ',', '"', '', "\r\n") !== false, 503);
-        if (ftell($stream) > self::MAX_BYTES) {
-            throw ValidationException::withMessages(['filters' => ['The export is too large. Narrow the filters.']]);
-        }
-    }
-
     /** @param array<string,mixed> $summary */
-    private function cell(array $summary, string $column, string $timezone): string
+    private function cell(array $summary, string $column, string $timezone): string|int|bool|\DateTimeInterface|null
     {
-        $value = match ($column) {
-            'email_verified' => $summary[$column] ? 'true' : 'false',
+        return match ($column) {
+            'email_verified' => (bool) $summary[$column],
+            'team_count' => (int) $summary[$column],
             'app_roles' => implode('; ', array_column($summary[$column], 'name')),
-            'last_sign_in_at', 'created_at' => $summary[$column] === null ? '' : Carbon::parse($summary[$column])->setTimezone($timezone)->toIso8601String(),
+            'last_sign_in_at', 'created_at' => $summary[$column] === null ? null : Carbon::parse($summary[$column])->setTimezone($timezone),
             default => (string) ($summary[$column] ?? ''),
         };
-        // Spreadsheet applications may interpret leading formula markers despite CSV quoting.
-        $value = preg_replace('/[\x00-\x1F\x7F]/u', ' ', $value) ?? '';
-
-        return preg_match('/\A[\p{Z}\x{FEFF}]*[=+@-]/u', $value) === 1 ? "'".$value : $value;
     }
 }

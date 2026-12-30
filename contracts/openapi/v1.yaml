@@ -1126,12 +1126,14 @@ paths:
             format: uuid
       responses:
         "200":
-          description: Current authorized CSV attachment, not cached.
+          description: Current authorized CSV or XLSX attachment, not cached.
           content:
             text/csv:
               schema:
                 type: string
                 format: binary
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: {"type":"string","format":"binary"}
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -3742,7 +3744,7 @@ paths:
   /api/v1/users/export:
     post:
       operationId: exportUserDirectory
-      summary: Download the authorized filtered user directory as CSV
+      summary: Download the authorized filtered user directory as CSV or XLSX
       description: Requires users.view and users.export. Exports exact filters and selected allowed columns, not pagination; rejects more than 2000 matching users or oversized output, stores no export file.
       security:
         - sessionCookie: []
@@ -3756,7 +3758,7 @@ paths:
               $ref: "#/components/schemas/UserDirectoryExportInput"
       responses:
         "200":
-          description: Private CSV download.
+          description: Private CSV or XLSX download.
           headers:
             Cache-Control:
               $ref: "#/components/headers/NoStore"
@@ -3765,6 +3767,8 @@ paths:
               schema:
                 type: string
                 format: binary
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: {"type":"string","format":"binary"}
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -3872,7 +3876,7 @@ paths:
   /api/v1/users/invitations/export:
     post:
       operationId: exportUserInvitations
-      summary: Download exact authorized Users invitation scope as CSV
+      summary: Download exact authorized Users invitation scope as CSV or XLSX
       description: Requires users.view, users.invitations.manage and users.export in the App Console. A team scope additionally requires teams.view and teams.invitations.manage and an authorized exact team. Exports selected visible columns and filters across all matching rows, bounded to 2000 rows, no stored file or invitation secrets.
       security: [{"sessionCookie":[]}]
       parameters: [{"$ref":"#/components/parameters/CsrfHeader"}]
@@ -3883,12 +3887,14 @@ paths:
             schema: {"$ref":"#/components/schemas/UserInvitationExportInput"}
       responses:
         "200":
-          description: Private CSV download.
+          description: Private CSV or XLSX download.
           headers:
             Cache-Control: {"$ref":"#/components/headers/NoStore"}
             X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
           content:
             text/csv:
+              schema: {"type":"string","format":"binary"}
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
               schema: {"type":"string","format":"binary"}
         "401": {"$ref":"#/components/responses/Unauthenticated"}
         "403": {"$ref":"#/components/responses/Forbidden"}
@@ -4803,7 +4809,7 @@ paths:
   /api/v1/operations/logs/{projection}/export:
     post:
       operationId: requestOperationsExport
-      summary: "Queue private time-limited scoped filtered CSV; no permission implied."
+      summary: "Queue private time-limited scoped filtered CSV or XLSX; no permission implied."
       security: [{"sessionCookie":[]}]
       parameters: [{"name":"projection","in":"path","schema":{"type":"string","enum":["activity","audit"]},"required":true},{"$ref":"#/components/parameters/CsrfHeader"}]
       requestBody:
@@ -4854,7 +4860,7 @@ paths:
   /api/v1/operations/logs/{projection}/export/{id}/download:
     get:
       operationId: downloadOperationsExport
-      summary: "Download the private authorized ready CSV before expiry."
+      summary: "Download the private authorized ready CSV or XLSX before expiry."
       security: [{"sessionCookie":[]}]
       parameters: [{"name":"projection","in":"path","schema":{"type":"string","enum":["activity","audit"]},"required":true},{"name":"id","in":"path","schema":{"type":"string","format":"uuid"},"required":true}]
       responses:
@@ -4865,6 +4871,8 @@ paths:
             X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
           content:
             text/csv:
+              schema: {"type":"string","format":"binary"}
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
               schema: {"type":"string","format":"binary"}
         "401": {"$ref":"#/components/responses/Unauthenticated"}
         "403": {"$ref":"#/components/responses/Forbidden"}
@@ -5038,7 +5046,7 @@ paths:
   /api/v1/workspace/{team}/operations/logs/{projection}/export:
     post:
       operationId: requestWorkspaceOperationsExport
-      summary: "Queue private time-limited scoped filtered CSV; no permission implied."
+      summary: "Queue private time-limited scoped filtered CSV or XLSX; no permission implied."
       security: [{"sessionCookie":[]}]
       parameters: [{"name":"team","in":"path","schema":{"type":"string","format":"uuid"},"required":true},{"name":"projection","in":"path","schema":{"type":"string","enum":["activity","audit"]},"required":true},{"$ref":"#/components/parameters/CsrfHeader"}]
       requestBody:
@@ -5089,7 +5097,7 @@ paths:
   /api/v1/workspace/{team}/operations/logs/{projection}/export/{id}/download:
     get:
       operationId: downloadWorkspaceOperationsExport
-      summary: "Download the private authorized ready CSV before expiry."
+      summary: "Download the private authorized ready CSV or XLSX before expiry."
       security: [{"sessionCookie":[]}]
       parameters: [{"name":"team","in":"path","schema":{"type":"string","format":"uuid"},"required":true},{"name":"projection","in":"path","schema":{"type":"string","enum":["activity","audit"]},"required":true},{"name":"id","in":"path","schema":{"type":"string","format":"uuid"},"required":true}]
       responses:
@@ -5100,6 +5108,8 @@ paths:
             X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
           content:
             text/csv:
+              schema: {"type":"string","format":"binary"}
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
               schema: {"type":"string","format":"binary"}
         "401": {"$ref":"#/components/responses/Unauthenticated"}
         "403": {"$ref":"#/components/responses/Forbidden"}
@@ -6119,8 +6129,8 @@ components:
     OperationsLogPage: {"type":"object","additionalProperties":false,"required":["data","current_page","last_page","per_page","total","can_export","filters","summary"],"properties":{"data":{"type":"array","items":{"$ref":"#/components/schemas/OperationsLogRecord"}},"current_page":{"type":"integer","minimum":0},"last_page":{"type":"integer","minimum":0},"per_page":{"type":"integer","minimum":0},"total":{"type":"integer","minimum":0},"can_export":{"type":"boolean"},"filters":{"type":"object","additionalProperties":false,"required":["modules","actions","outcomes","scopes"],"properties":{"modules":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["key","label"],"properties":{"key":{"type":"string"},"label":{"type":"string"}}}},"actions":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["key","label"],"properties":{"key":{"type":"string"},"label":{"type":"string"}}}},"outcomes":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["key","label"],"properties":{"key":{"type":"string"},"label":{"type":"string"}}}},"scopes":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","label"],"properties":{"id":{"type":"string"},"label":{"type":"string"}}}}}},"summary":{"oneOf":[{"$ref":"#/components/schemas/OperationsLogSummary"},{"type":"null"}],"description":"Global authorized event counts before pagination, neutralizing only the active summary facet, except for changed-key audit searches which retain the selected scope. Null for exact team-scoped panels."}}}
     OperationsScopeDescriptor: {"type":"object","additionalProperties":false,"required":["scopes","can_activity","can_audit","can_analytics","can_activity_export","can_audit_export","can_activity_detail","can_audit_detail","log_options"],"properties":{"scopes":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","label"],"properties":{"id":{"type":"string"},"label":{"type":"string"}}}},"can_activity":{"type":"boolean"},"can_audit":{"type":"boolean"},"can_analytics":{"type":"boolean"},"can_activity_export":{"type":"boolean"},"can_audit_export":{"type":"boolean"},"can_activity_detail":{"type":"boolean"},"can_audit_detail":{"type":"boolean"},"log_options":{"type":"object","additionalProperties":false,"required":["activity","audit"],"properties":{"activity":{"oneOf":[{"$ref":"#/components/schemas/OperationsLogOptions"},{"type":"null"}]},"audit":{"oneOf":[{"$ref":"#/components/schemas/OperationsLogOptions"},{"type":"null"}]}}}}}
     OperationsAnalytics: {"type":"object","additionalProperties":false,"required":["collection_status","from","to","timezone","updated_at","summary","trend","modules","operation_breakdown","request_categories","health","filters"],"properties":{"collection_status":{"type":"string","enum":["disabled","collecting","no_samples","unavailable"]},"from":{"type":"string","format":"date"},"to":{"type":"string","format":"date"},"timezone":{"type":"string"},"updated_at":{"type":["string","null"],"format":"date-time"},"summary":{"type":"object","additionalProperties":false,"required":["actions","p95_ms","error_rate","eligible_requests","active_accounts"],"properties":{"actions":{"type":["integer","null"],"minimum":0},"p95_ms":{"type":["integer","null"],"minimum":0},"error_rate":{"type":["number","null"]},"eligible_requests":{"type":["integer","null"],"minimum":0},"active_accounts":{"type":["integer","null"],"minimum":0}}},"trend":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["date","actions","eligible_requests"],"properties":{"date":{"type":"string"},"actions":{"type":"integer","minimum":0},"eligible_requests":{"type":"integer","minimum":0}}}},"modules":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["key","label","actions","p95_ms","error_rate","eligible_requests","share"],"properties":{"key":{"type":"string"},"label":{"type":"string"},"actions":{"type":["integer","null"],"minimum":0},"p95_ms":{"type":["integer","null"],"minimum":0},"error_rate":{"type":["number","null"]},"eligible_requests":{"type":["integer","null"],"minimum":0},"share":{"type":["number","null"]}}}},"operation_breakdown":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["key","label","actions","share"],"properties":{"key":{"type":"string"},"label":{"type":"string"},"actions":{"type":"integer","minimum":0},"share":{"type":["number","null"]}}}},"request_categories":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["key","label","p95_ms","error_rate","eligible_requests"],"properties":{"key":{"type":"string"},"label":{"type":"string"},"p95_ms":{"type":["integer","null"],"minimum":0},"error_rate":{"type":["number","null"]},"eligible_requests":{"type":"integer","minimum":0}}}},"health":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["service","status","checked_at"],"properties":{"service":{"type":"string"},"status":{"type":"string","enum":["available","healthy","degraded","not_configured","unavailable"]},"checked_at":{"type":["string","null"],"format":"date-time"}}}},"filters":{"type":"object","additionalProperties":false,"required":["modules","scopes"],"properties":{"modules":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["key","label"],"properties":{"key":{"type":"string"},"label":{"type":"string"}}}},"scopes":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","label"],"properties":{"id":{"type":"string"},"label":{"type":"string"}}}}}}}}
-    OperationsExportInput: {"type":"object","additionalProperties":false,"required":["filters"],"properties":{"filters":{"type":"object","additionalProperties":false,"required":[],"properties":{"module":{"type":"string"},"scope":{"type":"string"},"from":{"type":"string","format":"date"},"to":{"type":"string","format":"date"},"search":{"type":"string"},"action":{"type":"string"},"outcome":{"type":"string","enum":["all","succeeded","failed","queued","cancelled"]},"direction":{"type":"string","enum":["asc","desc"]},"actor_kind":{"type":"string","enum":["account","system"]},"target_type":{"type":"string","enum":["account","role","policy","settings","navigation","export","member","join_code","team","invitation","request"]},"event_ref":{"type":"string","pattern":"^[a-z_]+:[A-Za-z0-9-]+$","maxLength":80}}},"columns":{"type":"array","minItems":1,"maxItems":7,"uniqueItems":true,"items":{"type":"string","enum":["time","actor","action","target","module","scope","outcome"]}}}}
-    OperationsExportStatus: {"type":"object","additionalProperties":false,"required":["id","state","expires_at"],"properties":{"id":{"type":"string","format":"uuid"},"state":{"type":"string","enum":["queued","ready","failed"]},"expires_at":{"type":"string","format":"date-time"}}}
+    OperationsExportInput: {"type":"object","additionalProperties":false,"required":["filters"],"properties":{"filters":{"type":"object","additionalProperties":false,"required":[],"properties":{"module":{"type":"string"},"scope":{"type":"string"},"from":{"type":"string","format":"date"},"to":{"type":"string","format":"date"},"search":{"type":"string"},"action":{"type":"string"},"outcome":{"type":"string","enum":["all","succeeded","failed","queued","cancelled"]},"direction":{"type":"string","enum":["asc","desc"]},"actor_kind":{"type":"string","enum":["account","system"]},"target_type":{"type":"string","enum":["account","role","policy","settings","navigation","export","member","join_code","team","invitation","request"]},"event_ref":{"type":"string","pattern":"^[a-z_]+:[A-Za-z0-9-]+$","maxLength":80}}},"columns":{"type":"array","minItems":1,"maxItems":7,"uniqueItems":true,"items":{"type":"string","enum":["time","actor","action","target","module","scope","outcome"]}},"format":{"$ref":"#/components/schemas/ExportFormat"}}}
+    OperationsExportStatus: {"type":"object","additionalProperties":false,"required":["id","state","expires_at","format"],"properties":{"id":{"type":"string","format":"uuid"},"state":{"type":"string","enum":["queued","ready","failed"]},"expires_at":{"type":"string","format":"date-time"},"format":{"$ref":"#/components/schemas/ExportFormat"}}}
     InvitationRecord: {"type":"object","additionalProperties":false,"required":["id","scope","team_id","team_name","recipient_kind","recipient_id","recipient_name","recipient_email","role_id","role_name","state","delivery_method","delivery_state","version","created_at","expires_at","sent_at","can_revoke","can_rotate"],"properties":{"id":{"type":"string","format":"uuid"},"scope":{"type":"string","enum":["app","team"]},"team_id":{"type":["string","null"],"format":"uuid"},"team_name":{"type":["string","null"]},"recipient_id":{"type":["string","null"],"pattern":"^[1-9][0-9]{0,18}$"},"recipient_name":{"type":["string","null"]},"recipient_email":{"type":"string","format":"email"},"role_id":{"type":"string"},"role_name":{"type":"string"},"state":{"type":"string","enum":["pending","accepted","declined","revoked","expired","invalidated","superseded"]},"delivery_method":{"type":"string","enum":["manual_code","email_link"]},"delivery_state":{"type":"string","enum":["not_sent","queued","sent","failed"]},"version":{"type":"integer","minimum":1,"maximum":9007199254740990},"created_at":{"type":"string","format":"date-time"},"expires_at":{"type":"string","format":"date-time"},"sent_at":{"type":["string","null"],"format":"date-time"},"can_revoke":{"type":"boolean"},"can_rotate":{"type":"boolean"},"recipient_kind":{"type":"string","enum":["registered","new_account"]}}}
     InvitationPage: {"type":"object","additionalProperties":false,"required":["data","current_page","last_page","per_page","total","can_issue","email_available","can_issue_new_account"],"properties":{"data":{"type":"array","items":{"$ref":"#/components/schemas/InvitationRecord"}},"current_page":{"type":"integer","minimum":1,"maximum":9007199254740990},"last_page":{"type":"integer","minimum":1,"maximum":9007199254740990},"per_page":{"type":"integer","minimum":1,"maximum":9007199254740990},"total":{"type":"integer","minimum":0},"can_issue":{"type":"boolean"},"email_available":{"type":"boolean"},"can_issue_new_account":{"type":"boolean"}}}
     InvitationRecordEnvelope: {"type":"object","additionalProperties":false,"required":["invitation"],"properties":{"invitation":{"$ref":"#/components/schemas/InvitationRecord"}}}
@@ -6146,6 +6156,7 @@ components:
     InvitationPrepareInput: {"type":"object","additionalProperties":false,"required":["code"],"properties":{"code":{"type":"string","pattern":"^[A-Za-z0-9_-]{43}$"}}}
     InvitationDecisionInput: {"type":"object","additionalProperties":false,"required":["version"],"properties":{"version":{"type":"integer","minimum":1,"maximum":9007199254740990}}}
     InvitationReviewEnvelope: {"type":"object","additionalProperties":false,"required":["invitation"],"properties":{"invitation":{"type":"object","additionalProperties":false,"required":["id","scope","team_name","role_name","version","expires_at","kind"],"properties":{"id":{"type":"string","format":"uuid"},"scope":{"type":"string","enum":["app","team"]},"team_name":{"type":["string","null"]},"role_name":{"type":"string"},"version":{"type":"integer","minimum":1,"maximum":9007199254740990},"expires_at":{"type":"string","format":"date-time"},"kind":{"type":"string","enum":["personal","join_code"]}}}}}
+    ExportFormat: {"type":"string","enum":["csv","xlsx"]}
     UserInvitationExportFilters:
       type: object
       additionalProperties: false
@@ -6159,6 +6170,8 @@ components:
       additionalProperties: false
       required: [filters, columns]
       properties:
+        format:
+          $ref: "#/components/schemas/ExportFormat"
         team_id: {"type":["string","null"],"format":"uuid"}
         filters:
           $ref: "#/components/schemas/UserInvitationExportFilters"
@@ -6184,6 +6197,8 @@ components:
       additionalProperties: false
       required: [filters, columns]
       properties:
+        format:
+          $ref: "#/components/schemas/ExportFormat"
         filters:
           $ref: "#/components/schemas/UserDirectoryExportFilters"
         columns:
@@ -7166,6 +7181,12 @@ components:
           anyOf:
             - $ref: "#/components/schemas/AuthIdentity"
             - type: "null"
+        export_formats:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/ExportFormat"
+          description: Available renderer formats in an admitted session; not an export permission.
         capabilities:
           type: array
           uniqueItems: true
@@ -8245,6 +8266,10 @@ components:
         download_available:
           type: boolean
           description: Present only for export-ready notices; indicates current download eligibility, not a grant or permanent availability.
+        download_expires_at:
+          type: string
+          format: date-time
+          description: Exact UTC expiry of this account's linked export artifact, present only while the owned source exists. Never grants download access.
     AccountNotificationPage:
       type: object
       additionalProperties: false

@@ -6,8 +6,8 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { usePageFilters } from '@/hooks/use-page-filters'
-import { useApplicationDescriptor } from '@/features/settings/api/application-settings-client'
 import { useWorkspaceList } from '@/features/team-workspace/workspace-queries'
+import { SupportContact } from '../components/support-contact'
 import { useAuthLanguage } from '../components/auth-language-context'
 import { useSessionIdentity } from '../components/auth-session-context'
 import { helpPageFilters, validateHelpSearch } from '../api/session-state'
@@ -60,52 +60,6 @@ function TopicCard({ item, query }: { item: GuideTopic; query: string }) {
         </Link>
       </CardContent>
     </Card>
-  )
-}
-
-function GuideSupport({ t }: { t: Translation }) {
-  const descriptor = useApplicationDescriptor()
-  const address = descriptor.data?.support_email
-  return (
-    <article className="max-w-3xl space-y-4">
-      <PageHeader title={t('Get support', 'Dapatkan bantuan')} />
-      <Card className="gap-0 py-0">
-        <CardContent className="space-y-3 p-4 sm:p-6">
-          <p className="font-medium">
-            {t('Contact your organization', 'Hubungi organisasi Anda')}
-          </p>
-          <p className="text-sm leading-relaxed text-muted-foreground">
-            {t(
-              'Describe the page, intended action, visible result or error, and when it happened (including your time zone). Include only information the recipient is authorized to see. If access is unavailable, contact the administrator responsible for your account.',
-              'Jelaskan halaman, tindakan yang dituju, hasil atau kesalahan yang terlihat, serta waktu kejadian termasuk zona waktu. Sertakan hanya informasi yang berhak dilihat penerima. Jika akses tidak tersedia, hubungi administrator penanggung jawab akun Anda.',
-            )}
-          </p>
-          {address ? (
-            <a
-              className="inline-flex min-h-11 items-center break-all text-sm font-medium text-primary underline"
-              href={
-                'mailto:' + address.split('@').map(encodeURIComponent).join('@')
-              }
-            >
-              {address}
-            </a>
-          ) : (
-            <p className="text-sm font-medium">
-              {t(
-                'Use your established support channel.',
-                'Gunakan kanal bantuan resmi Anda.',
-              )}
-            </p>
-          )}
-          <p className="border-t pt-3 text-sm leading-relaxed text-muted-foreground">
-            {t(
-              'Never include passwords, passkey verification details, authentication secrets or recovery codes in a support request.',
-              'Jangan sertakan kata sandi, detail verifikasi passkey, rahasia autentikasi, atau kode pemulihan dalam permintaan bantuan.',
-            )}
-          </p>
-        </CardContent>
-      </Card>
-    </article>
   )
 }
 
@@ -378,7 +332,7 @@ export function GuidePage() {
               teamContextEnabled={teamContextEnabled}
             />
           ) : topic === 'support' ? (
-            <GuideSupport t={t} />
+            <SupportContact t={t} />
           ) : pendingTeamTopic ? (
             <div
               role="status"

@@ -3,7 +3,6 @@
 namespace App\Access;
 
 use App\Auth\AccessSettings;
-use App\Auth\AccountPreferences;
 use App\Auth\PortalSession;
 use App\Auth\PortalUrl;
 use App\Auth\VerificationLink;
@@ -13,6 +12,10 @@ use App\Models\TeamMembership;
 use App\Models\User;
 use App\Notifications\PortalInvitation;
 use App\Queries\Admissions\InvitationRegistryQuery;
+use App\Services\Account\AccountPreferences;
+use App\Services\Exports\ExportDocument;
+use App\Services\Exports\ExportFormat;
+use App\Services\Exports\SpreadsheetRenderer;
 use App\Teams\TeamAccess;
 use App\Teams\TeamWorkspaceAccess;
 use Carbon\CarbonImmutable;
@@ -37,8 +40,6 @@ final class InvitationService
     public const EXPORT_COLUMNS = ['recipient_name', 'recipient_email', 'role', 'delivery_method', 'delivery_state', 'state', 'expires_at'];
 
     private const EXPORT_MAX_ROWS = 2000;
-
-    private const EXPORT_MAX_BYTES = 8388608;
 
     private const CLAIM = 'portal.invitation_claim';
 
@@ -110,9 +111,9 @@ final class InvitationService
     }
 
     /** Export only the selected Users console scope; Team workspace grants do not confer export authority. */
-    public function export(Request $request, ?string $teamId, array $filters, array $columns): string
+    public function export(Request $request, ?string $teamId, array $filters, array $columns, ExportFormat $format = ExportFormat::Csv): ExportDocument
     {
-        return DB::transaction(function () use ($request, $teamId, $filters, $columns): string {
+        return DB::transaction(function () use ($request, $teamId, $filters, $columns, $format): ExportDocument {
             AccessMutationLock::acquire();
             [$actor] = $this->manager($request, null, lock: true);
             abort_unless(in_array('users.export', app(PortalSession::class)->grantedCapabilities($actor), true), 403);
@@ -138,10 +139,8 @@ final class InvitationService
                 throw ValidationException::withMessages(['filters' => ['Too many matching invitations. Narrow the filters before exporting.']]);
             }
             $timezone = app(AccountPreferences::class)->effective($actor)['timezone'];
-            $stream = fopen('php://memory', 'w+b');
-            abort_unless(is_resource($stream), 503);
-            try {
-                $this->writeExportRow($stream, $columns);
+            $filename = ExportDocument::filename('users-invitations', now()->setTimezone($timezone), $format);
+            $data = app(SpreadsheetRenderer::class)->render($format, $columns, (function () use ($rows, $columns, $timezone, $policy) {
                 foreach ($rows as $row) {
                     $cells = [
                         'recipient_name' => (string) ($row->recipient_name ?? ''),
@@ -150,39 +149,18 @@ final class InvitationService
                         'delivery_method' => (string) $row->delivery_method,
                         'delivery_state' => (string) $row->delivery_state,
                         'state' => $this->state($row, $policy),
-                        'expires_at' => CarbonImmutable::parse($row->expires_at, 'UTC')->setTimezone($timezone)->toIso8601String(),
+                        'expires_at' => CarbonImmutable::parse($row->expires_at, 'UTC')->setTimezone($timezone),
                     ];
-                    $this->writeExportRow($stream, array_map(fn (string $column): string => $this->safeExportCell($cells[$column]), $columns));
+                    yield array_map(fn (string $column) => $cells[$column], $columns);
                 }
-                rewind($stream);
-                $csv = stream_get_contents($stream);
-                abort_unless(is_string($csv), 503);
-            } finally {
-                fclose($stream);
-            }
+            })());
             DB::table('user_directory_export_events')->insert([
                 'id' => (string) Str::uuid7(), 'actor_user_id' => $actor->getKey(), 'event' => 'invitations.exported',
-                'row_count' => $rows->count(), 'created_at' => now(),
+                'row_count' => $rows->count(), 'format' => $format->value, 'created_at' => now(),
             ]);
 
-            return $csv;
+            return new ExportDocument($data, $format, $filename);
         });
-    }
-
-    /** @param resource $stream @param list<string> $cells */
-    private function writeExportRow($stream, array $cells): void
-    {
-        abort_unless(fputcsv($stream, $cells, ',', '"', '', "\r\n") !== false, 503);
-        if (ftell($stream) > self::EXPORT_MAX_BYTES) {
-            throw ValidationException::withMessages(['filters' => ['The export is too large. Narrow the filters.']]);
-        }
-    }
-
-    private function safeExportCell(string $cell): string
-    {
-        $value = preg_replace('/[\x00-\x1F\x7F]/u', ' ', $cell) ?? '';
-
-        return preg_match('/\A[\p{Z}\x{FEFF}]*[=+@-]/u', $value) === 1 ? "'".$value : $value;
     }
 
     public function recipients(Request $request, ?string $teamId, string $search): array

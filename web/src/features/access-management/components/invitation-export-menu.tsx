@@ -1,7 +1,11 @@
+import {
+  advertisedExportFormats,
+  type ExportFormat,
+} from '@/services/api/export-file'
 import { useEffect, useRef, useState } from 'react'
 import { ExportMenu } from '@/components/shared/export-menu'
 import { notifyPortal } from '@/components/shared/notify-portal'
-import { useAuthLanguage } from '@/features/auth'
+import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
 import { ApiHttpError } from '@/services/api/client'
 import {
   INVITATION_EXPORT_MAX_ROWS,
@@ -24,6 +28,7 @@ export function InvitationExportMenu({
   rowCount: number | null
   authorized: boolean
 }) {
+  const formats = advertisedExportFormats(useSessionIdentity().export_formats)
   const { t, language } = useAuthLanguage()
   const [pending, setPending] = useState(false)
   const running = useRef(false)
@@ -41,7 +46,8 @@ export function InvitationExportMenu({
       generation.current++
     }
   }, [])
-  async function run() {
+  async function run(format: ExportFormat) {
+    if (!formats.includes(format)) return
     if (
       running.current ||
       !authorized ||
@@ -54,13 +60,17 @@ export function InvitationExportMenu({
     running.current = true
     setPending(true)
     notifyPortal({
-      title: t('Preparing CSV…', 'Menyiapkan CSV…'),
+      title: t(
+        `Preparing ${format.toUpperCase()}…`,
+        `Menyiapkan ${format.toUpperCase()}…`,
+      ),
       variant: 'loading',
       operationId: 'user-invitation-export',
     })
     try {
       const csv = await exportUserInvitations(
         invitationExportInput(teamId, query, hiddenColumns),
+        format,
       )
       if (generation.current !== operation || !allowed.current) return
       downloadInvitations(csv)
@@ -100,11 +110,11 @@ export function InvitationExportMenu({
       }
       rowCount={authorized ? rowCount : null}
       pending={pending && authorized}
-      formats={['csv']}
+      formats={formats}
       maxRows={INVITATION_EXPORT_MAX_ROWS}
       locale={language}
       onRequest={(format) => {
-        if (format === 'csv') void run()
+        void run(format)
       }}
     />
   )

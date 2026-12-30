@@ -7,6 +7,7 @@ use App\Models\Team;
 use App\Models\TeamMembership;
 use App\Models\User;
 use App\Models\UserProfileAvatar;
+use App\Services\Exports\ExportFormat;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 
@@ -43,6 +44,9 @@ it('projects only the existing session fields for each admission state', functio
         'capabilities' => $state === 'authenticated' ? ['admin.console.enter', 'users.view'] : [],
         'mfa_required' => $state === 'mfa_enrollment_required',
     ];
+    if (in_array($state, ['authenticated', 'team_workspace'], true)) {
+        $expected['export_formats'] = ExportFormat::supported();
+    }
     if ($state === 'password_change_required') {
         $expected['password_change_reason'] = 'first_login';
     }

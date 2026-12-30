@@ -4,10 +4,12 @@
  * Portal API
  * OpenAPI spec version: 1.0.0
  */
+import type { ExportFormat } from './exportFormat';
 import type { OperationsExportStatusState } from './operationsExportStatusState';
 
 export interface OperationsExportStatus {
   id: string;
   state: OperationsExportStatusState;
   expires_at: string;
+  format: ExportFormat;
 }

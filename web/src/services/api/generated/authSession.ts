@@ -7,6 +7,7 @@
 import type { AuthIdentity } from './authIdentity';
 import type { AuthSessionPasswordChangeReason } from './authSessionPasswordChangeReason';
 import type { AuthState } from './authState';
+import type { ExportFormat } from './exportFormat';
 
 /**
  * Guest/pending challenge identity is null. Restricted states have no capabilities. Authenticated state requires effective server grants.
@@ -14,6 +15,8 @@ import type { AuthState } from './authState';
 export interface AuthSession {
   state: AuthState;
   user: AuthIdentity | null;
+  /** Available renderer formats in an admitted session; not an export permission. */
+  export_formats?: ExportFormat[];
   capabilities: string[];
   mfa_required: boolean;
   /** Present only for a restricted account with a server-stamped pending one-use public registration intent. Does not grant or promise access. */

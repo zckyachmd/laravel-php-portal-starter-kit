@@ -2,9 +2,9 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Auth\AccountPreferences;
 use App\Auth\PortalSession;
 use App\Models\User;
+use App\Services\Account\AccountPreferences;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;

@@ -900,9 +900,7 @@ function NotificationMenu({
                 {notice.description}
               </span>
               {notice.actionLabel && (
-                <span className="portal-inbox-action-hint">
-                  {notice.actionLabel}
-                </span>
+                <span className="sr-only">{notice.actionLabel}</span>
               )}
             </span>
             <span
