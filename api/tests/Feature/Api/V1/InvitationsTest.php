@@ -17,6 +17,7 @@ use Illuminate\Contracts\Notifications\Dispatcher;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Queue\SyncQueue;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
@@ -899,4 +900,27 @@ it('preserves one-use manager proof across denied, stale and committed invitatio
     expect($target->fresh()->roles()->count())->toBe(0);
     Queue::assertNotPushed(SendPortalInvitation::class);
     Notification::assertNotSentTo($target, PortalInvitation::class);
+});
+
+it('returns the committed invitation failure receipt without leaking a secret when dispatch fails after issue or rotation', function (): void {
+    Queue::fake();
+    Notification::fake();
+    $issuer = invitationActor(['users.view', 'users.invitations.manage']);
+    $recipient = User::factory()->create();
+    $role = invitationRole('Dispatch failure fixture', [PortalSession::ENTRY_PERMISSION]);
+    $base = '/api/v1/users/invitations';
+    config(['mail.default' => 'smtp', 'mail.mailers.smtp.timeout' => 10]);
+    Bus::partialMock()->shouldReceive('dispatch')->with(Mockery::type(SendPortalInvitation::class))->twice()->andThrow(new RuntimeException('Synthetic dispatch error'));
+    $this->actingAs($issuer, 'web')->withSession(invitationSession($issuer));
+    $issued = $this->postJson($base, issueBody($recipient, $role, 'email_link'))->assertCreated()->assertJsonPath('manual_code', null)->assertJsonPath('invitation.version', 2)->assertJsonPath('invitation.delivery_state', 'failed')->json();
+    $id = $issued['invitation']['id'];
+    $this->assertDatabaseHas('portal_invitations', ['id' => $id, 'state' => 'pending', 'version' => 2, 'generation' => 1, 'delivery_attempts' => 1, 'sent_at' => null]);
+    $this->postJson($base.'/'.$id.'/rotate', ['version' => 2, 'expires_in_hours' => 24])->assertStatus(423);
+    $rotated = $this->withSession(invitationSession($issuer))->postJson($base.'/'.$id.'/rotate', ['version' => 2, 'expires_in_hours' => 24])->assertOk()->assertJsonPath('manual_code', null)->assertJsonPath('invitation.version', 4)->assertJsonPath('invitation.delivery_state', 'failed')->json();
+    $this->assertDatabaseHas('portal_invitations', ['id' => $id, 'state' => 'pending', 'version' => 4, 'generation' => 2, 'delivery_attempts' => 1, 'sent_at' => null]);
+    expect(json_encode([$issued, $rotated, DB::table('portal_admission_events')->where('resource_id', $id)->get()]))->not->toContain('Synthetic dispatch error', 'token_digest');
+    $this->assertDatabaseHas('portal_admission_events', ['resource_id' => $id, 'action' => 'delivery_failed', 'actor_user_id' => null, 'version' => 4]);
+    $this->assertDatabaseMissing('portal_admission_events', ['resource_id' => $id, 'action' => 'delivery_sent']);
+    Queue::assertNotPushed(SendPortalInvitation::class);
+    Notification::assertNotSentTo($recipient, PortalInvitation::class);
 });
