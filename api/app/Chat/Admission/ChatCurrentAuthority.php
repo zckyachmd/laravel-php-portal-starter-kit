@@ -42,7 +42,12 @@ final class ChatCurrentAuthority
         return $this->requireCapabilityLocked($request, $scope, $kind, send: true);
     }
 
-    private function requireCapabilityLocked(Request $request, ChatScope $scope, ChatConversationKind $kind, bool $send): ChatParticipantIdentity
+    public function requireDirectCreateLocked(Request $request, ChatScope $scope): ChatParticipantIdentity
+    {
+        return $this->requireCapabilityLocked($request, $scope, ChatConversationKind::Direct, send: true, create: true);
+    }
+
+    private function requireCapabilityLocked(Request $request, ChatScope $scope, ChatConversationKind $kind, bool $send, bool $create = false): ChatParticipantIdentity
     {
         if (DB::transactionLevel() < 1) {
             throw new LogicException('Chat admission requires a transaction.');
@@ -68,7 +73,7 @@ final class ChatCurrentAuthority
             }
             $state = $this->session->stateForUser($request, $actor);
             if ($mode === TeamsMode::SingleWorkspace) {
-                $permissions = $send ? ['chat.view', 'chat.send'] : ['chat.view'];
+                $permissions = $create ? ['chat.view', 'chat.send', 'chat.dm.create'] : ($send ? ['chat.view', 'chat.send'] : ['chat.view']);
                 if ($state !== 'authenticated' || array_diff($permissions, array_keys(PermissionCatalog::availableGlobal())) !== []
                     || ! AppAdminInvariant::eligibleAccountsWithPermissions([PortalSession::ENTRY_PERMISSION, ...$permissions])->where('users.id', $actor->getKey())->exists()) {
                     throw new ChatAdmissionDenied(ChatAdmissionDenial::ScopeDenied);
@@ -77,7 +82,7 @@ final class ChatCurrentAuthority
                 return new ChatParticipantIdentity($scope, (string) $actor->getKey());
             }
 
-            $permissions = $send ? ['team.chat.view', 'team.chat.send'] : ['team.chat.view'];
+            $permissions = $create ? ['team.chat.view', 'team.chat.send', 'team.chat.dm.create'] : ($send ? ['team.chat.view', 'team.chat.send'] : ['team.chat.view']);
             if (! in_array($state, ['authenticated', 'team_workspace'], true) || $scope->teamId === null
                 || array_diff($permissions, array_keys(PermissionCatalog::availableTeam())) !== []
                 || ! $this->workspace->eligible($actor, $scope->teamId)) {
