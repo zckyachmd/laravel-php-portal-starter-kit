@@ -23,6 +23,8 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->web(append: [NoStoreAuthResponses::class]);
+        // Preserve exact submitted Chat text for bounded validation and idempotent retry.
+        $middleware->trimStrings(except: [fn (Request $request): bool => $request->is('api/v1/chat/*', 'api/v1/workspace/*/chat/*')]);
         // Signed email links can arrive without Origin or Referer. Apply the
         // native session and CSRF middleware only to browser-session API routes.
         $middleware->group('api.session', [
@@ -59,7 +61,7 @@ return Application::configure(basePath: dirname(__DIR__))
                 $response->headers->set('Referrer-Policy', 'no-referrer');
             }
 
-            if ($request->is('api/v1/dashboard/*', 'api/v1/operations/*', 'api/v1/realtime/*', 'api/v1/auth/*', 'api/v1/account/*', 'api/v1/settings/*', 'api/v1/application', 'api/v1/access', 'api/v1/access/*', 'api/v1/modules', 'api/v1/modules/*', 'api/v1/navigation', 'api/v1/roles', 'api/v1/roles/*', 'api/v1/teams', 'api/v1/teams/*', 'api/v1/workspace', 'api/v1/workspace/*', 'api/v1/users', 'api/v1/users/*', 'api/v1/invitations', 'api/v1/invitations/*', 'api/v1/access-requests', 'api/v1/access-requests/*', 'sanctum/csrf-cookie')) {
+            if ($request->is('api/v1/dashboard/*', 'api/v1/operations/*', 'api/v1/chat/*', 'api/v1/realtime/*', 'api/v1/auth/*', 'api/v1/account/*', 'api/v1/settings/*', 'api/v1/application', 'api/v1/access', 'api/v1/access/*', 'api/v1/modules', 'api/v1/modules/*', 'api/v1/navigation', 'api/v1/roles', 'api/v1/roles/*', 'api/v1/teams', 'api/v1/teams/*', 'api/v1/workspace', 'api/v1/workspace/*', 'api/v1/users', 'api/v1/users/*', 'api/v1/invitations', 'api/v1/invitations/*', 'api/v1/access-requests', 'api/v1/access-requests/*', 'sanctum/csrf-cookie')) {
                 $response->headers->set('Cache-Control', 'no-store, private');
                 $response->headers->set('X-Portal-Url-Prefix', PortalUrl::header());
             }

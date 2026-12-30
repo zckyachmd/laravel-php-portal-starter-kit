@@ -5,12 +5,13 @@ use App\Settings\AdmissionSettings;
 use App\Settings\ApplicationSettings;
 use App\Settings\AuthenticationSettings;
 use App\Settings\BrandingSettings;
+use App\Settings\ChatSettings;
 use App\Settings\NewsSettings;
 use App\Settings\OperationsSettings;
 use App\Settings\ProfileSettings;
 
 return [
-    'settings' => [ApplicationSettings::class, BrandingSettings::class, ProfileSettings::class, AuthenticationSettings::class, AdmissionSettings::class, OperationsSettings::class, NewsSettings::class],
+    'settings' => [ApplicationSettings::class, BrandingSettings::class, ProfileSettings::class, AuthenticationSettings::class, AdmissionSettings::class, OperationsSettings::class, NewsSettings::class, ChatSettings::class],
     'setting_class_path' => app_path('Settings'),
     'migrations_paths' => [],
     'default_repository' => 'database',

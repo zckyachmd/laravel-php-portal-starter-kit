@@ -16,7 +16,10 @@ import type { AuthSession } from '../../../services/api/generated/authSession.ts
 
 export const sessionStates = Object.values(AuthState)
 export type SessionState = AuthState
-export type Session = AuthSession & { export_formats?: ExportFormat[] }
+export type Session = AuthSession & {
+  export_formats?: ExportFormat[]
+  chat_access?: { application: boolean; teams: string[]; settings: boolean }
+}
 
 export const sessionKey = ['auth', 'session'] as const
 export function authBoundaryIdentity(session: Session | undefined) {
@@ -135,7 +138,29 @@ export function decodeSession(value: unknown): Session {
   ) {
     throw new ApiResponseError('Invalid session boundary')
   }
+  const chat = value.chat_access
+  if (
+    chat !== undefined &&
+    (!isRecord(chat) ||
+      !['authenticated', 'team_workspace'].includes(state) ||
+      typeof chat.application !== 'boolean' ||
+      typeof chat.settings !== 'boolean' ||
+      !Array.isArray(chat.teams) ||
+      !chat.teams.every(
+        (id) =>
+          typeof id === 'string' &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            id,
+          ),
+      ) ||
+      new Set(chat.teams).size !== chat.teams.length ||
+      (state === 'team_workspace' && (chat.application || chat.settings)))
+  )
+    throw new ApiResponseError('Invalid chat access response')
   return {
+    ...(chat !== undefined
+      ? { chat_access: chat as Session['chat_access'] }
+      : {}),
     state,
     user: value.user as Session['user'],
     capabilities,
@@ -193,6 +218,8 @@ const authenticatedPaths = [
   '/dashboard',
   '/news',
   '/news/manage',
+  '/chat',
+  '/settings/modules/chat',
   '/modules',
   '/logs',
   '/analytics',

@@ -10,7 +10,7 @@ import { isTeamDetailPath } from '@/features/access-management/route-state'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useRouterState, useNavigate, useRouter } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Megaphone, Boxes } from 'lucide-react'
+import { Megaphone, Boxes, MessageSquare } from 'lucide-react'
 import {
   getNewsDashboard,
   getNewsSettings,
@@ -168,17 +168,36 @@ export function AuthenticatedPortalShell({
         },
       ],
     })
-  if (canNewsSettings) {
+  if (session.chat_access?.application)
+    groups.push({
+      id: 'navigation-group:chat',
+      label: t('Communication', 'Komunikasi'),
+      items: [{ id: '/chat', label: t('Chat', 'Chat'), icon: MessageSquare }],
+    })
+  if (canNewsSettings || session.chat_access?.settings) {
     const moduleSettings = {
       id: 'settings-addon-modules',
       label: t('Modules', 'Modul'),
       icon: Boxes,
       children: [
-        {
-          id: '/settings/modules/news',
-          label: t('News', 'Berita'),
-          icon: Megaphone,
-        },
+        ...(canNewsSettings
+          ? [
+              {
+                id: '/settings/modules/news',
+                label: t('News', 'Berita'),
+                icon: Megaphone,
+              },
+            ]
+          : []),
+        ...(session.chat_access?.settings
+          ? [
+              {
+                id: '/settings/modules/chat',
+                label: t('Chat', 'Chat'),
+                icon: MessageSquare,
+              },
+            ]
+          : []),
       ],
     }
     const settingsIndex = groups.findIndex((group) =>
@@ -214,6 +233,12 @@ export function AuthenticatedPortalShell({
   ]
   function go(to: string) {
     switch (to) {
+      case '/chat':
+        if (session.chat_access?.application) void navigate({ to })
+        break
+      case '/settings/modules/chat':
+        if (session.chat_access?.settings) void navigate({ to })
+        break
       case '/dashboard':
       case '/settings/application':
       case '/settings/operations':
@@ -290,9 +315,15 @@ export function AuthenticatedPortalShell({
       }}
       groups={groups}
       commandGroups={commandGroups}
-      active={isTeamDetailPath(path) ? '/teams' : path}
+      active={
+        isTeamDetailPath(path)
+          ? '/teams'
+          : path === '/news/manage'
+            ? '/news'
+            : path
+      }
       breadcrumbRoot={
-        path === '/settings/modules/news'
+        path === '/settings/modules/news' || path === '/settings/modules/chat'
           ? t('Settings', 'Pengaturan')
           : path === '/logs' || path === '/analytics'
             ? t('Operations', 'Operasi')
@@ -301,12 +332,16 @@ export function AuthenticatedPortalShell({
       breadcrumbLabel={
         path === '/settings/modules/news'
           ? t('Modules / News', 'Modul / Berita')
-          : activeAccount
-            ? activeAccount.id === '/account/profile'
-              ? activeAccount.label
-              : t('My account', 'Akun saya') + ' / ' + activeAccount.label
-            : (projectedNavigationLabel(groups, path) ??
-              registeredNavigationLabel(path, t))
+          : path === '/settings/modules/chat'
+            ? t('Modules / Chat', 'Modul / Chat')
+            : path === '/news/manage'
+              ? t('Announcements / Manage', 'Pengumuman / Kelola')
+              : activeAccount
+                ? activeAccount.id === '/account/profile'
+                  ? activeAccount.label
+                  : t('My account', 'Akun saya') + ' / ' + activeAccount.label
+                : (projectedNavigationLabel(groups, path) ??
+                  registeredNavigationLabel(path, t))
       }
       onNavigate={go}
       translate={t}

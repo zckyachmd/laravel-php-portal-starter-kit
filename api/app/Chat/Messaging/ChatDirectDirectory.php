@@ -1,0 +1,185 @@
+<?php
+
+namespace App\Chat\Messaging;
+
+use App\Access\AccessMutationLock;
+use App\Access\AppAdminInvariant;
+use App\Auth\PortalSession;
+use App\Chat\Admission\ChatAdmissionDenial;
+use App\Chat\Admission\ChatAdmissionDenied;
+use App\Chat\Admission\ChatAdmissionSnapshot;
+use App\Chat\Admission\ChatAdmissionSnapshotReader;
+use App\Chat\Admission\ChatCurrentAuthority;
+use App\Chat\Admission\ChatParticipantIdentity;
+use App\Chat\Admission\ChatParticipantWindowRecord;
+use App\Chat\Admission\ChatParticipantWindows;
+use App\Chat\ChatConversationKind;
+use App\Chat\ChatDirectConversationQuery;
+use App\Chat\ChatScope;
+use App\Installation\TeamsMode;
+use App\Services\Settings\RuntimeSettings;
+use App\Settings\ChatSettings;
+use App\Teams\TeamWorkspaceAccess;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+final class ChatDirectDirectory
+{
+    public const PAGE_SIZE = 25;
+
+    public function __construct(
+        private readonly ChatCurrentAuthority $authority,
+        private readonly ChatAdmissionSnapshotReader $snapshots,
+        private readonly ChatDirectRecipientAuthority $peers,
+        private readonly ChatDirectConversationQuery $conversations,
+        private readonly ChatParticipantWindows $windows,
+        private readonly RuntimeSettings $settings,
+    ) {}
+
+    /** @return array{recipients:list<array{identity:string,name:string}>,has_more:bool} */
+    public function recipients(Request $request, ChatScope $scope, string $search, int $page): array
+    {
+        return DB::transaction(function () use ($request, $scope, $search, $page): array {
+            AccessMutationLock::acquire();
+            $actor = $this->authority->requireDirectCreateLocked($request, $scope);
+            $rows = $this->eligible($scope)->where($this->identityColumn($scope), '<>', $actor->id)
+                ->when($search !== '', fn (Builder $query) => $this->search($query, $search))
+                ->orderByRaw('LOWER(users.name)')->orderBy($this->identityColumn($scope))
+                ->offset(($page - 1) * self::PAGE_SIZE)->limit(self::PAGE_SIZE + 1)
+                ->get([$this->identityColumn($scope).' as identity', 'users.name']);
+
+            return [
+                'recipients' => $rows->take(self::PAGE_SIZE)->map(fn ($row): array => ['identity' => (string) $row->identity, 'name' => (string) $row->name])->values()->all(),
+                'has_more' => $rows->count() > self::PAGE_SIZE,
+            ];
+        });
+    }
+
+    /** No body, old history, last sequence, recipient contacts or unrelated membership projection. */
+    public function index(Request $request, ChatScope $scope, string $search, int $page): array
+    {
+        return DB::transaction(function () use ($request, $scope, $search, $page): array {
+            AccessMutationLock::acquire();
+            $actor = $this->authority->requireLocked($request, $scope, ChatConversationKind::Direct);
+            $snapshot = $this->snapshots->currentLocked($actor);
+            $policy = $this->settings->read(ChatSettings::class);
+            $canStart = $this->allows($request, $scope, true);
+            $canSend = $this->allows($request, $scope, false);
+            $eligible = $this->eligible($scope)->select([$this->identityColumn($scope).' as identity', 'users.name']);
+            if ($search !== '') {
+                $this->search($eligible, $search);
+            }
+            $team = $scope->mode === TeamsMode::TeamWorkspace;
+            $first = $team ? 'direct_first_membership_id' : 'direct_first_user_id';
+            $second = $team ? 'direct_second_membership_id' : 'direct_second_user_id';
+            $identity = $team ? 'membership_id' : 'user_id';
+            $query = DB::table('chat_conversations as conversation')->useWritePdo()
+                ->join('chat_participants as own', 'own.conversation_id', '=', 'conversation.id')
+                ->joinSub($eligible, 'peer', function ($join) use ($first, $second, $actor): void {
+                    $join->on(function ($condition) use ($first, $second, $actor): void {
+                        $condition->where('conversation.'.$first, $actor->id)->on('conversation.'.$second, '=', 'peer.identity');
+                    })->orOn(function ($condition) use ($first, $second, $actor): void {
+                        $condition->where('conversation.'.$second, $actor->id)->on('conversation.'.$first, '=', 'peer.identity');
+                    });
+                })
+                ->where('own.'.$identity, $actor->id)->where('conversation.kind', 'direct')->whereNull('conversation.archived_at');
+            if ($team) {
+                $query->where('conversation.team_id', $scope->teamId)->where('own.team_id', $scope->teamId);
+            }
+            $rows = $query->orderByRaw('LOWER(peer.name)')->orderBy('conversation.id')->offset(($page - 1) * self::PAGE_SIZE)->limit(self::PAGE_SIZE + 1)
+                ->get(['conversation.id as conversation_id', 'own.id as participant_id', 'own.epoch', 'own.left_at', 'peer.name', 'peer.identity', ...array_map(fn ($column) => 'own.'.$column, ChatAdmissionSnapshot::COLUMNS)]);
+
+            return [
+                'conversations' => $rows->take(self::PAGE_SIZE)->map(fn ($row): array => [
+                    'conversation_id' => (string) $row->conversation_id,
+                    'participant_id' => (string) $row->participant_id,
+                    'epoch' => ChatAdmissionSnapshot::counter($row->epoch, false),
+                    'peer_identity' => (string) $row->identity,
+                    'name' => (string) $row->name,
+                    'requires_readmission' => $row->left_at !== null || ! ChatAdmissionSnapshot::fromRow($row)->matches($snapshot),
+                    'can_send' => $canSend && $row->left_at === null && ChatAdmissionSnapshot::fromRow($row)->matches($snapshot) && $this->peerContinuous($actor, (string) $row->conversation_id),
+                ])->values()->all(),
+                'can_start' => $canStart,
+                'authority_revision' => hash('sha256', implode(':', $snapshot->columns())),
+                'message_max_characters' => $policy->message_max_characters,
+                'markdown_enabled' => $policy->markdown_enabled,
+                'links_enabled' => $policy->links_enabled,
+                'has_more' => $rows->count() > self::PAGE_SIZE,
+            ];
+        });
+    }
+
+    public function readmit(Request $request, ChatScope $scope, string $conversation, int $epoch): ChatParticipantWindowRecord
+    {
+        return DB::transaction(function () use ($request, $scope, $conversation, $epoch): ChatParticipantWindowRecord {
+            AccessMutationLock::acquire();
+            $actor = $this->authority->requireLocked($request, $scope, ChatConversationKind::Direct);
+            $row = $this->conversations->lock($actor, $conversation);
+            $this->peers->requireEligibleLocked($row->peer);
+
+            return $this->windows->readmitDirectLocked($actor, $conversation, $epoch);
+        });
+    }
+
+    private function allows(Request $request, ChatScope $scope, bool $create): bool
+    {
+        try {
+            if ($create) {
+                $this->authority->requireDirectCreateLocked($request, $scope);
+            } else {
+                $this->authority->requireSendLocked($request, $scope, ChatConversationKind::Direct);
+            }
+
+            return true;
+        } catch (ChatAdmissionDenied $denied) {
+            if ($denied->reason !== ChatAdmissionDenial::ScopeDenied) {
+                throw $denied;
+            }
+
+            return false;
+        }
+    }
+
+    private function peerContinuous(ChatParticipantIdentity $actor, string $conversation): bool
+    {
+        try {
+            $this->peers->requireLocked($this->conversations->lock($actor, $conversation));
+
+            return true;
+        } catch (ChatAdmissionDenied) {
+            return false;
+        }
+    }
+
+    private function identityColumn(ChatScope $scope): string
+    {
+        return $scope->mode === TeamsMode::TeamWorkspace ? 'membership.id' : 'users.id';
+    }
+
+    private function eligible(ChatScope $scope): Builder
+    {
+        if ($scope->mode === TeamsMode::SingleWorkspace) {
+            return AppAdminInvariant::eligibleAccountsWithPermissions([PortalSession::ENTRY_PERMISSION, 'chat.view']);
+        }
+
+        return TeamWorkspaceAccess::activeMemberships()
+            ->join('users', 'users.id', '=', 'membership.user_id')
+            ->join('teams as chat_team', 'chat_team.id', '=', 'membership.team_id')
+            ->where('membership.team_id', $scope->teamId)->where('chat_team.active', true)
+            ->whereExists(function (Builder $query): void {
+                $query->selectRaw('1')->from('team_role_assignments as assignment')
+                    ->join('team_roles as role', fn ($join) => $join->on('role.team_id', '=', 'assignment.team_id')->on('role.id', '=', 'assignment.team_role_id'))
+                    ->join('team_role_permissions as permission', fn ($join) => $join->on('permission.team_id', '=', 'role.team_id')->on('permission.team_role_id', '=', 'role.id'))
+                    ->whereColumn('assignment.membership_id', 'membership.id')->whereColumn('assignment.team_id', 'membership.team_id')
+                    ->where('role.active', true)->where('permission.permission_key', 'team.chat.view');
+            });
+    }
+
+    private function search(Builder $query, string $search): Builder
+    {
+        $literal = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search));
+
+        return $query->whereRaw("LOWER(users.name) LIKE ? ESCAPE '!'", ['%'.$literal.'%']);
+    }
+}

@@ -2,10 +2,13 @@
 
 namespace App\Services\Settings;
 
+use App\Installation\InstallationProfile;
+use App\Installation\TeamsMode;
 use App\Models\User;
 use App\Settings\ApplicationSettings;
 use App\Settings\AuthenticationSettings;
 use App\Settings\BrandingSettings;
+use App\Settings\ChatSettings;
 use App\Settings\NewsSettings;
 use App\Settings\OperationsSettings;
 use Illuminate\Support\Facades\DB;
@@ -115,6 +118,28 @@ final class RuntimeSettings
             abort_unless(! $settings->email_enabled
                 && $settings->default_expiry_days >= 1 && $settings->default_expiry_days <= 365
                 && $settings->archive_retention_days >= 30 && $settings->archive_retention_days <= 365, 503, 'Runtime settings are unavailable.');
+        }
+        if ($settings instanceof ChatSettings) {
+            // Direct runtime availability is checked by the shared AddonPolicy and concrete adapter.
+            // Unimplemented oversight and delivery flags remain hard fenced.
+            abort_unless(! $settings->oversight_enabled
+                && ! $settings->push_allowed && ! $settings->email_allowed
+                && $settings->recipient_policy === 'all_eligible'
+                && in_array($settings->notification_category, ['dm_mentions', 'all_messages'], true)
+                && (! $settings->team_channels_enabled || app(InstallationProfile::class)->verifyMarker() === TeamsMode::TeamWorkspace), 503, 'Chat settings are unavailable.');
+            foreach ([
+                [$settings->message_max_characters, 256, 8000],
+                [$settings->account_messages_per_minute, 5, 60],
+                [$settings->conversation_messages_per_minute, 3, 30],
+                [$settings->channel_max_participants, 2, 200],
+                [$settings->team_max_channels, 1, 100],
+                [$settings->message_max_mentions, 0, 20],
+                [$settings->edit_window_minutes, 0, 60],
+                [$settings->retention_days, 7, 365],
+            ] as [$value, $minimum, $maximum]) {
+                abort_unless($value >= $minimum && $value <= $maximum, 503, 'Chat settings are unavailable.');
+            }
+            abort_unless($settings->conversation_messages_per_minute <= $settings->account_messages_per_minute, 503, 'Chat settings are unavailable.');
         }
         if ($settings instanceof OperationsSettings) {
             foreach ([[$settings->analytics_retention_days, 90], [$settings->activity_visibility_days, 90], [$settings->audit_visibility_days, 365], [$settings->export_expiry_hours, 24]] as [$value, $cap]) {

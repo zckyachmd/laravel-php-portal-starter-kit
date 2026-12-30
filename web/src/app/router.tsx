@@ -267,6 +267,30 @@ const workspaceDetailRoute = createRoute({
     'WorkspaceDetailPage',
   ),
 })
+const chatRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/chat',
+  component: lazyRouteComponent(
+    () => import('@/features/chat/pages/chat-page'),
+    'ChatPage',
+  ),
+})
+const workspaceChatRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/workspace/$teamId/chat',
+  component: lazyRouteComponent(
+    () => import('@/features/chat/pages/chat-page'),
+    'WorkspaceChatPage',
+  ),
+})
+const chatSettingsRoute = createRoute({
+  getParentRoute: () => authFlowRoute,
+  path: '/settings/modules/chat',
+  component: lazyRouteComponent(
+    () => import('@/features/chat/pages/chat-settings-page'),
+    'ChatSettingsPage',
+  ),
+})
 const modulesRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/modules',
@@ -496,6 +520,9 @@ const authTree = authFlowRoute.addChildren([
   newsManagementRoute,
   workspaceNewsManagementRoute,
   workspaceDetailRoute,
+  workspaceChatRoute,
+  chatRoute,
+  chatSettingsRoute,
   dashboardRoute,
   newsSettingsRoute,
   modulesRoute,

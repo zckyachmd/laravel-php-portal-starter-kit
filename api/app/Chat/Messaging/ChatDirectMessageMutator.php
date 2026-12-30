@@ -1,0 +1,66 @@
+<?php
+
+namespace App\Chat\Messaging;
+
+use App\Access\AccessMutationLock;
+use App\Chat\Admission\ChatAdmissionDenied;
+use App\Chat\Admission\ChatCurrentAuthority;
+use App\Chat\Admission\ChatParticipantWindows;
+use App\Chat\ChatConversationKind;
+use App\Chat\ChatDirectConversationQuery;
+use App\Chat\ChatScope;
+use App\Services\Settings\RuntimeSettings;
+use App\Settings\ChatSettings;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use SensitiveParameter;
+use Throwable;
+
+/** Current own direct-message action only. No moderation, oversight or delivery. */
+final class ChatDirectMessageMutator
+{
+    public function __construct(
+        private readonly ChatCurrentAuthority $authority,
+        private readonly ChatDirectConversationQuery $conversations,
+        private readonly ChatParticipantWindows $windows,
+        private readonly ChatDirectRecipientAuthority $recipients,
+        private readonly ChatDirectMessageMutationStore $store,
+        private readonly RuntimeSettings $settings,
+    ) {}
+
+    public function edit(Request $request, ChatScope $scope, string $conversationId, string $messageId, int $epoch, int $version, string $operationId, #[SensitiveParameter] string $body): ChatMessageMutationReceipt
+    {
+        return $this->mutate($request, $scope, $conversationId, $messageId, $epoch, $version, $operationId, $body);
+    }
+
+    public function delete(Request $request, ChatScope $scope, string $conversationId, string $messageId, int $epoch, int $version, string $operationId): ChatMessageMutationReceipt
+    {
+        return $this->mutate($request, $scope, $conversationId, $messageId, $epoch, $version, $operationId, null);
+    }
+
+    private function mutate(Request $request, ChatScope $scope, string $conversationId, string $messageId, int $epoch, int $version, string $operationId, #[SensitiveParameter] ?string $body): ChatMessageMutationReceipt
+    {
+        try {
+            return DB::transaction(function () use ($request, $scope, $conversationId, $messageId, $epoch, $version, $operationId, $body): ChatMessageMutationReceipt {
+                AccessMutationLock::acquire();
+                $actor = $this->authority->requireSendLocked($request, $scope, ChatConversationKind::Direct);
+                $conversation = $this->conversations->lock($actor, $conversationId);
+                $this->windows->currentDirectLocked($actor, $conversation->id, $epoch);
+                $policy = ChatMessageMutationPolicy::fromPolicy($this->settings->read(ChatSettings::class));
+                if ($body !== null) {
+                    $peer = $this->recipients->requireLocked($conversation);
+
+                    return $this->store->editLocked($actor, $conversation->id, $messageId, $epoch, $peer->window->epoch, $version, $operationId, $body, $policy);
+                }
+
+                // Deletion removes content, not recipient authority. Allow eligible author even
+                // after peer loses admission, with exact own active epoch and configured flag.
+                return $this->store->deleteLocked($actor, $conversation->id, $messageId, $epoch, $version, $operationId, $policy);
+            });
+        } catch (ChatAdmissionDenied|ChatMessageWriteDenied $denied) {
+            throw $denied;
+        } catch (Throwable) {
+            throw new ChatMessageWriteDenied(ChatMessageWriteDenial::Unavailable);
+        }
+    }
+}

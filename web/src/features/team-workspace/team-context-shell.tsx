@@ -9,6 +9,7 @@ import { useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   LayoutGrid,
+  MessageSquare,
   UserRound,
   UsersRound,
   SlidersHorizontal,
@@ -151,6 +152,17 @@ export function TeamContextShell({
       else void navigate({ to: '/workspace' })
       return
     }
+    if (
+      id === 'chat' &&
+      membership &&
+      session.chat_access?.teams.includes(membership.id)
+    ) {
+      void navigate({
+        to: '/workspace/$teamId/chat',
+        params: { teamId: membership.id },
+      })
+      return
+    }
     if (id === 'details' && workspaceSection && onSection) {
       onSection('details')
       return
@@ -223,6 +235,9 @@ export function TeamContextShell({
           },
         ]
       : []),
+    ...(membership && session.chat_access?.teams.includes(membership.id)
+      ? [{ id: 'chat', label: t('Chat', 'Chat'), icon: MessageSquare }]
+      : []),
   ]
   const toOption = (team: WorkspaceMembership): PortalWorkspace => ({
     id: team.id,
@@ -279,6 +294,7 @@ export function TeamContextShell({
       ]}
       active={
         activeAccount?.id ??
+        (path.endsWith('/chat') ? 'chat' : undefined) ??
         (newsActive
           ? 'news'
           : workspaceSection === 'team'
@@ -291,15 +307,17 @@ export function TeamContextShell({
           : t('Team workspace', 'Ruang kerja tim')
       }
       breadcrumbLabel={
-        newsActive
-          ? t('Announcements', 'Pengumuman')
-          : path === '/guide'
-            ? t('Guide', 'Panduan')
-            : (activeAccount?.label ??
-              (workspaceSection === 'dashboard'
-                ? t('Dashboard', 'Dasbor')
-                : membership?.name) ??
-              t('Workspace', 'Ruang kerja'))
+        path.endsWith('/chat')
+          ? t('Chat', 'Chat')
+          : newsActive
+            ? t('Announcements', 'Pengumuman')
+            : path === '/guide'
+              ? t('Guide', 'Panduan')
+              : (activeAccount?.label ??
+                (workspaceSection === 'dashboard'
+                  ? t('Dashboard', 'Dasbor')
+                  : membership?.name) ??
+                t('Workspace', 'Ruang kerja'))
       }
       translate={t}
       onNavigate={go}

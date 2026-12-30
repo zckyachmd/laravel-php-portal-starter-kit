@@ -284,7 +284,7 @@ function AuthFlowPage() {
     teamId?: string
   }>({ owner: null })
   const pathTeam = committedPath.match(
-    /^\/workspace\/([^/]+)(?:\/news(?:\/manage)?)?$/,
+    /^\/workspace\/([^/]+)(?:\/news(?:\/manage)?|\/chat)?$/,
   )?.[1]
   const personalPath =
     isSelfAccountPath(committedPath) ||
@@ -316,7 +316,7 @@ function AuthFlowPage() {
   }, [observedIdentity, setAccountTheme, setAccountLanguage])
   const [receipt, setReceipt] = useState<RecoveryReceipt | null>(null)
   const requestedTeam = pathname.match(
-    /^\/workspace\/([^/]+)(?:\/news(?:\/manage)?)?$/,
+    /^\/workspace\/([^/]+)(?:\/news(?:\/manage)?|\/chat)?$/,
   )?.[1]
   const requestedPersonal =
     isSelfAccountPath(pathname) || pathname === '/guide' || pathname === '/help'

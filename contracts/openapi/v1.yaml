@@ -5716,6 +5716,587 @@ paths:
         "423": {"$ref":"#/components/responses/PasswordProofRequired"}
         "429": {"$ref":"#/components/responses/RateLimited"}
         "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/chat/direct-conversations:
+    get: {"operationId":"listApplicationChatDirectConversations","summary":"listApplicationChatDirectConversations","security":[{"sessionCookie":[]}],"parameters":[{"name":"search","in":"query","schema":{"type":"string","maxLength":100}},{"name":"page","in":"query","schema":{"type":"integer","minimum":1,"maximum":400}}],"responses":{"200":{"description":"Authorized metadata-only response.","headers":{"Cache-Control":{"$ref":"#/components/headers/NoStore"}},"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ChatDirectDirectory"}}}},"401":{"$ref":"#/components/responses/Unauthenticated"},"403":{"$ref":"#/components/responses/Forbidden"},"404":{"$ref":"#/components/responses/NotFound"},"409":{"$ref":"#/components/responses/Conflict"},"422":{"$ref":"#/components/responses/Invalid"},"429":{"$ref":"#/components/responses/RateLimited"},"503":{"$ref":"#/components/responses/ServiceUnavailable"}}}
+    post:
+      operationId: createApplicationChatDirectConversation
+      summary: Create or resolve an exact direct conversation
+      description: Single Workspace only. Requires registered and enabled Chat, current direct-create/send/view authority, and an eligible exact peer. Existing stale admissions are not reopened. No content or notification is sent.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApplicationChatDirectCreateInput"
+      responses:
+        "200":
+          description: Existing current conversation resolved.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatDirectConversationReceipt"
+        "201":
+          description: New prospective direct pair created.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatDirectConversationReceipt"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/chat/direct-recipients:
+    get: {"operationId":"listApplicationChatDirectRecipients","summary":"listApplicationChatDirectRecipients","security":[{"sessionCookie":[]}],"parameters":[{"name":"search","in":"query","schema":{"type":"string","maxLength":100}},{"name":"page","in":"query","schema":{"type":"integer","minimum":1,"maximum":400}}],"responses":{"200":{"description":"Authorized metadata-only response.","headers":{"Cache-Control":{"$ref":"#/components/headers/NoStore"}},"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ChatRecipientDirectory"}}}},"401":{"$ref":"#/components/responses/Unauthenticated"},"403":{"$ref":"#/components/responses/Forbidden"},"404":{"$ref":"#/components/responses/NotFound"},"409":{"$ref":"#/components/responses/Conflict"},"422":{"$ref":"#/components/responses/Invalid"},"429":{"$ref":"#/components/responses/RateLimited"},"503":{"$ref":"#/components/responses/ServiceUnavailable"}}}
+  /api/v1/chat/direct-conversations/{conversation}/readmit:
+    post: {"operationId":"readmitApplicationChatDirectConversation","summary":"readmitApplicationChatDirectConversation","security":[{"sessionCookie":[]}],"parameters":[{"name":"conversation","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"$ref":"#/components/parameters/CsrfHeader"}],"responses":{"200":{"description":"Authorized metadata-only response.","headers":{"Cache-Control":{"$ref":"#/components/headers/NoStore"}},"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ChatReadmissionReceipt"}}}},"401":{"$ref":"#/components/responses/Unauthenticated"},"403":{"$ref":"#/components/responses/Forbidden"},"404":{"$ref":"#/components/responses/NotFound"},"409":{"$ref":"#/components/responses/Conflict"},"422":{"$ref":"#/components/responses/Invalid"},"429":{"$ref":"#/components/responses/RateLimited"},"503":{"$ref":"#/components/responses/ServiceUnavailable"},"419":{"$ref":"#/components/responses/CsrfExpired"}},"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ChatReadmissionInput"}}}}}
+  /api/v1/chat/direct-conversations/{conversation}/messages:
+    get:
+      operationId: getApplicationChatDirectMessages
+      summary: Read bounded authorized direct history
+      description: Single Workspace only. Exact current viewer epoch and generation required. Optional opaque cursor bound to viewer participant and epoch; expired rows omitted, tombstones have no body. No oversight read.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: conversation
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: epoch
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 9007199254740990
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 25
+        - name: cursor
+          in: query
+          description: Opaque current viewer history cursor; do not persist or log.
+          schema:
+            type: string
+            maxLength: 2048
+      responses:
+        "200":
+          description: Authorized current-window messages in chronological order.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatDirectHistoryPage"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: sendApplicationChatDirectMessage
+      summary: Create a bounded encrypted direct message
+      description: Single Workspace only. Exact author epoch, current sender and peer admissions, and UUIDv7 operation ID required. Idempotent same-body create retry only within ten minutes; no notification or delivery receipt.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: conversation
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatDirectMessageInput"
+      responses:
+        "200":
+          description: Exact previous create receipt returned.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatDirectMessageReceipt"
+        "201":
+          description: Encrypted message committed.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatDirectMessageReceipt"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/workspace/{team}/chat/direct-conversations:
+    get: {"operationId":"listWorkspaceChatDirectConversations","summary":"listWorkspaceChatDirectConversations","security":[{"sessionCookie":[]}],"parameters":[{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"search","in":"query","schema":{"type":"string","maxLength":100}},{"name":"page","in":"query","schema":{"type":"integer","minimum":1,"maximum":400}}],"responses":{"200":{"description":"Authorized metadata-only response.","headers":{"Cache-Control":{"$ref":"#/components/headers/NoStore"}},"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ChatDirectDirectory"}}}},"401":{"$ref":"#/components/responses/Unauthenticated"},"403":{"$ref":"#/components/responses/Forbidden"},"404":{"$ref":"#/components/responses/NotFound"},"409":{"$ref":"#/components/responses/Conflict"},"422":{"$ref":"#/components/responses/Invalid"},"429":{"$ref":"#/components/responses/RateLimited"},"503":{"$ref":"#/components/responses/ServiceUnavailable"}}}
+    post:
+      operationId: createWorkspaceChatDirectConversation
+      summary: Create or resolve an exact direct conversation
+      description: Teams ON exact current workspace membership. Requires registered and enabled Chat, current direct-create/send/view authority, and an eligible exact peer. Existing stale admissions are not reopened. No content or notification is sent.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: team
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkspaceChatDirectCreateInput"
+      responses:
+        "200":
+          description: Existing current conversation resolved.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatDirectConversationReceipt"
+        "201":
+          description: New prospective direct pair created.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatDirectConversationReceipt"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/workspace/{team}/chat/direct-recipients:
+    get: {"operationId":"listWorkspaceChatDirectRecipients","summary":"listWorkspaceChatDirectRecipients","security":[{"sessionCookie":[]}],"parameters":[{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"search","in":"query","schema":{"type":"string","maxLength":100}},{"name":"page","in":"query","schema":{"type":"integer","minimum":1,"maximum":400}}],"responses":{"200":{"description":"Authorized metadata-only response.","headers":{"Cache-Control":{"$ref":"#/components/headers/NoStore"}},"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ChatRecipientDirectory"}}}},"401":{"$ref":"#/components/responses/Unauthenticated"},"403":{"$ref":"#/components/responses/Forbidden"},"404":{"$ref":"#/components/responses/NotFound"},"409":{"$ref":"#/components/responses/Conflict"},"422":{"$ref":"#/components/responses/Invalid"},"429":{"$ref":"#/components/responses/RateLimited"},"503":{"$ref":"#/components/responses/ServiceUnavailable"}}}
+  /api/v1/workspace/{team}/chat/direct-conversations/{conversation}/readmit:
+    post: {"operationId":"readmitWorkspaceChatDirectConversation","summary":"readmitWorkspaceChatDirectConversation","security":[{"sessionCookie":[]}],"parameters":[{"name":"team","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"conversation","in":"path","required":true,"schema":{"type":"string","format":"uuid"}},{"$ref":"#/components/parameters/CsrfHeader"}],"responses":{"200":{"description":"Authorized metadata-only response.","headers":{"Cache-Control":{"$ref":"#/components/headers/NoStore"}},"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ChatReadmissionReceipt"}}}},"401":{"$ref":"#/components/responses/Unauthenticated"},"403":{"$ref":"#/components/responses/Forbidden"},"404":{"$ref":"#/components/responses/NotFound"},"409":{"$ref":"#/components/responses/Conflict"},"422":{"$ref":"#/components/responses/Invalid"},"429":{"$ref":"#/components/responses/RateLimited"},"503":{"$ref":"#/components/responses/ServiceUnavailable"},"419":{"$ref":"#/components/responses/CsrfExpired"}},"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ChatReadmissionInput"}}}}}
+  /api/v1/workspace/{team}/chat/direct-conversations/{conversation}/messages:
+    get:
+      operationId: getWorkspaceChatDirectMessages
+      summary: Read bounded authorized direct history
+      description: Teams ON exact current workspace membership. Exact current viewer epoch and generation required. Optional opaque cursor bound to viewer participant and epoch; expired rows omitted, tombstones have no body. No oversight read.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: team
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: conversation
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: epoch
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 9007199254740990
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 25
+        - name: cursor
+          in: query
+          description: Opaque current viewer history cursor; do not persist or log.
+          schema:
+            type: string
+            maxLength: 2048
+      responses:
+        "200":
+          description: Authorized current-window messages in chronological order.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatDirectHistoryPage"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      operationId: sendWorkspaceChatDirectMessage
+      summary: Create a bounded encrypted direct message
+      description: Teams ON exact current workspace membership. Exact author epoch, current sender and peer admissions, and UUIDv7 operation ID required. Idempotent same-body create retry only within ten minutes; no notification or delivery receipt.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: team
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: conversation
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatDirectMessageInput"
+      responses:
+        "200":
+          description: Exact previous create receipt returned.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatDirectMessageReceipt"
+        "201":
+          description: Encrypted message committed.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatDirectMessageReceipt"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/chat/direct-conversations/{conversation}/messages/{message}:
+    patch:
+      operationId: editApplicationChatDirectMessage
+      summary: Edit own current direct message
+      description: Single Workspace only. Exact current author capability, participant epoch, original unexpired message and expected version required. Configured action policy applies; immutable encrypted operation receipt supports exact retry without another mutation. No notification or historical plaintext retained.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: conversation
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: message
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatDirectMessageEditInput"
+      responses:
+        "200":
+          description: Committed operation receipt metadata (not current body/latest version).
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatDirectMessageMutationReceipt"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      operationId: deleteApplicationChatDirectMessage
+      summary: Delete own current direct message
+      description: Single Workspace only. Exact current author capability, participant epoch, original unexpired message and expected version required. Configured action policy applies; immutable encrypted operation receipt supports exact retry without another mutation. No notification or historical plaintext retained.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: conversation
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: message
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatDirectMessageDeleteInput"
+      responses:
+        "200":
+          description: Committed operation receipt metadata (not current body/latest version).
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatDirectMessageMutationReceipt"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/workspace/{team}/chat/direct-conversations/{conversation}/messages/{message}:
+    patch:
+      operationId: editWorkspaceChatDirectMessage
+      summary: Edit own current direct message
+      description: Exact current team workspace. Exact current author capability, participant epoch, original unexpired message and expected version required. Configured action policy applies; immutable encrypted operation receipt supports exact retry without another mutation. No notification or historical plaintext retained.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: team
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: conversation
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: message
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatDirectMessageEditInput"
+      responses:
+        "200":
+          description: Committed operation receipt metadata (not current body/latest version).
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatDirectMessageMutationReceipt"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      operationId: deleteWorkspaceChatDirectMessage
+      summary: Delete own current direct message
+      description: Exact current team workspace. Exact current author capability, participant epoch, original unexpired message and expected version required. Configured action policy applies; immutable encrypted operation receipt supports exact retry without another mutation. No notification or historical plaintext retained.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+        - name: team
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: conversation
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: message
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatDirectMessageDeleteInput"
+      responses:
+        "200":
+          description: Committed operation receipt metadata (not current body/latest version).
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatDirectMessageMutationReceipt"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/settings/modules/chat:
+    get: {"operationId":"getChatSettings","summary":"Authorized Chat direct policy settings","security":[{"sessionCookie":[]}],"responses":{"200":{"description":"Current settings or exact reviewed change only","headers":{"Cache-Control":{"$ref":"#/components/headers/NoStore"}},"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ChatSettingsResponse"}}}},"401":{"$ref":"#/components/responses/Unauthenticated"},"403":{"$ref":"#/components/responses/Forbidden"},"404":{"$ref":"#/components/responses/NotFound"},"409":{"$ref":"#/components/responses/Conflict"},"422":{"$ref":"#/components/responses/Invalid"},"429":{"$ref":"#/components/responses/RateLimited"},"503":{"$ref":"#/components/responses/ServiceUnavailable"}}}
+  /api/v1/settings/modules/chat/review:
+    post: {"operationId":"reviewChatSettings","summary":"Authorized Chat direct policy settings","security":[{"sessionCookie":[]}],"responses":{"200":{"description":"Current settings or exact reviewed change only","headers":{"Cache-Control":{"$ref":"#/components/headers/NoStore"}},"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ChatSettingsReviewResponse"}}}},"401":{"$ref":"#/components/responses/Unauthenticated"},"403":{"$ref":"#/components/responses/Forbidden"},"404":{"$ref":"#/components/responses/NotFound"},"409":{"$ref":"#/components/responses/Conflict"},"422":{"$ref":"#/components/responses/Invalid"},"429":{"$ref":"#/components/responses/RateLimited"},"503":{"$ref":"#/components/responses/ServiceUnavailable"},"419":{"$ref":"#/components/responses/CsrfExpired"},"423":{"$ref":"#/components/responses/PasswordProofRequired"}},"parameters":[{"$ref":"#/components/parameters/CsrfHeader"}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ChatSettingsInput"}}}}}
+  /api/v1/settings/modules/chat/commit:
+    post: {"operationId":"commitChatSettings","summary":"Authorized Chat direct policy settings","security":[{"sessionCookie":[]}],"responses":{"200":{"description":"Current settings or exact reviewed change only","headers":{"Cache-Control":{"$ref":"#/components/headers/NoStore"}},"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ChatSettingsResponse"}}}},"401":{"$ref":"#/components/responses/Unauthenticated"},"403":{"$ref":"#/components/responses/Forbidden"},"404":{"$ref":"#/components/responses/NotFound"},"409":{"$ref":"#/components/responses/Conflict"},"422":{"$ref":"#/components/responses/Invalid"},"429":{"$ref":"#/components/responses/RateLimited"},"503":{"$ref":"#/components/responses/ServiceUnavailable"},"419":{"$ref":"#/components/responses/CsrfExpired"},"423":{"$ref":"#/components/responses/PasswordProofRequired"}},"parameters":[{"$ref":"#/components/parameters/CsrfHeader"}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ChatSettingsCommitInput"}}}}}
+
 components:
   securitySchemes:
     sessionCookie:
@@ -5804,6 +6385,221 @@ components:
           schema:
             $ref: "#/components/schemas/AuthError"
   schemas:
+    ChatDirectMessageEditInput:
+      type: object
+      additionalProperties: false
+      required: [epoch, version, operation_id, body]
+      properties:
+        epoch:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740989
+        operation_id:
+          type: string
+          format: uuid
+          description: UUIDv7, short retry window, operation-specific scope.
+        body:
+          type: string
+          minLength: 1
+          maxLength: 8000
+    ChatDirectMessageDeleteInput:
+      type: object
+      additionalProperties: false
+      required: [epoch, version, operation_id]
+      properties:
+        epoch:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740989
+        operation_id:
+          type: string
+          format: uuid
+    ChatDirectMessageMutationReceipt:
+      type: object
+      additionalProperties: false
+      required: [message_id, result_version, result_state, replayed]
+      properties:
+        message_id:
+          type: string
+          format: uuid
+        result_version:
+          type: integer
+          minimum: 2
+          maximum: 9007199254740990
+        result_state:
+          type: string
+          enum: [active, deleted]
+        replayed:
+          type: boolean
+    ApplicationChatDirectCreateInput:
+      type: object
+      additionalProperties: false
+      required: [peer_identity]
+      properties:
+        peer_identity:
+          type: string
+          pattern: "^[1-9][0-9]{0,18}$"
+    WorkspaceChatDirectCreateInput:
+      type: object
+      additionalProperties: false
+      required: [peer_identity]
+      properties:
+        peer_identity:
+          type: string
+          format: uuid
+          description: Exact membership UUID for the same current team, not global account ID.
+    ChatDirectPolicy: {"type":"object","additionalProperties":false,"required":["message_max_characters","account_messages_per_minute","conversation_messages_per_minute","edit_window_minutes","retention_days","author_delete_enabled","markdown_enabled","links_enabled"],"properties":{"message_max_characters":{"type":"integer","minimum":256,"maximum":8000},"account_messages_per_minute":{"type":"integer","minimum":5,"maximum":60},"conversation_messages_per_minute":{"type":"integer","minimum":3,"maximum":30},"edit_window_minutes":{"type":"integer","minimum":0,"maximum":60},"retention_days":{"type":"integer","minimum":7,"maximum":365},"author_delete_enabled":{"type":"boolean"},"markdown_enabled":{"type":"boolean"},"links_enabled":{"type":"boolean"}}}
+    ChatSettingsResponse: {"type":"object","additionalProperties":false,"required":["descriptor","policy","can_manage"],"properties":{"descriptor":{"$ref":"#/components/schemas/OptionalAddonDescriptor"},"policy":{"$ref":"#/components/schemas/ChatDirectPolicy"},"can_manage":{"type":"boolean"}}}
+    ChatSettingsInput: {"type":"object","additionalProperties":false,"required":["version","policy"],"properties":{"version":{"type":"integer","minimum":1,"maximum":9007199254740990},"policy":{"$ref":"#/components/schemas/ChatDirectPolicy"}}}
+    ChatSettingsReviewResponse: {"type":"object","additionalProperties":false,"required":["token","version","policy"],"properties":{"token":{"type":"string","minLength":64,"maxLength":64},"version":{"type":"integer","minimum":1,"maximum":9007199254740990},"policy":{"$ref":"#/components/schemas/ChatDirectPolicy"}}}
+    ChatSettingsCommitInput: {"type":"object","additionalProperties":false,"required":["version","policy","review_token"],"properties":{"version":{"type":"integer","minimum":1,"maximum":9007199254740990},"policy":{"$ref":"#/components/schemas/ChatDirectPolicy"},"review_token":{"type":"string","minLength":64,"maxLength":64}}}
+    ChatRecipient: {"type":"object","additionalProperties":false,"required":["identity","name"],"properties":{"identity":{"type":"string"},"name":{"type":"string"}}}
+    ChatRecipientDirectory: {"type":"object","additionalProperties":false,"required":["recipients","has_more"],"properties":{"recipients":{"type":"array","maxItems":25,"items":{"$ref":"#/components/schemas/ChatRecipient"}},"has_more":{"type":"boolean"}}}
+    ChatDirectDirectoryEntry: {"type":"object","additionalProperties":false,"required":["conversation_id","participant_id","epoch","peer_identity","name","requires_readmission","can_send"],"properties":{"conversation_id":{"type":"string","format":"uuid"},"participant_id":{"type":"string","format":"uuid"},"epoch":{"type":"integer","minimum":1,"maximum":9007199254740990},"peer_identity":{"type":"string"},"name":{"type":"string"},"requires_readmission":{"type":"boolean"},"can_send":{"type":"boolean"}}}
+    ChatDirectDirectory: {"type":"object","additionalProperties":false,"required":["conversations","can_start","has_more","authority_revision","message_max_characters","markdown_enabled","links_enabled"],"properties":{"conversations":{"type":"array","maxItems":25,"items":{"$ref":"#/components/schemas/ChatDirectDirectoryEntry"}},"can_start":{"type":"boolean"},"has_more":{"type":"boolean"},"authority_revision":{"type":"string","pattern":"^[0-9a-f]{64}$"},"message_max_characters":{"type":"integer","minimum":1,"maximum":8000},"markdown_enabled":{"type":"boolean"},"links_enabled":{"type":"boolean"}}}
+    ChatReadmissionInput: {"type":"object","additionalProperties":false,"required":["epoch","confirmed"],"properties":{"epoch":{"type":"integer","minimum":1,"maximum":9007199254740990},"confirmed":{"type":"boolean","enum":[true]}}}
+    ChatReadmissionReceipt: {"type":"object","additionalProperties":false,"required":["conversation_id","participant_id","epoch"],"properties":{"conversation_id":{"type":"string","format":"uuid"},"participant_id":{"type":"string","format":"uuid"},"epoch":{"type":"integer","minimum":1,"maximum":9007199254740990}}}
+    ChatDirectConversationReceipt:
+      type: object
+      additionalProperties: false
+      required: [conversation_id, participant_id, epoch, created]
+      properties:
+        conversation_id:
+          type: string
+          format: uuid
+        participant_id:
+          type: string
+          format: uuid
+        epoch:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+        created:
+          type: boolean
+    ChatDirectMessageInput:
+      type: object
+      additionalProperties: false
+      required: [epoch, operation_id, body]
+      properties:
+        epoch:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+        operation_id:
+          type: string
+          format: uuid
+          description: UUIDv7 only; ten-minute retry bound from embedded timestamp.
+        body:
+          type: string
+          minLength: 1
+          maxLength: 8000
+          description: Current configured lower character cap and independent 32000 UTF-8-byte cap enforced by server. Never place content in URLs or logs.
+    ChatDirectMessageReceipt:
+      type: object
+      additionalProperties: false
+      required: [message_id, sequence, replayed]
+      properties:
+        message_id:
+          type: string
+          format: uuid
+        sequence:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+        replayed:
+          type: boolean
+    ChatDirectHistoryPage:
+      type: object
+      additionalProperties: false
+      required: [messages, next_cursor]
+      properties:
+        messages:
+          type: array
+          maxItems: 25
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/ChatActiveHistoryMessage"
+              - $ref: "#/components/schemas/ChatDeletedHistoryMessage"
+        next_cursor:
+          type: [string, "null"]
+          maxLength: 2048
+    ChatActiveHistoryMessage:
+      type: object
+      additionalProperties: false
+      required: [id, sequence, version, author_participant_id, own, created_at, edited_at, state, body, can_edit, can_delete]
+      properties:
+        id:
+          type: string
+          format: uuid
+        sequence:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+        author_participant_id:
+          type: string
+          format: uuid
+        own:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        edited_at:
+          type: [string, "null"]
+          format: date-time
+        state:
+          type: string
+          const: active
+        body:
+          type: string
+          maxLength: 8000
+        can_edit:
+          type: boolean
+          description: Current own author capability, retained epoch, edit policy/window and current peer admission; mutation rechecks.
+        can_delete:
+          type: boolean
+          description: Current own author capability, retained epoch and author delete policy; mutation rechecks.
+    ChatDeletedHistoryMessage:
+      type: object
+      additionalProperties: false
+      required: [id, sequence, version, author_participant_id, own, created_at, edited_at, state]
+      properties:
+        id:
+          type: string
+          format: uuid
+        sequence:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+        version:
+          type: integer
+          minimum: 1
+          maximum: 9007199254740990
+        author_participant_id:
+          type: string
+          format: uuid
+        own:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        edited_at:
+          type: [string, "null"]
+          format: date-time
+        state:
+          type: string
+          const: deleted
     OptionalAddonDescriptor:
       type: object
       additionalProperties: false
@@ -6952,6 +7748,18 @@ components:
           anyOf:
             - $ref: "#/components/schemas/AuthIdentity"
             - type: "null"
+        chat_access:
+          type: object
+          additionalProperties: false
+          required: [application, teams, settings]
+          description: Current navigation hints only. Chat endpoints independently authorize every request.
+          properties:
+            application: { type: boolean }
+            teams:
+              type: array
+              uniqueItems: true
+              items: { type: string, format: uuid }
+            settings: { type: boolean }
         export_formats:
           type: array
           uniqueItems: true
