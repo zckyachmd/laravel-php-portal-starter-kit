@@ -1,6 +1,8 @@
 <?php
 
 use App\Auth\PortalSession;
+use App\Http\Middleware\PortalAuthBoundary;
+use App\Http\Middleware\RequireAccountAccess;
 use App\Models\User;
 use App\Notifications\QueuedVerifyEmail;
 use Illuminate\Auth\Notifications\VerifyEmail;
@@ -218,9 +220,9 @@ it('keeps versioned API paths unique and separates stateless from cookie routes'
     expect($pushTest->count())->toBe(1);
     expect($pushTest->first()->methods())->toBe(['POST']);
     expect($pushTest->first()->middleware())->toContain(
-        App\Http\Middleware\PortalAuthBoundary::class,
+        PortalAuthBoundary::class,
         'auth:sanctum',
-        App\Http\Middleware\RequireAccountAccess::class,
+        RequireAccountAccess::class,
         'throttle:3,1,account-web-push-test',
     );
     expect($api->every(fn ($route) => str_starts_with($route->uri(), 'api/v1/')))->toBeTrue();
