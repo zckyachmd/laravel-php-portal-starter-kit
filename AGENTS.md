@@ -34,5 +34,6 @@ If the user is adopting a fresh install or clone for a new product and [PRODUCT.
 - [Performance standard](docs/PERFORMANCE.md) defines acceptance targets, representative workflow benchmarks, asset budgets, and evidence requirements. Track real measurements separately from targets; lazy-load feature and development-only surfaces.
 - [Contribution guide](docs/CONTRIBUTING.md) defines worktree hygiene, merge gates, and Conventional Commits. Choose tests and manual evidence using its [risk-based testing standard](docs/CONTRIBUTING.md#when-to-write-a-test).
 - [Design standard](web/DESIGN.md) defines shadcn/ui, theming, reference evidence, and editable-design gates.
+- [Guide content standard](docs/GUIDE-STANDARDS.md) defines user-facing explanation, source verification, bilingual parity, permission scope, and article acceptance checks; update affected Guide topics when product behavior changes.
 
 Use the relevant verification commands from the development guide and test the real entry point when possible. Report exactly what ran and distinguish build/test success from visual and workflow QA.
