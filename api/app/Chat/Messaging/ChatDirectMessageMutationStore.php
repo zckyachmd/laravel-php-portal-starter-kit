@@ -94,7 +94,7 @@ final class ChatDirectMessageMutationStore
             throw new ChatMessageWriteDenied(ChatMessageWriteDenial::ActionUnavailable);
         }
         $version = $expectedVersion + 1;
-        if ($action === ChatMessageOperationAction::Edit && $body !== null) {
+        if ($action === ChatMessageOperationAction::Edit) {
             $context = ChatCipherContext::message($actor->scope->mode, $actor->scope->teamId, $conversation->id, $messageId, $author->participantId, $author->window->epoch, $sequence, $version);
             try {
                 $encrypted = $this->keys->encrypt($context, $body);

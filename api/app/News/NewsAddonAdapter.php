@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Modules\Addons\AddonKey;
 use App\Modules\Addons\AddonRuntimeAdapter;
 use App\Settings\NewsSettings;
+use Illuminate\Support\Facades\Route;
 
 final class NewsAddonAdapter implements AddonRuntimeAdapter
 {
@@ -38,7 +39,7 @@ final class NewsAddonAdapter implements AddonRuntimeAdapter
 
     public function settingsRouteKey(): ?string
     {
-        return AddonKey::News->settingsRouteKey();
+        return Route::has('api.v1.settings.modules.news.show') ? AddonKey::News->settingsRouteKey() : null;
     }
 
     public function policyChanged(User $actor, bool $enabled, int $version): void

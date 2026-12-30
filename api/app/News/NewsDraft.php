@@ -34,7 +34,7 @@ final readonly class NewsDraft
      * Validate a draft value, not actor authorization. The writer must separately read the
      * installation mode, active target teams and current actor capabilities under its locks.
      *
-     * @param  list<string>  $teamIds
+     * @param  array<array-key,mixed>  $teamIds
      */
     public function __construct(
         string $title,

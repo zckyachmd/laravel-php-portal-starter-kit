@@ -36,13 +36,12 @@ final class ReviewProtectedAddonPermissions extends Command
         $user = (string) $this->argument('user');
         $version = (string) $this->argument('version');
         $change = (string) $this->argument('change');
-        $individual = $this->argument('permission');
-        if (! is_array($individual) || array_filter($individual, fn (mixed $value): bool => ! is_string($value)) !== []) {
+        $requested = $this->permissionKeys($this->argument('permission'));
+        if ($requested === null) {
             $this->error('Exact individual permission keys are required.');
 
             return self::FAILURE;
         }
-        $requested = array_values($individual);
         foreach ([$role, $user, $version] as $id) {
             if (preg_match('/\A[1-9][0-9]{0,18}\z/D', $id) !== 1 || (string) (int) $id !== $id) {
                 $this->error('Exact role, account and role revision are required.');
@@ -120,5 +119,24 @@ final class ReviewProtectedAddonPermissions extends Command
         $this->info($changed ? 'The reviewed permissions were updated. Activation unchanged.' : 'No permission changes were needed.');
 
         return self::SUCCESS;
+    }
+
+    /** Validate even programmatic console input before relying on the CLI argument shape.
+     * @return list<string>|null
+     */
+    private function permissionKeys(mixed $value): ?array
+    {
+        if (! is_array($value)) {
+            return null;
+        }
+        $keys = [];
+        foreach ($value as $item) {
+            if (! is_string($item)) {
+                return null;
+            }
+            $keys[] = $item;
+        }
+
+        return $keys;
     }
 }

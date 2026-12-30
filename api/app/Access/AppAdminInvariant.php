@@ -10,7 +10,9 @@ use Illuminate\Support\Facades\DB;
 
 final class AppAdminInvariant
 {
-    /** @return array{console:int,administrators:int,protected:int} */
+    /** @return array{console:int,administrators:int,protected:int}
+     * @phpstan-impure Reads current database state; never memoize across access mutations.
+     */
     public static function before(): array
     {
         $console = self::eligibleConsoleAccounts();

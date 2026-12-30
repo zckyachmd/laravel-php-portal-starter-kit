@@ -10,7 +10,7 @@ use App\Installation\TeamsMode;
 use Illuminate\Support\Facades\Route;
 
 // Routes are source-registered for the immutable install mode only. Canonical AddonPolicy denies OFF/unready.
-if (ProductProfile::TEAMS_MODE === TeamsMode::SingleWorkspace) {
+if (ProductProfile::teamsMode() === TeamsMode::SingleWorkspace) {
     Route::middleware([PortalAuthBoundary::class, 'auth:sanctum', RequirePortalAccess::class])->prefix('chat')->name('api.v1.chat.')->group(function (): void {
         Route::get('/direct-conversations', [ChatDirectController::class, 'indexApp'])->middleware('throttle:30,1,chat-directory')->name('direct.index');
         Route::get('/direct-recipients', [ChatDirectController::class, 'recipientsApp'])->middleware('throttle:20,1,chat-recipient')->name('direct.recipients');

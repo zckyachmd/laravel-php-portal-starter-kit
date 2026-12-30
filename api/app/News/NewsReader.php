@@ -126,7 +126,7 @@ final class NewsReader
                 if ($global) {
                     $scope->where('announcement.scope_kind', NewsScope::Global->value);
                 }
-                if ($teamAllowed && $team !== null) {
+                if ($teamAllowed) {
                     $scope->orWhere(function (Builder $targets) use ($team): void {
                         $targets->where('announcement.scope_kind', NewsScope::Teams->value)
                             ->whereExists(fn (Builder $target) => $target->selectRaw('1')->from('portal_announcement_teams as audience')

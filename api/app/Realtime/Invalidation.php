@@ -11,6 +11,7 @@ use Throwable;
 
 final class Invalidation
 {
+    /** @phpstan-impure Reads current runtime configuration; recheck before transport. */
     public static function enabled(): bool
     {
         return config('realtime.enabled') === true
