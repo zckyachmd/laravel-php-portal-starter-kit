@@ -1,5 +1,12 @@
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
+import {
+  Bell,
+  KeyRound,
+  LockKeyhole,
+  ShieldCheck,
+  ShieldAlert,
+} from 'lucide-react'
 import type { PortalInbox } from '@/components/shared/portal-shell'
 import { notifyPortal } from '@/components/shared/notify-portal'
 import { useAuthLanguage } from '@/features/auth'
@@ -132,12 +139,50 @@ export function useAccountInbox(
       }).format(new Date(instant))
     }
   }
+  function relative(instant: string) {
+    const elapsed = Math.max(0, (Date.now() - Date.parse(instant)) / 1000)
+    if (elapsed < 60) return t('Now', 'Baru saja')
+    const locale = language === 'id' ? 'id-ID' : 'en-US'
+    const formatter = new Intl.RelativeTimeFormat(locale, {
+      style: 'narrow',
+      numeric: 'auto',
+    })
+    if (elapsed < 3600)
+      return formatter.format(-Math.floor(elapsed / 60), 'minute')
+    if (elapsed < 86400)
+      return formatter.format(-Math.floor(elapsed / 3600), 'hour')
+    if (elapsed < 604800)
+      return formatter.format(-Math.floor(elapsed / 86400), 'day')
+    try {
+      return new Intl.DateTimeFormat(locale, {
+        month: 'short',
+        day: 'numeric',
+        timeZone: timezone,
+      }).format(new Date(instant))
+    } catch {
+      return new Intl.DateTimeFormat(locale, {
+        month: 'short',
+        day: 'numeric',
+        timeZone: 'UTC',
+      }).format(new Date(instant))
+    }
+  }
+  const icons: Record<string, typeof Bell> = {
+    'account.authenticator_activated': ShieldCheck,
+    'account.recovery_codes_replaced': KeyRound,
+    'account.password_changed': LockKeyhole,
+    'account.authenticator_reset_by_admin': ShieldAlert,
+    'account.passkeys_removed_by_admin': ShieldAlert,
+    'account.push_test': Bell,
+  }
   return {
     items: records.map((item) => ({
       id: item.id,
       title: labels[item.type][0],
       description: labels[item.type][1],
-      time: format(item.created_at),
+      time: relative(item.created_at),
+      timeLabel: format(item.created_at),
+      icon: icons[item.type],
       unread: item.read_at === null,
       onOpen: async () => {
         if (item.read_at === null && !(await mark(item.id))) return false

@@ -21,6 +21,9 @@ import {
   ShieldCheck,
   Sun,
   Check,
+  CheckCheck,
+  CircleAlert,
+  Settings,
   X,
   type LucideIcon,
 } from 'lucide-react'
@@ -97,6 +100,8 @@ export interface PortalNotice {
   title: string
   description: string
   time: string
+  timeLabel?: string
+  icon?: LucideIcon
   unread: boolean
   onOpen: () => void | Promise<boolean>
 }
@@ -144,6 +149,7 @@ interface PortalShellProps {
   notices?: readonly PortalNotice[]
   inbox?: PortalInbox
   notificationControls?: ReactNode
+  onNotificationSettings?: () => void
   translate?: (en: string, id: string) => string
   topbarControls?: ReactNode
   onAppearanceChange?: (theme: ThemeMode, origin: HTMLElement) => void
@@ -601,16 +607,21 @@ function NotificationMenu({
   notices = [],
   inbox,
   controls,
+  onSettings,
   translate,
 }: {
   notices?: readonly PortalNotice[]
   inbox?: PortalInbox
   controls?: ReactNode
+  onSettings?: () => void
   translate?: PortalShellProps['translate']
 }) {
   const t = translate ?? ((en: string) => en)
   const [previewUnreadOnly, setPreviewUnreadOnly] = useState(false)
   const [open, setOpen] = useState(false)
+  const [controlsReadyOnOpen, setControlsReadyOnOpen] = useState(false)
+  const visibleControls = controlsReadyOnOpen ? controls : null
+  const focusedEnable = useRef(false)
   const unreadOnly = inbox?.unreadOnly ?? previewUnreadOnly
   const count = inbox
     ? inbox.unreadCount
@@ -625,6 +636,14 @@ function NotificationMenu({
   const focusedMarkAll = useRef(false)
   const activeFilter = useRef<HTMLButtonElement>(null)
   const showMarkAll = showMarkAllAsRead(inbox)
+  useLayoutEffect(() => {
+    if (!open) focusedEnable.current = false
+    else if (!visibleControls && focusedEnable.current) {
+      focusedEnable.current = false
+      if (document.activeElement === document.body)
+        activeFilter.current?.focus({ preventScroll: true })
+    }
+  }, [open, visibleControls])
   useLayoutEffect(() => {
     if (!open) {
       focusedMarkAll.current = false
@@ -650,7 +669,7 @@ function NotificationMenu({
       Math.max(
         360,
         150 +
-          (controls ? 64 : 0) +
+          (controlsReadyOnOpen ? 48 : 0) +
           visible.length * 84 +
           (inbox?.hasMore ? 52 : 0) +
           (inbox?.failed ? 80 : 0),
@@ -661,6 +680,7 @@ function NotificationMenu({
   function changeOpen(next: boolean) {
     setOpen(next)
     if (next) {
+      setControlsReadyOnOpen(Boolean(controls))
       setExpanded(false)
       inbox?.onOpen()
     }
@@ -699,7 +719,8 @@ function NotificationMenu({
           <Button
             size="sm"
             variant="text"
-            className="portal-inbox-mark"
+            className="portal-inbox-mark ml-auto"
+            aria-label={t('Mark all as read', 'Tandai semua dibaca')}
             disabled={inbox.busy}
             onFocus={() => {
               focusedMarkAll.current = true
@@ -712,7 +733,26 @@ function NotificationMenu({
               inbox.onMarkAll()
             }}
           >
-            {t('Mark all as read', 'Tandai semua dibaca')}
+            {mobile ? (
+              <CheckCheck aria-hidden="true" />
+            ) : (
+              t('Mark all as read', 'Tandai semua dibaca')
+            )}
+          </Button>
+        )}
+        {onSettings && (
+          <Button
+            variant="text"
+            size="icon"
+            className="portal-inbox-settings text-muted-foreground shrink-0"
+            aria-label={t('Notification preferences', 'Preferensi notifikasi')}
+            title={t('Notification preferences', 'Preferensi notifikasi')}
+            onClick={() => {
+              setOpen(false)
+              onSettings()
+            }}
+          >
+            <Settings aria-hidden="true" />
           </Button>
         )}
         {mobile && (
@@ -748,33 +788,55 @@ function NotificationMenu({
           </button>
         ))}
       </div>
-      {controls}
     </>
+  )
+  const enableFooter = visibleControls && (
+    <div
+      className="portal-inbox-enable-footer shrink-0"
+      onFocusCapture={(event) => {
+        focusedEnable.current = (event.target as HTMLElement).matches(
+          ':focus-visible',
+        )
+      }}
+      onBlurCapture={(event) => {
+        if (event.relatedTarget) focusedEnable.current = false
+      }}
+    >
+      {visibleControls}
+    </div>
   )
   const items = (
     <>
       {inbox?.failed && (
-        <div role="alert" className="space-y-2 border-b px-4 py-3 text-sm">
-          <p>
-            {t(
-              'Notifications could not be loaded.',
-              'Notifikasi gagal dimuat.',
-            )}
+        <div role="alert" className="portal-inbox-empty space-y-3">
+          <CircleAlert
+            className="mx-auto size-5 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <p className="text-sm font-medium">
+            {t('Could not load notifications', 'Notifikasi gagal dimuat.')}
           </p>
           <Button variant="outline" size="sm" onClick={inbox.onRetry}>
-            {t('Try again', 'Coba lagi')}
+            {t('Retry', 'Coba lagi')}
           </Button>
         </div>
       )}
       {inbox?.pending && !visible.length ? (
         <div
           role="status"
-          className="space-y-3 p-4"
+          className="divide-y"
           aria-label={t('Loading notifications', 'Memuat notifikasi')}
         >
-          <Skeleton aria-hidden="true" className="h-4 w-2/3" />
-          <Skeleton aria-hidden="true" className="h-3 w-full" />
-          <Skeleton aria-hidden="true" className="h-3 w-1/3" />
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="portal-inbox-row" aria-hidden="true">
+              <Skeleton className="size-[30px] rounded-md" />
+              <div className="space-y-2 min-w-0">
+                <Skeleton className="h-3 w-2/3" />
+                <Skeleton className="h-3 w-full" />
+              </div>
+              <Skeleton className="size-2 rounded-full" />
+            </div>
+          ))}
         </div>
       ) : visible.length ? (
         visible.map((notice) => (
@@ -795,17 +857,27 @@ function NotificationMenu({
             }}
           >
             <span className="portal-inbox-event-icon">
-              <ShieldCheck aria-hidden="true" />
+              {notice.icon ? (
+                <notice.icon aria-hidden="true" />
+              ) : (
+                <ShieldCheck aria-hidden="true" />
+              )}
             </span>
-            <span className="min-w-0 flex-1">
-              <strong className="block text-sm font-medium">
-                {notice.title}
-              </strong>
-              <span className="block text-xs text-muted-foreground">
-                {notice.description}
+            <span className="min-w-0 flex-1 space-y-1">
+              <span className="flex min-w-0 items-start gap-2 justify-between">
+                <strong className="min-w-0 text-sm font-medium">
+                  {notice.title}
+                </strong>
+                <span
+                  className="shrink-0 text-[11px] text-muted-foreground"
+                  title={notice.timeLabel}
+                  aria-label={notice.timeLabel}
+                >
+                  {notice.time}
+                </span>
               </span>
-              <span className="mt-1 block text-[11px] text-muted-foreground">
-                {notice.time}
+              <span className="block text-xs leading-relaxed text-muted-foreground">
+                {notice.description}
               </span>
             </span>
             <span
@@ -819,25 +891,17 @@ function NotificationMenu({
       ) : (
         !inbox?.failed && (
           <div className="portal-inbox-empty">
-            <Bell
-              className="mx-auto mb-2 size-5 text-muted-foreground"
-              aria-hidden="true"
-            />
+            <span className="portal-inbox-event-icon mx-auto mb-3">
+              {unreadOnly ? (
+                <CheckCheck aria-hidden="true" />
+              ) : (
+                <Bell aria-hidden="true" />
+              )}
+            </span>
             <p className="text-sm font-medium">
               {unreadOnly
                 ? t('You’re all caught up', 'Semua sudah dibaca')
                 : t('No notifications yet', 'Belum ada notifikasi')}
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {unreadOnly
-                ? t(
-                    'No unread account updates.',
-                    'Tidak ada pembaruan akun yang belum dibaca.',
-                  )
-                : t(
-                    'Account updates will appear here.',
-                    'Pembaruan akun akan muncul di sini.',
-                  )}
             </p>
           </div>
         )
@@ -916,6 +980,7 @@ function NotificationMenu({
             >
               {items}
             </DrawerBody>
+            {enableFooter}
           </div>
         </DrawerContent>
       </Drawer>
@@ -928,7 +993,7 @@ function NotificationMenu({
         align="end"
         sideOffset={7}
         collisionPadding={10}
-        className="portal-inbox w-[min(348px,calc(100vw-20px))] p-0"
+        className="portal-inbox w-[min(360px,calc(100vw-20px))] p-0"
       >
         {header}
         <div
@@ -937,6 +1002,7 @@ function NotificationMenu({
         >
           {items}
         </div>
+        {enableFooter}
       </PopoverContent>
     </Popover>
   )
@@ -1128,6 +1194,7 @@ export function PortalShell(props: PortalShellProps) {
                 notices={props.notices}
                 inbox={props.inbox}
                 controls={props.notificationControls}
+                onSettings={props.onNotificationSettings}
                 translate={t}
               />
             )}
