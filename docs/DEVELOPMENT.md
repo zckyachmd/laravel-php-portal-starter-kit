@@ -17,6 +17,16 @@ composer dev
 
 `composer dev` starts Laravel's loopback HTTP server; it does not call the Node-powered Laravel `artisan dev` runner or start a queue worker. If an API feature needs a worker, start `php artisan queue:work` separately with the intended queue environment.
 
+### Fresh installation: News and Chat defaults
+
+Before creating the first account, after the ordinary single-batch `php artisan migrate` on a truly empty new database, initialize available defaults explicitly:
+
+```sh
+php artisan app:addons:initialize-fresh-defaults --confirm
+```
+
+News initializes ON if its reviewed runtime is ready; Chat initializes ON only with the independently supplied owner-only `PORTAL_CHAT_KEY_FILE` and verified runtime. If Chat is unavailable, the command reports failure for that add-on and leaves it OFF; News initialization is independent. Retry after provisioning the reviewed key, before introducing accounts. The command registers only exact supported permission definitions, never assigns role/account grants or unlocks push, email, channels or oversight. It is intentionally not part of ordinary upgrades, generic `composer setup`, migration replay or protected role bootstrap. It rejects populated/upgraded installations and changed policy versions, preserving existing choices; use the normal reviewed settings switch for an installed system.
+
 ### Optional management sample data
 
 Only in a local/test database that you explicitly intend to populate, with an already reviewed single protected Super Admin account, run the dedicated seeder from `api/`. The environment value must exactly equal the configured database name/path (the example uses the default SQLite path):
