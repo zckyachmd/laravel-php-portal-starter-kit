@@ -67,7 +67,7 @@ export function PortalReleaseHealth({
   const label = labels[state]
   const color =
     state === 'connected' || state === 'online'
-      ? 'bg-success portal-health-online'
+      ? 'bg-success portal-status-heartbeat'
       : state === 'delayed'
         ? 'bg-warning'
         : state === 'offline' || state === 'unavailable'

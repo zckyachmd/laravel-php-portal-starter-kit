@@ -22,6 +22,7 @@ import {
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -302,67 +303,64 @@ function TeamDetailContent({
         }
         actions={
           <>
-            {rolesShortcut && (
+            {caps.manage && (
               <Button
+                className="min-h-11 whitespace-nowrap"
                 variant="outline"
-                className="min-h-11 whitespace-normal"
-                onClick={() =>
-                  void navigate({
-                    to: '/roles',
-                    search: { tab: 'team', team: team.id },
-                  })
-                }
+                onClick={() => setAction(team.active ? 'edit' : 'restore')}
               >
-                <ArrowUpRight aria-hidden />
-                {t('Manage team roles', 'Kelola peran tim')}
+                {team.active ? (
+                  <Pencil aria-hidden />
+                ) : (
+                  <ArchiveRestore aria-hidden />
+                )}
+                {team.active
+                  ? t('Edit team', 'Edit tim')
+                  : t('Restore team', 'Pulihkan tim')}
               </Button>
             )}
-            {caps.manage && (
-              <>
-                {team.active && (
+            {(rolesShortcut || (caps.manage && team.active)) && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
                   <Button
-                    className="min-h-11 whitespace-nowrap"
                     variant="outline"
-                    onClick={() => setAction('edit')}
+                    size="icon"
+                    className="size-11 shrink-0"
+                    aria-label={t('Team actions', 'Tindakan tim')}
                   >
-                    <Pencil aria-hidden />
-                    {t('Edit team', 'Edit tim')}
+                    <Ellipsis aria-hidden />
                   </Button>
-                )}
-                {team.active ? (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        variant="outline"
-                        size="icon"
-                        className="size-11 shrink-0"
-                        aria-label={t('Team actions', 'Tindakan tim')}
-                      >
-                        <Ellipsis aria-hidden />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <RowActionMenuContent>
-                      <RowActionMenuItem
-                        label={t('Archive team', 'Arsipkan tim')}
-                        className="min-h-11 gap-2"
-                        variant="destructive"
-                        onSelect={() => setAction('archive')}
-                      >
-                        <Archive aria-hidden />
-                      </RowActionMenuItem>
-                    </RowActionMenuContent>
-                  </DropdownMenu>
-                ) : (
-                  <Button
-                    className="min-h-11 whitespace-nowrap"
-                    variant="outline"
-                    onClick={() => setAction('restore')}
-                  >
-                    <ArchiveRestore aria-hidden />
-                    {t('Restore team', 'Pulihkan tim')}
-                  </Button>
-                )}
-              </>
+                </DropdownMenuTrigger>
+                <RowActionMenuContent>
+                  {rolesShortcut && (
+                    <RowActionMenuItem
+                      label={t('Manage team roles', 'Kelola peran tim')}
+                      className="min-h-11 gap-2"
+                      onSelect={() =>
+                        void navigate({
+                          to: '/roles',
+                          search: { tab: 'team', team: team.id },
+                        })
+                      }
+                    >
+                      <ArrowUpRight aria-hidden />
+                    </RowActionMenuItem>
+                  )}
+                  {rolesShortcut && caps.manage && team.active && (
+                    <DropdownMenuSeparator />
+                  )}
+                  {caps.manage && team.active && (
+                    <RowActionMenuItem
+                      label={t('Archive team', 'Arsipkan tim')}
+                      className="min-h-11 gap-2"
+                      variant="destructive"
+                      onSelect={() => setAction('archive')}
+                    >
+                      <Archive aria-hidden />
+                    </RowActionMenuItem>
+                  )}
+                </RowActionMenuContent>
+              </DropdownMenu>
             )}
           </>
         }

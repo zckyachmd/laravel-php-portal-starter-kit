@@ -95,9 +95,15 @@ export function CollectionBadge({
                   : 'text-muted-foreground'
               }
             >
-              <span className="size-2 rounded-full bg-current" aria-hidden />
+              <span
+                className={
+                  status === 'collecting'
+                    ? 'size-2 rounded-full bg-current portal-status-heartbeat'
+                    : 'size-2 rounded-full bg-current'
+                }
+                aria-hidden
+              />
               {label}
-              <Info aria-hidden="true" />
             </Badge>
           </Button>
         </TooltipTrigger>

@@ -1391,10 +1391,10 @@ button.portal-toast-content:hover {
   height: 7px;
   border-radius: 50%;
 }
-.portal-health-online {
-  animation: portal-health-heartbeat 2.8s ease-in-out infinite;
+.portal-status-heartbeat {
+  animation: portal-status-heartbeat 2.8s ease-in-out infinite;
 }
-@keyframes portal-health-heartbeat {
+@keyframes portal-status-heartbeat {
   0%,
   100% {
     box-shadow: 0 0 0 0
@@ -1461,7 +1461,7 @@ button.portal-toast-content:hover {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .portal-health-online {
+  .portal-status-heartbeat {
     animation: none;
   }
 }
