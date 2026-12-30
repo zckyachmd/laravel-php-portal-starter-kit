@@ -953,6 +953,43 @@ paths:
           $ref: "#/components/responses/Invalid"
         "429":
           $ref: "#/components/responses/RateLimited"
+  /api/v1/account/web-push/test:
+    post:
+      operationId: testWebPush
+      summary: Queue one test notification for the current enrolled browser session
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [account_id]
+              properties:
+                account_id:
+                  type: string
+                  maxLength: 20
+      responses:
+        "202":
+          description: Test requested and queued; not confirmation of delivery.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: Current account session is changed or not enrolled.
+        "419":
+          $ref: "#/components/responses/CsrfExpired"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: Notifications unavailable.
   /api/v1/account/notifications:
     get:
       operationId: getAccountNotifications
@@ -7002,7 +7039,7 @@ components:
           format: uuid
         type:
           type: string
-          enum: [account.authenticator_activated, account.recovery_codes_replaced, account.password_changed, account.authenticator_reset_by_admin, account.passkeys_removed_by_admin]
+          enum: [account.authenticator_activated, account.recovery_codes_replaced, account.password_changed, account.authenticator_reset_by_admin, account.passkeys_removed_by_admin, account.push_test]
         created_at:
           type: string
           format: date-time

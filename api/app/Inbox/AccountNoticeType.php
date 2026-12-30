@@ -8,5 +8,6 @@ enum AccountNoticeType: string
     case RecoveryCodesReplaced = 'account.recovery_codes_replaced';
     case AuthenticatorResetByAdmin = 'account.authenticator_reset_by_admin';
     case PasskeysRemovedByAdmin = 'account.passkeys_removed_by_admin';
+    case PushTest = 'account.push_test';
     case PasswordChanged = 'account.password_changed';
 }

@@ -19,15 +19,8 @@ final class AccountInbox
     // Called only from successful account mutations in their existing transaction.
     public function record(User $user, AccountNoticeType $type): void
     {
-        throw_unless(DB::transactionLevel() > 0, LogicException::class, 'Account notice requires a transaction.');
-        $id = (string) Str::uuid7();
-        DB::table('account_notices')->insert([
-            'id' => $id,
-            'user_id' => $user->getKey(),
-            'type' => $type->value,
-            'created_at' => now(),
-            'read_at' => null,
-        ]);
+        throw_if($type === AccountNoticeType::PushTest, LogicException::class, 'Test notices must be device scoped.');
+        $id = $this->insert($user, $type);
         // A best-effort device signal cannot block an account mutation or replace its inbox record.
         DB::afterCommit(function () use ($id): void {
             try {
@@ -38,6 +31,26 @@ final class AccountInbox
                 // No credentials, endpoints or remote responses in exception reports.
             }
         });
+    }
+
+    public function recordPushTest(User $user): string
+    {
+        return $this->insert($user, AccountNoticeType::PushTest);
+    }
+
+    private function insert(User $user, AccountNoticeType $type): string
+    {
+        throw_unless(DB::transactionLevel() > 0, LogicException::class, 'Account notice requires a transaction.');
+        $id = (string) Str::uuid7();
+        DB::table('account_notices')->insert([
+            'id' => $id,
+            'user_id' => $user->getKey(),
+            'type' => $type->value,
+            'created_at' => now(),
+            'read_at' => null,
+        ]);
+
+        return $id;
     }
 
     /** @return array{items: list<array{id: string,type:string,created_at:string,read_at:?string}>, unread_count:int,next_cursor:?string} */

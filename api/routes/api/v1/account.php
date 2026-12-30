@@ -22,6 +22,7 @@ Route::prefix('account')->name('api.v1.account.')->middleware([PortalAuthBoundar
     Route::get('/web-push', [AccountPushController::class, 'show'])->name('web-push.show');
     Route::post('/web-push', [AccountPushController::class, 'store'])->middleware('throttle:6,1,account-web-push')->block(10, 10)->name('web-push.store');
     Route::delete('/web-push', [AccountPushController::class, 'destroy'])->middleware('throttle:6,1,account-web-push')->block(10, 10)->name('web-push.destroy');
+    Route::post('/web-push/test', [AccountPushController::class, 'test'])->middleware('throttle:3,1,account-web-push-test')->block(10, 10)->name('web-push.test');
     Route::get('/notifications', [AccountNotificationController::class, 'index'])->name('notifications.index');
     Route::post('/notifications/read-all', [AccountNotificationController::class, 'markAllRead'])->middleware('throttle:30,1,account-notices')->name('notifications.read-all');
     Route::post('/notifications/{id}/read', [AccountNotificationController::class, 'markRead'])->whereUuid('id')->middleware('throttle:30,1,account-notices')->name('notifications.read');

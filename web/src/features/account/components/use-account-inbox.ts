@@ -105,6 +105,13 @@ export function useAccountInbox(
         'Passkey Anda dihapus dan sesi diakhiri. Masuk dengan kata sandi dan autentikator.',
       ),
     ],
+    'account.push_test': [
+      t('Test notification', 'Notifikasi uji coba'),
+      t(
+        'You requested a browser notification test.',
+        'Anda meminta uji coba notifikasi browser.',
+      ),
+    ],
     'account.password_changed': [
       t('Password changed', 'Kata sandi diubah'),
       t(
@@ -187,7 +194,7 @@ export function useAccountInbox(
       onOpen: async () => {
         if (item.read_at === null && !(await mark(item.id))) return false
         if (activeIdentity.current !== accountId) return false
-        navigate()
+        if (item.type !== 'account.push_test') navigate()
         return true
       },
     })),

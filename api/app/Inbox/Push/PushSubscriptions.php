@@ -8,11 +8,15 @@ use App\Auth\DatabaseSessions;
 use App\Auth\PasskeyAvailability;
 use App\Auth\PasswordLifecycle;
 use App\Auth\PortalSession;
+use App\Inbox\AccountInbox;
 use App\Inbox\AccountNoticeType;
+use App\Jobs\SendAccountPushTest;
 use App\Models\User;
 use App\Teams\TeamWorkspaceAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -118,13 +122,68 @@ final class PushSubscriptions
         }
     }
 
+    public function queueTest(User $user, Request $request): void
+    {
+        $credentials = $this->configuration->credentials();
+        // Keep the test inbox record and its database queue entry atomic.
+        $queueConnection = config('queue.connections.database.connection');
+        abort_unless($credentials !== null && config('queue.connections.database.driver') === 'database'
+            && ($queueConnection === null || $queueConnection === config('database.default')), 503, 'Notifications are unavailable.');
+        $session = $request->session()->getId();
+        DB::transaction(function () use ($user, $request, $session, $credentials): void {
+            AccessMutationLock::acquire();
+            $locked = User::query()->useWritePdo()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
+            abort_unless(in_array($this->portal->stateForUser($request, $locked), ['authenticated', 'team_workspace'], true)
+                && (int) $locked->access_revision === (int) $user->access_revision, 409);
+            $row = DB::table('portal_push_subscriptions')->useWritePdo()->where('user_id', $locked->getKey())
+                ->where('session_binding', $this->binding($locked, $session))->lockForUpdate()->first();
+            abort_unless($row !== null && $this->eligible($row, $locked, $credentials['publicKey']), 409, 'Enable notifications first.');
+            $recent = DB::table('account_notices')->useWritePdo()->where('user_id', $locked->getKey())
+                ->where('type', AccountNoticeType::PushTest->value)->where('created_at', '>', now()->subMinute())->exists();
+            abort_if($recent, 429, 'Wait before requesting another test.', ['Retry-After' => '60']);
+            $notice = app(AccountInbox::class)->recordPushTest($locked);
+            Bus::dispatch(new SendAccountPushTest($notice, (string) $row->id));
+        });
+    }
+
+    public function deliverTest(string $noticeId, string $registrationId, PushDelivery $delivery): void
+    {
+        $credentials = $this->configuration->credentials();
+        if (! $credentials) {
+            return;
+        }
+        $notice = DB::table('account_notices')->useWritePdo()->where('id', $noticeId)
+            ->where('type', AccountNoticeType::PushTest->value)->where('created_at', '>=', now()->subMinutes(5))->first(['id', 'user_id']);
+        if (! $notice) {
+            return;
+        }
+        $row = DB::table('portal_push_subscriptions')->useWritePdo()->where('id', $registrationId)->where('user_id', $notice->user_id)->first();
+        $user = User::query()->useWritePdo()->find($notice->user_id);
+        if (! $row || ! $user || ! $this->eligible($row, $user, $credentials['publicKey'])) {
+            return;
+        }
+        try {
+            // Claim the short-lived test before transport, never retry an ambiguous send.
+            if (! Cache::store('database')->add('portal:push-test:'.$noticeId, true, 600)) {
+                return;
+            }
+            $value = json_decode(Crypt::decryptString($row->encrypted_subscription), true, flags: JSON_THROW_ON_ERROR);
+            $outcome = $delivery->send(['endpoint' => $value['endpoint'], 'keys' => $value['keys']], $credentials);
+            if ($outcome === 'expired') {
+                DB::table('portal_push_subscriptions')->where('id', $row->id)->where('updated_at', $row->updated_at)->delete();
+            }
+        } catch (Throwable) {
+            // Never expose transport details or retry an ambiguous test.
+        }
+    }
+
     public function deliverNotice(string $noticeId, PushDelivery $delivery): void
     {
         $credentials = $this->configuration->credentials();
         if (! $credentials) {
             return;
         }
-        $notice = DB::table('account_notices')->useWritePdo()->where('id', $noticeId)->whereIn('type', array_column(AccountNoticeType::cases(), 'value'))->whereNull('read_at')->where('created_at', '>=', now()->subMinutes(5))->first(['id', 'user_id']);
+        $notice = DB::table('account_notices')->useWritePdo()->where('id', $noticeId)->whereIn('type', array_column(AccountNoticeType::cases(), 'value'))->where('type', '!=', AccountNoticeType::PushTest->value)->whereNull('read_at')->where('created_at', '>=', now()->subMinutes(5))->first(['id', 'user_id']);
         if (! $notice) {
             return;
         }

@@ -4,12 +4,14 @@ use App\Auth\PortalSession;
 use App\Inbox\Push\PushDelivery;
 use App\Inbox\Push\PushEndpoint;
 use App\Inbox\Push\PushSubscriptions;
+use App\Jobs\SendAccountPushTest;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Session\ArraySessionHandler;
 use Illuminate\Session\Store;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Minishlink\WebPush\VAPID;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -181,4 +183,101 @@ it('removes browser authority after authenticator state changes without exposing
     $actor->forceFill(['two_factor_secret' => encrypt('synthetic-factor'), 'two_factor_confirmed_at' => now()])->save();
     expect($service->status($actor, $session)['subscribed'])->toBeFalse();
     expect(fn () => $service->register($actor, pushRequest($actor, $session), pushSubscription('factor-change')))->toThrow(HttpException::class);
+});
+
+it('queues an explicit test for the enrolled session only and prevents duplicate test delivery', function (): void {
+    pushConfiguration();
+    Queue::fake([SendAccountPushTest::class]);
+    $actor = pushActor();
+    $other = pushActor();
+    $session = pushSession($actor);
+    $otherSession = pushSession($actor);
+    $otherAccountSession = pushSession($other);
+    $service = app(PushSubscriptions::class);
+    $service->register($actor, pushRequest($actor, $session), pushSubscription('test-current'));
+    $service->register($actor, pushRequest($actor, $otherSession), pushSubscription('test-other-device'));
+    $service->register($other, pushRequest($other, $otherAccountSession), pushSubscription('test-other-account'));
+    $service->queueTest($actor, pushRequest($actor, $session));
+    $notice = DB::table('account_notices')->where('type', 'account.push_test')->first();
+    expect($notice->user_id)->toEqual($actor->id);
+    $registration = DB::table('portal_push_subscriptions')->where('endpoint_hash', hash('sha256', 'https://fcm.googleapis.com/fcm/send/fixture-test-current'))->first();
+    Queue::assertPushed(SendAccountPushTest::class, fn (SendAccountPushTest $job) => $job->noticeId === $notice->id && $job->registrationId === $registration->id);
+    $this->assertDatabaseCount('account_notices', 1);
+    expect(fn () => $service->queueTest($actor, pushRequest($actor, $session)))->toThrow(HttpException::class);
+    Queue::assertPushed(SendAccountPushTest::class, 1);
+    $delivery = new class implements PushDelivery
+    {
+        public array $endpoints = [];
+
+        public function send(array $subscription, array $credentials): string
+        {
+            $this->endpoints[] = $subscription['endpoint'];
+
+            return 'accepted';
+        }
+    };
+    $service->deliverNotice($notice->id, $delivery);
+    expect($delivery->endpoints)->toBe([]);
+    $service->deliverTest($notice->id, $registration->id, $delivery);
+    $service->deliverTest($notice->id, $registration->id, $delivery);
+    expect($delivery->endpoints)->toBe(['https://fcm.googleapis.com/fcm/send/fixture-test-current']);
+});
+
+it('does not deliver a queued test after logout or registration replacement', function (): void {
+    pushConfiguration();
+    Queue::fake([SendAccountPushTest::class]);
+    $actor = pushActor();
+    $session = pushSession($actor);
+    $service = app(PushSubscriptions::class);
+    $service->register($actor, pushRequest($actor, $session), pushSubscription('test-replaced'));
+    $service->queueTest($actor, pushRequest($actor, $session));
+    $id = DB::table('portal_push_subscriptions')->where('user_id', $actor->id)->value('id');
+    $notice = DB::table('account_notices')->where('type', 'account.push_test')->value('id');
+    $service->unregister($actor, $session);
+    $service->register($actor, pushRequest($actor, $session), pushSubscription('test-new'));
+    $delivery = new class implements PushDelivery
+    {
+        public int $calls = 0;
+
+        public function send(array $subscription, array $credentials): string
+        {
+            $this->calls++;
+
+            return 'accepted';
+        }
+    };
+    $service->deliverTest($notice, $id, $delivery);
+    expect($delivery->calls)->toBe(0);
+    DB::table('sessions')->where('id', $session)->delete();
+    $service->deliverTest($notice, DB::table('portal_push_subscriptions')->where('user_id', $actor->id)->value('id'), $delivery);
+    expect($delivery->calls)->toBe(0);
+});
+
+it('requires the own current account and exact input for test notification requests', function (): void {
+    Queue::fake([SendAccountPushTest::class]);
+    pushConfiguration();
+    $this->postJson('/api/v1/account/web-push/test', ['account_id' => '1'])->assertUnauthorized();
+    $user = pushActor();
+    $this->actingAs($user, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user)]);
+    $this->postJson('/api/v1/account/web-push/test', ['account_id' => '99999'])->assertConflict();
+    $this->postJson('/api/v1/account/web-push/test', ['account_id' => (string) $user->id, 'endpoint' => 'https://example.test'])->assertUnprocessable();
+    $this->postJson('/api/v1/account/web-push/test', ['account_id' => (string) $user->id])->assertConflict();
+    Queue::assertNothingPushed();
+    $this->assertDatabaseCount('account_notices', 0);
+});
+
+it('atomically records an own test notice and encrypted database job without executing a transport', function (): void {
+    pushConfiguration();
+    $user = pushActor();
+    $session = pushSession($user);
+    $service = app(PushSubscriptions::class);
+    $service->register($user, pushRequest($user, $session), pushSubscription('test-encrypted-job'));
+    $service->queueTest($user, pushRequest($user, $session));
+    $notice = DB::table('account_notices')->where('type', 'account.push_test')->first();
+    $registration = DB::table('portal_push_subscriptions')->where('user_id', $user->id)->first();
+    $job = DB::table('jobs')->where('queue', 'default')->first();
+    expect($job)->not->toBeNull();
+    expect($job->payload)->toContain(SendAccountPushTest::class)->not->toContain($notice->id, $registration->id, $session, 'fixture-test-encrypted-job');
+    $this->assertDatabaseCount('account_notices', 1);
+    $this->assertDatabaseCount('jobs', 1);
 });

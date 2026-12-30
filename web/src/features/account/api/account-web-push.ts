@@ -57,3 +57,13 @@ export async function unregisterWebPush(accountId: string) {
   )
   assertPortalPrefix(response)
 }
+
+export async function testWebPush(accountId: string) {
+  const response = await sessionMutation(
+    `${path}/test`,
+    'POST',
+    { account_id: accountId },
+    [202],
+  )
+  assertPortalPrefix(response)
+}

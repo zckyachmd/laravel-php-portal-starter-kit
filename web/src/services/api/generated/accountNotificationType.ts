@@ -5,8 +5,8 @@
  * OpenAPI spec version: 1.0.0
  */
 
-export type AccountNotificationType = typeof AccountNotificationType[keyof typeof AccountNotificationType];
-
+export type AccountNotificationType =
+  (typeof AccountNotificationType)[keyof typeof AccountNotificationType]
 
 export const AccountNotificationType = {
   accountauthenticator_activated: 'account.authenticator_activated',
@@ -14,4 +14,5 @@ export const AccountNotificationType = {
   accountpassword_changed: 'account.password_changed',
   accountauthenticator_reset_by_admin: 'account.authenticator_reset_by_admin',
   accountpasskeys_removed_by_admin: 'account.passkeys_removed_by_admin',
-} as const;
+  accountpush_test: 'account.push_test',
+} as const
