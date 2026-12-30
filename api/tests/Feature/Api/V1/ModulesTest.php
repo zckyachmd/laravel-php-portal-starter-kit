@@ -1,7 +1,6 @@
 <?php
 
 use App\Auth\AccessSettings;
-use App\Auth\ApplicationSettings;
 use App\Auth\AuthenticationSettings;
 use App\Auth\PortalSession;
 use App\Installation\ProductProfile;
@@ -18,6 +17,7 @@ use App\Modules\OperationsNavigationActivation;
 use App\Modules\RuntimeSettingsNavigationActivation;
 use App\Modules\RuntimeSettingsNavigationRegistry;
 use App\Modules\UnifiedAuthenticationNavigationRegistry;
+use App\Services\Settings\ApplicationSettings;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;

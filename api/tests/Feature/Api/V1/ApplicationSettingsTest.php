@@ -1,9 +1,9 @@
 <?php
 
-use App\Auth\ApplicationBranding;
-use App\Auth\ApplicationSettings;
 use App\Auth\PortalSession;
 use App\Models\User;
+use App\Services\Settings\ApplicationBranding;
+use App\Services\Settings\ApplicationSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;

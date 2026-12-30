@@ -2,10 +2,10 @@
 
 namespace App\Notifications;
 
-use App\Auth\ApplicationBranding;
-use App\Auth\ApplicationSettings;
 use App\Models\User;
 use App\Models\UserPreference;
+use App\Services\Settings\ApplicationBranding;
+use App\Services\Settings\ApplicationSettings;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\Lang;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;

@@ -3,9 +3,9 @@
 namespace App\Modules;
 
 use App\Auth\AccessSettings;
-use App\Auth\ApplicationSettings;
 use App\Auth\AuthenticationSettings;
 use App\Auth\PortalSession;
+use App\Services\Settings\ApplicationSettings;
 
 /** Frozen pre-activation navigation catalogue; only the upgrade validates against it. */
 final class LegacyAccessNavigationRegistry extends ModuleRegistry

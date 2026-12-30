@@ -1,7 +1,7 @@
 <?php
 
-use App\Auth\ApplicationBranding;
 use App\Services\Account\ProfileRaster;
+use App\Services\Settings\ApplicationBranding;
 use Illuminate\Validation\ValidationException;
 
 function syntheticRasterCrop(int $width, int $height): string

@@ -3,8 +3,8 @@
 namespace App\Realtime;
 
 use App\Auth\AccessSettings;
-use App\Auth\ApplicationSettings;
 use App\Auth\AuthenticationSettings;
+use App\Services\Settings\ApplicationSettings;
 use App\Services\Settings\OperationsPolicy;
 
 enum InvalidationTopic: string

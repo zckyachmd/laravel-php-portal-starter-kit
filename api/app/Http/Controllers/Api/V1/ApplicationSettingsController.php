@@ -3,11 +3,11 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Access\AccessMutationLock;
-use App\Auth\ApplicationBranding;
-use App\Auth\ApplicationSettings;
 use App\Auth\PortalSession;
 use App\Auth\PortalUrl;
 use App\Models\User;
+use App\Services\Settings\ApplicationBranding;
+use App\Services\Settings\ApplicationSettings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;

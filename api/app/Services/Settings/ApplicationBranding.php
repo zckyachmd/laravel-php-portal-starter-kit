@@ -1,8 +1,7 @@
 <?php
 
-namespace App\Auth;
+namespace App\Services\Settings;
 
-use App\Services\Settings\RuntimeSettings;
 use App\Settings\BrandingSettings;
 use App\Support\RasterNormalizer;
 use Illuminate\Support\Facades\DB;
