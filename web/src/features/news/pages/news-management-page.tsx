@@ -247,7 +247,7 @@ function Management({
     kind: NewsMutationKind,
     version: number,
   ) => {
-    if (!validIdentity()) return
+    if (!validIdentity() || query.isPlaceholderData) return
     const value = await reviewNewsMutation(team, row, version, kind)
     if (validIdentity()) setReview({ authority, value, proof: false })
   }
@@ -345,10 +345,18 @@ function Management({
             )
           }
           teamsEnabled={!!current?.opts.teamsEnabled && !team}
-          canCreate={!!current?.opts.canCreate && !action.busy}
+          canCreate={
+            !!current?.opts.canCreate &&
+            !action.busy &&
+            !query.isPlaceholderData
+          }
           onCreate={startCreate}
-          onDetail={(row) => open(row, true)}
-          onEdit={(row) => open(row, false)}
+          onDetail={(row) => {
+            if (!query.isPlaceholderData) open(row, true)
+          }}
+          onEdit={(row) => {
+            if (!query.isPlaceholderData) open(row, false)
+          }}
           onPublish={(row) =>
             void action.run(() =>
               startReview(row, 'publish', current?.opts.policyVersion ?? 0),
@@ -359,7 +367,10 @@ function Management({
               startReview(row, 'archive', current?.opts.policyVersion ?? 0),
             )
           }
-          onDelivery={(row) => setDeliverySelection({ authority, id: row.id })}
+          onDelivery={(row) => {
+            if (!query.isPlaceholderData)
+              setDeliverySelection({ authority, id: row.id })
+          }}
           formatDate={date}
           pagination={{
             page: current?.list.page ?? page,

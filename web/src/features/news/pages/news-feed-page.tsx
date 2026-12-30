@@ -87,6 +87,7 @@ function Feed({
     filterScope: prefix,
     queryKey: [...prefix, 'list', filters],
     queryFn: ({ signal }) => getNewsList(team, filters, signal),
+    placeholderData: (previous) => previous,
     ...settings,
   })
   const detail = useQuery({
@@ -160,7 +161,9 @@ function Feed({
             { replace: next.search !== filters.search },
           )
         }
-        onOpen={(id) => route.update({ id })}
+        onOpen={(id) => {
+          if (!rows.isPlaceholderData) route.update({ id })
+        }}
         onBack={() => route.update({ id: undefined })}
         formatDate={(value) =>
           new Intl.DateTimeFormat(language, {
@@ -169,7 +172,7 @@ function Feed({
             timeZone: timezone,
           }).format(new Date(value))
         }
-        canMarkVisibleRead={!action.busy}
+        canMarkVisibleRead={!action.busy && !rows.isPlaceholderData}
         onMarkVisibleRead={mark}
         onRetry={() => void rows.refetch()}
       />
