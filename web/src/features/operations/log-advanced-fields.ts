@@ -46,6 +46,9 @@ export const logChangedKeys = [
     'forgot_password_enabled',
     'reset_email_enabled',
     'invitation_enabled',
+    'default_access_enabled',
+    'default_access_generation',
+    'default_access_role_count',
   ].map((name) => 'settings.' + name),
 ]
 

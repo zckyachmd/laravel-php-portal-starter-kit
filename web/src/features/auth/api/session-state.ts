@@ -118,6 +118,10 @@ export function decodeSession(value: unknown): Session {
       ((reason !== 'first_login' && reason !== 'expired') ||
         !(value.user as NonNullable<Session['user']>).email_verified)) ||
     (state !== 'password_change_required' && reason !== undefined) ||
+    (value.default_access_pending !== undefined &&
+      (value.default_access_pending !== true ||
+        state !== 'access_required' ||
+        !(value.user as NonNullable<Session['user']>).email_verified)) ||
     (state !== 'authenticated' && capabilities.length !== 0) ||
     (state === 'team_workspace' &&
       !(value.user as NonNullable<Session['user']>).email_verified) ||
@@ -132,6 +136,9 @@ export function decodeSession(value: unknown): Session {
     user: value.user as Session['user'],
     capabilities,
     mfa_required: value.mfa_required,
+    ...(value.default_access_pending === true
+      ? { default_access_pending: true as const }
+      : {}),
     ...(reason === 'first_login' || reason === 'expired'
       ? { password_change_reason: reason }
       : {}),

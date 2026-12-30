@@ -57,18 +57,7 @@ final class MfaPolicyRules
 
     public function requires(?User $user): bool
     {
-        // Read the global rule and target rows in one database snapshot. A
-        // concurrent policy replacement cannot combine a former global value
-        // with a different revision of target rules.
-        $rows = DB::table('settings as policy')->useWritePdo()
-            ->leftJoin('portal_mfa_rules as rule', fn ($join) => $join->where('policy.group', 'authentication'))
-            ->where('policy.group', 'authentication')->where('policy.name', 'force_mfa')->orderBy('rule.target_key')->limit(101)
-            ->get(['policy.payload', 'rule.id', 'rule.kind', 'rule.target_key', 'rule.app_role_id', 'rule.team_id', 'rule.team_role_id']);
-        $first = $rows->first();
-        abort_unless($first !== null && $rows->count() <= 100, 503, 'MFA policy is unavailable.');
-        $global = json_decode((string) $first->payload, true);
-        abort_unless(is_bool($global), 503, 'MFA policy is unavailable.');
-        $rules = $this->decodeRows($rows->filter(fn (\stdClass $row): bool => $row->id !== null)->values());
+        [$global, $rules] = $this->policySnapshot();
         if ($global) {
             return true;
         }
@@ -96,6 +85,47 @@ final class MfaPolicyRules
         }
 
         return false;
+    }
+
+    /** Evaluate the prospective exact selected roles without granting them.
+     * @param  list<string>  $roleIds
+     */
+    public function requiresTargets(?string $teamId, array $roleIds): bool
+    {
+        [$global, $rules] = $this->policySnapshot();
+        if ($global) {
+            return true;
+        }
+        foreach ($rules as $rule) {
+            if ($teamId === null && $rule['kind'] === 'app_role' && in_array($rule['app_role_id'], $roleIds, true)) {
+                return true;
+            }
+            if ($teamId !== null && $rule['team_id'] === $teamId
+                && ($rule['kind'] === 'team' || in_array($rule['team_role_id'], $roleIds, true))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @return array{bool,list<Rule>} */
+    private function policySnapshot(): array
+    {
+        // Read the global rule and target rows in one database snapshot. A
+        // concurrent policy replacement cannot combine a former global value
+        // with a different revision of target rules.
+        $rows = DB::table('settings as policy')->useWritePdo()
+            ->leftJoin('portal_mfa_rules as rule', fn ($join) => $join->where('policy.group', 'authentication'))
+            ->where('policy.group', 'authentication')->where('policy.name', 'force_mfa')->orderBy('rule.target_key')->limit(101)
+            ->get(['policy.payload', 'rule.id', 'rule.kind', 'rule.target_key', 'rule.app_role_id', 'rule.team_id', 'rule.team_role_id']);
+        $first = $rows->first();
+        abort_unless($first !== null && $rows->count() <= 100, 503, 'MFA policy is unavailable.');
+        $global = json_decode((string) $first->payload, true);
+        abort_unless(is_bool($global), 503, 'MFA policy is unavailable.');
+        $rules = $this->decodeRows($rows->filter(fn (\stdClass $row): bool => $row->id !== null)->values());
+
+        return [$global, $rules];
     }
 
     /** @return list<Target> */

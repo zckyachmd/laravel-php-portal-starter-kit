@@ -1487,7 +1487,7 @@ paths:
     get:
       operationId: getAccessRegistrationSettings
       summary: Read effective public account entry and password recovery flags
-      description: Requires authenticated console access and the dedicated access settings view capability. Invitations remain a separately reserved capability until its lifecycle is implemented.
+      description: Requires authenticated console access and the dedicated access settings view capability. Invitation availability remains independently configured and permission-gated.
       security:
         - sessionCookie: []
       responses:
@@ -1506,7 +1506,7 @@ paths:
     patch:
       operationId: updateAccessRegistrationSettings
       summary: Update approved account entry and password recovery settings
-      description: Requires view and manage capabilities, fresh supported native identity confirmation within five minutes, and exact current version. Reset-email transition invalidates existing tokens and stale queued requests; no role, membership or invitation is granted by any setting.
+      description: Requires view and manage capabilities, fresh supported native identity confirmation within five minutes, and exact current version. Reset-email transition invalidates existing tokens and stale queued requests. Invitation transition retires pending invitations and team join codes. This endpoint does not grant access.
       security:
         - sessionCookie: []
       parameters:
@@ -1540,6 +1540,75 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/settings/access-registration/default-access:
+    get:
+      operationId: getRegistrationDefaultAccess
+      summary: Read optional default public registration policy
+      description: Settings access view is required; exact selection is disclosed only to operators also authorized to manage the policy and assignment scope.
+      security: [{sessionCookie: []}]
+      responses:
+        "200":
+          description: Current policy, safe selection and shared authentication version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegistrationDefaultAccess"
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "503": {$ref: "#/components/responses/ServiceUnavailable"}
+    patch:
+      operationId: updateRegistrationDefaultAccess
+      summary: Configure default access for future public registrations only
+      description: Requires access settings manage and exact assignment/delegation authority, fresh supported identity confirmation, and shared auth version. No existing account is assigned. Editing retires pending intents.
+      security: [{sessionCookie: []}]
+      parameters: [{$ref: "#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegistrationDefaultAccessInput"
+      responses:
+        "200":
+          description: Current default access policy.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegistrationDefaultAccess"
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "419": {$ref: "#/components/responses/CsrfExpired"}
+        "422": {$ref: "#/components/responses/Invalid"}
+        "423": {$ref: "#/components/responses/PasswordProofRequired"}
+        "429": {$ref: "#/components/responses/RateLimited"}
+        "503": {$ref: "#/components/responses/ServiceUnavailable"}
+  /api/v1/settings/access-registration/default-access/targets:
+    get:
+      operationId: getRegistrationDefaultAccessTargets
+      summary: Search exact eligible default registration targets
+      description: In Team Workspace without a team ID returns active teams; with a team ID returns eligible ordinary team roles. In Single Workspace returns eligible ordinary application entry roles. Results bounded to 30 per search and authorization scoped.
+      security: [{sessionCookie: []}]
+      parameters:
+        - name: team_id
+          in: query
+          schema: {type: string, format: uuid}
+        - name: q
+          in: query
+          schema: {type: string, maxLength: 100}
+      responses:
+        "200":
+          description: Bounded eligible options.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RegistrationDefaultAccessTargets"}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/Invalid"}
+        "429": {$ref: "#/components/responses/RateLimited"}
+        "503": {$ref: "#/components/responses/ServiceUnavailable"}
   /api/v1/settings/authentication:
     get:
       operationId: getAuthenticationSettings
@@ -3141,6 +3210,23 @@ paths:
         "503": {"$ref": "#/components/responses/ServiceUnavailable"}
         "423":
           description: "Fresh identity confirmation required."
+  /api/v1/access/default-assignment:
+    post:
+      operationId: activateRegistrationDefaultAccess
+      summary: Consume only the current registration account's pending default access intent
+      description: No client-supplied role, team, or user identifiers. A current verified and security-complete session plus exact still-valid server-stamped policy and authority is required. Missing or retired intents are no-ops.
+      security: [{sessionCookie: []}]
+      parameters: [{$ref: "#/components/parameters/CsrfHeader"}]
+      responses:
+        "204":
+          description: Intent consumed, skipped or absent. Read current session to observe authority.
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "419": {$ref: "#/components/responses/CsrfExpired"}
+        "422": {$ref: "#/components/responses/Invalid"}
+        "429": {$ref: "#/components/responses/RateLimited"}
+        "503": {$ref: "#/components/responses/ServiceUnavailable"}
   /api/v1/access/request:
     get:
       operationId: "getOwnAccessRequest"
@@ -5858,6 +5944,10 @@ components:
             type: string
         mfa_required:
           type: boolean
+        default_access_pending:
+          type: boolean
+          enum: [true]
+          description: Present only for a restricted account with a server-stamped pending one-use public registration intent. Does not grant or promise access.
         password_change_reason:
           type: string
           enum: [first_login, expired]
@@ -6313,6 +6403,66 @@ components:
           type: integer
           minimum: 1
           maximum: 9007199254740990
+    RegistrationDefaultRole:
+      type: object
+      additionalProperties: false
+      required: [id, name, permissions]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        permissions:
+          type: array
+          items: {type: string, enum: [admin.console.enter, team.members.view]}
+    RegistrationDefaultAccess:
+      type: object
+      additionalProperties: false
+      required: [enabled, version, mode, can_manage, stale, team_id, team_name, roles, requires_mfa]
+      properties:
+        enabled: {type: boolean}
+        version: {type: integer, minimum: 1, maximum: 9007199254740990}
+        mode: {type: string, enum: [app, team]}
+        can_manage: {type: boolean}
+        stale: {type: boolean}
+        team_id: {type: [string, "null"], format: uuid}
+        team_name: {type: [string, "null"]}
+        roles:
+          type: array
+          maxItems: 10
+          items: {$ref: "#/components/schemas/RegistrationDefaultRole"}
+        requires_mfa: {type: boolean}
+    RegistrationDefaultAccessInput:
+      type: object
+      additionalProperties: false
+      required: [enabled, version, team_id, role_ids]
+      properties:
+        enabled: {type: boolean}
+        version: {type: integer, minimum: 1, maximum: 9007199254740990}
+        team_id: {type: [string, "null"], format: uuid}
+        role_ids:
+          type: array
+          maxItems: 10
+          uniqueItems: true
+          items: {type: string, maxLength: 36}
+    RegistrationDefaultAccessTargets:
+      type: object
+      additionalProperties: false
+      required: [items, truncated]
+      properties:
+        items:
+          type: array
+          maxItems: 30
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, permissions, requires_mfa]
+            properties:
+              id: {type: string}
+              name: {type: string}
+              permissions:
+                type: array
+                items: {type: string, enum: [admin.console.enter, team.members.view]}
+              requires_mfa: {type: boolean}
+        truncated: {type: boolean}
     MfaRule:
       type: object
       additionalProperties: false

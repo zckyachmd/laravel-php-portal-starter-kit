@@ -232,6 +232,12 @@ final class OperationsLogs
             }
             $add($query, $source, 'e.action', "CASE WHEN target.scope = 'team' THEN 'teams' ELSE 'users' END", "'$source'", "COALESCE(recipient.name, 'Intended recipient')", $scopeId, $scopeLabel, 'e.version', targetUserId: 'recipient.id');
         }
+        // Default access policy resolutions are application operational events.
+        // Do not expose applicant identity or intended private team before membership.
+        if ($scope === 'all' || $scope === 'app') {
+            $add(DB::table('portal_admission_events as e')->where('e.resource', 'default_access'),
+                'default_access', 'e.action', "'users'", "'policy'", "'Registration default access'", version: 'e.version', actor: false);
+        }
         $export = DB::table('portal_operations_export_events as e');
         $exportScope = $this->access->teamsInstalled() ? 'e.team_id' : 'NULL';
         $exportLabel = "'Application'";
@@ -367,10 +373,10 @@ final class OperationsLogs
             if ($row !== null) {
                 $before = $decode($row->previous_values);
                 $after = $decode($row->values);
-                foreach (['force_mfa', 'passkeys_enabled', 'allow_username_sign_in', 'allow_username_edit', 'password_require_uppercase', 'password_require_lowercase', 'password_require_digit', 'password_require_symbol', 'analytics_enabled', 'exports_enabled'] as $field) {
+                foreach (['force_mfa', 'passkeys_enabled', 'allow_username_sign_in', 'allow_username_edit', 'password_require_uppercase', 'password_require_lowercase', 'password_require_digit', 'password_require_symbol', 'analytics_enabled', 'exports_enabled', 'default_access_enabled'] as $field) {
                     $append(ucfirst(str_replace('_', ' ', $field)), $boolean($before[$field] ?? null), $boolean($after[$field] ?? null));
                 }
-                foreach (['password_expiry_days', 'password_min_length', 'username_min_length', 'username_max_length', 'rules_count', 'analytics_retention_days', 'activity_visibility_days', 'audit_visibility_days', 'export_expiry_hours'] as $field) {
+                foreach (['password_expiry_days', 'password_min_length', 'username_min_length', 'username_max_length', 'rules_count', 'analytics_retention_days', 'activity_visibility_days', 'audit_visibility_days', 'export_expiry_hours', 'default_access_generation', 'default_access_role_count'] as $field) {
                     if (array_key_exists($field, $before) && array_key_exists($field, $after)) {
                         $append(ucfirst(str_replace('_', ' ', $field)), is_int($before[$field]) ? (string) $before[$field] : 'Off', is_int($after[$field]) ? (string) $after[$field] : 'Off');
                     }

@@ -2,7 +2,9 @@
 
 namespace App\Http\Middleware;
 
+use App\Access\AccessMutationLock;
 use App\Access\InvitationService;
+use App\Access\RegistrationDefaultAccess;
 use App\Auth\AccessSettings;
 use App\Auth\PasswordRules;
 use App\Auth\PortalSession;
@@ -70,9 +72,15 @@ final class PortalAuthBoundary
 
             if ($stage === 'register') {
                 return DB::transaction(function () use ($request, $next): Response {
-                    abort_unless(app(AccessSettings::class)->current(lock: true)['registration_enabled'], 403, 'Registration is disabled.');
+                    AccessMutationLock::acquire();
+                    $policy = app(AccessSettings::class)->current(lock: true);
+                    abort_unless($policy['registration_enabled'], 403, 'Registration is disabled.');
+                    $preparedInvitation = app(InvitationService::class)->hasPreparedIntent($request);
                     $response = $next($request);
                     $this->portal->recordCurrentCredentialProof($request);
+                    if (! $preparedInvitation && $response->isSuccessful() && ($user = $this->portal->user())) {
+                        app(RegistrationDefaultAccess::class)->stamp($user, $policy['version']);
+                    }
 
                     return $response;
                 });

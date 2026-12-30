@@ -70,6 +70,11 @@ final class OperationEvents
             'cancelled' => ['Access request cancelled', 'cancelled', true, true],
             'superseded' => ['Access request superseded', 'cancelled', true, true],
         ],
+        'default_access' => [
+            'granted_approved_default' => ['Default registration access assigned', 'succeeded', true, true],
+            'skipped_stale_policy' => ['Default registration access skipped (stale policy)', 'cancelled', true, true],
+            'skipped_existing_access' => ['Default registration access skipped (existing access)', 'cancelled', true, true],
+        ],
         'settings_runtime' => ['updated' => ['Runtime policy updated', 'succeeded', true, true]],
         'settings_auth' => ['updated' => ['Authentication policy updated', 'succeeded', true, true]],
         'settings_access' => ['updated' => ['Access policy updated', 'succeeded', true, true]],

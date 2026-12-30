@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\AccessSettingsController;
 use App\Http\Controllers\Api\V1\ApplicationSettingsController;
 use App\Http\Controllers\Api\V1\AuthenticationSettingsController;
 use App\Http\Controllers\Api\V1\OperationsSettingsController;
+use App\Http\Controllers\Api\V1\RegistrationDefaultAccessController;
 use App\Http\Middleware\PortalAuthBoundary;
 use App\Http\Middleware\RequirePortalAccess;
 use Illuminate\Support\Facades\Route;
@@ -20,4 +21,7 @@ Route::prefix('settings')->name('api.v1.settings.')->middleware([PortalAuthBound
     Route::patch('/authentication', [AuthenticationSettingsController::class, 'update'])->middleware('throttle:6,1,authentication-policy')->block(10, 10)->name('authentication.update');
     Route::get('/access-registration', [AccessSettingsController::class, 'show'])->name('access-registration.show');
     Route::patch('/access-registration', [AccessSettingsController::class, 'update'])->middleware('throttle:6,1,access-settings')->block(10, 10)->name('access-registration.update');
+    Route::get('/access-registration/default-access', [RegistrationDefaultAccessController::class, 'show']);
+    Route::get('/access-registration/default-access/targets', [RegistrationDefaultAccessController::class, 'targets'])->middleware('throttle:30,1,default-access-targets');
+    Route::patch('/access-registration/default-access', [RegistrationDefaultAccessController::class, 'update'])->middleware('throttle:6,1,default-access-policy')->block(10, 10);
 });

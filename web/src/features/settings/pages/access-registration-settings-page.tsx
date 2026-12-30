@@ -32,6 +32,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog'
+import { RegistrationDefaultAccessCard } from '../components/registration-default-access-card'
 import { SettingsDiscardDialog } from '../components/settings-discard-dialog'
 import { SettingsLoadingSkeleton } from '@/components/shared/page-loading-skeleton'
 import { notifyPortal } from '@/components/shared/notify-portal'
@@ -185,8 +186,8 @@ function PolicyEditor({
     registration_enabled: {
       label: t('Public registration page', 'Halaman pendaftaran publik'),
       description: t(
-        'Allow self-service account registration. No role or team is assigned automatically.',
-        'Izinkan pendaftaran akun mandiri. Tidak ada peran atau tim yang diberikan otomatis.',
+        'Allow self-service account registration. Any configured default access still requires verified identity and security checks.',
+        'Izinkan pendaftaran akun mandiri. Akses default yang dikonfigurasi tetap memerlukan identitas terverifikasi dan pemeriksaan keamanan.',
       ),
     },
     invitation_enabled: {
@@ -456,6 +457,13 @@ function PolicyEditor({
           <SettingsAuditNote />
         </CardContent>
       </Card>
+      {section === 'registration' && (
+        <RegistrationDefaultAccessCard
+          accountId={id}
+          parentVersion={current.version}
+          otherDraft={dirty}
+        />
+      )}
       <Dialog
         open={confirm}
         onOpenChange={(open) => {

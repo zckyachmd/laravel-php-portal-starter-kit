@@ -16,6 +16,8 @@ export interface AuthSession {
   user: AuthIdentity | null;
   capabilities: string[];
   mfa_required: boolean;
+  /** Present only for a restricted account with a server-stamped pending one-use public registration intent. Does not grant or promise access. */
+  default_access_pending?: true;
   /** Present only when password_change_required. */
   password_change_reason?: AuthSessionPasswordChangeReason;
 }

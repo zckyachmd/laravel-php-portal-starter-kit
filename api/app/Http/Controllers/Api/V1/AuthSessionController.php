@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Access\InvitationService;
+use App\Access\RegistrationDefaultAccess;
 use App\Auth\AccessSettings;
 use App\Auth\PasswordLifecycle;
 use App\Auth\PortalSession;
@@ -43,6 +44,7 @@ final class AuthSessionController
         return response()->json([
             ...($reason === null ? [] : ['password_change_reason' => $reason]),
             'state' => $state,
+            ...($state === 'access_required' && $user !== null && app(RegistrationDefaultAccess::class)->pending($user) ? ['default_access_pending' => true] : []),
             'user' => $user ? [
                 'id' => (string) $user->getKey(),
                 'name' => $user->name,

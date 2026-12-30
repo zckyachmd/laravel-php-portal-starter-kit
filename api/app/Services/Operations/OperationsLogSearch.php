@@ -15,12 +15,13 @@ final class OperationsLogSearch
     public const SETTINGS_BOOLEAN = [
         'force_mfa', 'passkeys_enabled', 'allow_username_sign_in', 'allow_username_edit',
         'password_require_uppercase', 'password_require_lowercase', 'password_require_digit',
-        'password_require_symbol', 'analytics_enabled', 'exports_enabled',
+        'password_require_symbol', 'analytics_enabled', 'exports_enabled', 'default_access_enabled',
     ];
 
     public const SETTINGS_INTEGER = [
         'password_expiry_days', 'password_min_length', 'username_min_length', 'username_max_length',
         'rules_count', 'analytics_retention_days', 'activity_visibility_days', 'audit_visibility_days', 'export_expiry_hours',
+        'default_access_generation', 'default_access_role_count',
     ];
 
     public const APP_BOOLEAN = ['locale_locked', 'timezone_locked', 'branding_upload_enabled', 'profile_cover_upload_enabled'];

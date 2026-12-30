@@ -2,6 +2,7 @@
 
 namespace App\Auth;
 
+use App\Access\RegistrationDefaultAccess;
 use App\Models\User;
 use App\Teams\TeamWorkspaceAccess;
 use Illuminate\Http\Request;
@@ -21,7 +22,10 @@ final class PortalSession
 
     public function mfaRequired(?User $user = null): bool
     {
-        return app(MfaPolicyRules::class)->requires($user ?? $this->user());
+        $user ??= $this->user();
+
+        return app(MfaPolicyRules::class)->requires($user)
+            || ($user !== null && app(RegistrationDefaultAccess::class)->prospectiveMfa($user));
     }
 
     public function hasConfirmedFactor(User $user): bool

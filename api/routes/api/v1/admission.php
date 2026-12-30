@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\AccessRequestController;
 use App\Http\Controllers\Api\V1\InvitationController;
 use App\Http\Controllers\Api\V1\JoinCodeController;
+use App\Http\Controllers\Api\V1\RegistrationDefaultAccessController;
 use App\Http\Controllers\Api\V1\TeamResetAssistanceController;
 use App\Http\Middleware\PortalAuthBoundary;
 use Illuminate\Support\Facades\Route;
@@ -10,6 +11,7 @@ use Laravel\Fortify\Http\Controllers\RegisteredUserController;
 
 Route::middleware([PortalAuthBoundary::class, 'auth:web'])->group(function (): void {
     Route::post('/teams/{team}/members/{user}/reset-email', TeamResetAssistanceController::class)->whereUuid('team')->whereNumber('user')->middleware('throttle:6,1,team-reset-assistance')->block(10, 10);
+    Route::post('/access/default-assignment', [RegistrationDefaultAccessController::class, 'activate'])->middleware('throttle:6,1,default-access-admission')->block(10, 10);
     Route::get('/access/request', [AccessRequestController::class, 'own']);
     Route::get('/access/request/targets', [AccessRequestController::class, 'targets']);
     Route::post('/access/request', [AccessRequestController::class, 'create'])->middleware('throttle:12,1,access-request')->block(10, 10);

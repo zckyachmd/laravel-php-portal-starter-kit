@@ -504,13 +504,22 @@ export function SettingsLoadingSkeleton({
             </Panel>
           </>
         ) : (
-          <Panel>
-            <div className="divide-y">
-              <ToggleRow />
-              <ToggleRow />
-            </div>
-            <Line className="h-3 w-48 max-w-full" />
-          </Panel>
+          <>
+            <Panel>
+              <div className="divide-y">
+                <ToggleRow />
+                <ToggleRow />
+              </div>
+              <Line className="h-3 w-48 max-w-full" />
+            </Panel>
+            {variant === 'registration' && (
+              <Panel>
+                <Line className="h-4 w-3/5" />
+                <Line className="h-4 w-4/5" />
+                <Line className="h-9 w-28" />
+              </Panel>
+            )}
+          </>
         )}
       </Loading>
     </PageActionLoadingLayout>
