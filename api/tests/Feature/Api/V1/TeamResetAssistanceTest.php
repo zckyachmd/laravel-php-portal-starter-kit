@@ -53,12 +53,20 @@ it('only queues ordinary reset mail for exact scoped administrator and rechecks 
 
         return;
     }
-    $this->postJson('/api/v1/teams/'.$team->id.'/members/'.$outsider->id.'/reset-email')->assertNotFound();
-    $this->postJson('/api/v1/teams/'.$team->id.'/members/'.$actor->id.'/reset-email')->assertForbidden();
     $this->withSession(['auth.password_confirmed_at' => null]);
     $this->postJson($path)->assertStatus(423);
-    $this->withSession($session);
+    $this->withSession(['auth.password_confirmed_at' => now()->timestamp + 60]);
+    $this->postJson($path)->assertStatus(423);
+    $this->withSession(['auth.password_confirmed_at' => now()->timestamp - 300]);
+    $this->postJson($path)->assertStatus(423);
+    $this->withSession(['auth.password_confirmed_at' => now()->timestamp]);
+    $this->postJson('/api/v1/teams/'.$team->id.'/members/'.$outsider->id.'/reset-email')->assertNotFound();
+    $this->postJson('/api/v1/teams/'.$team->id.'/members/'.$actor->id.'/reset-email')->assertForbidden();
+    Queue::assertNothingPushed();
+    Notification::assertNothingSent();
     $this->postJson($path)->assertNoContent(202);
+    $this->postJson($path)->assertStatus(423);
+    Queue::assertPushed(SendTeamPasswordResetAssistance::class, 1);
     $this->assertDatabaseMissing('password_reset_tokens', ['email' => $target->email]);
     Notification::assertNothingSent();
     $job = null;
