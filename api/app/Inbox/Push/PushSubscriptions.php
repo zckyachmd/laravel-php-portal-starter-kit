@@ -122,6 +122,28 @@ final class PushSubscriptions
         }
     }
 
+    /** Missing device consent never creates a deliverable export source. */
+    public function hasEligibleDevice(User $user): bool
+    {
+        $credentials = $this->configuration->credentials();
+        if ($credentials === null) {
+            return false;
+        }
+        try {
+            $rows = DB::table('portal_push_subscriptions')->useWritePdo()->where('user_id', $user->getKey())
+                ->orderBy('id')->limit(self::MAX_DEVICES)->get();
+            foreach ($rows as $row) {
+                if ($this->eligible($row, $user, $credentials['publicKey'])) {
+                    return true;
+                }
+            }
+        } catch (Throwable) {
+            // Optional browser delivery never prevents a durable in-app notice.
+        }
+
+        return false;
+    }
+
     public function queueTest(User $user, Request $request): void
     {
         $credentials = $this->configuration->credentials();
@@ -177,6 +199,16 @@ final class PushSubscriptions
         }
     }
 
+    private function registrationPredatesNotice(string $registrationId, string $noticeId): bool
+    {
+        // Both are assigned UUIDv7 at registration and notice creation. Compare
+        // their millisecond timestamps, not random suffixes; ambiguous ties
+        // fail closed so an opt-in cannot revive an earlier queued alert.
+        return Str::isUuid($registrationId) && Str::isUuid($noticeId)
+            && $registrationId[14] === '7' && $noticeId[14] === '7'
+            && strcmp(substr($registrationId, 0, 13), substr($noticeId, 0, 13)) < 0;
+    }
+
     public function deliverNotice(string $noticeId, PushDelivery $delivery): void
     {
         $credentials = $this->configuration->credentials();
@@ -200,6 +232,9 @@ final class PushSubscriptions
             }
             try {
                 if ($notice->type === AccountNoticeType::ExportReady->value) {
+                    if (! $this->registrationPredatesNotice((string) $id, $noticeId)) {
+                        continue;
+                    }
                     $guard = app(ExportNoticeDelivery::class);
                     if (! $guard->claim($user, $noticeId, (string) $row->endpoint_hash)) {
                         continue;

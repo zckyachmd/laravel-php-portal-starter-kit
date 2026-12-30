@@ -145,16 +145,6 @@ function DeliveryPreferences({
         >
           {t('Delivery categories', 'Kategori pengiriman')}
         </h3>
-        {prefs?.categories.some((category) =>
-          category.channels.some(
-            (channel) =>
-              channel.configurable && (channel.available || channel.enabled),
-          ),
-        ) && (
-          <span className="hidden text-xs font-medium text-muted-foreground sm:inline">
-            {t('Push', 'Push')}
-          </span>
-        )}
       </div>
       {query.isPending ? (
         <div
@@ -178,7 +168,7 @@ function DeliveryPreferences({
                 {t('Account & Security', 'Akun & keamanan')}
               </h4>
               <span className="rounded-md border bg-muted/40 px-1.5 py-0.5 text-xs text-muted-foreground">
-                {t('Required', 'Wajib')}
+                {t('Required in-app', 'Wajib dalam aplikasi')}
               </span>
             </div>
             <p className="text-sm text-muted-foreground">
@@ -187,75 +177,94 @@ function DeliveryPreferences({
                 'Peringatan masuk, kata sandi, pemulihan, autentikator, dan passkey.',
               )}
             </p>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-              <span>{t('In-app: Required', 'Dalam aplikasi: Wajib')}</span>
+            <p className="text-xs text-muted-foreground">
+              {t(
+                'Browser push follows your enabled devices.',
+                'Push browser mengikuti perangkat yang Anda aktifkan.',
+              )}
               {deviceAvailable && (
-                <span>
+                <span className="block mt-1">
                   {deviceActive
-                    ? t(
-                        'Push: Active on this device',
-                        'Push: Aktif pada perangkat ini',
-                      )
-                    : t(
-                        'Push: Off on this device',
-                        'Push: Nonaktif pada perangkat ini',
-                      )}
+                    ? t('Active on this device.', 'Aktif pada perangkat ini.')
+                    : t('Off on this device.', 'Nonaktif pada perangkat ini.')}
                 </span>
               )}
-            </div>
+            </p>
           </div>
           {prefs?.categories
             .filter((category) => category.key === 'export_jobs')
             .map((category) => {
               const push = category.channels.find(
-                (channel) =>
-                  channel.key === 'browser_push' &&
-                  (channel.available || channel.enabled) &&
-                  channel.configurable,
+                (channel) => channel.key === 'browser_push',
               )
               return (
                 <div
                   key={category.key}
-                  className="grid min-w-0 gap-2 border-t py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
+                  className="min-w-0 space-y-2 border-t py-3"
                 >
-                  <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h4
                       id="notification-export-heading"
                       className="font-semibold text-sm"
                     >
                       {t('Export & job updates', 'Pembaruan ekspor & proses')}
                     </h4>
-                    <p className="text-sm text-muted-foreground">
-                      {t(
-                        'Notifications when your exports are ready.',
-                        'Notifikasi saat ekspor Anda siap.',
-                      )}
-                    </p>
-                    {push && !push.available && (
-                      <p className="text-xs text-muted-foreground">
-                        {t(
-                          'Unavailable now. You can turn off the saved preference.',
-                          'Saat ini tidak tersedia. Preferensi tersimpan tetap dapat dinonaktifkan.',
-                        )}
-                      </p>
-                    )}
+                    <span className="rounded-md border bg-muted/40 px-1.5 py-0.5 text-xs text-muted-foreground">
+                      {t('Required in-app', 'Wajib dalam aplikasi')}
+                    </span>
                   </div>
+                  <p className="text-sm text-muted-foreground">
+                    {t(
+                      'Ready exports always appear in Notifications, including when browser push is off.',
+                      'Ekspor yang siap selalu muncul di Notifikasi, termasuk saat push browser nonaktif.',
+                    )}
+                  </p>
                   {push && (
-                    <div className="flex items-center gap-3 sm:justify-end min-h-11 px-2">
-                      <span
-                        id="notification-export-push-label"
-                        className="text-xs text-muted-foreground sm:sr-only"
-                      >
-                        {t('Push', 'Push')}
-                      </span>
-                      <Switch
-                        aria-labelledby="notification-export-heading notification-export-push-label"
-                        checked={push.enabled}
-                        disabled={pending || query.isFetching}
-                        onCheckedChange={(enabled) =>
-                          void change(category, push, enabled)
-                        }
-                      />
+                    <div className="flex min-w-0 items-center justify-between gap-3 rounded-lg border px-3 py-2">
+                      <div className="min-w-0 space-y-1">
+                        <p
+                          id="notification-export-push-label"
+                          className="text-sm font-medium"
+                        >
+                          {t('Browser push', 'Push browser')}
+                        </p>
+                        <p
+                          id="notification-export-push-description"
+                          className="text-xs text-muted-foreground"
+                        >
+                          {!push.available
+                            ? t(
+                                'Unavailable now. Saved preferences are retained.',
+                                'Saat ini tidak tersedia. Preferensi tersimpan tetap dipertahankan.',
+                              )
+                            : deviceActive
+                              ? t(
+                                  'Optional, applies to enabled devices.',
+                                  'Opsional, berlaku pada perangkat yang diaktifkan.',
+                                )
+                              : t(
+                                  'Optional, only delivered to enabled devices.',
+                                  'Opsional, hanya dikirim ke perangkat yang diaktifkan.',
+                                )}
+                        </p>
+                      </div>
+                      {push.configurable ? (
+                        <div className="flex min-h-11 shrink-0 items-center">
+                          <Switch
+                            aria-labelledby="notification-export-heading notification-export-push-label"
+                            aria-describedby="notification-export-push-description"
+                            checked={push.enabled}
+                            disabled={pending || query.isFetching}
+                            onCheckedChange={(enabled) =>
+                              void change(category, push, enabled)
+                            }
+                          />
+                        </div>
+                      ) : (
+                        <span className="shrink-0 text-xs text-muted-foreground">
+                          {t('Unavailable', 'Tidak tersedia')}
+                        </span>
+                      )}
                     </div>
                   )}
                 </div>
@@ -283,8 +292,8 @@ function DeliveryPreferences({
       )}
       <p className="border-t pt-3 text-xs leading-relaxed text-muted-foreground">
         {t(
-          'Required security, verification, and recovery emails are not controlled here. In-app notifications remain available.',
-          'Email keamanan, verifikasi, dan pemulihan yang wajib tidak diatur di sini. Notifikasi dalam aplikasi tetap tersedia.',
+          'Required security and recovery emails are managed separately.',
+          'Email keamanan dan pemulihan wajib dikelola secara terpisah.',
         )}
       </p>
     </section>

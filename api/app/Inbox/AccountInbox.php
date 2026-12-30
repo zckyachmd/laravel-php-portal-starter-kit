@@ -4,6 +4,7 @@ namespace App\Inbox;
 
 use App\Inbox\Push\ExportNoticeDelivery;
 use App\Inbox\Push\PushConfiguration;
+use App\Inbox\Push\PushSubscriptions;
 use App\Jobs\SendAccountNoticePush;
 use App\Models\User;
 use App\Services\Settings\RuntimeSettings;
@@ -51,6 +52,9 @@ final class AccountInbox
         }
         $id = $this->insert($user, AccountNoticeType::ExportReady);
         $version = app(NotificationPreferences::class)->exportPushVersion($user);
+        if ($version !== null && ! app(PushSubscriptions::class)->hasEligibleDevice($user)) {
+            $version = null;
+        }
         DB::table('account_notice_export_sources')->insert([
             'notice_id' => $id, 'export_id' => $exportId, 'push_preference_version' => $version,
             'actor_access_revision' => (int) $user->access_revision, 'operations_policy_version' => app(RuntimeSettings::class)->revision('operations')['version'],

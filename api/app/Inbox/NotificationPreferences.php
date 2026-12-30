@@ -24,12 +24,13 @@ final class NotificationPreferences
         private readonly OperationsExports $exports,
     ) {}
 
-    /** @return array{version:int,export_push_enabled:bool} */
+    /** @return array{version:int,export_push_enabled:bool,explicit:bool} */
     private function snapshot(User $user): array
     {
         $row = DB::table('account_notification_preferences')->useWritePdo()->where('user_id', $user->getKey())->first(['version', 'export_push_enabled']);
         if ($row === null) {
-            return ['version' => 1, 'export_push_enabled' => false];
+            // Missing means the default preference; an existing false is an explicit opt-out.
+            return ['version' => 1, 'export_push_enabled' => true, 'explicit' => false];
         }
         $version = (int) $row->version;
         abort_unless($version >= 1 && $version <= self::MAX_VERSION, 503, 'Notification preferences are unavailable.');
@@ -39,7 +40,7 @@ final class NotificationPreferences
             default => abort(503, 'Notification preferences are unavailable.'),
         };
 
-        return ['version' => $version, 'export_push_enabled' => $enabled];
+        return ['version' => $version, 'export_push_enabled' => $enabled, 'explicit' => true];
     }
 
     private function canConfigureExport(User $user): bool
@@ -92,7 +93,7 @@ final class NotificationPreferences
         ]];
         $exportAvailable = $this->canConfigureExport($user);
         $enabled = $snapshot['export_push_enabled'];
-        if ($exportAvailable || $enabled) {
+        if ($exportAvailable || ($snapshot['explicit'] && $enabled)) {
             $available = $exportAvailable && $browserAvailable;
             $categories[] = [
                 'key' => NotificationCategory::ExportJobs->value,
@@ -115,9 +116,9 @@ final class NotificationPreferences
             abort_unless(in_array($this->portal->stateForUser($request, $locked), ['authenticated', 'team_workspace'], true)
                 && (int) $locked->access_revision === (int) $user->access_revision, 409);
             $snapshot = $this->snapshot($locked);
-            abort_unless($this->canConfigureExport($locked) || ($snapshot['export_push_enabled'] && ! $enabled), 403);
+            abort_unless($this->canConfigureExport($locked) || ($snapshot['explicit'] && $snapshot['export_push_enabled'] && ! $enabled), 403);
             abort_unless($snapshot['version'] === $expected, 409, 'Notification preferences changed. Reload and try again.');
-            if ($snapshot['export_push_enabled'] === $enabled) {
+            if ($snapshot['explicit'] && $snapshot['export_push_enabled'] === $enabled) {
                 return $this->current($locked);
             }
             abort_if($enabled && $this->push->credentials() === null, 422, 'Browser notifications are unavailable.');

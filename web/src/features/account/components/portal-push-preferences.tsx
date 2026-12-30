@@ -226,10 +226,10 @@ function usePortalPushController(accountId: string) {
       notifyPortal({
         operationId,
         variant: 'info',
-        title: t('Test notification requested', 'Notifikasi uji coba diminta'),
+        title: t('Test notification queued', 'Notifikasi uji coba mengantre'),
         description: t(
-          'Check notifications on this device.',
-          'Periksa notifikasi pada perangkat ini.',
+          'Web Push is queued for this device. Check your notifications; delivery is not yet confirmed.',
+          'Web Push mengantre untuk perangkat ini. Periksa notifikasi; pengiriman belum terkonfirmasi.',
         ),
         dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
       })
@@ -436,7 +436,7 @@ export function PortalPushPreferences() {
                   disabled={push.busy}
                   onClick={() => void push.sendTest()}
                 >
-                  {t('Send test notification', 'Kirim notifikasi uji coba')}
+                  {t('Send test Web Push', 'Kirim Web Push uji coba')}
                 </WorkingButton>
               </div>
             )}

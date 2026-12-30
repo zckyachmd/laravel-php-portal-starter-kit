@@ -98,7 +98,7 @@ it('exposes only actual applicable categories and locks security and unsupported
     $this->actingAs($actor, 'web')->withSession(notificationPreferenceSession($actor));
     $this->getJson($path)->assertOk()->assertJsonCount(2, 'categories')
         ->assertJsonPath('categories.1.key', 'export_jobs')
-        ->assertJsonPath('categories.1.channels.1', ['key' => 'browser_push', 'enabled' => false, 'configurable' => false, 'available' => false]);
+        ->assertJsonPath('categories.1.channels.1', ['key' => 'browser_push', 'enabled' => true, 'configurable' => true, 'available' => false]);
     $valid = notificationPreferenceBody($actor, 1, true);
     $this->patchJson($path, [...$valid, 'account_id' => (string) $ordinary->id])->assertConflict();
     $this->patchJson($path, $valid)->assertUnprocessable();
@@ -118,20 +118,21 @@ it('updates only the current account with version CAS and permits revoking conse
     $other = notificationPreferenceActor();
     $this->actingAs($actor, 'web')->withSession(notificationPreferenceSession($actor));
     $this->getJson($path)->assertOk()->assertJsonPath('version', 1)->assertJsonPath('categories.1.channels.1.configurable', true);
-    $this->patchJson($path, notificationPreferenceBody($actor, 1, false))->assertOk()->assertJsonPath('version', 1);
-    $this->patchJson($path, notificationPreferenceBody($actor, 1, true))->assertOk()->assertJsonPath('version', 2)->assertJsonPath('categories.1.channels.1.enabled', true);
+    $this->patchJson($path, notificationPreferenceBody($actor, 1, false))->assertOk()->assertJsonPath('version', 2)->assertJsonPath('categories.1.channels.1.enabled', false);
+    $this->patchJson($path, notificationPreferenceBody($actor, 2, false))->assertOk()->assertJsonPath('version', 2);
+    $this->patchJson($path, notificationPreferenceBody($actor, 2, true))->assertOk()->assertJsonPath('version', 3)->assertJsonPath('categories.1.channels.1.enabled', true);
     $this->patchJson($path, notificationPreferenceBody($actor, 1, false))->assertConflict();
-    $this->patchJson($path, notificationPreferenceBody($actor, 2, true))->assertOk()->assertJsonPath('version', 2);
+    $this->patchJson($path, notificationPreferenceBody($actor, 3, true))->assertOk()->assertJsonPath('version', 3);
     $this->actingAs($other, 'web')->withSession(notificationPreferenceSession($other));
-    $this->getJson($path)->assertOk()->assertJsonPath('version', 1)->assertJsonPath('categories.1.channels.1.enabled', false);
-    $this->patchJson($path, notificationPreferenceBody($actor, 2, false))->assertConflict();
+    $this->getJson($path)->assertOk()->assertJsonPath('version', 1)->assertJsonPath('categories.1.channels.1.enabled', true);
+    $this->patchJson($path, notificationPreferenceBody($actor, 3, false))->assertConflict();
     config(['webpush.enabled' => false]);
     $this->actingAs($actor, 'web')->withSession(notificationPreferenceSession($actor));
     $this->getJson($path)->assertOk()->assertJsonPath('categories.1.channels.1', ['key' => 'browser_push', 'enabled' => true, 'configurable' => true, 'available' => false]);
-    $this->patchJson($path, notificationPreferenceBody($actor, 2, false))->assertOk()->assertJsonPath('version', 3)->assertJsonPath('categories.1.channels.1.enabled', false);
-    $this->patchJson($path, notificationPreferenceBody($actor, 3, true))->assertUnprocessable();
+    $this->patchJson($path, notificationPreferenceBody($actor, 3, false))->assertOk()->assertJsonPath('version', 4)->assertJsonPath('categories.1.channels.1.enabled', false);
+    $this->patchJson($path, notificationPreferenceBody($actor, 4, true))->assertUnprocessable();
     $this->assertDatabaseCount('account_notification_preferences', 1);
-    $this->assertDatabaseHas('account_notification_preferences', ['user_id' => $actor->id, 'version' => 3, 'export_push_enabled' => false]);
+    $this->assertDatabaseHas('account_notification_preferences', ['user_id' => $actor->id, 'version' => 4, 'export_push_enabled' => false]);
     $this->assertDatabaseCount('portal_push_subscriptions', 0);
 });
 
@@ -156,8 +157,9 @@ it('records a generic export-ready notice only for the requester and never retro
     notificationPreferencePushConfiguration();
     $actor = notificationPreferenceActor();
     $other = notificationPreferenceActor();
-    notificationPreferenceRegister($actor, 'export-default-off');
     notificationPreferenceRegister($other, 'export-other');
+    [$expiredRequest] = notificationPreferenceRegister($actor, 'expired-registration');
+    DB::table('sessions')->where('id', $expiredRequest->session()->getId())->delete();
     [$exportId, $noticeId] = notificationPreferenceReadyExport($actor);
     $service = app(OperationsExports::class);
     $service->generate($exportId);
@@ -171,7 +173,7 @@ it('records a generic export-ready notice only for the requester and never retro
     $this->getJson('/api/v1/account/notifications')->assertOk()->assertJsonCount(0, 'items');
     $this->postJson('/api/v1/account/notifications/'.$noticeId.'/read')->assertNotFound();
     $this->actingAs($actor, 'web')->withSession(notificationPreferenceSession($actor));
-    $this->patchJson('/api/v1/account/notification-preferences', notificationPreferenceBody($actor, 1, true))->assertOk();
+    notificationPreferenceRegister($actor, 'new-device-after-export');
     $delivery = new class implements PushDelivery
     {
         public int $calls = 0;
@@ -185,6 +187,47 @@ it('records a generic export-ready notice only for the requester and never retro
     };
     app(PushSubscriptions::class)->deliverNotice($noticeId, $delivery);
     expect($delivery->calls)->toBe(0);
+});
+
+it('defaults new export push preferences on only for already enrolled eligible devices and preserves stored opt-outs', function (): void {
+    notificationPreferencePushConfiguration();
+    $actor = notificationPreferenceActor();
+    [, $existingDevice] = notificationPreferenceRegister($actor, 'default-on');
+    // The existing enrolled device is older than the export notice.
+    usleep(2000);
+    [$exportId, $noticeId] = notificationPreferenceReadyExport($actor);
+    $this->assertDatabaseHas('account_notice_export_sources', ['notice_id' => $noticeId, 'export_id' => $exportId, 'push_preference_version' => 1]);
+    $this->assertDatabaseCount('account_notification_preferences', 0);
+    notificationPreferenceRegister($actor, 'late-device');
+    $delivery = new class implements PushDelivery
+    {
+        public array $endpoints = [];
+
+        public function send(array $subscription, array $credentials): string
+        {
+            $this->endpoints[] = $subscription['endpoint'];
+
+            return 'accepted';
+        }
+    };
+    $push = app(PushSubscriptions::class);
+    $push->deliverNotice($noticeId, $delivery);
+    expect($delivery->endpoints)->toBe([$existingDevice['endpoint']]);
+    $other = notificationPreferenceActor();
+    notificationPreferenceRegister($other, 'legacy-disabled-device');
+    DB::table('account_notification_preferences')->insert([
+        'user_id' => $other->id, 'version' => 1, 'export_push_enabled' => false,
+        'created_at' => now(), 'updated_at' => now(),
+    ]);
+    $this->actingAs($other, 'web')->withSession(notificationPreferenceSession($other));
+    $this->getJson('/api/v1/account/notification-preferences')->assertOk()->assertJsonPath('categories.1.channels.1.enabled', false);
+    [, $disabledNotice] = notificationPreferenceReadyExport($other);
+    $this->assertDatabaseHas('account_notice_export_sources', ['notice_id' => $disabledNotice, 'push_preference_version' => null]);
+    $push->deliverNotice($disabledNotice, $delivery);
+    expect($delivery->endpoints)->toBe([$existingDevice['endpoint']]);
+    $this->patchJson('/api/v1/account/notification-preferences', notificationPreferenceBody($other, 1, true))->assertOk()->assertJsonPath('version', 2);
+    $push->deliverNotice($disabledNotice, $delivery);
+    expect($delivery->endpoints)->toHaveCount(1);
 });
 
 it('deduplicates exact eligible export push and suppresses stale consent, revoked authority and expired source', function (): void {
