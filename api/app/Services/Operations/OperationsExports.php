@@ -3,6 +3,7 @@
 namespace App\Services\Operations;
 
 use App\Access\AccessMutationLock;
+use App\Inbox\AccountInbox;
 use App\Jobs\BuildOperationsExport;
 use App\Models\User;
 use App\Services\Settings\OperationsPolicy;
@@ -115,6 +116,7 @@ final class OperationsExports
                     'state' => 'ready', 'encrypted_csv' => Crypt::encryptString($csv), 'row_count' => $records->count(), 'updated_at' => now(),
                 ]);
                 $this->event($id, $actor, $current->scope_key, 'ready', $records->count());
+                app(AccountInbox::class)->recordExportReady($actor, $id);
             });
         } catch (Throwable) {
             $this->fail($id);
@@ -154,6 +156,23 @@ final class OperationsExports
 
             return $csv;
         });
+    }
+
+    /** Reuse source authorization, never expose the export identifier through the notice. */
+    public function canNotifyReady(User $actor, string $id): bool
+    {
+        try {
+            $row = DB::table('portal_operations_exports')->useWritePdo()->where('id', $id)
+                ->where('actor_user_id', $actor->getKey())->where('state', 'ready')->where('expires_at', '>', now())->first();
+            if ($row === null) {
+                return false;
+            }
+            $this->authorizeStored($actor, $row);
+
+            return true;
+        } catch (Throwable) {
+            return false;
+        }
     }
 
     private function owned(User $actor, string $projection, ?string $workspace, string $id, bool $lock = false): stdClass

@@ -2,6 +2,7 @@
 
 namespace App\Inbox;
 
+use App\Inbox\Push\ExportNoticeDelivery;
 use App\Inbox\Push\PushConfiguration;
 use App\Jobs\SendAccountNoticePush;
 use App\Models\User;
@@ -19,7 +20,7 @@ final class AccountInbox
     // Called only from successful account mutations in their existing transaction.
     public function record(User $user, AccountNoticeType $type): void
     {
-        throw_if($type === AccountNoticeType::PushTest, LogicException::class, 'Test notices must be device scoped.');
+        throw_if(in_array($type, [AccountNoticeType::PushTest, AccountNoticeType::ExportReady], true), LogicException::class, 'This notice requires its dedicated source.');
         $id = $this->insert($user, $type);
         // A best-effort device signal cannot block an account mutation or replace its inbox record.
         DB::afterCommit(function () use ($id): void {
@@ -36,6 +37,36 @@ final class AccountInbox
     public function recordPushTest(User $user): string
     {
         return $this->insert($user, AccountNoticeType::PushTest);
+    }
+
+    /** Called inside the authorized generating-to-ready export transaction. */
+    public function recordExportReady(User $user, string $exportId): void
+    {
+        throw_unless(DB::transactionLevel() > 0, LogicException::class, 'Export notice requires a transaction.');
+        abort_unless(DB::table('portal_operations_exports')->useWritePdo()->where('id', $exportId)
+            ->where('actor_user_id', $user->getKey())->where('state', 'ready')->exists(), 409);
+        if (DB::table('account_notice_export_sources')->useWritePdo()->where('export_id', $exportId)->exists()) {
+            return;
+        }
+        $id = $this->insert($user, AccountNoticeType::ExportReady);
+        $version = app(NotificationPreferences::class)->exportPushVersion($user);
+        DB::table('account_notice_export_sources')->insert([
+            'notice_id' => $id, 'export_id' => $exportId, 'push_preference_version' => $version,
+        ]);
+        if ($version === null) {
+            return;
+        }
+        $accountId = $user->getKey();
+        DB::afterCommit(static function () use ($id, $accountId): void {
+            try {
+                $fresh = User::query()->useWritePdo()->find($accountId);
+                if ($fresh && app(PushConfiguration::class)->credentials() !== null && app(ExportNoticeDelivery::class)->allowed($fresh, $id)) {
+                    SendAccountNoticePush::dispatch($id);
+                }
+            } catch (Throwable) {
+                // The durable in-app notice is independent of optional delivery.
+            }
+        });
     }
 
     private function insert(User $user, AccountNoticeType $type): string

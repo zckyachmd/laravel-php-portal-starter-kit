@@ -9,5 +9,6 @@ enum AccountNoticeType: string
     case AuthenticatorResetByAdmin = 'account.authenticator_reset_by_admin';
     case PasskeysRemovedByAdmin = 'account.passkeys_removed_by_admin';
     case PushTest = 'account.push_test';
+    case ExportReady = 'account.export_ready';
     case PasswordChanged = 'account.password_changed';
 }

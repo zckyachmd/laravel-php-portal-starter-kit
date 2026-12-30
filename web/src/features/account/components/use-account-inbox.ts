@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import {
   Bell,
+  Download,
   KeyRound,
   LockKeyhole,
   ShieldCheck,
@@ -105,6 +106,13 @@ export function useAccountInbox(
         'Passkey Anda dihapus dan sesi diakhiri. Masuk dengan kata sandi dan autentikator.',
       ),
     ],
+    'account.export_ready': [
+      t('Export ready', 'Ekspor siap'),
+      t(
+        'An export you requested has finished. Check the relevant export screen for availability.',
+        'Ekspor yang Anda minta telah selesai. Periksa layar ekspor terkait untuk melihat ketersediaannya.',
+      ),
+    ],
     'account.push_test': [
       t('Test notification', 'Notifikasi uji coba'),
       t(
@@ -181,6 +189,7 @@ export function useAccountInbox(
     'account.authenticator_reset_by_admin': ShieldAlert,
     'account.passkeys_removed_by_admin': ShieldAlert,
     'account.push_test': Bell,
+    'account.export_ready': Download,
   }
   return {
     items: records.map((item) => ({
@@ -194,7 +203,8 @@ export function useAccountInbox(
       onOpen: async () => {
         if (item.read_at === null && !(await mark(item.id))) return false
         if (activeIdentity.current !== accountId) return false
-        if (item.type !== 'account.push_test') navigate()
+        if (item.type !== 'account.push_test' && item.type !== 'account.export_ready')
+          navigate()
         return true
       },
     })),

@@ -183,7 +183,7 @@ final class PushSubscriptions
         if (! $credentials) {
             return;
         }
-        $notice = DB::table('account_notices')->useWritePdo()->where('id', $noticeId)->whereIn('type', array_column(AccountNoticeType::cases(), 'value'))->where('type', '!=', AccountNoticeType::PushTest->value)->whereNull('read_at')->where('created_at', '>=', now()->subMinutes(5))->first(['id', 'user_id']);
+        $notice = DB::table('account_notices')->useWritePdo()->where('id', $noticeId)->whereIn('type', array_column(AccountNoticeType::cases(), 'value'))->where('type', '!=', AccountNoticeType::PushTest->value)->whereNull('read_at')->where('created_at', '>=', now()->subMinutes(5))->first(['id', 'user_id', 'type']);
         if (! $notice) {
             return;
         }
@@ -199,6 +199,10 @@ final class PushSubscriptions
                 continue;
             }
             try {
+                if ($notice->type === AccountNoticeType::ExportReady->value
+                    && ! app(ExportNoticeDelivery::class)->claim($user, $noticeId, (string) $row->id)) {
+                    continue;
+                }
                 $value = json_decode(Crypt::decryptString($row->encrypted_subscription), true, flags: JSON_THROW_ON_ERROR);
                 $outcome = $delivery->send(['endpoint' => $value['endpoint'], 'keys' => $value['keys']], $credentials);
                 if ($outcome === 'expired') {

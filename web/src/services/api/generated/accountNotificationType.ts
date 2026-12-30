@@ -15,4 +15,5 @@ export const AccountNotificationType = {
   accountauthenticator_reset_by_admin: 'account.authenticator_reset_by_admin',
   accountpasskeys_removed_by_admin: 'account.passkeys_removed_by_admin',
   accountpush_test: 'account.push_test',
+  accountexport_ready: 'account.export_ready',
 } as const;
