@@ -16,4 +16,5 @@ export const AccountNotificationType = {
   accountpasskeys_removed_by_admin: 'account.passkeys_removed_by_admin',
   accountpush_test: 'account.push_test',
   accountexport_ready: 'account.export_ready',
+  accountnews_published: 'account.news_published',
 } as const;

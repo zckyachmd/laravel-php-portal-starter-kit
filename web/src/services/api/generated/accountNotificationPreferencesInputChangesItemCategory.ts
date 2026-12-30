@@ -10,4 +10,5 @@ export type AccountNotificationPreferencesInputChangesItemCategory = typeof Acco
 
 export const AccountNotificationPreferencesInputChangesItemCategory = {
   export_jobs: 'export_jobs',
+  announcements: 'announcements',
 } as const;

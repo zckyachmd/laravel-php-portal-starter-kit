@@ -11,4 +11,5 @@ export type NotificationPreferenceCategoryKey = typeof NotificationPreferenceCat
 export const NotificationPreferenceCategoryKey = {
   account_security: 'account_security',
   export_jobs: 'export_jobs',
+  announcements: 'announcements',
 } as const;

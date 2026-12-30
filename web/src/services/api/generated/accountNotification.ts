@@ -16,4 +16,9 @@ export interface AccountNotification {
   download_available?: boolean;
   /** Exact UTC expiry of this account's linked export artifact, present only while the owned source exists. Never grants download access. */
   download_expires_at?: string;
+  /** Present only for announced News notices; current authorized destination availability. */
+  news_available?: boolean;
+  news_announcement_id?: string;
+  /** @nullable */
+  news_team_id?: string | null;
 }
