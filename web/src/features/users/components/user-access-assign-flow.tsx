@@ -5,6 +5,7 @@ import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { cn } from '@/lib/utils'
 import { AccessActionDialog } from '@/features/access-management/components/access-action-dialog'
+import { AccessTargetSummary } from '@/features/access-management/components/offer-summary'
 import {
   SearchableOptionSelect,
   type SelectOption,
@@ -124,6 +125,16 @@ export function UserAccessAssignFlow({
       onClose={onClose}
       onSubmit={() => setStage(true)}
     >
+      <AccessTargetSummary
+        target={{
+          label: t('Target account', 'Akun target'),
+          name: detail.user.name,
+          account: {
+            secondary: detail.user.email,
+            verified: detail.user.email_verified,
+          },
+        }}
+      />
       <fieldset className="min-w-0 space-y-2">
         <legend className="text-sm font-medium">
           {t('Access scope', 'Cakupan akses')}

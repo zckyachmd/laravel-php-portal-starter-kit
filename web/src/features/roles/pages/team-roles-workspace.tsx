@@ -1265,7 +1265,11 @@ export function TeamRolesWorkspace({
                 ? t('Archive role', 'Arsipkan peran')
                 : t('Restore role', 'Pulihkan peran')
             }
-            target={team.name + ' · ' + detail.role.name}
+            target={{
+              label: t('Target role', 'Peran target'),
+              name: detail.role.name,
+              facts: [{ label: t('Team', 'Tim'), value: team.name }],
+            }}
             description={
               action.kind === 'archive'
                 ? t(

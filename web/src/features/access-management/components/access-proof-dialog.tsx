@@ -150,13 +150,9 @@ export function AccessProofDialog({
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4">
-          <div className="space-y-3 text-sm">{summary}</div>
-          <p className="text-sm text-muted-foreground">
-            {t(
-              'Verify your identity to complete this change.',
-              'Verifikasi identitas untuk menyelesaikan perubahan ini.',
-            )}
-          </p>
+          {summary && (
+            <div className="min-w-0 space-y-3 text-sm">{summary}</div>
+          )}
           {passwordEligible && passkeyEligible && (
             <div
               className="grid grid-cols-2 gap-2"

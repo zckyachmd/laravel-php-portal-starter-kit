@@ -9,6 +9,11 @@ import { useAuthLanguage } from '@/features/auth'
 import { AccessActionDialog } from '@/features/access-management/components/access-action-dialog'
 import { AccessProofDialog } from '@/features/access-management/components/access-proof-dialog'
 import {
+  AccessTargetSummary,
+  ReviewedRoleSet,
+  type AccessTarget,
+} from '@/features/access-management/components/offer-summary'
+import {
   assignTeamMember,
   getTeamCandidates,
   getTeamRoleOptions,
@@ -115,11 +120,24 @@ export function TeamMemberFlow({
   const title = member
     ? t('Edit member access', 'Edit akses anggota')
     : t('Assign member', 'Tetapkan anggota')
-  const who =
-    member?.name ??
-    recipient?.name ??
-    candidates.data?.items.find((c) => c.id === user)?.name ??
-    ''
+  const selected = candidates.data?.items.find((c) => c.id === user)
+  const targetUser =
+    member ??
+    recipient ??
+    selected ??
+    (selectedCandidate?.id === user ? selectedCandidate : undefined)
+  const target: AccessTarget = {
+    label: t('Target account', 'Akun target'),
+    name: targetUser?.name ?? '',
+    account: {
+      secondary: targetUser?.username ? '@' + targetUser.username : undefined,
+      verified: member?.email_verified,
+    },
+    facts: [{ label: t('Team', 'Tim'), value: team.name }],
+  }
+  const proposedRoles = allowed
+    .filter((role) => roles.includes(role.id))
+    .map((role) => role.name)
   if (proof)
     return (
       <AccessProofDialog
@@ -136,23 +154,30 @@ export function TeamMemberFlow({
           'Konfirmasi keanggotaan dan peran yang tepat.',
         )}
         summary={
-          <div className="space-y-1 break-words">
-            <p className="font-medium">
-              {team.name} · {who}
-            </p>
-            <p>
-              {[
-                ...(admin ? [t('Team Admin', 'Admin Tim')] : []),
-                ...allowed
-                  .filter((role) => roles.includes(role.id))
-                  .map((role) => role.name),
-              ].join(', ') ||
-                t(
-                  'Member without additional roles',
-                  'Anggota tanpa peran tambahan',
-                )}
-            </p>
-          </div>
+          <AccessTargetSummary
+            target={target}
+            facts={[
+              {
+                label: t('Membership', 'Keanggotaan'),
+                value: admin
+                  ? t('Team Admin', 'Admin Tim')
+                  : t('Member', 'Anggota'),
+              },
+              {
+                label: t('Team roles', 'Peran tim'),
+                fullWidth: true,
+                value: (
+                  <ReviewedRoleSet
+                    names={proposedRoles}
+                    empty={t(
+                      'Member without additional roles',
+                      'Anggota tanpa peran tambahan',
+                    )}
+                  />
+                ),
+              },
+            ]}
+          />
         }
         actionLabel={title}
         onClose={() => setProof(false)}
@@ -185,10 +210,17 @@ export function TeamMemberFlow({
   return (
     <AccessActionDialog
       title={title}
-      description={t(
-        'Assign an existing verified account directly. This is not an invitation.',
-        'Tetapkan akun terverifikasi yang sudah terdaftar secara langsung. Ini bukan undangan.',
-      )}
+      description={
+        member
+          ? t(
+              'Review and update this member’s team access.',
+              'Tinjau dan perbarui akses tim anggota ini.',
+            )
+          : t(
+              'Assign an existing verified account directly. This is not an invitation.',
+              'Tetapkan akun terverifikasi yang sudah terdaftar secara langsung. Ini bukan undangan.',
+            )
+      }
       submitLabel={t('Continue', 'Lanjutkan')}
       busy={false}
       error={error ?? roleQuery.error ?? candidates.error}
@@ -204,23 +236,10 @@ export function TeamMemberFlow({
         setProof(true)
       }}
     >
-      <div className="rounded-lg border bg-muted/30 px-3 py-2.5 text-sm">
-        <p className="text-xs text-muted-foreground">{t('Team', 'Tim')}</p>
-        <p className="break-words font-medium">{team.name}</p>
-      </div>
-      {member ? (
-        <p className="break-words font-medium">
-          {member.name} · @{member.username}
-        </p>
-      ) : recipient ? (
-        <div className="space-y-1">
-          <p className="text-xs text-muted-foreground">
-            {t('Recipient', 'Penerima')}
-          </p>
-          <p className="break-words font-medium">
-            {recipient.name} · @{recipient.username}
-          </p>
-          {candidates.isSuccess && !validUser && (
+      {member || recipient ? (
+        <div className="space-y-2">
+          <AccessTargetSummary target={target} />
+          {!member && recipient && candidates.isSuccess && !validUser && (
             <p className="text-sm text-muted-foreground">
               {t(
                 'This account is already a member or no longer eligible. Open the team to manage existing membership.',
@@ -231,6 +250,9 @@ export function TeamMemberFlow({
         </div>
       ) : (
         <div className="space-y-2">
+          <AccessTargetSummary
+            target={{ label: t('Team', 'Tim'), name: team.name }}
+          />
           <SearchableOptionSelect
             label={t('Recipient', 'Penerima')}
             value={user}

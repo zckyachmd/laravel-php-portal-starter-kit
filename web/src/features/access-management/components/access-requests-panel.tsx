@@ -22,6 +22,7 @@ import {
 } from './access-presentation'
 import { AccessActionDialog } from './access-action-dialog'
 import { AccessProofDialog } from './access-proof-dialog'
+import { AccessTargetSummary } from './offer-summary'
 import { useAccessDate } from './access-date'
 import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
 import {
@@ -275,6 +276,27 @@ function RequestReview({
       ? t('Approve request', 'Setujui permintaan')
       : t('Reject request', 'Tolak permintaan')
   const target = request.user_name ?? request.user_email ?? request.user_id
+  const targetAccount = {
+    label: t('Target account', 'Akun target'),
+    name: target,
+    ...(request.user_name || request.user_email
+      ? {
+          account: {
+            secondary: request.user_name ? request.user_email : undefined,
+          },
+        }
+      : {}),
+    facts: [
+      {
+        label:
+          request.scope === 'team' ? t('Team', 'Tim') : t('Scope', 'Cakupan'),
+        value:
+          request.scope === 'team'
+            ? (request.team_name ?? request.team_id ?? teamId)
+            : t('Application access', 'Akses aplikasi'),
+      },
+    ],
+  }
   if (proof)
     return (
       <AccessProofDialog
@@ -293,10 +315,22 @@ function RequestReview({
               )
         }
         summary={
-          <div className="space-y-1 break-words">
-            <p className="font-medium">{target}</p>
-            <p>{decision === 'approve' ? role?.name : reason}</p>
-          </div>
+          <AccessTargetSummary
+            target={targetAccount}
+            facts={[
+              decision === 'approve'
+                ? { label: t('Role', 'Peran'), value: role?.name }
+                : {
+                    label: t('Reason', 'Alasan'),
+                    fullWidth: true,
+                    value: (
+                      <span className="whitespace-pre-wrap">
+                        {reason.trim()}
+                      </span>
+                    ),
+                  },
+            ]}
+          />
         }
         actionLabel={title}
         destructive={decision === 'reject'}
@@ -316,7 +350,10 @@ function RequestReview({
   return (
     <AccessActionDialog
       title={t('Review access request', 'Tinjau permintaan akses')}
-      description={target}
+      description={t(
+        'Review the account and choose its access decision.',
+        'Tinjau akun dan pilih keputusan aksesnya.',
+      )}
       submitLabel={t('Continue', 'Lanjutkan')}
       busy={false}
       error={error ?? (decision === 'approve' ? roles.error : null)}
@@ -327,12 +364,7 @@ function RequestReview({
         setProof(true)
       }}
     >
-      {request.team_name && (
-        <div className="rounded-md border bg-muted/25 p-3 text-sm">
-          <p className="text-xs text-muted-foreground">{t('Team', 'Tim')}</p>
-          <p className="break-words font-medium">{request.team_name}</p>
-        </div>
-      )}
+      <AccessTargetSummary target={targetAccount} />
       {request.request_reason && (
         <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">
           {request.request_reason}

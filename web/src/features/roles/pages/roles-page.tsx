@@ -61,6 +61,7 @@ import {
   type RoleEditorState,
 } from '../components/role-editor-page'
 import { RoleProofDialog } from '../components/role-proof-dialog'
+import { AccessTargetSummary } from '@/features/access-management/components/offer-summary'
 import { RoleReadDialog } from '../components/role-read-dialog'
 import { RoleAssignmentsDialog } from '../components/role-assignments-dialog'
 import { permissionMap, roleDraftSame } from '../permission-draft'
@@ -712,10 +713,6 @@ function RolesWorkspace({
     },
   ]
   if (denied) return <SettingsError code={403} />
-  const selectedOperation =
-    operation?.kind === 'archive' || operation?.kind === 'restore'
-      ? operation.role
-      : null
   const proofTitle =
     operation?.kind === 'archive'
       ? t('Archive role?', 'Arsipkan peran?')
@@ -973,7 +970,10 @@ function RolesWorkspace({
                     'Confirm the permissions and scope before saving.',
                     'Konfirmasi izin dan lingkup sebelum menyimpan.',
                   )
-                : (selectedOperation?.name ?? '')
+                : t(
+                    'Review the selected role and its access impact.',
+                    'Tinjau peran yang dipilih dan dampak aksesnya.',
+                  )
             }
             destructive={operation.kind === 'archive'}
             actionLabel={
@@ -985,35 +985,55 @@ function RolesWorkspace({
             }
             summary={
               operation.kind === 'archive' ? (
-                <>
-                  <p>
-                    {t(
-                      'The role will no longer be available for assignment. ',
-                      'Peran tidak lagi tersedia untuk penetapan. ',
-                    )}
-                    <strong>
-                      {operation.role.assigned_users}{' '}
-                      {t('assigned users', 'pengguna ditetapkan')}
-                    </strong>{' '}
-                    {t(
-                      'lose permissions from this role; unrelated grants stay unchanged.',
-                      'kehilangan izin dari peran ini; penetapan lain tetap.',
-                    )}
-                  </p>
-                  <p>
-                    {t(
-                      'Restoring its definition will not restore previous assignments automatically.',
-                      'Memulihkan definisi tidak memulihkan penetapan sebelumnya secara otomatis.',
-                    )}
-                  </p>
-                </>
+                <AccessTargetSummary
+                  target={{
+                    label: t(
+                      'Target application role',
+                      'Peran aplikasi target',
+                    ),
+                    name: operation.role.name,
+                  }}
+                >
+                  <div className="space-y-2">
+                    <p>
+                      {t(
+                        'The role will no longer be available for assignment. ',
+                        'Peran tidak lagi tersedia untuk penetapan. ',
+                      )}
+                      <strong>
+                        {operation.role.assigned_users}{' '}
+                        {t('assigned users', 'pengguna ditetapkan')}
+                      </strong>{' '}
+                      {t(
+                        'lose permissions from this role; unrelated grants stay unchanged.',
+                        'kehilangan izin dari peran ini; penetapan lain tetap.',
+                      )}
+                    </p>
+                    <p>
+                      {t(
+                        'Restoring its definition will not restore previous assignments automatically.',
+                        'Memulihkan definisi tidak memulihkan penetapan sebelumnya secara otomatis.',
+                      )}
+                    </p>
+                  </div>
+                </AccessTargetSummary>
               ) : operation.kind === 'restore' ? (
-                <p>
-                  {t(
-                    'The definition becomes available for assignment again. Previous user assignments will not be restored.',
-                    'Definisi tersedia kembali untuk penetapan. Penetapan pengguna sebelumnya tidak dipulihkan.',
-                  )}
-                </p>
+                <AccessTargetSummary
+                  target={{
+                    label: t(
+                      'Target application role',
+                      'Peran aplikasi target',
+                    ),
+                    name: operation.role.name,
+                  }}
+                >
+                  <p>
+                    {t(
+                      'The definition becomes available for assignment again. Previous user assignments will not be restored.',
+                      'Definisi tersedia kembali untuk penetapan. Penetapan pengguna sebelumnya tidak dipulihkan.',
+                    )}
+                  </p>
+                </AccessTargetSummary>
               ) : editor ? (
                 <RoleChangeSummary editor={editor} groups={groups} />
               ) : null

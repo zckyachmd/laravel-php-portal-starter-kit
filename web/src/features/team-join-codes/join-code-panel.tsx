@@ -32,7 +32,10 @@ import {
 } from '../access-management/components/access-presentation'
 import { AccessProofDialog } from '../access-management/components/access-proof-dialog'
 import { useAccessDate } from '../access-management/components/access-date'
-import { OfferSummary } from '../access-management/components/offer-summary'
+import {
+  AccessTargetSummary,
+  OfferSummary,
+} from '../access-management/components/offer-summary'
 import { accessDenied } from '../access-management/api/use-access-list'
 import type { InvitationTransport } from '../access-management/api/invitations-client'
 import {
@@ -94,7 +97,15 @@ function CodeStatus({ state }: { state: JoinCodeState }) {
     </Badge>
   )
 }
-function CodeFacts({ code }: { code: JoinCodeRecord }) {
+function CodeFacts({
+  code,
+  teamName,
+  reason,
+}: {
+  code: JoinCodeRecord
+  teamName?: string
+  reason?: string
+}) {
   const { t } = useAuthLanguage()
   const format = useAccessDate()
   const labels: Record<JoinCondition['type'], string> = {
@@ -139,6 +150,7 @@ function CodeFacts({ code }: { code: JoinCodeRecord }) {
         <p className="font-semibold [overflow-wrap:anywhere]">{code.name}</p>
       }
       facts={[
+        ...(teamName ? [{ label: t('Team', 'Tim'), value: teamName }] : []),
         {
           label: t('Status', 'Status'),
           value: <CodeStatus state={code.state} />,
@@ -159,6 +171,16 @@ function CodeFacts({ code }: { code: JoinCodeRecord }) {
       ]}
     >
       <div className="space-y-3 min-w-0">
+        {reason && (
+          <div className="space-y-1">
+            <p className="text-xs font-medium text-muted-foreground">
+              {t('Reason', 'Alasan')}
+            </p>
+            <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+              {reason}
+            </p>
+          </div>
+        )}
         <div className="space-y-1">
           <p className="text-sm font-medium">{t('Eligibility', 'Kelayakan')}</p>
           <p className="text-xs text-muted-foreground">
@@ -863,7 +885,10 @@ export function JoinCodesPanel({
           }
           description={
             proof.kind === 'issue-proof'
-              ? proof.input.name
+              ? t(
+                  'Review the join code and its exact team before creating.',
+                  'Tinjau kode bergabung dan timnya sebelum membuat.',
+                )
               : t(
                   'Confirm the selected offer.',
                   'Konfirmasi penawaran yang dipilih.',
@@ -871,12 +896,32 @@ export function JoinCodesPanel({
           }
           summary={
             proof.kind === 'issue-proof' ? (
-              <p>
-                {proof.roleName} · {proof.input.join_limit}{' '}
-                {t('accounts', 'akun')} · {format(proof.input.expires_at)}
-              </p>
+              <AccessTargetSummary
+                target={{
+                  label: t('Join code', 'Kode bergabung'),
+                  name: proof.input.name,
+                }}
+                facts={[
+                  { label: t('Team', 'Tim'), value: teamName },
+                  { label: t('Role', 'Peran'), value: proof.roleName },
+                  {
+                    label: t('Join limit', 'Batas bergabung'),
+                    value: proof.input.join_limit,
+                  },
+                  {
+                    label: t('Expires', 'Kedaluwarsa'),
+                    value: format(proof.input.expires_at),
+                  },
+                ]}
+              />
             ) : (
-              <CodeFacts code={proof.code} />
+              <CodeFacts
+                code={proof.code}
+                teamName={teamName}
+                reason={
+                  proof.kind === 'revoke-proof' ? proof.reason : undefined
+                }
+              />
             )
           }
           actionLabel={

@@ -30,7 +30,7 @@ import {
 import { AccessSelect } from './access-presentation'
 import { AccessActionDialog } from './access-action-dialog'
 import { AccessProofDialog } from './access-proof-dialog'
-import { InvitationTarget } from './offer-summary'
+import { AccessTargetSummary, InvitationTarget } from './offer-summary'
 
 export type InvitationScope = {
   teamId: string | null
@@ -324,25 +324,36 @@ export function InviteFlow({
           'Konfirmasi penerima, peran, dan metode pengiriman yang tepat. Keanggotaan baru diberikan setelah penerima menerima undangan.',
         )}
         summary={
-          <div className="space-y-2 break-words">
-            <ScopeSummary teamId={proof.teamId} teamName={proof.teamName} />
-            <p className="font-medium">
-              {proof.recipient.name ?? t('New account', 'Akun baru')}
-            </p>
-            <p className="break-all text-muted-foreground">
-              {proof.recipient.email}
-            </p>
-            <p>
-              {proof.role.name} ·{' '}
-              {proof.method === 'manual_code'
-                ? t('Manual code', 'Kode manual')
-                : t('Email link', 'Tautan email')}
-            </p>
-            <p>
-              {t('Expires after', 'Berlaku selama')} {proof.lifetime / 24}{' '}
-              {t('day(s)', 'hari')}
-            </p>
-          </div>
+          <AccessTargetSummary
+            target={{
+              label: t('Recipient', 'Penerima'),
+              name: proof.recipient.name ?? t('New account', 'Akun baru'),
+              account: { secondary: proof.recipient.email },
+            }}
+            facts={[
+              {
+                label: proof.teamId ? t('Team', 'Tim') : t('Scope', 'Cakupan'),
+                value: proof.teamId
+                  ? (proof.teamName ?? proof.teamId)
+                  : t('Application access', 'Akses aplikasi'),
+              },
+              {
+                label: t('Offered role', 'Peran yang ditawarkan'),
+                value: proof.role.name,
+              },
+              {
+                label: t('Delivery method', 'Metode pengiriman'),
+                value:
+                  proof.method === 'manual_code'
+                    ? t('Manual code', 'Kode manual')
+                    : t('Email link', 'Tautan email'),
+              },
+              {
+                label: t('Expires after', 'Berlaku selama'),
+                value: `${proof.lifetime / 24} ${t('day(s)', 'hari')}`,
+              },
+            ]}
+          />
         }
         actionLabel={title}
         onClose={() => setProof(null)}
@@ -801,7 +812,25 @@ export function InvitationChangeFlow({
         summary={
           <div className="space-y-2 break-words">
             <InvitationTarget invitation={invitation} />
-            {revoke && <p className="whitespace-pre-wrap">{reason.trim()}</p>}
+            {revoke ? (
+              <div className="min-w-0 space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">
+                  {t('Reason', 'Alasan')}
+                </p>
+                <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                  {reason.trim()}
+                </p>
+              </div>
+            ) : (
+              <div className="min-w-0 space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">
+                  {t('Expires after', 'Berlaku selama')}
+                </p>
+                <p>
+                  {lifetime / 24} {t('day(s)', 'hari')}
+                </p>
+              </div>
+            )}
           </div>
         }
         actionLabel={title}

@@ -403,7 +403,10 @@ export function TeamsPage({
                   'Pulihkan ruang kerja jika keanggotaannya masih memenuhi syarat.',
                 )
           }
-          target={rowMutation.team.name}
+          target={{
+            label: t('Target team', 'Tim target'),
+            name: rowMutation.team.name,
+          }}
           destructive={rowMutation.kind === 'archive'}
           onClose={() => setRowMutation(null)}
           onCommit={(reason) =>

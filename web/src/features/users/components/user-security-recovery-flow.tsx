@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { PasswordField, useAuthAction, useAuthLanguage } from '@/features/auth'
 import { AccessActionDialog } from '@/features/access-management/components/access-action-dialog'
+import { AccessTargetSummary } from '@/features/access-management/components/offer-summary'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { recoverUserSecurity, type UserDetail } from '../api/users-client'
@@ -76,16 +77,16 @@ export function UserSecurityRecoveryFlow({
         })
       }}
     >
-      <div className="space-y-2 rounded-xl border bg-muted/25 p-4">
-        <p className="text-xs font-medium text-muted-foreground">
-          {t('Target', 'Target')}
-        </p>
-        <p className="break-words font-medium">{target.name}</p>
-        <p className="break-words text-sm text-muted-foreground">
-          {target.email}
-        </p>
-        <p className="border-t pt-3 text-sm">{impact}</p>
-      </div>
+      <AccessTargetSummary
+        target={{
+          label: t('Target account', 'Akun target'),
+          name: target.name,
+          account: { secondary: target.email, verified: target.email_verified },
+        }}
+      >
+        <p className="text-sm font-medium">{t('Impact', 'Dampak')}</p>
+        <p className="mt-1 text-sm">{impact}</p>
+      </AccessTargetSummary>
       {changed && (
         <p role="status" className="text-sm text-destructive">
           {t(

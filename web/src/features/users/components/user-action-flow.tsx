@@ -75,7 +75,11 @@ export function UserActionFlow({
                 'Cegah proses masuk dan cabut sesi saat ini.',
               )
       }
-      target={user.name + ' · ' + user.email}
+      target={{
+        label: t('Target account', 'Akun target'),
+        name: user.name,
+        account: { secondary: user.email, verified: user.email_verified },
+      }}
       destructive={action !== 'activate'}
       onClose={onClose}
       onCommit={(reason) =>

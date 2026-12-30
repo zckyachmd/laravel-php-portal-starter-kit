@@ -433,7 +433,7 @@ function TeamDetailContent({
                   'Pulihkan ruang kerja jika keanggotaannya masih memenuhi syarat.',
                 )
           }
-          target={team.name}
+          target={{ label: t('Target team', 'Tim target'), name: team.name }}
           destructive={action === 'archive'}
           onClose={close}
           onCommit={(reason) =>

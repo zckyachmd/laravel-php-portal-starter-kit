@@ -11,6 +11,7 @@ import {
   type SelectOption,
 } from '@/components/shared/option-select'
 import { AccessProofDialog } from '@/features/access-management/components/access-proof-dialog'
+import { AccessTargetSummary } from '@/features/access-management/components/offer-summary'
 import {
   createTeam,
   getTeamCandidates,
@@ -66,7 +67,39 @@ export function TeamEditFlow({
         accountId={accountId}
         title={t('Confirm team change', 'Konfirmasi perubahan tim')}
         description={title}
-        summary={<p className="break-words font-medium">{name}</p>}
+        summary={
+          <AccessTargetSummary
+            target={{
+              label: team
+                ? t('Target team', 'Tim target')
+                : t('New team', 'Tim baru'),
+              name: team?.name ?? name.trim(),
+            }}
+            facts={[
+              ...(team && name.trim() !== team.name
+                ? [{ label: t('New name', 'Nama baru'), value: name.trim() }]
+                : []),
+              ...(!team && admin
+                ? [
+                    {
+                      label: t('Initial administrator', 'Administrator awal'),
+                      value: admin.label,
+                    },
+                  ]
+                : []),
+              {
+                label: t('Description', 'Deskripsi'),
+                value: description.trim() || '—',
+              },
+              {
+                label: t('Access requests', 'Permintaan akses'),
+                value: requestsOpen
+                  ? t('Allowed', 'Diizinkan')
+                  : t('Not allowed', 'Tidak diizinkan'),
+              },
+            ]}
+          />
+        }
         actionLabel={title}
         onClose={() => setProof(false)}
         onCommit={async () => {

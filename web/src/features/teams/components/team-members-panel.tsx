@@ -36,6 +36,7 @@ import { TeamMemberFlow } from './team-member-flow'
 import { TeamMemberDrawer, TeamMemberIdentity } from './team-member-inspector'
 import { TeamStateFlow } from './team-state-flow'
 import { AccessProofDialog } from '@/features/access-management/components/access-proof-dialog'
+import { AccessTargetSummary } from '@/features/access-management/components/offer-summary'
 import { notifyPortal } from '@/components/shared/notify-portal'
 export function TeamMembersPanel({
   accountId,
@@ -480,12 +481,19 @@ export function TeamMembersPanel({
               'Minta email pemulihan untuk anggota tim ini. Pemilik akun tetap mengendalikan kata sandinya.',
             )}
             summary={
-              <div className="space-y-1 break-words">
-                <p className="font-medium">
-                  {action.member.name} · @{action.member.username}
-                </p>
-                <p className="text-muted-foreground">{team.name}</p>
-              </div>
+              <AccessTargetSummary
+                target={{
+                  label: t('Target account', 'Akun target'),
+                  name: action.member.name,
+                  account: {
+                    secondary: action.member.username
+                      ? '@' + action.member.username
+                      : undefined,
+                    verified: action.member.email_verified,
+                  },
+                  facts: [{ label: t('Team', 'Tim'), value: team.name }],
+                }}
+              />
             }
             actionLabel={t('Queue reset email', 'Antrekan email pemulihan')}
             onClose={close}
@@ -520,7 +528,17 @@ export function TeamMembersPanel({
               'Remove only the membership in this team. The account itself remains.',
               'Hapus hanya keanggotaan di tim ini. Akun tetap ada.',
             )}
-            target={action.member.name}
+            target={{
+              label: t('Target account', 'Akun target'),
+              name: action.member.name,
+              account: {
+                secondary: action.member.username
+                  ? '@' + action.member.username
+                  : undefined,
+                verified: action.member.email_verified,
+              },
+              facts: [{ label: t('Team', 'Tim'), value: team.name }],
+            }}
             destructive
             onClose={close}
             onCommit={(reason) =>

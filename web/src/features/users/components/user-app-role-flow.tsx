@@ -2,6 +2,10 @@ import { useState } from 'react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { AccessActionDialog } from '@/features/access-management/components/access-action-dialog'
 import { AccessProofDialog } from '@/features/access-management/components/access-proof-dialog'
+import {
+  AccessTargetSummary,
+  ReviewedRoleSet,
+} from '@/features/access-management/components/offer-summary'
 import { useAuthLanguage } from '@/features/auth'
 import { saveAppRoles, type UserDetail } from '../api/users-client'
 export function UserAppRoleFlow({
@@ -35,6 +39,20 @@ export function UserAppRoleFlow({
     selected.length !== current.length ||
     selected.some((id) => !current.some((role) => role.id === id))
   const title = t('Assign application roles', 'Tetapkan peran aplikasi')
+  const target = {
+    label: t('Target account', 'Akun target'),
+    name: detail.user.name,
+    account: {
+      secondary: detail.user.email,
+      verified: detail.user.email_verified,
+    },
+    facts: [
+      {
+        label: t('Scope', 'Cakupan'),
+        value: t('Application access', 'Akses aplikasi'),
+      },
+    ],
+  }
   if (proof)
     return (
       <AccessProofDialog
@@ -46,16 +64,26 @@ export function UserAppRoleFlow({
           'Konfirmasi akun dan kumpulan peran aplikasi yang tepat.',
         )}
         summary={
-          <div className="space-y-1 break-words">
-            <p className="font-medium">{detail.user.name}</p>
-            <p>
-              {choices
-                .filter((role) => selected.includes(role.id))
-                .map((role) => role.name)
-                .join(', ') ||
-                t('No application roles', 'Tidak ada peran aplikasi')}
-            </p>
-          </div>
+          <AccessTargetSummary
+            target={target}
+            facts={[
+              {
+                label: t('Application roles', 'Peran aplikasi'),
+                fullWidth: true,
+                value: (
+                  <ReviewedRoleSet
+                    names={choices
+                      .filter((role) => selected.includes(role.id))
+                      .map((role) => role.name)}
+                    empty={t(
+                      'No application roles',
+                      'Tidak ada peran aplikasi',
+                    )}
+                  />
+                ),
+              },
+            ]}
+          />
         }
         actionLabel={title}
         onClose={() => setProof(false)}
@@ -69,7 +97,10 @@ export function UserAppRoleFlow({
   return (
     <AccessActionDialog
       title={title}
-      description={detail.user.name}
+      description={t(
+        'Review the account and select its application roles.',
+        'Tinjau akun dan pilih peran aplikasinya.',
+      )}
       submitLabel={t('Continue', 'Lanjutkan')}
       busy={false}
       error={error}
@@ -80,6 +111,7 @@ export function UserAppRoleFlow({
         setProof(true)
       }}
     >
+      <AccessTargetSummary target={target} />
       <p className="text-sm text-muted-foreground">
         {t(
           'Protected or non-delegable roles cannot be removed here.',

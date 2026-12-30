@@ -6,6 +6,10 @@ import { Label } from '@/components/ui/label'
 import { useAuthLanguage } from '@/features/auth'
 import { AccessActionDialog } from '@/features/access-management/components/access-action-dialog'
 import { AccessProofDialog } from '@/features/access-management/components/access-proof-dialog'
+import {
+  AccessTargetSummary,
+  type AccessTarget,
+} from '@/features/access-management/components/offer-summary'
 export function TeamStateFlow({
   accountId,
   title,
@@ -20,7 +24,7 @@ export function TeamStateFlow({
   accountId: string
   title: string
   description: string
-  target: string
+  target: AccessTarget
   destructive: boolean
   authorityReady?: boolean
   onClose: () => void
@@ -41,10 +45,18 @@ export function TeamStateFlow({
         title={title}
         description={description}
         summary={
-          <div className="space-y-1 break-words">
-            <p className="font-medium">{target}</p>
-            <p className="text-muted-foreground">{reason}</p>
-          </div>
+          <AccessTargetSummary
+            target={target}
+            facts={[
+              {
+                label: t('Reason', 'Alasan'),
+                fullWidth: true,
+                value: (
+                  <span className="whitespace-pre-wrap">{reason.trim()}</span>
+                ),
+              },
+            ]}
+          />
         }
         destructive={destructive}
         actionLabel={title}
@@ -75,12 +87,8 @@ export function TeamStateFlow({
         setProof(true)
       }}
     >
-      <div className="rounded-xl border bg-muted/25 p-4">
-        <p className="text-xs font-medium text-muted-foreground">
-          {t('Target', 'Target')}
-        </p>
-        <p className="mt-1 break-words font-medium">{target}</p>
-        <div className="mt-3 flex items-start gap-2 border-t pt-3">
+      <AccessTargetSummary target={target}>
+        <div className="flex items-start gap-2">
           {destructive ? (
             <AlertTriangle
               className="mt-0.5 size-4 shrink-0 text-destructive"
@@ -106,7 +114,7 @@ export function TeamStateFlow({
             </p>
           </div>
         </div>
-      </div>
+      </AccessTargetSummary>
       <div className="space-y-1.5">
         <Label htmlFor={reasonId}>{t('Reason', 'Alasan')}</Label>
         <Textarea
