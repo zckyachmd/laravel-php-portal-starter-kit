@@ -301,8 +301,8 @@ function PolicyEditor({
               </label>
               <p id="force-mfa-help" className="text-sm text-muted-foreground">
                 {t(
-                  'Require users to complete eligible MFA enrollment before accessing protected features.',
-                  'Wajibkan pengguna menyelesaikan pendaftaran MFA yang memenuhi syarat sebelum mengakses fitur terlindungi.',
+                  'Require eligible MFA enrollment before protected access. Turning this off retains targeted rules and enrolled required factors.',
+                  'Wajibkan pendaftaran MFA yang memenuhi syarat sebelum akses terlindungi. Menonaktifkannya mempertahankan aturan target dan faktor wajib yang terdaftar.',
                 )}
               </p>
             </div>
@@ -322,20 +322,6 @@ function PolicyEditor({
                 )
               }}
             />
-          </div>
-          <div className="rounded-lg border bg-muted/35 p-3 space-y-1">
-            <h2 className="text-sm font-medium">
-              {t(
-                'Existing verification remains',
-                'Verifikasi yang ada tetap berlaku',
-              )}
-            </h2>
-            <p className="text-xs text-muted-foreground">
-              {t(
-                'Turning off the global requirement does not remove target rules or enrolled required factors.',
-                'Menonaktifkan kewajiban global tidak menghapus aturan target atau faktor wajib yang terdaftar.',
-              )}
-            </p>
           </div>
           <MfaRuleEditor
             rules={viewValue.rules}

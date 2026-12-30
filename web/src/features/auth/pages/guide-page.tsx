@@ -450,10 +450,10 @@ export function GuidePage() {
               })
             )}
           </div>
-          <div className="flex min-w-0 items-start gap-3 border-t pt-4">
+          <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 border-t pt-4 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center">
             <CircleHelp
               aria-hidden="true"
-              className="mt-0.5 size-5 shrink-0 text-muted-foreground"
+              className="mt-0.5 size-5 shrink-0 self-start text-muted-foreground sm:mt-0 sm:self-center"
             />
             <div className="min-w-0 space-y-1">
               <p className="text-sm font-semibold">
@@ -461,19 +461,24 @@ export function GuidePage() {
               </p>
               <p className="text-sm leading-relaxed text-muted-foreground">
                 {t(
-                  'Contact your authorized administrator for access or account issues.',
-                  'Hubungi administrator berwenang untuk masalah akses atau akun.',
+                  'Contact your authorized administrator for account or access issues.',
+                  'Hubungi administrator berwenang untuk masalah akun atau akses.',
                 )}
               </p>
+            </div>
+            <Button
+              asChild
+              variant="text"
+              className="col-start-2 -ml-2 min-h-11 w-fit justify-self-start gap-1 px-2 sm:col-start-3 sm:ml-0 sm:justify-self-end"
+            >
               <Link
                 to="/guide"
                 search={{ topic: 'support', q: query || undefined }}
-                className="inline-flex min-h-11 items-center gap-1 text-sm font-medium hover:underline"
               >
-                {t('Support options', 'Opsi bantuan')}{' '}
-                <ChevronRight className="size-4" aria-hidden="true" />
+                {t('Support options', 'Opsi bantuan')}
+                <ChevronRight aria-hidden="true" />
               </Link>
-            </div>
+            </Button>
           </div>
         </>
       )}

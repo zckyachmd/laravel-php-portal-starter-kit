@@ -32,7 +32,13 @@ function Field({ helper = false }: { helper?: boolean }) {
   )
 }
 
-function ToggleRow({ border = false }: { border?: boolean }) {
+function ToggleRow({
+  border = false,
+  multiline = false,
+}: {
+  border?: boolean
+  multiline?: boolean
+}) {
   return (
     <div
       className={
@@ -43,6 +49,7 @@ function ToggleRow({ border = false }: { border?: boolean }) {
       <div className="min-w-0 flex-1 space-y-2">
         <Line className="h-4 w-36 max-w-full" />
         <Line className="h-3 w-4/5 max-w-full" />
+        {multiline && <Line className="h-3 w-2/3 max-w-full sm:hidden" />}
       </div>
       <Line className="h-5 w-9 shrink-0 rounded-full" />
     </div>
@@ -437,11 +444,7 @@ export function SettingsLoadingSkeleton({
               </div>
             </div>
             <Panel>
-              <ToggleRow border />
-              <div className="space-y-2 rounded-lg border p-3">
-                <Line className="h-4 w-40 max-w-full" />
-                <Line className="h-3 w-4/5" />
-              </div>
+              <ToggleRow border multiline />
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Line className="h-4 w-36 max-w-full" />
                 {canManage && <Line className="h-10 w-28" />}
@@ -478,7 +481,7 @@ export function SettingsLoadingSkeleton({
                 </div>
               </Panel>
               <Panel className="xl:col-span-2">
-                <ToggleRow />
+                <ToggleRow multiline />
               </Panel>
             </div>
           </>

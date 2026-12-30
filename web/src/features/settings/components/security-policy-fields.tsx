@@ -36,10 +36,13 @@ export function SecurityPolicyFields({
     <div className="flex items-center justify-between gap-3 border-b py-3 last:border-0">
       <div className="min-w-0 space-y-1">
         <Label htmlFor={id}>{label}</Label>
-        <p className="text-xs text-muted-foreground">{description}</p>
+        <p id={`${id}-help`} className="text-xs text-muted-foreground">
+          {description}
+        </p>
       </div>
       <Switch
         id={id}
+        aria-describedby={`${id}-help`}
         checked={checked}
         disabled={
           disabled ||
@@ -365,64 +368,27 @@ export function SecurityPolicyFields({
             )}
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-3 py-4">
-          <p className="text-sm text-muted-foreground">
-            {value.passkeys_capable
-              ? value.passkeys_enabled
-                ? t(
-                    'Passkeys available on supported devices.',
-                    'Passkey tersedia di perangkat yang didukung.',
-                  )
-                : t(
-                    'Passkeys are disabled by policy.',
-                    'Passkey dinonaktifkan oleh kebijakan.',
-                  )
-              : t(
-                  'Passkeys unavailable: deployment support is required.',
-                  'Passkey tidak tersedia: dukungan instalasi diperlukan.',
-                )}
-          </p>
+        <CardContent className="space-y-2 py-3">
+          {!value.passkeys_capable && (
+            <p role="status" className="text-sm text-muted-foreground">
+              {t(
+                'Passkeys unavailable: deployment support is required.',
+                'Passkey tidak tersedia: dukungan instalasi diperlukan.',
+              )}
+            </p>
+          )}
           {toggle(
             'passkeys-enabled',
             t('Enable passkeys', 'Aktifkan passkey'),
-            !value.passkeys_capable
-              ? t(
-                  'Server support is unavailable. Existing credentials are retained.',
-                  'Dukungan server tidak tersedia. Kredensial yang ada dipertahankan.',
-                )
-              : t(
-                  'Existing credentials remain registered if disabled.',
-                  'Kredensial yang ada tetap terdaftar jika dinonaktifkan.',
-                ),
+            t(
+              'Sign in on supported devices. Disabling retains existing credentials; global and targeted MFA, including enrolled required factors, remain independent.',
+              'Masuk di perangkat yang didukung. Menonaktifkan passkey mempertahankan kredensial yang ada; MFA global dan bertarget, termasuk faktor wajib terdaftar, tetap terpisah.',
+            ),
             value.passkeys_enabled,
             (x) => {
               if (!x || value.passkeys_capable) change({ passkeys_enabled: x })
             },
           )}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1 border-t pt-3">
-              <p className="text-sm font-medium">
-                {t('New passkeys', 'Passkey baru')}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {t(
-                  'Supported devices can sign in with a passkey when policy allows.',
-                  'Perangkat yang didukung dapat masuk dengan passkey saat kebijakan mengizinkan.',
-                )}
-              </p>
-            </div>
-            <div className="space-y-1 border-t pt-3">
-              <p className="text-sm font-medium">
-                {t('Required verification', 'Verifikasi wajib')}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {t(
-                  'Global and targeted MFA, including enrolled required factors, remain independent.',
-                  'MFA global dan bertarget, termasuk faktor wajib terdaftar, tetap terpisah.',
-                )}
-              </p>
-            </div>
-          </div>
         </CardContent>
       </Card>
     </div>
