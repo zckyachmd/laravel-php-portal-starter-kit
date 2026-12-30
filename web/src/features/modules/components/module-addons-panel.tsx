@@ -5,7 +5,10 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { AccessProofDialog } from '@/features/access-management/components/access-proof-dialog'
 import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
-import { authBoundaryIdentity, sessionKey } from '@/features/auth/api/session-state'
+import {
+  authBoundaryIdentity,
+  sessionKey,
+} from '@/features/auth/api/session-state'
 import { authorizedNavigationKey } from '@/features/account/api/authorized-navigation'
 import { ApiHttpError } from '@/services/api/client'
 import {
