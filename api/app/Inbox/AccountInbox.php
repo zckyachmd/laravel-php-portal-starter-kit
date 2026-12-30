@@ -7,6 +7,7 @@ use App\Inbox\Push\PushConfiguration;
 use App\Inbox\Push\PushSubscriptions;
 use App\Jobs\SendAccountNoticePush;
 use App\Models\User;
+use App\Services\Operations\OperationsExports;
 use App\Services\Settings\RuntimeSettings;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
@@ -90,7 +91,7 @@ final class AccountInbox
         return $id;
     }
 
-    /** @return array{items: list<array{id: string,type:string,created_at:string,read_at:?string}>, unread_count:int,next_cursor:?string} */
+    /** @return array{items: list<array{id: string,type:string,created_at:string,read_at:?string,download_available?:bool}>, unread_count:int,next_cursor:?string} */
     public function page(User $user, string $filter, ?string $cursor): array
     {
         $query = $this->owned($user);
@@ -103,13 +104,22 @@ final class AccountInbox
 
         $rows = $query->orderByDesc('id')->limit(self::PAGE_SIZE + 1)->get(['id', 'type', 'created_at', 'read_at']);
         $hasNext = $rows->count() > self::PAGE_SIZE;
+        $page = $rows->take(self::PAGE_SIZE);
+        $exportNoticeIds = $page->filter(fn ($row) => $row->type === AccountNoticeType::ExportReady->value)->map(fn ($row) => (string) $row->id)->values()->all();
+        $downloads = [];
+        try {
+            $downloads = app(OperationsExports::class)->noticeDownloadAvailability($user, $exportNoticeIds);
+        } catch (Throwable) {
+            // The private inbox remains usable if optional export lookup is unavailable.
+        }
         $items = [];
-        foreach ($rows->take(self::PAGE_SIZE) as $row) {
+        foreach ($page as $row) {
             $items[] = [
                 'id' => (string) $row->id,
                 'type' => (string) $row->type,
                 'created_at' => Carbon::parse($row->created_at)->utc()->toISOString(),
                 'read_at' => $row->read_at === null ? null : Carbon::parse($row->read_at)->utc()->toISOString(),
+                ...($row->type === AccountNoticeType::ExportReady->value ? ['download_available' => $downloads[(string) $row->id] ?? false] : []),
             ];
         }
 

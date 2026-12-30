@@ -3,13 +3,17 @@
 namespace App\Services\Operations;
 
 use App\Access\AccessMutationLock;
+use App\Auth\PortalSession;
 use App\Inbox\AccountInbox;
+use App\Inbox\AccountNoticeType;
 use App\Jobs\BuildOperationsExport;
 use App\Models\User;
 use App\Services\Settings\OperationsPolicy;
 use App\Services\Settings\RuntimeSettings;
 use App\Settings\OperationsSettings;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -156,13 +160,66 @@ final class OperationsExports
             AccessMutationLock::acquire();
             $fresh = User::query()->whereKey($actor->getKey())->lockForUpdate()->firstOrFail();
             $row = $this->owned($fresh, $projection, $workspace, $id, lock: true);
-            $this->authorizeStored($fresh, $row);
-            abort_unless($row->state === 'ready' && is_string($row->encrypted_csv), 409);
-            $csv = Crypt::decryptString($row->encrypted_csv);
-            $this->event($id, $fresh, $row->scope_key, 'downloaded', (int) $row->row_count);
-
-            return $csv;
+            return $this->readDownload($fresh, $row);
         });
+    }
+
+    /** @param list<string> $noticeIds @return array<string, bool> */
+    public function noticeDownloadAvailability(User $actor, array $noticeIds): array
+    {
+        if ($noticeIds === []) {
+            return [];
+        }
+        $available = [];
+        foreach ($this->noticeSources($actor)->whereIn('notice.id', $noticeIds)->get([
+            'notice.id as notice_id', 'export.projection', 'export.workspace_team_id', 'export.scope_key',
+        ]) as $row) {
+            try {
+                $this->authorizeStored($actor, $row);
+                $available[(string) $row->notice_id] = true;
+            } catch (Throwable) {
+                // Never reveal why an export became unavailable.
+            }
+        }
+
+        return $available;
+    }
+
+    public function downloadFromNotice(User $actor, Request $request, string $noticeId): string
+    {
+        return DB::transaction(function () use ($actor, $request, $noticeId): string {
+            AccessMutationLock::acquire();
+            $fresh = User::query()->useWritePdo()->whereKey($actor->getKey())->lockForUpdate()->firstOrFail();
+            abort_unless(in_array(app(PortalSession::class)->stateForUser($request, $fresh), ['authenticated', 'team_workspace'], true)
+                && (int) $fresh->access_revision === (int) $actor->access_revision, 409);
+            $source = $this->noticeSources($fresh)->where('notice.id', $noticeId)->first([
+                'export.id', 'export.projection', 'export.workspace_team_id',
+            ]);
+            abort_unless($source !== null, 404);
+            $row = $this->owned($fresh, $source->projection, $source->workspace_team_id, (string) $source->id, lock: true);
+
+            return $this->readDownload($fresh, $row);
+        });
+    }
+
+    private function noticeSources(User $actor): Builder
+    {
+        return DB::table('account_notices as notice')->useWritePdo()
+            ->join('account_notice_export_sources as source', 'source.notice_id', '=', 'notice.id')
+            ->join('portal_operations_exports as export', 'export.id', '=', 'source.export_id')
+            ->where('notice.user_id', $actor->getKey())->where('notice.type', AccountNoticeType::ExportReady->value)
+            ->where('export.actor_user_id', $actor->getKey())->where('export.state', 'ready')
+            ->whereNotNull('export.encrypted_csv')->where('export.expires_at', '>', now());
+    }
+
+    private function readDownload(User $fresh, stdClass $row): string
+    {
+        $this->authorizeStored($fresh, $row);
+        abort_unless($row->state === 'ready' && is_string($row->encrypted_csv), 409);
+        $csv = Crypt::decryptString($row->encrypted_csv);
+        $this->event((string) $row->id, $fresh, $row->scope_key, 'downloaded', (int) $row->row_count);
+
+        return $csv;
     }
 
     /** Reuse source authorization, never expose the export identifier through the notice. */

@@ -12,4 +12,6 @@ export interface AccountNotification {
   created_at: string;
   /** @nullable */
   read_at: string | null;
+  /** Present only for export-ready notices; indicates current download eligibility, not a grant or permanent availability. */
+  download_available?: boolean;
 }

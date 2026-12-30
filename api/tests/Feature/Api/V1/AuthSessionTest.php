@@ -217,6 +217,7 @@ it('keeps versioned API paths unique and separates stateless from cookie routes'
     expect($api->where('uri', 'api/v1/realtime/presence')->count())->toBe(1);
     expect($api->where('uri', 'api/v1/account/profile/avatar')->count())->toBe(1);
     expect($api->where('uri', 'api/v1/account/notification-preferences')->count())->toBe(2);
+    expect($api->where('uri', 'api/v1/account/notifications/{id}/download')->count())->toBe(1);
     $pushTest = $api->where('uri', 'api/v1/account/web-push/test');
     expect($pushTest->count())->toBe(1);
     expect($pushTest->first()->methods())->toBe(['POST']);

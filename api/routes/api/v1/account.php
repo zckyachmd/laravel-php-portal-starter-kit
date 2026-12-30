@@ -29,6 +29,7 @@ Route::prefix('account')->name('api.v1.account.')->middleware([PortalAuthBoundar
     Route::patch('/notification-preferences', [AccountNotificationPreferenceController::class, 'update'])->middleware('throttle:20,1,account-notification-preferences')->block(10, 10)->name('notification-preferences.update');
     Route::get('/notifications', [AccountNotificationController::class, 'index'])->name('notifications.index');
     Route::post('/notifications/read-all', [AccountNotificationController::class, 'markAllRead'])->middleware('throttle:30,1,account-notices')->name('notifications.read-all');
+    Route::get('/notifications/{id}/download', [AccountNotificationController::class, 'download'])->whereUuid('id')->middleware('throttle:12,1,account-notice-download')->name('notifications.download');
     Route::post('/notifications/{id}/read', [AccountNotificationController::class, 'markRead'])->whereUuid('id')->middleware('throttle:30,1,account-notices')->name('notifications.read');
     Route::get('/profile', [AccountController::class, 'profile'])->name('profile.show');
     Route::get('/profile/avatar', [AccountController::class, 'avatarImage'])->name('profile.avatar');

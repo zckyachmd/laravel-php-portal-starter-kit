@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Auth\PortalSession;
 use App\Inbox\AccountInbox;
 use App\Models\User;
+use App\Services\Operations\OperationsExports;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -22,6 +23,13 @@ final class AccountNotificationController
         ]);
 
         return response()->json($this->inbox->page($this->user(), $filters['filter'] ?? 'all', $filters['cursor'] ?? null));
+    }
+
+    public function download(Request $request, string $id, OperationsExports $exports): Response
+    {
+        $csv = $exports->downloadFromNotice($this->user(), $request, $id);
+
+        return response($csv, 200, ['Content-Type' => 'text/csv; charset=UTF-8', 'Content-Disposition' => 'attachment; filename="operations-export.csv"', 'Cache-Control' => 'no-store, private', 'X-Content-Type-Options' => 'nosniff']);
     }
 
     public function markRead(string $id): Response

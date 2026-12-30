@@ -1115,6 +1115,38 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "422":
           $ref: "#/components/responses/Invalid"
+  /api/v1/account/notifications/{id}/download:
+    get:
+      operationId: downloadAccountNotificationExport
+      summary: Download an available export from an owned ready notification
+      description: Resolves the private notice source on the server, with current scope, session, permission, policy and expiry checked again. No export identifier is exposed through the inbox.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Current authorized CSV attachment, not cached.
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Notice or export unavailable.
+        "409":
+          description: Session or export state changed.
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/account/notifications/{id}/read:
     post:
       operationId: markAccountNotificationRead
@@ -7218,6 +7250,9 @@ components:
         read_at:
           type: [string, "null"]
           format: date-time
+        download_available:
+          type: boolean
+          description: Present only for export-ready notices; indicates current download eligibility, not a grant or permanent availability.
     AccountNotificationPage:
       type: object
       additionalProperties: false
