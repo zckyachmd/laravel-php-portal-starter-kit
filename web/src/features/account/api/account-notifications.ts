@@ -1,4 +1,10 @@
 import {
+  exportAccept,
+  readExportFile,
+  downloadExportFile,
+  type ExportFile,
+} from '../../../services/api/export-file.ts'
+import {
   ApiResponseError,
   ApiHttpError,
   ApiTransportError,
@@ -117,13 +123,11 @@ export async function markAccountNotificationsRead(noticeId?: string) {
   )
 }
 
-export const ACCOUNT_EXPORT_FILENAME = 'operations-export.csv'
-const MAX_EXPORT_BYTES = 8 * 1024 * 1024
 /** Fetch only through the authenticated, notification-owned endpoint; a notice never grants access. */
 export async function getNotificationExport(
   noticeId: string,
   signal?: AbortSignal,
-): Promise<Blob> {
+): Promise<ExportFile> {
   if (!id(noticeId))
     throw new ApiResponseError('Invalid notification reference')
   let response: Response
@@ -135,7 +139,7 @@ export async function getNotificationExport(
         credentials: 'same-origin',
         cache: 'no-store',
         signal,
-        headers: { Accept: 'text/csv' },
+        headers: { Accept: exportAccept },
       },
     )
   } catch (cause) {
@@ -143,46 +147,11 @@ export async function getNotificationExport(
     throw new ApiTransportError({ cause })
   }
   if (!response.ok) throw new ApiHttpError(response.status)
-  assertPortalPrefix(response)
-  if (
-    response.status !== 200 ||
-    response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !==
-      'text/csv' ||
-    response.headers.get('Content-Disposition') !==
-      `attachment; filename="${ACCOUNT_EXPORT_FILENAME}"` ||
-    !response.headers.get('Cache-Control')?.includes('no-store')
-  )
-    throw new ApiResponseError('Unexpected notification export response')
-  const reader = response.body?.getReader()
-  if (!reader) throw new ApiResponseError('Missing export body')
-  const parts: Uint8Array<ArrayBuffer>[] = []
-  let bytes = 0
-  try {
-    while (true) {
-      const chunk = await reader.read()
-      if (chunk.done) break
-      bytes += chunk.value.byteLength
-      if (bytes > MAX_EXPORT_BYTES)
-        throw new ApiResponseError('Unexpected export size')
-      parts.push(new Uint8Array(chunk.value))
-    }
-  } finally {
-    await reader.cancel().catch(() => {})
-  }
-  if (bytes === 0) throw new ApiResponseError('Empty export body')
-  return new Blob(parts, { type: 'text/csv' })
+  return readExportFile(response, [
+    'logs-activity',
+    'logs-audit',
+    'teams-activity',
+    'teams-audit',
+  ])
 }
-export function downloadNotificationExport(blob: Blob) {
-  const url = URL.createObjectURL(blob),
-    anchor = document.createElement('a')
-  try {
-    anchor.href = url
-    anchor.download = ACCOUNT_EXPORT_FILENAME
-    anchor.style.display = 'none'
-    document.body.append(anchor)
-    anchor.click()
-  } finally {
-    anchor.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-  }
-}
+export const downloadNotificationExport = downloadExportFile

@@ -37,15 +37,16 @@ function exportNoticeProof(User $user): array
     return ['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user)];
 }
 
-it('downloads the same private ready file through the owned notice and preserves ordinary notice shape', function (): void {
+it('downloads the same private ready file through the owned notice and preserves ordinary notice shape', function (string $format): void {
     $actor = exportNoticeAccount();
     $other = exportNoticeAccount();
     $base = '/api/v1/account/notifications';
     $export = '/api/v1/operations/logs/activity/export';
     $this->actingAs($actor, 'web')->withSession(exportNoticeProof($actor));
-    $body = ['filters' => ['scope' => 'app'], 'columns' => ['time']];
-    $job = $this->postJson($export, $body)->assertAccepted()->json('id');
+    $body = ['filters' => ['scope' => 'app'], 'columns' => ['time'], 'format' => $format];
+    $job = $this->postJson($export, $body)->assertAccepted()->assertJsonPath('format', $format)->json('id');
     $this->postJson($export, $body)->assertConflict();
+    $this->postJson($export, [...$body, 'format' => $format === 'csv' ? 'xlsx' : 'csv'])->assertConflict();
     $this->getJson($base)->assertOk()->assertJsonCount(0, 'items');
     $service = app(OperationsExports::class);
     $service->generate($job);
@@ -56,10 +57,17 @@ it('downloads the same private ready file through the owned notice and preserves
     expect(array_keys($list))->toBe(['id', 'type', 'created_at', 'read_at', 'download_available']);
     expect($list['id'])->toBe($notice);
     $path = $base.'/'.$notice.'/download';
-    $direct = $this->get($export.'/'.$job.'/download')->assertOk()->getContent();
-    $download = $this->get($path)->assertOk()->assertHeader('Cache-Control', 'no-store, private')->assertHeader('Content-Disposition', 'attachment; filename="operations-export.csv"')->assertHeader('X-Content-Type-Options', 'nosniff')->getContent();
+    $directResponse = $this->get($export.'/'.$job.'/download')->assertOk();
+    $direct = $directResponse->getContent();
+    $download = $this->get($path)->assertOk()->assertHeader('Cache-Control', 'no-store, private')->assertHeader('Content-Disposition', $directResponse->headers->get('Content-Disposition'))->assertHeader('X-Content-Type-Options', 'nosniff')->getContent();
     expect($download)->toBe($direct);
-    $this->assertDatabaseHas('portal_operations_export_events', ['export_id' => $job, 'actor_user_id' => $actor->id, 'action' => 'downloaded']);
+    expect($directResponse->headers->get('Content-Disposition'))->toMatch('/^attachment; filename="logs-activity-\d{8}-\d{6}[+-]\d{4}\.'.$format.'"$/');
+    $this->assertDatabaseHas('portal_operations_exports', ['id' => $job, 'format' => $format]);
+    if ($format === 'xlsx') {
+        expect($download)->toStartWith("PK\x03\x04");
+        $this->assertDatabaseHas('portal_operations_exports', ['id' => $job, 'encrypted_csv' => null]);
+    }
+    $this->assertDatabaseHas('portal_operations_export_events', ['export_id' => $job, 'actor_user_id' => $actor->id, 'action' => 'downloaded', 'format' => $format]);
     expect(DB::table('portal_operations_export_events')->where('export_id', $job)->where('action', 'downloaded')->count())->toBe(2);
     $this->postJson($base.'/'.$notice.'/read')->assertNoContent();
     $this->getJson($base)->assertOk()->assertJsonPath('items.0.download_available', true);
@@ -90,7 +98,7 @@ it('downloads the same private ready file through the owned notice and preserves
     $this->getJson($path)->assertNotFound();
     $this->assertDatabaseMissing('account_notice_export_sources', ['notice_id' => $notice]);
     $this->assertDatabaseHas('account_notices', ['id' => $notice, 'user_id' => $actor->id]);
-});
+})->with(['csv', 'xlsx']);
 
 it('requires the current exact team membership and export permission for a workspace notice', function (): void {
     if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
@@ -112,4 +120,17 @@ it('requires the current exact team membership and export permission for a works
     DB::table('team_role_permissions')->where('team_role_id', $role->id)->where('permission_key', 'team.activity.export')->delete();
     $this->getJson($base)->assertOk()->assertJsonPath('items.0.download_available', false);
     $this->getJson($base.'/'.$notice.'/download')->assertForbidden();
+});
+
+it('retains pre-format CSV downloads without changing the stored bytes', function (): void {
+    $actor = exportNoticeAccount();
+    $export = '/api/v1/operations/logs/activity/export';
+    $this->actingAs($actor, 'web')->withSession(exportNoticeProof($actor));
+    $id = $this->postJson($export, ['filters' => ['scope' => 'app'], 'columns' => ['time']])->assertAccepted()->json('id');
+    app(OperationsExports::class)->generate($id);
+    DB::table('portal_operations_exports')->where('id', $id)->update(['filename' => null]);
+    $notice = DB::table('account_notice_export_sources')->where('export_id', $id)->value('notice_id');
+    $direct = $this->get($export.'/'.$id.'/download')->assertOk()->assertHeader('Content-Disposition', 'attachment; filename="activity.csv"')->getContent();
+    $inbox = $this->get('/api/v1/account/notifications/'.$notice.'/download')->assertOk()->assertHeader('Content-Disposition', 'attachment; filename="operations-export.csv"')->getContent();
+    expect($inbox)->toBe($direct);
 });

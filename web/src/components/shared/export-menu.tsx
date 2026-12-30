@@ -10,7 +10,8 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { exportMenuState } from './export-state'
 
-export type ExportFormat = 'csv' | 'xlsx'
+import type { ExportFormat } from '@/services/api/export-file'
+export type { ExportFormat } from '@/services/api/export-file'
 export interface ExportMenuProps {
   filterCount: number
   rowCount: number | null
@@ -25,7 +26,7 @@ export function ExportMenu({
   filterCount,
   rowCount,
   pending = false,
-  formats = ['csv', 'xlsx'],
+  formats = ['csv'],
   maxRows,
   locale = 'en',
   onRequest,

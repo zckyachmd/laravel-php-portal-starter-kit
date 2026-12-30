@@ -4,6 +4,8 @@ use App\Auth\PortalSession;
 use App\Installation\InstallationProfile;
 use App\Installation\TeamsMode;
 use App\Models\User;
+use App\Services\Exports\ExportDocument;
+use App\Services\Exports\ExportFormat;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Permission;
@@ -61,8 +63,9 @@ it('exports the whole filtered and chronologically sorted set using selected saf
     $this->withSession(directoryExportSession($actor))->actingAs($actor, 'web');
     $this->getJson('/api/v1/users?'.http_build_query([...$filters, 'per_page' => 1]))->assertOk()->assertJsonPath('meta.total', 3)->assertJsonPath('data.0.id', (string) $first->id);
 
+    $this->freezeTime();
     $response = $this->postJson('/api/v1/users/export', ['filters' => $filters, 'columns' => ['name', 'status', 'last_sign_in_at', 'app_roles']]);
-    $response->assertOk()->assertHeader('Content-Type', 'text/csv; charset=UTF-8')->assertHeader('Content-Disposition', 'attachment; filename="users.csv"')->assertHeader('Cache-Control', 'no-store, private');
+    $response->assertOk()->assertHeader('Content-Type', 'text/csv; charset=UTF-8')->assertHeader('Content-Disposition', 'attachment; filename="'.ExportDocument::filename('users-directory', now()->setTimezone('Asia/Jakarta'), ExportFormat::Csv).'"')->assertHeader('Cache-Control', 'no-store, private');
     $stream = fopen('php://memory', 'w+b');
     fwrite($stream, $response->getContent());
     rewind($stream);
@@ -126,4 +129,16 @@ it('sorts and exports actual registration timestamps independently of sign-in hi
     expect($response->getContent())->toBe(
         "name,created_at\r\n".'"Joined fixture newer",2026-06-10T09:00:00+07:00'."\r\n".'"Joined fixture older",2026-01-10T08:00:00+07:00'."\r\n".'"Joined fixture unknown",'."\r\n"
     );
+});
+
+it('downloads XLSX for authorized directory columns but rejects unregistered formats', function (): void {
+    $actor = directoryExporter(['users.view', 'users.export']);
+    $actor->preferences()->updateOrCreate([], ['timezone' => 'Asia/Jakarta']);
+    $this->actingAs($actor, 'web')->withSession(directoryExportSession($actor));
+    User::factory()->create(['name' => 'Safe workbook fixture']);
+    $this->postJson('/api/v1/users/export', ['filters' => [], 'columns' => ['name'], 'format' => 'xls'])->assertUnprocessable();
+    $response = $this->postJson('/api/v1/users/export', ['filters' => ['q' => 'Safe workbook fixture'], 'columns' => ['name', 'email_verified', 'created_at'], 'format' => 'xlsx'])->assertOk()
+        ->assertHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    expect($response->headers->get('Content-Disposition'))->toMatch('/^attachment; filename="users-directory-\d{8}-\d{6}\+0700\.xlsx"$/');
+    expect($response->getContent())->toStartWith("PK\x03\x04");
 });

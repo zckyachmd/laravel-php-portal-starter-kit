@@ -1,3 +1,4 @@
+import type { ExportFormat } from '@/services/api/export-file'
 import {
   createContext,
   useContext,
@@ -45,6 +46,7 @@ type ExportRequest = {
   kind: Projection
   filters: LogFilters
   columns: ExportColumn[]
+  format: ExportFormat
 }
 type Tracked = Pick<ExportRequest, 'scope' | 'kind'> & {
   job: ExportJob
@@ -135,7 +137,13 @@ export function ExportFeedbackProvider({
       tracked?.job.id,
     ],
     queryFn: ({ signal }) =>
-      getLogExport(tracked!.scope, tracked!.kind, tracked!.job.id, signal),
+      getLogExport(
+        tracked!.scope,
+        tracked!.kind,
+        tracked!.job.id,
+        signal,
+        tracked!.job.format,
+      ),
     enabled: available && tracked?.identity === identity,
     retry: false,
     staleTime: 0,
@@ -179,6 +187,7 @@ export function ExportFeedbackProvider({
         input.kind,
         input.filters,
         input.columns,
+        input.format,
       )
       if (!live(epoch)) return
       if (job.state === 'failed')

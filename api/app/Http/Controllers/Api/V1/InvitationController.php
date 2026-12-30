@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Access\InvitationService;
+use App\Services\Exports\ExportFormat;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -22,8 +23,9 @@ final class InvitationController
 
     public function export(Request $request): Response
     {
-        $this->fields($request, ['team_id', 'filters', 'columns']);
+        $this->fields($request, ['team_id', 'filters', 'columns', 'format']);
         $input = $request->validate([
+            'format' => ['sometimes', Rule::in(ExportFormat::supported())],
             'team_id' => ['sometimes', 'nullable', 'uuid'],
             'filters' => ['present', 'array:search,state,sort,direction'],
             'filters.search' => ['sometimes', 'nullable', 'string', 'max:100'],
@@ -33,14 +35,8 @@ final class InvitationController
             'columns' => ['required', 'array', 'list', 'min:1', 'max:'.count(InvitationService::EXPORT_COLUMNS)],
             'columns.*' => ['required', 'string', 'distinct:strict', Rule::in(InvitationService::EXPORT_COLUMNS)],
         ]);
-        $csv = $this->invitations->export($request, $input['team_id'] ?? null, $input['filters'], $input['columns']);
 
-        return response($csv, 200, [
-            'Content-Type' => 'text/csv; charset=UTF-8',
-            'Content-Disposition' => 'attachment; filename="invitations.csv"',
-            'Cache-Control' => 'no-store, private',
-            'X-Content-Type-Options' => 'nosniff',
-        ]);
+        return $this->invitations->export($request, $input['team_id'] ?? null, $input['filters'], $input['columns'], ExportFormat::from($input['format'] ?? 'csv'))->response();
     }
 
     public function recipients(Request $request, ?string $team = null): JsonResponse

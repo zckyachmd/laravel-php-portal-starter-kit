@@ -4,6 +4,7 @@
  * Portal API
  * OpenAPI spec version: 1.0.0
  */
+import type { ExportFormat } from './exportFormat';
 import type { OperationsExportInputColumnsItem } from './operationsExportInputColumnsItem';
 import type { OperationsExportInputFilters } from './operationsExportInputFilters';
 
@@ -14,4 +15,5 @@ export interface OperationsExportInput {
      * @maxItems 7
      */
   columns?: OperationsExportInputColumnsItem[];
+  format?: ExportFormat;
 }

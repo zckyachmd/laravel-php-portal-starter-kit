@@ -4,10 +4,12 @@
  * Portal API
  * OpenAPI spec version: 1.0.0
  */
+import type { ExportFormat } from './exportFormat';
 import type { UserDirectoryExportFilters } from './userDirectoryExportFilters';
 import type { UserDirectoryExportInputColumnsItem } from './userDirectoryExportInputColumnsItem';
 
 export interface UserDirectoryExportInput {
+  format?: ExportFormat;
   filters: UserDirectoryExportFilters;
   /**
      * @minItems 1

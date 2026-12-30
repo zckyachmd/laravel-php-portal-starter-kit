@@ -1,6 +1,7 @@
+import { advertisedExportFormats } from '@/services/api/export-file'
 import { ExportMenu } from '@/components/shared/export-menu'
 import { useExportFeedback } from '@/features/account/components/export-feedback'
-import { useAuthLanguage } from '@/features/auth'
+import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
 import type {
   OperationsScope,
   Projection,
@@ -24,11 +25,12 @@ export function LogExport({
   disabled: boolean
   columns: ExportColumn[]
 }) {
+  const formats = advertisedExportFormats(useSessionIdentity().export_formats)
   const { language } = useAuthLanguage()
   const feedback = useExportFeedback()
   return (
     <ExportMenu
-      formats={['csv']}
+      formats={formats}
       locale={language}
       filterCount={
         Number(!!filters.search) +
@@ -42,8 +44,15 @@ export function LogExport({
       maxRows={2000}
       pending={disabled || !feedback?.available || feedback.requesting}
       onRequest={(format) => {
-        if (format === 'csv' && !disabled)
-          void feedback?.request({ accountId, scope, kind, filters, columns })
+        if (formats.includes(format) && !disabled)
+          void feedback?.request({
+            accountId,
+            scope,
+            kind,
+            filters,
+            columns,
+            format,
+          })
       }}
     />
   )

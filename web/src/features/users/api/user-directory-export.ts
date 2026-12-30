@@ -1,14 +1,15 @@
 import {
-  ApiResponseError,
-  assertPortalPrefix,
-} from '../../../services/api/client.ts'
+  readExportFile,
+  downloadExportFile,
+  type ExportFile,
+  type ExportFormat,
+} from '../../../services/api/export-file.ts'
 import { sessionMutation } from '../../../services/api/session-mutation.ts'
 import type { UserDirectoryExportInput } from '@/services/api/generated/userDirectoryExportInput'
 import type { UserDirectoryExportInputColumnsItem } from '@/services/api/generated/userDirectoryExportInputColumnsItem'
 import type { UserQuery } from './users-client.ts'
 
 export const DIRECTORY_EXPORT_MAX_ROWS = 2000
-const MAX_BYTES = 8388608
 
 export function directoryExportInput(
   query: UserQuery,
@@ -38,38 +39,14 @@ export function directoryExportInput(
 }
 export async function exportUserDirectory(
   input: UserDirectoryExportInput,
-): Promise<Blob> {
+  format: ExportFormat = 'csv',
+): Promise<ExportFile> {
   const response = await sessionMutation(
     '/api/v1/users/export',
     'POST',
-    { ...input },
+    { ...input, ...(format === 'xlsx' ? { format } : {}) },
     [200],
   )
-  assertPortalPrefix(response)
-  if (
-    response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !==
-      'text/csv' ||
-    response.headers.get('Content-Disposition') !==
-      'attachment; filename="users.csv"' ||
-    !response.headers.get('Cache-Control')?.includes('no-store')
-  )
-    throw new ApiResponseError('Unexpected directory export response')
-  const blob = await response.blob()
-  if (blob.size === 0 || blob.size > MAX_BYTES)
-    throw new ApiResponseError('Unexpected directory export size')
-  return blob
+  return readExportFile(response, ['users-directory'], format)
 }
-export function downloadUserDirectory(blob: Blob) {
-  const url = URL.createObjectURL(blob),
-    anchor = document.createElement('a')
-  try {
-    anchor.href = url
-    anchor.download = 'users.csv'
-    anchor.style.display = 'none'
-    document.body.append(anchor)
-    anchor.click()
-  } finally {
-    anchor.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-  }
-}
+export const downloadUserDirectory = downloadExportFile
