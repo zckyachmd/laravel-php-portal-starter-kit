@@ -128,7 +128,11 @@ export function TeamsPage({
       required: true,
       sortable: true,
       cell: (row) => (
-        <TeamIdentity name={row.name} secondary={row.description} />
+        <TeamIdentity
+          name={row.name}
+          icon={row.icon}
+          secondary={row.description}
+        />
       ),
     },
     {
@@ -338,6 +342,7 @@ export function TeamsPage({
                 identity: (row) => (
                   <TeamIdentity
                     name={row.name}
+                    icon={row.icon}
                     secondary={
                       row.members === null
                         ? t('Archived', 'Diarsipkan')

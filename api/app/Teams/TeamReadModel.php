@@ -171,7 +171,7 @@ final class TeamReadModel
             $query->where('role.active', $status === 'active');
         }
         $total = $query->count();
-        $result = $query->select('role.*', 'team.name as team_name', 'team.active as team_active', 'team.version as team_version')->selectSub($count, 'member_count')->orderByRaw('LOWER(role.name) '.($direction === 'desc' ? 'DESC' : 'ASC'))->orderBy('role.id')
+        $result = $query->select('role.*', 'team.name as team_name', 'team.icon as team_icon', 'team.active as team_active', 'team.version as team_version')->selectSub($count, 'member_count')->orderByRaw('LOWER(role.name) '.($direction === 'desc' ? 'DESC' : 'ASC'))->orderBy('role.id')
             ->paginate(20, page: min($page, max(1, (int) ceil($total / 20))), total: $total);
         $ids = array_column($result->items(), 'id');
         $permissionQuery = DB::table('team_role_permissions')->useWritePdo()->whereIn('team_role_id', $ids);
@@ -183,7 +183,7 @@ final class TeamReadModel
             'id' => (string) $role->id, 'version' => (int) $role->version, 'name' => $role->name, 'description' => $role->description, 'active' => (bool) $role->active,
             'permissions' => $permissions->get($role->team_id.':'.$role->id, collect())->pluck('permission_key')->all(),
             'members' => $role->team_active && $role->active ? (int) $role->member_count : null,
-            ...($team === null ? ['team_id' => (string) $role->team_id, 'team_name' => $role->team_name, 'team_active' => (bool) $role->team_active, 'team_version' => (int) $role->team_version] : []),
+            ...($team === null ? ['team_id' => (string) $role->team_id, 'team_name' => $role->team_name, 'team_icon' => TeamIcon::normalize($role->team_icon), 'team_active' => (bool) $role->team_active, 'team_version' => (int) $role->team_version] : []),
             'created_at' => $this->timestamp($role->created_at), 'updated_at' => $this->timestamp($role->updated_at),
         ], $result->items());
 
@@ -294,7 +294,7 @@ final class TeamReadModel
     private function summary(object $team, int $members, int $admins): array
     {
         return [
-            'id' => (string) $team->id, 'name' => $team->name, 'description' => $team->description, 'active' => (bool) $team->active, 'access_requests_open' => (bool) $team->access_requests_open,
+            'id' => (string) $team->id, 'name' => $team->name, 'description' => $team->description, 'icon' => TeamIcon::normalize($team->icon), 'active' => (bool) $team->active, 'access_requests_open' => (bool) $team->access_requests_open,
             'version' => (int) $team->version, 'members' => $team->active ? $members : null, 'effective_admins' => $team->active ? $admins : null,
             'created_at' => $this->timestamp($team->created_at), 'updated_at' => $this->timestamp($team->updated_at),
         ];

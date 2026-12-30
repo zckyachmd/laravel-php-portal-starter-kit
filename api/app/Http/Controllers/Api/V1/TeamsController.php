@@ -14,7 +14,9 @@ use App\Models\Team;
 use App\Models\TeamMembership;
 use App\Models\TeamRole;
 use App\Models\User;
+use App\Modules\LucideIcons;
 use App\Teams\TeamAccess;
+use App\Teams\TeamIcon;
 use App\Teams\TeamMembershipService;
 use App\Teams\TeamReadModel;
 use App\Teams\TeamWorkspaceAccess;
@@ -22,6 +24,7 @@ use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 final class TeamsController
@@ -176,6 +179,7 @@ final class TeamsController
         abort_unless($this->access->global($actor, TeamAccess::MANAGE) && $this->access->global($actor, TeamAccess::MEMBERS) && $this->access->global($actor, TeamAccess::ADMINS), 403);
         $input = $this->validated($request, [
             ...$this->identityRules(),
+            'icon' => ['sometimes', 'nullable', 'string', 'max:100', Rule::in(LucideIcons::KEYS)],
             'initial_admin_user_id' => ['required', 'string', 'regex:/\A[1-9][0-9]{0,18}\z/'],
             'access_requests_open' => ['sometimes', 'boolean:strict'],
         ]);
@@ -184,10 +188,10 @@ final class TeamsController
                 && $this->access->global($actor, TeamAccess::ADMINS), 403);
             $recipient = $this->targetUser($input['initial_admin_user_id']);
             $this->memberships->assertEligible($recipient);
-            $record = Team::create(['name' => trim($input['name']), 'description' => trim($input['description'] ?? ''), 'active' => true, 'access_requests_open' => $input['access_requests_open'] ?? false])->refresh();
+            $record = Team::create(['name' => trim($input['name']), 'description' => trim($input['description'] ?? ''), 'icon' => $input['icon'] ?? null, 'active' => true, 'access_requests_open' => $input['access_requests_open'] ?? false])->refresh();
             $membership = $this->memberships->grantLocked($record, $recipient, [], true);
             $this->requests->supersedeByDirectAssignmentLocked($actor, $recipient->fresh(), $record);
-            $this->memberships->recordChangeLocked($record, $actor, 'team.created', (string) $record->getKey(), ['initial_admin_membership_id' => $membership->getKey(), 'access_requests_open' => $record->access_requests_open]);
+            $this->memberships->recordChangeLocked($record, $actor, 'team.created', (string) $record->getKey(), ['initial_admin_membership_id' => $membership->getKey(), 'access_requests_open' => $record->access_requests_open, 'icon' => TeamIcon::normalize($record->icon)]);
 
             return $record;
         });
@@ -197,12 +201,12 @@ final class TeamsController
 
     public function update(Request $request, string $team): JsonResponse
     {
-        $input = $this->validated($request, [...$this->versionRule(), ...$this->identityRules(), 'access_requests_open' => ['sometimes', 'boolean:strict']]);
+        $input = $this->validated($request, [...$this->versionRule(), ...$this->identityRules(), 'icon' => ['sometimes', 'nullable', 'string', 'max:100', Rule::in(LucideIcons::KEYS)], 'access_requests_open' => ['sometimes', 'boolean:strict']]);
 
         return $this->change($request, $team, $input['version'], 'manage', function (Team $record, User $actor) use ($input): void {
             abort_unless($record->active, 409, 'The team is archived.');
-            $next = ['name' => trim($input['name']), 'description' => trim($input['description'] ?? ''), 'access_requests_open' => $input['access_requests_open'] ?? $record->access_requests_open];
-            $before = ['name' => $record->name, 'description' => $record->description, 'access_requests_open' => $record->access_requests_open];
+            $before = ['name' => $record->name, 'description' => $record->description, 'icon' => TeamIcon::normalize($record->icon), 'access_requests_open' => $record->access_requests_open];
+            $next = ['name' => trim($input['name']), 'description' => trim($input['description'] ?? ''), 'icon' => array_key_exists('icon', $input) ? $input['icon'] : $before['icon'], 'access_requests_open' => $input['access_requests_open'] ?? $record->access_requests_open];
             if ($before === $next) {
                 return;
             }

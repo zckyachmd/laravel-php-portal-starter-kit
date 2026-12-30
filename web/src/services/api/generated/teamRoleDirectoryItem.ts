@@ -28,6 +28,13 @@ export interface TeamRoleDirectoryItem {
   updated_at: string | null;
   team_id: string;
   team_name: string;
+  /**
+     * Registered bundled Lucide icon key, or null for initials.
+     * @maxLength 100
+     * @nullable
+     * @pattern ^lucide:[a-z0-9]+(?:-[a-z0-9]+)*$
+     */
+  team_icon?: string | null;
   team_active: boolean;
   /**
      * @minimum 1

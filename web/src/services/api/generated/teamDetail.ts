@@ -9,6 +9,13 @@ import type { TeamCapabilities } from './teamCapabilities';
 export interface TeamDetail {
   id: string;
   name: string;
+  /**
+     * Registered bundled Lucide icon key, or null for initials.
+     * @maxLength 100
+     * @nullable
+     * @pattern ^lucide:[a-z0-9]+(?:-[a-z0-9]+)*$
+     */
+  icon?: string | null;
   /** @nullable */
   description: string | null;
   active: boolean;

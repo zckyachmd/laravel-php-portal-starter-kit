@@ -2,6 +2,7 @@ import {
   decodePresence,
   decodePresenceLastSeen,
 } from '../../realtime/presence-state.ts'
+import { normalizedTeamIcon } from '../../../components/shared/team-icon-state.ts'
 import {
   accessGet,
   accessMutate,
@@ -57,6 +58,7 @@ export function decodeTeam(value: unknown): TeamSummary {
   return {
     id: string(r.id),
     name: string(r.name),
+    ...(Object.hasOwn(r, 'icon') ? { icon: normalizedTeamIcon(r.icon) } : {}),
     description: nullableString(r.description),
     active: bool(r.active),
     access_requests_open: bool(r.access_requests_open),
@@ -255,6 +257,7 @@ export function createTeam(input: {
   name: string
   description: string
   initial_admin_user_id: string
+  icon?: string | null
   access_requests_open?: boolean
 }) {
   return accessMutate('/api/v1/teams', 'POST', input, decodeTeamDetail, [201])
@@ -265,6 +268,7 @@ export function updateTeam(
     version: number
     name: string
     description: string
+    icon?: string | null
     access_requests_open?: boolean
   },
 ) {
@@ -440,6 +444,9 @@ export function getAllTeamRoles(
           updated_at: nullableString(r.updated_at),
           team_id: r.team_id,
           team_name: string(r.team_name),
+          ...(Object.hasOwn(r, 'team_icon')
+            ? { team_icon: normalizedTeamIcon(r.team_icon) }
+            : {}),
           team_active: bool(r.team_active),
           team_version: teamVersion,
           can_manage: bool(r.can_manage),

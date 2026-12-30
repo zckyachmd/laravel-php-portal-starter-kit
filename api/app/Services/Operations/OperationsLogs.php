@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\Settings\RuntimeSettings;
 use App\Settings\OperationsSettings;
 use App\Teams\TeamAccess;
+use App\Teams\TeamIcon;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -336,6 +337,11 @@ final class OperationsLogs
             if ($row !== null) {
                 $details = $decode($row->details);
                 $this->permissions($details['previous_permissions'] ?? [], $details['permissions'] ?? [], array_keys(PermissionCatalog::team()), $append);
+                if ($row->action === 'team.created') {
+                    $append('Team icon', null, TeamIcon::normalize($details['icon'] ?? null));
+                } elseif ($row->action === 'team.updated' && is_array($details['before'] ?? null) && is_array($details['after'] ?? null)) {
+                    $append('Team icon', TeamIcon::normalize($details['before']['icon'] ?? null), TeamIcon::normalize($details['after']['icon'] ?? null));
+                }
                 if (isset($details['team_admin'])) {
                     $append('Team administrator', null, $boolean($details['team_admin']));
                 }

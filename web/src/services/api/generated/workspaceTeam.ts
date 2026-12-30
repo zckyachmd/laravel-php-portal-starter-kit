@@ -9,6 +9,13 @@ import type { WorkspaceOwnRole } from './workspaceOwnRole';
 export interface WorkspaceTeam {
   id: string;
   name: string;
+  /**
+     * Registered bundled Lucide icon key, or null for initials.
+     * @maxLength 100
+     * @nullable
+     * @pattern ^lucide:[a-z0-9]+(?:-[a-z0-9]+)*$
+     */
+  icon?: string | null;
   team_admin: boolean;
   roles: WorkspaceOwnRole[];
 }

@@ -219,6 +219,7 @@ export function AuthenticatedPortalShell({
                   id: team.id,
                   name: team.name,
                   initials: workspaceInitials(team.name),
+                  iconKey: team.icon,
                   subtitle: workspaceSubtitle(team, t),
                 })),
               ],

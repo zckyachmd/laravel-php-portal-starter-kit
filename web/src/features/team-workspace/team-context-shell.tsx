@@ -170,6 +170,7 @@ export function TeamContextShell({
     id: team.id,
     name: team.name,
     initials: workspaceInitials(team.name),
+    iconKey: team.icon,
     subtitle: workspaceSubtitle(team, t),
   })
   const options: PortalWorkspace[] = [

@@ -1,9 +1,10 @@
+import { TeamIcon } from '@/components/shared/team-icon'
 import { presenceStatusLabel } from '@/features/realtime/presence-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useRef } from 'react'
 import type { ReactNode } from 'react'
-import { UsersRound, ListFilter, Crown } from 'lucide-react'
+import { ListFilter, Crown } from 'lucide-react'
 import { VerifiedEmailMark } from '@/components/shared/verified-email-mark'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import {
@@ -45,6 +46,7 @@ import { SettingsError } from '@/features/settings/components/settings-error'
 
 export function AccessPageHeader({
   title,
+  titleIcon,
   description,
   stats,
   actions,
@@ -53,6 +55,7 @@ export function AccessPageHeader({
   compactActions = false,
 }: {
   title: string
+  titleIcon?: ReactNode
   description?: string
   stats?: ReactNode
   actions?: ReactNode
@@ -76,8 +79,20 @@ export function AccessPageHeader({
             compactActions && 'basis-auto',
           )}
         >
-          <h1 className="break-words text-2xl font-semibold tracking-tight sm:text-3xl">
-            {title}
+          <h1
+            className={cn(
+              'break-words text-2xl font-semibold tracking-tight sm:text-3xl',
+              titleIcon && 'flex min-w-0 items-center gap-3',
+            )}
+          >
+            {titleIcon ? (
+              <>
+                {titleIcon}
+                <span className="min-w-0 break-words">{title}</span>
+              </>
+            ) : (
+              title
+            )}
           </h1>
           {description && !compactActions && (
             <p className="mt-1.5 text-sm text-muted-foreground">
@@ -327,16 +342,16 @@ export function AccessIdentity({
 }
 export function TeamIdentity({
   name,
+  icon,
   secondary,
 }: {
   name: string
+  icon?: string | null
   secondary?: string | null
 }) {
   return (
     <div className="flex min-w-0 items-center gap-2.5">
-      <span className="grid size-9 shrink-0 place-items-center rounded-lg border bg-muted/50 text-foreground">
-        <UsersRound className="size-4" />
-      </span>
+      <TeamIcon name={name} icon={icon} />
       <div className="min-w-0 text-left">
         <p
           className="truncate text-sm font-medium text-foreground"

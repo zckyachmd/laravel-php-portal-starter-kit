@@ -623,3 +623,21 @@ it('finds normalized settings boolean and integer changes without searching raw 
         expect(json_encode($body))->not->toContain('NEVER_EXPOSE', 'CHANGED');
     }
 });
+
+it('projects only canonical bundled team icon changes to authorized audit details', function (): void {
+    if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
+        $this->markTestSkipped('Team workspaces not installed.');
+    }
+    $actor = operationsActor(['audit.view', 'teams.view', 'teams.audit.view']);
+    $team = Team::create(['name' => 'Icon fixture team', 'active' => true]);
+    $id = (string) Str::uuid7();
+    DB::table('team_events')->insert(['id' => $id, 'team_id' => $team->id, 'actor_user_id' => $actor->id, 'version' => 1, 'action' => 'team.updated', 'target_id' => $team->id, 'details' => json_encode(['before' => ['icon' => '<svg>PRIVATE_FIXTURE</svg>'], 'after' => ['icon' => 'lucide:book']]), 'created_at' => now()]);
+    $url = '/api/v1/teams/'.$team->id.'/operations/logs/audit/event/team:'.$id;
+    $this->actingAs($actor, 'web')->withSession(operationsSession($actor));
+    $this->getJson($url)->assertForbidden();
+    $actor->givePermissionTo('teams.audit.detail');
+    $actor = $actor->fresh();
+    $this->actingAs($actor, 'web')->withSession(operationsSession($actor));
+    $result = $this->getJson($url)->assertOk()->assertJsonPath('changes.0.field', 'Team icon')->assertJsonPath('changes.0.before', null)->assertJsonPath('changes.0.after', 'lucide:book')->json();
+    expect(json_encode($result))->not->toContain('PRIVATE_FIXTURE');
+});

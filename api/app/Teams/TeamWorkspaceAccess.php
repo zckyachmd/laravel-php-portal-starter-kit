@@ -79,14 +79,14 @@ final class TeamWorkspaceAccess
         return $actor;
     }
 
-    /** @return list<array{id:string,name:string,team_admin:bool,roles:list<array{id:string,name:string}>}> */
+    /** @return list<array{id:string,name:string,icon:?string,team_admin:bool,roles:list<array{id:string,name:string}>}> */
     public function memberships(User $actor): array
     {
         abort_unless($this->enabled(), 404);
         $rows = self::activeMemberships()->join('teams as team', 'team.id', '=', 'membership.team_id')
             ->where('membership.user_id', $actor->getKey())->where('team.active', true)
             ->orderByRaw('LOWER(team.name)')->orderBy('team.id')
-            ->get(['team.id', 'team.name', 'membership.id as membership_id', 'membership.team_admin']);
+            ->get(['team.id', 'team.name', 'team.icon', 'membership.id as membership_id', 'membership.team_admin']);
         $roles = DB::table('team_role_assignments as assignment')->useWritePdo()
             ->join('team_roles as role', function ($join): void {
                 $join->on('role.team_id', '=', 'assignment.team_id')->on('role.id', '=', 'assignment.team_role_id');
@@ -95,7 +95,7 @@ final class TeamWorkspaceAccess
             ->get(['assignment.membership_id', 'role.id', 'role.name'])->groupBy('membership_id');
 
         return $rows->map(fn ($row): array => [
-            'id' => (string) $row->id, 'name' => $row->name, 'team_admin' => (bool) $row->team_admin,
+            'id' => (string) $row->id, 'name' => $row->name, 'icon' => TeamIcon::normalize($row->icon), 'team_admin' => (bool) $row->team_admin,
             'roles' => $roles->get($row->membership_id, collect())->map(fn ($role): array => ['id' => (string) $role->id, 'name' => $role->name])->values()->all(),
         ])->all();
     }

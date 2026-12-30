@@ -1,3 +1,4 @@
+import { TeamIcon } from '@/components/shared/team-icon'
 import { useFilteredQuery } from '@/hooks/use-filtered-query'
 import { DirectoryLoadingSkeleton } from '@/components/shared/page-loading-skeleton'
 import { validateRolesSearch } from '@/features/access-management/route-state'
@@ -588,6 +589,7 @@ export function TeamRolesWorkspace({
     ...role,
     team_id: team!.id,
     team_name: team!.name,
+    team_icon: team!.icon,
     team_active: team!.active,
     team_version: team!.version,
     can_manage: !!manage && eligible(role),
@@ -730,15 +732,22 @@ export function TeamRolesWorkspace({
       label: t('Team', 'Tim'),
       required: true,
       cell: (role) => (
-        <div className="min-w-0 max-w-64 whitespace-normal">
-          <p className="font-medium [overflow-wrap:anywhere]">
-            {role.team_name}
-          </p>
-          {!role.team_active && (
-            <p className="text-xs text-muted-foreground">
-              {t('Archived team', 'Tim diarsipkan')}
+        <div className="flex min-w-0 max-w-64 items-center gap-2 whitespace-normal">
+          <TeamIcon
+            name={role.team_name}
+            icon={role.team_icon}
+            className="size-8"
+          />
+          <div className="min-w-0">
+            <p className="font-medium [overflow-wrap:anywhere]">
+              {role.team_name}
             </p>
-          )}
+            {!role.team_active && (
+              <p className="text-xs text-muted-foreground">
+                {t('Archived team', 'Tim diarsipkan')}
+              </p>
+            )}
+          </div>
         </div>
       ),
     },
@@ -961,18 +970,25 @@ export function TeamRolesWorkspace({
                       identity: roleIdentity,
                       summary: (role) => (
                         <div className="grid w-full min-w-0 gap-1">
-                          <p className="min-w-0 [overflow-wrap:anywhere]">
-                            <span className="font-medium">
-                              {t('Team', 'Tim')}:{' '}
-                            </span>
-                            <span>{role.team_name}</span>
-                            {!role.team_active && (
-                              <span>
-                                {' · '}
-                                {t('Archived team', 'Tim diarsipkan')}
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <TeamIcon
+                              name={role.team_name}
+                              icon={role.team_icon}
+                              className="size-7"
+                            />
+                            <p className="min-w-0 [overflow-wrap:anywhere]">
+                              <span className="font-medium">
+                                {t('Team', 'Tim')}:{' '}
                               </span>
-                            )}
-                          </p>
+                              <span>{role.team_name}</span>
+                              {!role.team_active && (
+                                <span>
+                                  {' · '}
+                                  {t('Archived team', 'Tim diarsipkan')}
+                                </span>
+                              )}
+                            </p>
+                          </div>
                           <div className="flex items-center gap-1.5">
                             <span className="sr-only">
                               {t('Role status', 'Status peran')}

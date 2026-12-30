@@ -1,3 +1,4 @@
+import { TeamGlyph } from './team-icon'
 import type { ReactNode, Ref } from 'react'
 import {
   Fragment,
@@ -87,6 +88,7 @@ export interface PortalWorkspace {
   id: string
   name: string
   initials: string
+  iconKey?: string | null
   subtitle?: string
   kind?: 'console' | 'team'
 }
@@ -322,7 +324,7 @@ function WorkspaceSelector({
         {selected.kind === 'console' ? (
           <ShieldCheck size={16} aria-hidden />
         ) : (
-          selected.initials
+          <TeamGlyph name={selected.name} icon={selected.iconKey} />
         )}
       </span>
       <span className="portal-workspace-copy">
@@ -375,7 +377,7 @@ function WorkspaceSelector({
         {team.kind === 'console' ? (
           <ShieldCheck size={16} aria-hidden />
         ) : (
-          team.initials
+          <TeamGlyph name={team.name} icon={team.iconKey} />
         )}
       </span>
       <span className="min-w-0 flex-1">

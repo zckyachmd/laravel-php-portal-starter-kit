@@ -1,5 +1,10 @@
 import { useFilteredQuery } from '@/hooks/use-filtered-query'
 import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { IconPicker } from '@/components/shared/icon-picker'
+import { TeamGlyph, TeamIcon } from '@/components/shared/team-icon'
+import { teamIconKeys } from '@/components/shared/team-icon-state'
+import { workspaceKey } from '@/features/team-workspace/workspace-state'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
@@ -30,10 +35,12 @@ export function TeamEditFlow({
   onClose: () => void
   onSaved: (team: TeamDetail) => Promise<void> | void
 }) {
+  const client = useQueryClient()
   const { t } = useAuthLanguage(),
     [version] = useState(team?.version ?? 0),
     [name, setName] = useState(team?.name ?? ''),
     [description, setDescription] = useState(team?.description ?? ''),
+    [icon, setIcon] = useState<string | null>(team?.icon ?? null),
     [requestsOpen, setRequestsOpen] = useState(
       team?.access_requests_open ?? false,
     ),
@@ -76,6 +83,19 @@ export function TeamEditFlow({
               name: team?.name ?? name.trim(),
             }}
             facts={[
+              {
+                label: t('Team icon', 'Ikon tim'),
+                value: (
+                  <span className="flex items-center gap-2">
+                    <TeamIcon name={name} icon={icon} className="size-7" />
+                    <span>
+                      {icon
+                        ? icon.slice('lucide:'.length)
+                        : t('Team initials', 'Inisial tim')}
+                    </span>
+                  </span>
+                ),
+              },
               ...(team && name.trim() !== team.name
                 ? [{ label: t('New name', 'Nama baru'), value: name.trim() }]
                 : []),
@@ -108,15 +128,23 @@ export function TeamEditFlow({
                 version,
                 name: name.trim(),
                 description: description.trim(),
+                icon,
                 access_requests_open: requestsOpen,
               })
             : await createTeam({
                 name: name.trim(),
                 description: description.trim(),
+                icon,
                 access_requests_open: requestsOpen,
                 initial_admin_user_id: admin?.value ?? '',
               })
-          await onSaved(saved)
+          await Promise.all([
+            onSaved(saved),
+            client.invalidateQueries({
+              queryKey: workspaceKey(accountId),
+              exact: true,
+            }),
+          ])
         }}
         onError={setError}
       />
@@ -127,8 +155,8 @@ export function TeamEditFlow({
       description={
         team
           ? t(
-              'Update this team’s name and description.',
-              'Perbarui nama dan deskripsi tim ini.',
+              'Update this team’s name, icon and description.',
+              'Perbarui nama, ikon dan deskripsi tim ini.',
             )
           : t(
               'Choose a name and an eligible registered account as the first team admin.',
@@ -167,6 +195,26 @@ export function TeamEditFlow({
           maxLength={500}
           rows={3}
         />
+      </div>
+      <div className="min-w-0 space-y-1.5">
+        <Label htmlFor="team-icon-picker">{t('Team icon', 'Ikon tim')}</Label>
+        <IconPicker
+          id="team-icon-picker"
+          icons={teamIconKeys}
+          t={t}
+          value={icon}
+          onChange={setIcon}
+          onClear={() => setIcon(null)}
+          emptyLabel={t('Use team initials', 'Gunakan inisial tim')}
+          emptyPreview={<TeamGlyph name={name} />}
+          disabled={false}
+        />
+        <p className="text-xs text-muted-foreground">
+          {t(
+            'Optional. Choose a bundled icon or keep the team initials.',
+            'Opsional. Pilih ikon yang tersedia atau gunakan inisial tim.',
+          )}
+        </p>
       </div>
       {!team && (
         <SearchableOptionSelect

@@ -1,3 +1,4 @@
+import { normalizedTeamIcon } from '../../components/shared/team-icon-state.ts'
 import { validTeamId } from '../access-management/route-state.ts'
 import { ApiResponseError } from '../../services/api/client.ts'
 import {
@@ -37,6 +38,7 @@ export function decodeWorkspaceList(value: unknown) {
     return {
       id: uuid(v.id),
       name: name(v.name),
+      ...(Object.hasOwn(v, 'icon') ? { icon: normalizedTeamIcon(v.icon) } : {}),
       team_admin: bool(v.team_admin),
       roles,
     }

@@ -61,6 +61,7 @@ it('gates Teams by installed mode and explicit global directory capability', fun
     foreach (['team_role_permissions', 'team_events'] as $table) {
         expect(Schema::hasTable($table))->toBe($enabled);
     }
+    expect(Schema::hasColumn('teams', 'icon'))->toBe($enabled);
     if (! $enabled) {
         $this->getJson('/api/v1/teams')->assertNotFound();
         $this->getJson('/api/v1/teams/'.Str::uuid7())->assertNotFound();
@@ -156,6 +157,56 @@ it('creates a team with initial verified admin and records versioned events only
     $this->patchJson('/api/v1/teams/'.$created['id'], ['version' => 2, 'name' => 'Quality Assurance', 'description' => ''])->assertOk()->assertJsonPath('version', 3);
     $this->assertDatabaseCount('team_events', 2);
     $this->getJson('/api/v1/teams/'.$created['id'].'/audit')->assertOk()->assertJsonPath('items.0.action', 'team.updated');
+});
+
+it('stores only bundled team icons with existing proof, version, scope and audit rules', function (): void {
+    if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
+        $this->markTestSkipped('TeamWorkspace required.');
+    }
+    $actor = teamApiActor([TeamAccess::VIEW, TeamAccess::MANAGE, TeamAccess::MEMBERS, TeamAccess::ADMINS, TeamAccess::ROLES, TeamAccess::AUDIT]);
+    $recipient = User::factory()->create();
+    $this->actingAs($actor, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor)]);
+    $body = ['name' => 'Icon team', 'description' => '', 'initial_admin_user_id' => (string) $recipient->getKey(), 'icon' => 'lucide:book'];
+    $this->postJson('/api/v1/teams', $body)->assertStatus(423);
+    $this->withSession(['auth.password_confirmed_at' => now()->timestamp]);
+    foreach (['https://example.test/icon.svg', '<svg/>', 'lucide:missing-icon', 'book'] as $invalid) {
+        $this->postJson('/api/v1/teams', [...$body, 'icon' => $invalid])->assertUnprocessable()->assertJsonValidationErrors('icon');
+    }
+    $created = $this->postJson('/api/v1/teams', $body)->assertCreated()->assertJsonPath('icon', 'lucide:book')->json();
+    $id = $created['id'];
+    $url = '/api/v1/teams/'.$id;
+    $version = $created['version'];
+    $this->getJson('/api/v1/teams')->assertOk()->assertJsonPath('items.0.icon', 'lucide:book');
+    $this->getJson($url)->assertOk()->assertJsonPath('icon', 'lucide:book');
+    teamRoleFixture(Team::findOrFail($id));
+    $this->getJson('/api/v1/teams/roles')->assertOk()->assertJsonPath('items.0.team_icon', 'lucide:book');
+    $this->actingAs($recipient, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($recipient)]);
+    $this->getJson('/api/v1/workspace')->assertOk()->assertJsonPath('teams.0.icon', 'lucide:book');
+    $this->actingAs($actor, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor)]);
+    $patch = ['version' => $version, 'name' => 'Renamed icon team', 'description' => ''];
+    $this->patchJson($url, [...$patch, 'icon' => 'lucide:settings'])->assertStatus(423);
+    $this->withSession(['auth.password_confirmed_at' => now()->timestamp]);
+    $this->patchJson($url, [...$patch, 'version' => $version - 1, 'icon' => 'lucide:settings'])->assertConflict();
+    $this->patchJson($url, [...$patch, 'icon' => 'lucide:missing-icon'])->assertUnprocessable();
+    $this->patchJson($url, $patch)->assertOk()->assertJsonPath('icon', 'lucide:book')->assertJsonPath('version', ++$version);
+    $this->withSession(['auth.password_confirmed_at' => now()->timestamp])->patchJson($url, [...$patch, 'version' => $version, 'icon' => 'lucide:settings'])->assertOk()->assertJsonPath('icon', 'lucide:settings')->assertJsonPath('version', ++$version);
+    $event = DB::table('team_events')->where('team_id', $id)->where('action', 'team.updated')->orderByDesc('version')->first();
+    $details = json_decode($event->details, true, flags: JSON_THROW_ON_ERROR);
+    expect($details['before']['icon'])->toBe('lucide:book');
+    expect($details['after']['icon'])->toBe('lucide:settings');
+    $this->withSession(['auth.password_confirmed_at' => now()->timestamp])->patchJson($url, [...$patch, 'version' => $version, 'icon' => null])->assertOk()->assertJsonPath('icon', null)->assertJsonPath('version', ++$version);
+    $this->assertDatabaseHas('teams', ['id' => $id, 'icon' => null, 'version' => $version]);
+});
+
+it('denies icon changes to a team viewer even with fresh confirmation', function (): void {
+    if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
+        $this->markTestSkipped('TeamWorkspace required.');
+    }
+    $team = teamFixture(teamApiActor());
+    $restricted = teamApiActor([TeamAccess::VIEW]);
+    $this->actingAs($restricted, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($restricted), 'auth.password_confirmed_at' => now()->timestamp]);
+    $this->patchJson('/api/v1/teams/'.$team->id, ['version' => $team->version, 'name' => $team->name, 'description' => $team->description, 'icon' => 'lucide:book'])->assertForbidden();
+    $this->assertDatabaseHas('teams', ['id' => $team->id, 'icon' => null, 'version' => $team->version]);
 });
 
 it('keeps exact scoped own-team rights and global-only directory/role definitions separate', function (): void {

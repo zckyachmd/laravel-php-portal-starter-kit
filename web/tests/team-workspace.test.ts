@@ -1,3 +1,8 @@
+import {
+  normalizedTeamIcon,
+  teamIconKeys,
+  teamInitials,
+} from '../src/components/shared/team-icon-state.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -120,4 +125,31 @@ test('Team admission is a verified state with no App Console capabilities and ex
   assert.equal(permitsSessionPath('authenticated', '/workspace/' + a), true)
   assert.equal(ownsAuthFlowPath('/workspace/' + a), true)
   assert.equal(isWorkspacePath('/workspace/' + a + '/private'), false)
+})
+
+test('team icon uses only a canonical bundled key and optional initials', () => {
+  assert.ok(teamIconKeys.includes('lucide:book'))
+  for (const invalid of [
+    null,
+    'book',
+    '<svg/>',
+    'https://example.test/icon.svg',
+    'lucide:missing-icon',
+  ]) {
+    assert.equal(normalizedTeamIcon(invalid), null)
+  }
+  assert.equal(teamInitials('Quality Assurance'), 'QA')
+  assert.equal(teamInitials('Operations'), 'OP')
+  const entry = { id: a, name: 'Support', team_admin: true, roles: [] }
+  assert.equal(
+    decodeWorkspaceList({ teams: [{ ...entry, icon: 'lucide:book' }] })[0].icon,
+    'lucide:book',
+  )
+  assert.equal(
+    decodeWorkspaceList({
+      teams: [{ ...entry, icon: 'lucide:missing-icon' }],
+    })[0].icon,
+    null,
+  )
+  assert.equal(decodeWorkspaceList({ teams: [entry] })[0].icon, undefined)
 })

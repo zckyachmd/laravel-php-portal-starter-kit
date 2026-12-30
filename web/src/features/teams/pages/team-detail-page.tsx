@@ -1,3 +1,4 @@
+import { TeamIcon } from '@/components/shared/team-icon'
 import { resolveTeamTab, type TeamTab } from '../team-tab-state'
 import {
   DirectoryLoadingSkeleton,
@@ -282,6 +283,9 @@ function TeamDetailContent({
     <main className="min-w-0 space-y-5">
       <AccessPageHeader
         title={team.name}
+        titleIcon={
+          <TeamIcon name={team.name} icon={team.icon} className="size-11" />
+        }
         description={team.description ?? undefined}
         back={
           onBack && (
