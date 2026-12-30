@@ -160,6 +160,7 @@ final class OperationsExports
             AccessMutationLock::acquire();
             $fresh = User::query()->whereKey($actor->getKey())->lockForUpdate()->firstOrFail();
             $row = $this->owned($fresh, $projection, $workspace, $id, lock: true);
+
             return $this->readDownload($fresh, $row);
         });
     }
