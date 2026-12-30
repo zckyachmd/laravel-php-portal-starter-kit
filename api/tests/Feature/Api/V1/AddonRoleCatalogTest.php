@@ -112,8 +112,8 @@ it('keeps optional team role definition and grant scope exact, without implicit 
     $delegate = $addon === AddonKey::Chat ? 'teams.chat.view' : 'announcements.view';
     $admin = User::factory()->create();
     $admin->givePermissionTo([PortalSession::ENTRY_PERMISSION, 'teams.view', 'teams.roles.manage', 'teams.members.manage']);
-    $team = Team::create(['name' => 'Synthetic team A', 'description' => 'Fixture']);
-    $other = Team::create(['name' => 'Synthetic team B', 'description' => 'Fixture']);
+    $team = Team::create(['name' => 'Synthetic team A', 'description' => 'Fixture'])->refresh();
+    $other = Team::create(['name' => 'Synthetic team B', 'description' => 'Fixture'])->refresh();
     $member = TeamMembership::create(['team_id' => $team->id, 'user_id' => $admin->id, 'active' => true, 'team_admin' => true]);
     $otherMember = TeamMembership::create(['team_id' => $other->id, 'user_id' => $admin->id, 'active' => true, 'team_admin' => true]);
     expect(fn () => PermissionCatalog::assertTeamRolePermissions($admin, [$key]))->toThrow(HttpException::class);
