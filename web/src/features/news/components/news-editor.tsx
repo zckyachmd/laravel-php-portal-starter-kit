@@ -31,6 +31,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { Switch } from '@/components/ui/switch'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
@@ -458,6 +459,29 @@ export function NewsDraftEditor({
                 'Overlapping eligible recipients are deduplicated. Audience cannot change after publication.',
                 'Penerima yang tumpang tindih dideduplikasi. Audiens tidak dapat diubah setelah terbit.',
               )}
+            </div>
+            <div className="flex min-w-0 items-start justify-between gap-3 rounded-lg border p-3">
+              <div className="min-w-0 space-y-1">
+                <Label htmlFor="news-pinned">
+                  {t('Pin announcement', 'Sematkan pengumuman')}
+                </Label>
+                <p
+                  id="news-pin-description"
+                  className="text-xs leading-relaxed text-muted-foreground"
+                >
+                  {t(
+                    'Keep this announcement above others in the feed. Only one active pinned announcement per overlapping audience is allowed.',
+                    'Tempatkan pengumuman ini di atas pengumuman lain. Hanya satu pengumuman aktif yang dapat disematkan per audiens yang tumpang tindih.',
+                  )}
+                </p>
+              </div>
+              <Switch
+                id="news-pinned"
+                aria-describedby="news-pin-description"
+                checked={draft.pinned}
+                disabled={!editable}
+                onCheckedChange={(pinned) => onChange({ ...draft, pinned })}
+              />
             </div>
             <div className="space-y-2">
               <Label htmlFor="news-expiry-days">
