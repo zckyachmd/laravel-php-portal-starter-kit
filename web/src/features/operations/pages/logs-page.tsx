@@ -48,7 +48,7 @@ import {
   useOperationsTimezone,
 } from '../hooks/use-operations-time'
 import { LogDetail } from '../components/log-detail'
-import { LogAdvancedFilters } from '../components/log-advanced-filters'
+import { LogSearchInput } from '../components/log-search-input'
 import { validateAdvancedLogFields } from '../log-advanced-fields'
 import { dateWindowValid } from '../operations-format'
 import { LogExport } from '../components/log-export'
@@ -601,23 +601,28 @@ function LogsTable({
     ...(o ?? []).map((v) => ({ value: v.key, label: v.label })),
   ]
   const all = resolved?.defaults ?? defaults()
-  const advancedSummary = [
-    filters.actor_kind && [t('Actor kind', 'Jenis pelaku'), filters.actor_kind],
-    filters.target_type && [
-      t('Target type', 'Jenis target'),
-      filters.target_type,
-    ],
-    filters.event_ref && [
-      t('Event reference', 'Referensi peristiwa'),
-      filters.event_ref,
-    ],
-    kind === 'activity' &&
-      filters.action && [t('Event type', 'Jenis peristiwa'), filters.action],
-    filters.changed_key && [
-      t('Changed field', 'Field berubah'),
-      filters.changed_key,
-    ],
-  ].filter((item): item is string[] => Array.isArray(item))
+  const canClear =
+    !!filters.search ||
+    !!filters.module ||
+    !!filters.action ||
+    !!filters.outcome ||
+    Object.keys(validateAdvancedLogFields(filters)).length > 0 ||
+    filters.scope !== all.scope ||
+    filters.from !== all.from ||
+    filters.to !== all.to
+  const clearFilters = () => {
+    if (routeState)
+      routeState.onChange(logsSearchFromFilters(kind, defaults(), hidden))
+    else setLocalFilters(defaults())
+    close()
+  }
+  const searchPlaceholder =
+    kind === 'audit'
+      ? t(
+          'Search actor, action or target…',
+          'Cari pelaku, tindakan, atau target…',
+        )
+      : t('Search events…', 'Cari peristiwa…')
   return (
     <div className="min-w-0 space-y-3">
       {globalRoute && (
@@ -636,13 +641,20 @@ function LogsTable({
         onSearch={(search) =>
           filter({ search: [...search].slice(0, 100).join('') })
         }
-        placeholder={
-          kind === 'audit'
-            ? t(
-                'Search actor, action or target…',
-                'Cari pelaku, tindakan, atau target…',
-              )
-            : t('Search events…', 'Cari peristiwa…')
+        placeholder={searchPlaceholder}
+        searchControl={
+          <LogSearchInput
+            key={kind + ':' + (scope?.teamId ?? 'console')}
+            kind={kind}
+            filters={filters}
+            actions={routeState?.options.actions ?? data?.filters.actions ?? []}
+            allowChanged={allowChanged}
+            shortRange={dateWindowValid(filters, 31, filters.to)}
+            placeholder={searchPlaceholder}
+            canClear={canClear}
+            onClear={clearFilters}
+            onApply={filter}
+          />
         }
         filters={[
           {
@@ -714,22 +726,8 @@ function LogsTable({
               ]
             : []),
         ]}
-        canClear={
-          !!filters.search ||
-          !!filters.module ||
-          !!filters.action ||
-          !!filters.outcome ||
-          Object.keys(validateAdvancedLogFields(filters)).length > 0 ||
-          filters.scope !== all.scope ||
-          filters.from !== all.from ||
-          filters.to !== all.to
-        }
-        onClear={() => {
-          if (routeState)
-            routeState.onChange(logsSearchFromFilters(kind, defaults(), hidden))
-          else setLocalFilters(defaults())
-          close()
-        }}
+        canClear={canClear}
+        onClear={clearFilters}
         order={
           <DataTableOrder
             locale={language}
@@ -758,16 +756,6 @@ function LogsTable({
         }
         actions={
           <>
-            <LogAdvancedFilters
-              kind={kind}
-              filters={filters}
-              actions={
-                routeState?.options.actions ?? data?.filters.actions ?? []
-              }
-              allowChanged={allowChanged}
-              shortRange={dateWindowValid(filters, 31, filters.to)}
-              onApply={filter}
-            />
             <div className="flex min-w-0 basis-full gap-2 sm:basis-auto">
               <div className="flex-1">
                 <DataTableColumnsMenu
@@ -799,29 +787,13 @@ function LogsTable({
           </>
         }
       />
-      {advancedSummary.length > 0 && (
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs">
-          <span className="text-muted-foreground">
-            {t('Match all:', 'Cocokkan semua:')}
-          </span>
-          {advancedSummary.map(([label, value]) => (
-            <span
-              key={label}
-              className="max-w-full rounded-md border bg-card px-2 py-1 text-muted-foreground break-all"
-            >
-              {label}:{' '}
-              <span className="font-medium text-foreground">{value}</span>
-            </span>
-          ))}
-          {filters.changed_key && (
-            <span className="text-muted-foreground">
-              {t(
-                'CSV export unavailable for changed fields.',
-                'Ekspor CSV tidak tersedia untuk field berubah.',
-              )}
-            </span>
+      {filters.changed_key && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {t(
+            'CSV export unavailable for changed fields.',
+            'Ekspor CSV tidak tersedia untuk field berubah.',
           )}
-        </div>
+        </p>
       )}
       <div ref={rowsRef} className="rounded-xl bg-card">
         <DataTable

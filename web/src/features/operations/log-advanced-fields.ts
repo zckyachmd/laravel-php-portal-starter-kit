@@ -80,3 +80,38 @@ export function validateAdvancedLogFields(
     result.changed_key = input.changed_key
   return result
 }
+
+export const logConditionKeys = [
+  'actor_kind',
+  'target_type',
+  'action',
+  'event_ref',
+  'changed_key',
+] as const
+export type LogConditionKey = (typeof logConditionKeys)[number]
+export type LogConditionPatch = AdvancedLogFields & { action?: string }
+
+/** One validated exact condition; clearing never changes the text search. */
+export function logConditionPatch(
+  field: LogConditionKey,
+  value: string | undefined,
+  actions: readonly string[],
+  canChange: boolean,
+): LogConditionPatch | null {
+  if (value === undefined) return { [field]: undefined }
+  if (field === 'action')
+    return actions.includes(value) ? { action: value } : null
+  if (field === 'changed_key' && !canChange) return null
+  const safe = validateAdvancedLogFields({ [field]: value })
+  return safe[field] === value ? safe : null
+}
+
+export function clearLogConditions(): LogConditionPatch {
+  return {
+    actor_kind: undefined,
+    target_type: undefined,
+    action: undefined,
+    event_ref: undefined,
+    changed_key: undefined,
+  }
+}

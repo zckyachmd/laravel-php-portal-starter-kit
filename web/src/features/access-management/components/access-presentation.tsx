@@ -382,6 +382,7 @@ export function AccessToolbar({
   facets,
   order,
   groupMobileFilters = false,
+  searchControl,
 }: {
   search: string
   onSearch: (value: string) => void
@@ -393,6 +394,7 @@ export function AccessToolbar({
   facets?: ReactNode
   order?: ReactNode
   groupMobileFilters?: boolean
+  searchControl?: ReactNode
 }) {
   const { t } = useAuthLanguage()
   const searchRef = useRef<HTMLInputElement>(null)
@@ -404,36 +406,40 @@ export function AccessToolbar({
       aria-label={t('Table toolbar', 'Bilah alat tabel')}
     >
       <div className="relative min-w-0 basis-full sm:min-w-52 sm:max-w-[22rem] sm:flex-[0_1_22rem]">
-        <Search
-          className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-          aria-hidden
-        />
-        <Input
-          ref={searchRef}
-          aria-label={placeholder}
-          placeholder={placeholder}
-          value={search}
-          onChange={(e) => onSearch(e.target.value)}
-          controlSize="sm"
-          className={cn(
-            'min-h-(--portal-control-height-sm) rounded-lg pl-9',
-            onClear && 'pr-12',
-          )}
-        />
-        {canClear && onClear && (
-          <Button
-            type="button"
-            variant="text"
-            size="icon"
-            className="absolute right-0 top-0 size-(--portal-control-height-sm)"
-            aria-label={t('Clear', 'Hapus filter')}
-            onClick={() => {
-              onClear()
-              searchRef.current?.focus({ preventScroll: true })
-            }}
-          >
-            <X aria-hidden />
-          </Button>
+        {searchControl ?? (
+          <>
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden
+            />
+            <Input
+              ref={searchRef}
+              aria-label={placeholder}
+              placeholder={placeholder}
+              value={search}
+              onChange={(e) => onSearch(e.target.value)}
+              controlSize="sm"
+              className={cn(
+                'min-h-(--portal-control-height-sm) rounded-lg pl-9',
+                onClear && 'pr-12',
+              )}
+            />
+            {canClear && onClear && (
+              <Button
+                type="button"
+                variant="text"
+                size="icon"
+                className="absolute right-0 top-0 size-(--portal-control-height-sm)"
+                aria-label={t('Clear', 'Hapus filter')}
+                onClick={() => {
+                  onClear()
+                  searchRef.current?.focus({ preventScroll: true })
+                }}
+              >
+                <X aria-hidden />
+              </Button>
+            )}
+          </>
         )}
       </div>
       {groupMobileFilters && mobile ? (

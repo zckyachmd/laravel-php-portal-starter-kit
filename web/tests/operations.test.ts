@@ -688,3 +688,51 @@ test('exact Team history keeps separate URL filters for Activity and Audit witho
   assert.equal(clear.auditLogEventRef, undefined)
   assert.equal('activityLogActorKind' in clear, false)
 })
+
+test('unified log search commits only registered field/value pairs and clears conditions without text or scope', async () => {
+  const { logConditionPatch, clearLogConditions } =
+    await import('../src/features/operations/log-advanced-fields.ts')
+  const actions = ['role.role_updated']
+  assert.deepEqual(logConditionPatch('actor_kind', 'system', actions, false), {
+    actor_kind: 'system',
+  })
+  assert.deepEqual(logConditionPatch('target_type', 'role', actions, false), {
+    target_type: 'role',
+  })
+  assert.deepEqual(
+    logConditionPatch('action', 'role.role_updated', actions, false),
+    {
+      action: 'role.role_updated',
+    },
+  )
+  assert.equal(logConditionPatch('action', 'unknown', actions, true), null)
+  assert.equal(logConditionPatch('event_ref', 'free text', actions, true), null)
+  assert.deepEqual(
+    logConditionPatch('event_ref', 'role:fixture-1', actions, false),
+    {
+      event_ref: 'role:fixture-1',
+    },
+  )
+  assert.equal(
+    logConditionPatch('changed_key', 'role.name', actions, false),
+    null,
+  )
+  assert.equal(
+    logConditionPatch('changed_key', 'raw.secret', actions, true),
+    null,
+  )
+  assert.deepEqual(
+    logConditionPatch('changed_key', 'role.name', actions, true),
+    {
+      changed_key: 'role.name',
+    },
+  )
+  assert.deepEqual(
+    logConditionPatch('changed_key', undefined, actions, false),
+    {
+      changed_key: undefined,
+    },
+  )
+  assert.equal('search' in clearLogConditions(), false)
+  assert.equal('scope' in clearLogConditions(), false)
+})
