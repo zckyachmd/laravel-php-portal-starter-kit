@@ -63,7 +63,8 @@ return new class extends Migration
         }
         // Preserve the old effective deployment flags once; subsequent writes are DB only.
         $name = $application->name;
-        if (config('portal.installation_bootstrap_version') === 'settings-v1' && ! DB::table('users')->exists() && ! DB::table('portal_application_setting_changes')->exists() && $application->name === 'Portal' && (int) $application->version === 1) {
+        $freshBootstrap = config('portal.installation_bootstrap_version') === 'settings-v1' && ! DB::table('users')->exists() && ! DB::table('portal_application_setting_changes')->exists() && $application->name === 'Portal' && (int) $application->version === 1;
+        if ($freshBootstrap) {
             $bootstrapName = config('app.bootstrap_application_name');
             if (! is_string($bootstrapName) || trim($bootstrapName) === '' || mb_strlen($bootstrapName) > 100) {
                 throw new RuntimeException('Explicit new installation application name is invalid.');
@@ -87,7 +88,7 @@ return new class extends Migration
             ],
             'admission' => ['registration_enabled' => $bool($authentication->registration_enabled), 'invitation_enabled' => $bool($authentication->invitation_enabled)],
             'operations' => [
-                'analytics_enabled' => config('operations.analytics_enabled', false) === true, 'analytics_retention_days' => 90,
+                'analytics_enabled' => (config('operations.analytics_enabled') ?? $freshBootstrap) === true, 'analytics_retention_days' => 90,
                 'activity_visibility_days' => 90, 'audit_visibility_days' => 365,
                 'exports_enabled' => config('operations.exports_enabled', true) === true, 'export_expiry_hours' => 24,
             ],
