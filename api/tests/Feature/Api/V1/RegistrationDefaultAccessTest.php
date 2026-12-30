@@ -285,3 +285,29 @@ it('retires pending intents when issuer loses assignment authority or recipient 
     $this->assertDatabaseHas('portal_registration_default_intents', ['user_id' => $user->id, 'state' => 'skipped', 'resolution' => 'stale_policy']);
     $this->getJson('/api/v1/auth/session')->assertJsonPath('state', 'access_required');
 });
+
+it('keeps the canonical default selection ordered, hides it from a nonmanager and detects a stale role without rewriting policy', function (): void {
+    $issuer = registrationOperator();
+    ['team' => $team, 'role' => $role] = registrationTargets($issuer);
+    if ($team === null) {
+        $second = Role::create(['name' => 'Ordinary second entry', 'guard_name' => 'web']);
+        $second->syncPermissions([PortalSession::ENTRY_PERMISSION]);
+        DB::table('app_role_definitions')->insert(['role_id' => $second->id, 'name_key' => Str::lower($second->name), 'version' => 1]);
+    } else {
+        $second = TeamRole::create(['team_id' => $team->id, 'name' => 'Ordinary second', 'description' => '', 'active' => true]);
+    }
+    $ids = [(string) $role->id, (string) $second->id];
+    sort($ids);
+    $input = [...defaultAccessInput($team, $role), 'role_ids' => array_reverse($ids)];
+    $this->actingAs($issuer, 'web')->withSession(registrationProof($issuer))->patchJson(DEFAULT_ACCESS_PATH, $input)->assertOk()->assertJsonPath('version', 2)->assertJsonPath('stale', false);
+    $policy = DB::table('portal_registration_default_access')->where('id', 1)->sole();
+    expect(array_column(json_decode($policy->role_snapshot, true), 'id'))->toBe($ids);
+    $this->withSession(registrationProof($issuer))->patchJson(DEFAULT_ACCESS_PATH, [...$input, 'version' => 2, 'role_ids' => $ids])->assertOk()->assertJsonPath('version', 2)->assertJsonPath('stale', false);
+    $this->assertDatabaseHas('portal_registration_default_access', ['id' => 1, 'generation' => $policy->generation, 'role_snapshot' => $policy->role_snapshot]);
+    $limited = registrationOperator(false);
+    $this->actingAs($limited, 'web')->withSession(registrationProof($limited))->getJson(DEFAULT_ACCESS_PATH)->assertOk()->assertJsonPath('enabled', true)->assertJsonPath('can_manage', false)->assertJsonPath('team_id', null)->assertJsonPath('roles', []);
+    DB::table($team === null ? 'app_role_definitions' : 'team_roles')->where($team === null ? 'role_id' : 'id', $role->id)->increment('definition_version');
+    $this->actingAs($issuer, 'web')->withSession(registrationProof($issuer))->getJson(DEFAULT_ACCESS_PATH)->assertOk()->assertJsonPath('version', 2)->assertJsonPath('stale', true)->assertJsonPath('roles.0.id', $ids[0])->assertJsonPath('roles.1.id', $ids[1]);
+    $this->assertDatabaseHas('portal_registration_default_access', ['id' => 1, 'generation' => $policy->generation, 'role_snapshot' => $policy->role_snapshot]);
+    $this->assertDatabaseCount('portal_registration_default_intents', 0);
+});
