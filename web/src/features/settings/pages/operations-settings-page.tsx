@@ -1,3 +1,4 @@
+import { SettingsAuditNote } from '../components/settings-audit-note'
 import { usePageFilters } from '@/hooks/use-page-filters'
 import { operationsSettingsFilters } from '../operations-route-state'
 import {
@@ -401,14 +402,7 @@ function OperationsEditor({
             </Alert>
           ) : null}
           <AuthError error={error} />
-          {canManage && (
-            <p className="text-xs text-muted-foreground">
-              {t(
-                'Changes are recorded in the audit trail.',
-                'Perubahan dicatat dalam audit.',
-              )}
-            </p>
-          )}
+          {canManage && <SettingsAuditNote />}
         </CardContent>
       </Card>
       {confirm && canManage && (

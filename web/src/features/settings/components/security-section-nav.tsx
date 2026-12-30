@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { useAuthLanguage } from '@/features/auth'
+import './security-section-nav.css'
 
 const sections = [
   'security-mfa',
@@ -22,7 +23,7 @@ export function SecuritySectionNav() {
     'security-username': t('Username', 'Nama pengguna'),
     'security-passkeys': t('Passkeys', 'Passkey'),
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
     const nav = bar.current
     const scope = nav?.closest<HTMLElement>('[data-security-policy]')
     const main = nav?.closest<HTMLElement>('.portal-main')
@@ -36,19 +37,23 @@ export function SecuritySectionNav() {
       const localScroll =
         getComputedStyle(main).overflowY === 'auto' ||
         getComputedStyle(main).overflowY === 'scroll'
+      const gap = window.innerWidth < 1024 ? 8 : 12
+      const rootTop = localScroll ? main.getBoundingClientRect().top : 0
       const scrollInset = localScroll
         ? parseFloat(getComputedStyle(main).paddingTop) || 0
         : 0
-      const top = localScroll
-        ? -scrollInset
-        : (header?.getBoundingClientRect().height ?? 60)
-      const offset = top + scrollInset + nav.getBoundingClientRect().height + 16
+      const stickyEdge = localScroll
+        ? gap
+        : (header?.getBoundingClientRect().height ?? 60) + gap
+      const top = stickyEdge - scrollInset
+      const height = nav.getBoundingClientRect().height
+      const offset = stickyEdge + height + 16
       scope.style.setProperty('--security-sticky-top', top + 'px')
+      scope.style.setProperty('--security-sticky-gap', gap + 'px')
       scope.style.setProperty('--security-section-offset', offset + 'px')
-      const boundary = Math.max(
-        nav.getBoundingClientRect().bottom + 16,
-        (localScroll ? main.getBoundingClientRect().top : 0) + offset + 2,
-      )
+      const navRect = nav.getBoundingClientRect()
+      nav.toggleAttribute('data-stuck', navRect.top <= rootTop + stickyEdge + 1)
+      const boundary = Math.max(navRect.bottom + 16, rootTop + offset + 2)
       const visibleSections = sections.map((id) => ({
         id,
         node: document.getElementById(id),
@@ -62,17 +67,20 @@ export function SecuritySectionNav() {
         : document.documentElement.scrollHeight -
           window.innerHeight -
           window.scrollY
-      if (bottom <= 2 && visibleSections.at(-1)?.node) {
-        const intended =
-          intent.current && document.getElementById(intent.current)
-        const rect = intended?.getBoundingClientRect()
-        next =
-          intent.current &&
-          rect &&
-          rect.top >= boundary - 20 &&
-          rect.top < window.innerHeight
-            ? intent.current
-            : 'security-passkeys'
+      if (bottom <= 2 && visibleSections.at(-1)?.node)
+        next = 'security-passkeys'
+      const intended = intent.current && document.getElementById(intent.current)
+      const rect = intended?.getBoundingClientRect()
+      const visibleBottom = localScroll
+        ? main.getBoundingClientRect().bottom
+        : window.innerHeight
+      if (intent.current && rect) {
+        // Near the end, the scrollport may not have enough content below a
+        // selected section to align its heading to the rail. Preserve the
+        // explicit jump while that section remains visible.
+        if (rect.top < visibleBottom && rect.bottom > navRect.bottom)
+          next = intent.current
+        else intent.current = null
       }
       setActive((previous) => (previous === next ? previous : next))
     }
@@ -81,6 +89,10 @@ export function SecuritySectionNav() {
     }
     const clearIntent = () => {
       intent.current = null
+    }
+    const clearOutsidePointer = (event: PointerEvent) => {
+      if (event.target instanceof Node && !nav.contains(event.target))
+        clearIntent()
     }
     const clearKey = (event: KeyboardEvent) => {
       if (
@@ -93,24 +105,31 @@ export function SecuritySectionNav() {
     window.addEventListener('wheel', clearIntent, { passive: true })
     window.addEventListener('touchstart', clearIntent, { passive: true })
     window.addEventListener('keydown', clearKey)
+    window.addEventListener('pointerdown', clearOutsidePointer, {
+      passive: true,
+    })
     const observer = new ResizeObserver(schedule)
     observer.observe(nav)
     observer.observe(scope)
+    observer.observe(main)
     if (header) observer.observe(header)
     main.addEventListener('scroll', schedule, { passive: true })
     window.addEventListener('scroll', schedule, { passive: true })
     window.addEventListener('resize', schedule)
-    schedule()
+    update()
     return () => {
       observer.disconnect()
       window.removeEventListener('wheel', clearIntent)
       window.removeEventListener('touchstart', clearIntent)
       window.removeEventListener('keydown', clearKey)
+      window.removeEventListener('pointerdown', clearOutsidePointer)
       if (frame) cancelAnimationFrame(frame)
       main.removeEventListener('scroll', schedule)
       window.removeEventListener('scroll', schedule)
       window.removeEventListener('resize', schedule)
+      nav.removeAttribute('data-stuck')
       scope.style.removeProperty('--security-sticky-top')
+      scope.style.removeProperty('--security-sticky-gap')
       scope.style.removeProperty('--security-section-offset')
     }
   }, [])
@@ -138,29 +157,31 @@ export function SecuritySectionNav() {
       ref={bar}
       data-security-section-nav
       aria-label={t('Security policy sections', 'Bagian kebijakan keamanan')}
-      className="sticky top-[var(--security-sticky-top,60px)] z-10 flex min-w-0 items-center gap-3 rounded-lg border bg-card p-1.5 shadow-sm"
+      className="security-section-nav"
     >
-      <h2 className="hidden shrink-0 pl-2 text-sm font-semibold sm:block">
-        {t('Security policy', 'Kebijakan keamanan')}
-      </h2>
-      <div
-        ref={strip}
-        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto p-1 [scrollbar-width:thin] sm:justify-end"
-      >
-        {sections.map((id) => (
-          <Button
-            key={id}
-            type="button"
-            variant={active === id ? 'secondary' : 'ghost'}
-            aria-current={active === id ? 'location' : undefined}
-            aria-controls={id}
-            size="sm"
-            className="min-h-11 min-w-0 shrink-0 px-2 text-xs sm:min-h-9 sm:px-3 sm:text-sm"
-            onClick={() => jump(id)}
-          >
-            {labels[id]}
-          </Button>
-        ))}
+      <div className="security-section-nav-surface flex min-w-0 items-center justify-between gap-3">
+        <h2 className="hidden shrink-0 pl-2 text-sm font-semibold sm:block">
+          {t('Security policy', 'Kebijakan keamanan')}
+        </h2>
+        <div
+          ref={strip}
+          className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto rounded-md bg-muted/50 p-1 [scrollbar-width:thin] sm:flex-none"
+        >
+          {sections.map((id) => (
+            <Button
+              key={id}
+              type="button"
+              variant={active === id ? 'secondary' : 'ghost'}
+              aria-current={active === id ? 'location' : undefined}
+              aria-controls={id}
+              size="sm"
+              className="min-h-11 min-w-0 flex-auto shrink-0 px-2 text-xs sm:min-h-9 sm:flex-none sm:px-3 sm:text-sm"
+              onClick={() => jump(id)}
+            >
+              {labels[id]}
+            </Button>
+          ))}
+        </div>
       </div>
     </nav>
   )

@@ -1,3 +1,4 @@
+import { SettingsAuditNote } from '../components/settings-audit-note'
 import {
   PageActionLayout,
   PageActionStatus,
@@ -399,12 +400,7 @@ function PolicyEditor({
           )}
         </p>
       )}
-      <p className="text-xs text-muted-foreground">
-        {t(
-          'Changes are recorded in the audit trail.',
-          'Perubahan dicatat dalam jejak audit.',
-        )}
-      </p>
+      <SettingsAuditNote />
       {confirm && canManage && (
         <AccessProofDialog
           accountId={id}

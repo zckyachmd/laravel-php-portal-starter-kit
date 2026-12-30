@@ -1,3 +1,4 @@
+import { SettingsAuditNote } from '../components/settings-audit-note'
 import {
   PageActionLayout,
   PageActionStatus,
@@ -433,13 +434,8 @@ function PolicyEditor({
             </Alert>
           )}
           {!confirm && !conflict && <AuthError error={action.error} />}
+          <SettingsAuditNote />
         </CardContent>
-        <p className="text-xs text-muted-foreground">
-          {t(
-            'Changes are recorded in the audit trail.',
-            'Perubahan dicatat dalam jejak audit.',
-          )}
-        </p>
       </Card>
       <Dialog
         open={confirm}

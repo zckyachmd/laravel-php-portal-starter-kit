@@ -1,3 +1,4 @@
+import { SettingsAuditNote } from '../components/settings-audit-note'
 import {
   PageActionLayout,
   PageActionStatus,
@@ -10,7 +11,7 @@ import {
 import { useState } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Lock, LockOpen, ShieldAlert, ShieldCheck } from 'lucide-react'
+import { Lock, LockOpen, ShieldAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -586,13 +587,12 @@ function Editor({
               }
             />
           </div>
-          <p className="flex items-start gap-2 text-xs text-muted-foreground">
-            <ShieldCheck aria-hidden="true" className="size-4 shrink-0" />
+          <SettingsAuditNote>
             {t(
               'Personal preferences are retained when locked. Saving requires identity verification and is recorded in the audit trail.',
               'Preferensi pribadi dipertahankan saat dikunci. Penyimpanan memerlukan verifikasi identitas dan dicatat dalam audit.',
             )}
-          </p>
+          </SettingsAuditNote>
           {refreshError !== undefined && (
             <Alert variant="destructive">
               <AlertDescription className="space-y-2">
@@ -643,12 +643,6 @@ function Editor({
             </p>
           )}
         </CardContent>
-        <p className="text-xs text-muted-foreground">
-          {t(
-            'Changes are recorded in the audit trail.',
-            'Perubahan dicatat dalam jejak audit.',
-          )}
-        </p>
       </Card>
       {confirm && canManage && (
         <AccessProofDialog
