@@ -28,8 +28,10 @@ return new class extends Migration
                 $table->boolean('pinned')->default(false);
                 $table->foreignId('created_by')->constrained('users')->restrictOnDelete();
                 $table->foreignId('updated_by')->constrained('users')->restrictOnDelete();
+                $table->unsignedBigInteger('published_revision')->nullable();
                 $table->timestamp('published_at')->nullable();
                 $table->timestamp('expires_at')->nullable();
+                $table->unsignedBigInteger('archived_revision')->nullable();
                 $table->timestamp('archived_at')->nullable();
                 $table->timestamps();
                 $table->unique(['id', 'publish_generation'], 'announcement_generation_unique');
