@@ -56,6 +56,12 @@ export function portalPwa(base: string): Plugin {
               type: 'image/png',
               purpose: 'any',
             },
+            {
+              src: base + 'pwa-maskable.svg',
+              sizes: 'any',
+              type: 'image/svg+xml',
+              purpose: 'maskable',
+            },
           ],
         }),
       })

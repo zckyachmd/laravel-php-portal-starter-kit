@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import { webcrypto } from 'node:crypto'
-import { portalPwa } from '../pwa-build.ts'
+import { portalPwa } from '../scripts/pwa-build.ts'
 
 test('PWA emits exact absolute prefix, static fallback brand and isolated cache handler', async () => {
   const output = new Map<string, string>()
@@ -27,8 +27,10 @@ test('PWA emits exact absolute prefix, static fallback brand and isolated cache 
   assert.equal(manifest.start_url, '/portal/')
   assert.deepEqual(
     manifest.icons.map((x: { src: string }) => x.src),
-    ['/portal/pwa-192.png', '/portal/pwa-512.png'],
+    ['/portal/pwa-192.png', '/portal/pwa-512.png', '/portal/pwa-maskable.svg'],
   )
+  assert.equal(manifest.icons[2].purpose, 'maskable')
+  assert.equal(manifest.id, '/portal/')
   const origin = 'https://portal.example.test'
   const handlers = new Map<string, Function>()
   const cached = new Map<string, Response>()
