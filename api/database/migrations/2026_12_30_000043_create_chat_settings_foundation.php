@@ -148,6 +148,7 @@ return new class extends Migration
             $table->timestamp('expires_at')->index();
             $table->timestamps();
             $table->index(['conversation_id', 'expires_at'], 'chat_message_expiry_lookup');
+            $table->index(['author_participant_id', 'created_at'], 'chat_message_author_rate_lookup');
         });
 
         Schema::create('chat_mentions', function (Blueprint $table): void {

@@ -2,32 +2,30 @@
 
 namespace App\Chat\Admission;
 
-use App\Chat\ChatDirectPair;
+use App\Chat\ChatDirectConversationQuery;
 use App\Chat\ChatParticipantWindow;
-use App\Installation\InstallationProfile;
 use App\Installation\TeamsMode;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
-use LogicException;
 use stdClass;
 
 /**
  * Internal persistence primitive, not authorization. Call only with a verified identity
  * under the shared access mutation lock. The public admission orchestrator resolves it.
- * No read grant, writer or channel admission is implemented.
+ * No content projection or channel admission; writer must separately authorize send and peer.
  */
 final class ChatParticipantWindows
 {
-    public function __construct(private readonly InstallationProfile $profile, private readonly ChatAdmissionSnapshotReader $snapshots) {}
+    public function __construct(private readonly ChatDirectConversationQuery $conversations, private readonly ChatAdmissionSnapshotReader $snapshots) {}
 
     /** First admission or an exactly continuous active window; never reopens a prior epoch. */
     public function admitDirectLocked(ChatParticipantIdentity $identity, string $conversationId): ChatParticipantWindowRecord
     {
         $current = $this->snapshots->currentLocked($identity);
-        $conversation = $this->lockDirect($identity, $conversationId, true);
-        $high = ChatAdmissionSnapshot::counter($conversation->last_sequence, true);
+        $conversation = $this->conversations->lock($identity, $conversationId, true);
+        $high = $conversation->lastSequence;
         $query = $this->participant($identity, $conversationId);
         $row = $this->lockParticipant($query);
         if ($row !== null) {
@@ -59,13 +57,13 @@ final class ChatParticipantWindows
     public function currentDirectLocked(ChatParticipantIdentity $identity, string $conversationId, int $expectedEpoch): ChatParticipantWindowRecord
     {
         $current = $this->snapshots->currentLocked($identity);
-        $conversation = $this->lockDirect($identity, $conversationId, true);
+        $conversation = $this->conversations->lock($identity, $conversationId, true);
         $row = $this->lockParticipant($this->participant($identity, $conversationId));
         if ($row === null || ChatAdmissionSnapshot::counter($row->epoch, false) !== $expectedEpoch) {
             throw new ChatAdmissionDenied(ChatAdmissionDenial::StaleEpoch);
         }
 
-        return $this->continuousRecord($row, $current, ChatAdmissionSnapshot::counter($conversation->last_sequence, true));
+        return $this->continuousRecord($row, $current, $conversation->lastSequence);
     }
 
     /**
@@ -75,8 +73,8 @@ final class ChatParticipantWindows
     public function readmitDirectLocked(ChatParticipantIdentity $identity, string $conversationId, int $expectedEpoch): ChatParticipantWindowRecord
     {
         $current = $this->snapshots->currentLocked($identity);
-        $conversation = $this->lockDirect($identity, $conversationId, true);
-        $high = ChatAdmissionSnapshot::counter($conversation->last_sequence, true);
+        $conversation = $this->conversations->lock($identity, $conversationId, true);
+        $high = $conversation->lastSequence;
         $query = $this->participant($identity, $conversationId);
         $row = $this->lockParticipant($query);
         if ($row === null || ChatAdmissionSnapshot::counter($row->epoch, false) !== $expectedEpoch) {
@@ -141,7 +139,7 @@ final class ChatParticipantWindows
      */
     public function closeDirectLocked(ChatParticipantIdentity $identity, string $conversationId, int $expectedEpoch): void
     {
-        $this->lockDirect($identity, $conversationId, false);
+        $this->conversations->lock($identity, $conversationId, false);
         $query = $this->participant($identity, $conversationId);
         $row = (clone $query)->lockForUpdate()->first(['id', 'epoch', 'joined_at', 'left_at']);
         if ($row === null || ChatAdmissionSnapshot::counter($row->epoch, false) !== $expectedEpoch) {
@@ -162,42 +160,6 @@ final class ChatParticipantWindows
         if ($changed !== 1) {
             throw new ChatAdmissionDenied(ChatAdmissionDenial::StaleEpoch);
         }
-    }
-
-    private function lockDirect(ChatParticipantIdentity $identity, string $conversationId, bool $requireActive): stdClass
-    {
-        if (DB::transactionLevel() < 1) {
-            throw new LogicException('Chat admission requires a transaction.');
-        }
-        $scope = $identity->scope;
-        if ($this->profile->verifyMarker() !== $scope->mode || ! Str::isUuid($conversationId)) {
-            throw new ChatAdmissionDenied(ChatAdmissionDenial::ScopeDenied);
-        }
-        $team = $scope->mode === TeamsMode::TeamWorkspace;
-        $query = DB::table('chat_conversations')->useWritePdo()->where('id', $conversationId)->where('kind', 'direct');
-        if ($team) {
-            $query->where('team_id', $scope->teamId);
-        }
-        if ($requireActive) {
-            $query->whereNull('archived_at');
-        }
-        $first = $team ? 'direct_first_membership_id' : 'direct_first_user_id';
-        $second = $team ? 'direct_second_membership_id' : 'direct_second_user_id';
-        $row = $query->lockForUpdate()->first(['last_sequence', $first, $second]);
-        if ($row === null) {
-            throw new ChatAdmissionDenied(ChatAdmissionDenial::ScopeDenied);
-        }
-        $pair = [(string) $row->{$first}, (string) $row->{$second}];
-        try {
-            $canonical = ChatDirectPair::canonical($scope, $pair[0], $pair[1]);
-        } catch (InvalidArgumentException) {
-            throw new ChatAdmissionDenied(ChatAdmissionDenial::ScopeDenied);
-        }
-        if ($pair !== $canonical || ! in_array($identity->id, $canonical, true)) {
-            throw new ChatAdmissionDenied(ChatAdmissionDenial::ScopeDenied);
-        }
-
-        return $row;
     }
 
     private function participant(ChatParticipantIdentity $identity, string $conversationId): Builder

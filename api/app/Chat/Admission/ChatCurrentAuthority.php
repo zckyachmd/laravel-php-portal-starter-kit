@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\DB;
 use LogicException;
 use Throwable;
 
-/** Resolves only present participant-view authority; historical continuity is separate. */
+/** Resolves present exact participant authority; historical continuity is separate. */
 final class ChatCurrentAuthority
 {
     public function __construct(
@@ -33,6 +33,16 @@ final class ChatCurrentAuthority
 
     /** Must execute under the access mutation lock in a caller transaction. */
     public function requireLocked(Request $request, ChatScope $scope, ChatConversationKind $kind): ChatParticipantIdentity
+    {
+        return $this->requireCapabilityLocked($request, $scope, $kind, send: false);
+    }
+
+    public function requireSendLocked(Request $request, ChatScope $scope, ChatConversationKind $kind): ChatParticipantIdentity
+    {
+        return $this->requireCapabilityLocked($request, $scope, $kind, send: true);
+    }
+
+    private function requireCapabilityLocked(Request $request, ChatScope $scope, ChatConversationKind $kind, bool $send): ChatParticipantIdentity
     {
         if (DB::transactionLevel() < 1) {
             throw new LogicException('Chat admission requires a transaction.');
@@ -58,16 +68,18 @@ final class ChatCurrentAuthority
             }
             $state = $this->session->stateForUser($request, $actor);
             if ($mode === TeamsMode::SingleWorkspace) {
-                if ($state !== 'authenticated' || ! isset(PermissionCatalog::availableGlobal()['chat.view'])
-                    || ! AppAdminInvariant::eligibleAccountsWithPermissions([PortalSession::ENTRY_PERMISSION, 'chat.view'])->where('users.id', $actor->getKey())->exists()) {
+                $permissions = $send ? ['chat.view', 'chat.send'] : ['chat.view'];
+                if ($state !== 'authenticated' || array_diff($permissions, array_keys(PermissionCatalog::availableGlobal())) !== []
+                    || ! AppAdminInvariant::eligibleAccountsWithPermissions([PortalSession::ENTRY_PERMISSION, ...$permissions])->where('users.id', $actor->getKey())->exists()) {
                     throw new ChatAdmissionDenied(ChatAdmissionDenial::ScopeDenied);
                 }
 
                 return new ChatParticipantIdentity($scope, (string) $actor->getKey());
             }
 
+            $permissions = $send ? ['team.chat.view', 'team.chat.send'] : ['team.chat.view'];
             if (! in_array($state, ['authenticated', 'team_workspace'], true) || $scope->teamId === null
-                || ! isset(PermissionCatalog::availableTeam()['team.chat.view'])
+                || array_diff($permissions, array_keys(PermissionCatalog::availableTeam())) !== []
                 || ! $this->workspace->eligible($actor, $scope->teamId)) {
                 throw new ChatAdmissionDenied(ChatAdmissionDenial::ScopeDenied);
             }
@@ -76,7 +88,7 @@ final class ChatCurrentAuthority
                 throw new ChatAdmissionDenied(ChatAdmissionDenial::ScopeDenied);
             }
             $own = $this->teams->scoped($actor, $team);
-            if (! $own['member'] || ! in_array('team.chat.view', $own['permissions'], true)) {
+            if (! $own['member'] || array_diff($permissions, $own['permissions']) !== []) {
                 // Team admin and app-global delegation are never participant grants.
                 throw new ChatAdmissionDenied(ChatAdmissionDenial::ScopeDenied);
             }

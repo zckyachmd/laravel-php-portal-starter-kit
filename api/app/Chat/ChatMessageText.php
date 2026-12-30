@@ -3,6 +3,7 @@
 namespace App\Chat;
 
 use InvalidArgumentException;
+use SensitiveParameter;
 
 /**
  * Bounded plaintext validation only. No parser or renderer is registered.
@@ -12,7 +13,7 @@ final class ChatMessageText
 {
     public const MAX_BYTES = 32000;
 
-    public static function validate(string $text, int $characterLimit): void
+    public static function validate(#[SensitiveParameter] string $text, int $characterLimit): void
     {
         if ($characterLimit < 256 || $characterLimit > 8000
             || strlen($text) > self::MAX_BYTES
