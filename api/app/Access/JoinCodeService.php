@@ -2,16 +2,17 @@
 
 namespace App\Access;
 
+use App\Actions\Admissions\MutateJoinCode;
 use App\Auth\AccessSettings;
 use App\Models\Team;
 use App\Models\TeamMembership;
 use App\Models\TeamRole;
 use App\Models\User;
 use App\Queries\Admissions\JoinCodeRegistryQuery;
+use App\Services\Access\JoinCodeRecord;
 use App\Teams\TeamMembershipService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
-use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -31,6 +32,8 @@ final class JoinCodeService
         private readonly AccessRequestService $requests,
         private readonly JoinCodeEligibility $eligibility,
         private readonly JoinCodeRegistryQuery $registry,
+        private readonly JoinCodeRecord $records,
+        private readonly MutateJoinCode $mutations,
     ) {}
 
     public function available(): bool
@@ -38,20 +41,15 @@ final class JoinCodeService
         return $this->offerAccess->available();
     }
 
-    private function scope(string $teamId): Builder
-    {
-        return DB::table('portal_team_join_codes')->useWritePdo()->where('portal_team_join_codes.team_id', $teamId);
-    }
-
     public function listing(Request $request, string $teamId, array $filters): array
     {
         [$actor, $team, $workspace] = $this->offerAccess->manager($request, $teamId);
         $policy = $this->settings->current();
-        $query = $this->registry->filtered($this->scope($teamId), $filters, $policy);
+        $query = $this->registry->filtered($this->records->scope($teamId), $filters, $policy);
         $total = $query->getCountForPagination();
         $page = $query->paginate(30, page: min((int) ($filters['page'] ?? 1), max(1, (int) ceil($total / 30))), total: $total);
 
-        return ['data' => array_map(fn (stdClass $row): array => $this->present($row, $policy, $actor, $team, $workspace), $page->items()), 'current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $total, 'can_create' => $policy['invitation_enabled']];
+        return ['data' => array_map(fn (stdClass $row): array => $this->records->present($row, $policy, $actor, $team, $workspace), $page->items()), 'current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $total, 'can_create' => $policy['invitation_enabled']];
     }
 
     public function roles(Request $request, string $teamId, string $search): array
@@ -81,80 +79,23 @@ final class JoinCodeService
 
     public function issue(Request $request, string $teamId, array $input): array
     {
-        $rule = $this->eligibility->normalize($input['eligibility'], $input['join_limit']);
-        $result = DB::transaction(function () use ($request, $teamId, $input, $rule): array {
-            AccessMutationLock::acquire();
-            [$actor, $team, $workspace] = $this->offerAccess->manager($request, $teamId, true);
-            $this->access->freshProof($request);
-            $policy = $this->settings->current(lock: true);
-            abort_unless($policy['invitation_enabled'], 403);
-            $role = $this->offerAccess->role($actor, $team, $input['role_id'], $workspace);
-            abort_unless((int) $role->definition_version === $input['role_definition_version'], 409, 'The role changed. Reload its current definition.');
-            $expires = $this->expires($input['expires_at']);
-            $id = (string) Str::uuid7();
-            $code = $this->newCode();
-            DB::table('portal_team_join_codes')->insert([
-                'id' => $id, 'team_id' => $teamId, 'team_role_id' => $role->getKey(), 'issuer_user_id' => $actor->getKey(), 'issuer_workspace' => $workspace, 'issuer_revision' => $actor->access_revision,
-                'role_definition_version' => $role->definition_version, 'invitation_epoch' => $policy['invitation_epoch'], 'name' => trim($input['name']), 'eligibility' => json_encode($rule, JSON_THROW_ON_ERROR),
-                'token_digest' => $this->digest($code), 'generation' => 1, 'version' => 1, 'join_limit' => $input['join_limit'], 'used_count' => 0, 'expires_at' => $expires, 'created_at' => now(), 'updated_at' => now(),
-            ]);
-            $this->memberships->recordChangeLocked($team, $actor, 'join_code.issued', $id, ['role_id' => (string) $role->getKey(), 'join_limit' => $input['join_limit']]);
-
-            return ['join_code' => $this->present($this->row($teamId, $id), $policy, $actor, $team, $workspace), 'manual_code' => $code];
-        });
-        $request->session()->forget('auth.password_confirmed_at');
-
-        return $result;
+        return $this->mutations->issue($request, $teamId, $input);
     }
 
     public function rotate(Request $request, string $teamId, string $id, int $version): array
     {
-        $result = DB::transaction(function () use ($request, $teamId, $id, $version): array {
-            AccessMutationLock::acquire();
-            [$actor, $team, $workspace] = $this->offerAccess->manager($request, $teamId, true);
-            $this->access->freshProof($request);
-            $policy = $this->settings->current(lock: true);
-            $row = $this->row($teamId, $id, true);
-            $this->assertVersion($row, $version);
-            abort_unless($this->state($row, $policy) === 'active', 409, 'The join code is no longer active.');
-            $this->offerAccess->currentIssuer($row, $team, true);
-            $role = $this->offerAccess->role($actor, $team, (string) $row->team_role_id, $workspace);
-            abort_unless((int) $role->definition_version === (int) $row->role_definition_version, 409);
-            $code = $this->newCode();
-            $this->change($row, ['token_digest' => $this->digest($code), 'generation' => (int) $row->generation + 1, 'version' => $version + 1]);
-            $this->memberships->recordChangeLocked($team, $actor, 'join_code.rotated', $id, ['remaining' => (int) $row->join_limit - (int) $row->used_count]);
-
-            return ['join_code' => $this->present($this->row($teamId, $id), $policy, $actor, $team, $workspace), 'manual_code' => $code];
-        });
-        $request->session()->forget('auth.password_confirmed_at');
-
-        return $result;
+        return $this->mutations->rotate($request, $teamId, $id, $version);
     }
 
     public function revoke(Request $request, string $teamId, string $id, int $version, string $reason): array
     {
-        $result = DB::transaction(function () use ($request, $teamId, $id, $version, $reason): array {
-            AccessMutationLock::acquire();
-            [$actor, $team, $workspace] = $this->offerAccess->manager($request, $teamId, true);
-            $this->access->freshProof($request);
-            $policy = $this->settings->current(lock: true);
-            $row = $this->row($teamId, $id, true);
-            $this->assertVersion($row, $version);
-            abort_unless(in_array($this->state($row, $policy), ['active', 'invalidated'], true), 409);
-            $this->change($row, ['revoked_at' => now(), 'revocation_reason' => $reason, 'version' => $version + 1]);
-            $this->memberships->recordChangeLocked($team, $actor, 'join_code.revoked', $id, ['reason_recorded' => true]);
-
-            return ['join_code' => $this->present($this->row($teamId, $id), $policy, $actor, $team, $workspace)];
-        });
-        $request->session()->forget('auth.password_confirmed_at');
-
-        return $result;
+        return $this->mutations->revoke($request, $teamId, $id, $version, $reason);
     }
 
     public function invalidateTeamLocked(Team $team): void
     {
         if ($this->available()) {
-            $this->scope((string) $team->getKey())->whereNull('invalidated_at')->whereNull('revoked_at')->update(['invalidated_at' => now(), 'updated_at' => now()]);
+            $this->records->scope((string) $team->getKey())->whereNull('invalidated_at')->whereNull('revoked_at')->update(['invalidated_at' => now(), 'updated_at' => now()]);
         }
     }
 
@@ -165,7 +106,7 @@ final class JoinCodeService
             return;
         }
         $policy = $this->settings->current();
-        $row = DB::table('portal_team_join_codes')->useWritePdo()->where('token_digest', $this->digest($code))->first();
+        $row = DB::table('portal_team_join_codes')->useWritePdo()->where('token_digest', $this->records->digest($code))->first();
         if ($row !== null && $row->revoked_at === null && $row->invalidated_at === null && (int) $row->used_count < (int) $row->join_limit && CarbonImmutable::parse($row->expires_at)->isFuture() && $policy['invitation_enabled'] && (int) $row->invitation_epoch === $policy['invitation_epoch']) {
             $request->session()->put(self::CLAIM, ['id' => (string) $row->id, 'generation' => (int) $row->generation]);
         }
@@ -187,10 +128,10 @@ final class JoinCodeService
         $recipient = $this->access->actor($request);
         $row = $this->claim($request);
         $policy = $this->settings->current();
-        abort_unless($this->state($row, $policy) === 'active', 404);
+        abort_unless($this->records->state($row, $policy) === 'active', 404);
         [, $team, $role] = $this->reviewOffer($recipient, $row);
 
-        return ['invitation' => ['id' => (string) $row->id, 'scope' => 'team', 'team_name' => $team->name, 'role_name' => $role->name, 'version' => (int) $row->version, 'expires_at' => $this->time($row->expires_at), 'kind' => 'join_code']];
+        return ['invitation' => ['id' => (string) $row->id, 'scope' => 'team', 'team_name' => $team->name, 'role_name' => $role->name, 'version' => (int) $row->version, 'expires_at' => $this->records->time($row->expires_at), 'kind' => 'join_code']];
     }
 
     public function decide(Request $request, int $version, bool $accept): void
@@ -215,7 +156,7 @@ final class JoinCodeService
                 return;
             }
             $policy = $this->settings->current(lock: true);
-            abort_unless($this->state($row, $policy) === 'active' && (int) $row->version === $version, 404);
+            abort_unless($this->records->state($row, $policy) === 'active' && (int) $row->version === $version, 404);
             [$issuer, $team, $role] = $this->reviewOffer($recipient, $row, true);
             abort_unless(CarbonImmutable::parse($row->expires_at)->isFuture(), 404);
             $membership = $this->memberships->grantLocked($team, $recipient, [(string) $role->getKey()]);
@@ -242,7 +183,7 @@ final class JoinCodeService
     private function reviewOffer(User $recipient, stdClass $row, bool $lock = false): array
     {
         try {
-            abort_unless($recipient->isActive() && $recipient->hasVerifiedEmail() && $this->eligibility->matches($this->rules($row), $recipient->email), 404);
+            abort_unless($recipient->isActive() && $recipient->hasVerifiedEmail() && $this->eligibility->matches($this->records->rules($row), $recipient->email), 404);
             abort_if(DB::table('portal_team_join_redemptions')->useWritePdo()->where('join_code_id', $row->id)->where('user_id', $recipient->getKey())->exists(), 404);
             $team = $this->access->team((string) $row->team_id, lock: $lock);
             abort_unless($team instanceof Team && $team->active, 404);
@@ -259,108 +200,5 @@ final class JoinCodeService
             }
             abort(404, 'Invitation unavailable.');
         }
-    }
-
-    private function row(string $teamId, string $id, bool $lock = false): stdClass
-    {
-        $query = $this->scope($teamId)->where('id', $id);
-
-        return ($lock ? $query->lockForUpdate() : $query)->firstOrFail();
-    }
-
-    private function assertVersion(stdClass $row, int $version): void
-    {
-        abort_unless((int) $row->version === $version && $version < 9007199254740990 && (int) $row->generation < 9007199254740990, 409, 'The join code changed. Reload it.');
-    }
-
-    private function change(stdClass $row, array $values): void
-    {
-        abort_unless(DB::table('portal_team_join_codes')->where('id', $row->id)->where('version', $row->version)->update([...$values, 'updated_at' => now()]) === 1, 409);
-    }
-
-    private function expires(string $value): CarbonImmutable
-    {
-        $time = CarbonImmutable::createFromFormat('!Y-m-d\\TH:i:s\\Z', $value, 'UTC');
-        $now = CarbonImmutable::now('UTC');
-        if (! $time instanceof CarbonImmutable || $time->format('Y-m-d\\TH:i:s\\Z') !== $value || $time <= $now || $time > $now->addHours(168)) {
-            throw ValidationException::withMessages(['expires_at' => ['Choose a future expiry within 7 days.']]);
-        }
-
-        return $time;
-    }
-
-    private function state(stdClass $row, array $policy): string
-    {
-        if ($row->revoked_at !== null) {
-            return 'revoked';
-        }
-        if (CarbonImmutable::parse($row->expires_at)->lessThanOrEqualTo(now())) {
-            return 'expired';
-        }
-        if ((int) $row->used_count >= (int) $row->join_limit) {
-            return 'exhausted';
-        }
-        if ($row->invalidated_at !== null || ! $policy['invitation_enabled'] || (int) $row->invitation_epoch !== $policy['invitation_epoch']) {
-            return 'invalidated';
-        }
-        $team = $this->access->team((string) $row->team_id);
-        if (! $team instanceof Team || ! $team->active) {
-            return 'invalidated';
-        }
-        try {
-            $this->offerAccess->currentIssuer($row, $team);
-        } catch (ModelNotFoundException|ValidationException) {
-            return 'invalidated';
-        } catch (HttpExceptionInterface $error) {
-            if ($error->getStatusCode() >= 500) {
-                throw $error;
-            }
-
-            return 'invalidated';
-        }
-
-        return 'active';
-    }
-
-    private function rules(stdClass $row): array
-    {
-        return $this->eligibility->normalize(json_decode($row->eligibility, true, 16, JSON_THROW_ON_ERROR), (int) $row->join_limit);
-    }
-
-    private function present(stdClass $row, array $policy, User $actor, Team $team, bool $workspace): array
-    {
-        $roleName = DB::table('team_roles')->useWritePdo()->where('team_id', $team->getKey())->where('id', $row->team_role_id)->value('name');
-        $state = $row->effective_state ?? $this->state($row, $policy);
-        $canRotate = false;
-        if ($state === 'active') {
-            try {
-                $this->offerAccess->role($actor, $team, (string) $row->team_role_id, $workspace);
-                $canRotate = true;
-            } catch (ModelNotFoundException|ValidationException) {
-                // The manager may revoke but cannot rotate an offer they could not issue.
-            } catch (HttpExceptionInterface $error) {
-                if ($error->getStatusCode() >= 500) {
-                    throw $error;
-                }
-            }
-        }
-
-        return ['id' => (string) $row->id, 'name' => $row->name, 'team_id' => (string) $row->team_id, 'role_id' => (string) $row->team_role_id, 'role_name' => (string) $roleName, 'role_definition_version' => (int) $row->role_definition_version,
-            'expires_at' => $this->time($row->expires_at), 'join_limit' => (int) $row->join_limit, 'used_count' => (int) $row->used_count, 'remaining' => max(0, (int) $row->join_limit - (int) $row->used_count), 'state' => $state, 'version' => (int) $row->version, 'eligibility' => $this->rules($row), 'can_rotate' => $canRotate, 'can_revoke' => in_array($state, ['active', 'invalidated'], true)];
-    }
-
-    private function time(mixed $value): string
-    {
-        return CarbonImmutable::parse($value)->utc()->toIso8601String();
-    }
-
-    private function newCode(): string
-    {
-        return rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
-    }
-
-    private function digest(string $code): string
-    {
-        return hash('sha256', 'team-join-code:'.$code);
     }
 }
