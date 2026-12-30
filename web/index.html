@@ -10,7 +10,7 @@
     />
     <meta name="theme-color" content="#35507a" />
     <link rel="apple-touch-icon" href="%BASE_URL%pwa-192.png" />
-    <title>Portal Starter Kit</title>
+    <title>Portal</title>
     <style>
       html {
         background: #f3f2ee;
@@ -24,6 +24,20 @@
     <script>
       // Presentation hints only: no identity, session, token, or access authority.
       ;(() => {
+        // Brand is a public presentation hint, scoped to this app's base.
+        // It is never used for identity or authorization.
+        try {
+          const name = localStorage.getItem('portal-brand-title:%BASE_URL%')
+          if (
+            name &&
+            name.trim() &&
+            name.length <= 100 &&
+            !/[\u0000-\u001f\u007f]/u.test(name)
+          )
+            document.title = name.trim()
+        } catch {
+          // Storage is optional; the neutral Portal title stays in place.
+        }
         const valid = (v) =>
           ['light', 'dark', 'system'].includes(v) ? v : null
         const read = (kind, key) => {

@@ -1,5 +1,14 @@
 type Language = 'en' | 'id'
-export const DEFAULT_APP_TITLE = 'Portal Starter Kit'
+export const DEFAULT_APP_TITLE = 'Portal'
+export function validBrandTitleHint(value: unknown): string | null {
+  return typeof value === 'string' &&
+    value.trim() &&
+    value.length <= 100 &&
+    !/[\u0000-\u001f\u007f]/u.test(value)
+    ? value.trim()
+    : null
+}
+
 type Label = readonly [string, string]
 const labels: Record<string, Label> = {
   '/': ['Sign in', 'Masuk'],

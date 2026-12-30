@@ -1,6 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { pageTitle, resolveDocumentTitle } from '../src/app/page-title-state.ts'
+import {
+  pageTitle,
+  resolveDocumentTitle,
+  validBrandTitleHint,
+} from '../src/app/page-title-state.ts'
 
 test('localized titles use the committed page and application display name', () => {
   assert.equal(pageTitle('/login', {}, 'en', 'Example'), 'Sign in · Example')
@@ -59,6 +63,15 @@ test('document title waits for the committed route and branding, never a specula
   )
   assert.equal(
     resolveDocumentTitle(route, 'id', { failed: true }),
-    'Pengguna · Portal Starter Kit',
+    'Pengguna · Portal',
   )
+})
+
+test('cached public brand is bounded, trimmed and rejects control characters', () => {
+  assert.equal(validBrandTitleHint(' Portal '), 'Portal')
+  assert.equal(validBrandTitleHint('Custom Company'), 'Custom Company')
+  assert.equal(validBrandTitleHint(''), null)
+  assert.equal(validBrandTitleHint('x'.repeat(101)), null)
+  assert.equal(validBrandTitleHint('a\nb'), null)
+  assert.equal(validBrandTitleHint({ name: 'Portal' }), null)
 })
