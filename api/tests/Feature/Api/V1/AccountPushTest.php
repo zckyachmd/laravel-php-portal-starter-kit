@@ -277,7 +277,9 @@ it('atomically records an own test notice and encrypted database job without exe
     $registration = DB::table('portal_push_subscriptions')->where('user_id', $user->id)->first();
     $job = DB::table('jobs')->where('queue', 'default')->first();
     expect($job)->not->toBeNull();
-    expect($job->payload)->toContain(SendAccountPushTest::class)->not->toContain($notice->id, $registration->id, $session, 'fixture-test-encrypted-job');
+    $payload = json_decode($job->payload, true, flags: JSON_THROW_ON_ERROR);
+    expect($payload['displayName'])->toBe(SendAccountPushTest::class);
+    expect($job->payload)->not->toContain($notice->id, $registration->id, $session, 'fixture-test-encrypted-job');
     $this->assertDatabaseCount('account_notices', 1);
     $this->assertDatabaseCount('jobs', 1);
 });
@@ -314,3 +316,50 @@ it('rejects queued test delivery when the exact account credential or authorizat
     $service->deliverTest($notice, $registration, $delivery);
     expect($delivery->calls)->toBe(0);
 })->with(['access_revision', 'credential', 'entry_permission']);
+
+it('accepts an HTTP test request only from an enrolled current browser and reports queued not delivered', function (): void {
+    pushConfiguration();
+    app('session')->forgetDrivers();
+    Queue::fake();
+    $user = pushActor();
+    $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => 'password'])->assertOk();
+    $this->withCredentials()->withCookie((string) config('session.cookie'), session()->getId());
+    $body = ['account_id' => (string) $user->id];
+    $this->postJson('/api/v1/account/web-push', [...$body, ...pushSubscription('http-test-enrolled')])->assertNoContent();
+    $this->getJson('/api/v1/account/web-push')->assertOk()->assertJsonPath('subscribed', true);
+    $this->postJson('/api/v1/account/web-push/test', $body)->assertNoContent(202)
+        ->assertHeader('Cache-Control', 'no-store, private');
+    $notice = DB::table('account_notices')->where('type', 'account.push_test')->first();
+    $registration = DB::table('portal_push_subscriptions')->where('user_id', $user->id)->first();
+    Queue::assertPushed(SendAccountPushTest::class, fn (SendAccountPushTest $job) => $job->noticeId === $notice->id && $job->registrationId === $registration->id);
+    $this->postJson('/api/v1/account/web-push/test', $body)->assertTooManyRequests()->assertHeader('Retry-After', '60');
+    Queue::assertPushed(SendAccountPushTest::class, 1);
+    $this->getJson('/api/v1/account/notifications')->assertOk()->assertJsonPath('items.0.type', 'account.push_test')
+        ->assertJsonPath('items.0.id', $notice->id)->assertJsonPath('unread_count', 1);
+});
+
+it('discards a test notice after its short delivery lifetime without invoking transport', function (): void {
+    pushConfiguration();
+    Queue::fake();
+    $actor = pushActor();
+    $session = pushSession($actor);
+    $service = app(PushSubscriptions::class);
+    $service->register($actor, pushRequest($actor, $session), pushSubscription('test-expired-notice'));
+    $service->queueTest($actor, pushRequest($actor, $session));
+    $notice = DB::table('account_notices')->where('type', 'account.push_test')->value('id');
+    $registration = DB::table('portal_push_subscriptions')->where('user_id', $actor->id)->value('id');
+    DB::table('account_notices')->where('id', $notice)->update(['created_at' => now()->subMinutes(6)]);
+    $delivery = new class implements PushDelivery
+    {
+        public int $calls = 0;
+
+        public function send(array $subscription, array $credentials): string
+        {
+            $this->calls++;
+
+            return 'accepted';
+        }
+    };
+    $service->deliverTest($notice, $registration, $delivery);
+    expect($delivery->calls)->toBe(0);
+});
