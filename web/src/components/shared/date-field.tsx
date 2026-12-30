@@ -144,6 +144,44 @@ function PickerSurface({
   )
 }
 
+type PickerSummaryItem = {
+  label: string
+  value: string
+  emptyLabel: string
+  detail?: string
+}
+
+function PickerSelectionSummary({
+  label,
+  items,
+}: {
+  label: string
+  items: readonly [PickerSummaryItem, PickerSummaryItem]
+}) {
+  return (
+    <dl className="portal-picker-summary" aria-label={label}>
+      {items.map((item) => (
+        <div key={item.label}>
+          <dt>{item.label}</dt>
+          <dd>
+            {item.value ? (
+              <time dateTime={item.value}>{item.value}</time>
+            ) : (
+              <span className="portal-picker-summary-empty">
+                <span aria-hidden="true">—</span>
+                <span className="sr-only">{item.emptyLabel}</span>
+              </span>
+            )}
+          </dd>
+          {item.detail !== undefined && (
+            <dd className="portal-picker-summary-detail">{item.detail}</dd>
+          )}
+        </div>
+      ))}
+    </dl>
+  )
+}
+
 function TimePart({
   label,
   value,
@@ -358,6 +396,7 @@ function TimeOptions({
 }
 
 function DatePickerPanel({
+  label,
   kind,
   value,
   onSelect,
@@ -367,6 +406,7 @@ function DatePickerPanel({
   precision,
   desktop,
 }: {
+  label: string
   kind: DateKind
   value: string
   onSelect: (value: string) => void
@@ -591,16 +631,21 @@ function DatePickerPanel({
               Time
             </TabsTrigger>
           </TabsList>
-          <div className="portal-datetime-summary text-xs">
-            <div>
-              <span>Date</span>
-              <strong>{hasDate ? date : 'Not selected'}</strong>
-            </div>
-            <div>
-              <span>Time · 24h</span>
-              <strong>{normalized || 'Not selected'}</strong>
-            </div>
-          </div>
+          <PickerSelectionSummary
+            label={label}
+            items={[
+              {
+                label: 'Date',
+                value: hasDate ? date : '',
+                emptyLabel: 'Date not selected',
+              },
+              {
+                label: 'Time · 24h',
+                value: normalized,
+                emptyLabel: 'Time not selected',
+              },
+            ]}
+          />
           <div className="portal-datetime-stage">
             <TabsContent value="date">{dateControls}</TabsContent>
             <TabsContent value="time">{timeControls}</TabsContent>
@@ -766,6 +811,7 @@ export function DateField({
       >
         <DatePickerPanel
           key={panelRevision}
+          label={label}
           kind={kind}
           precision={precision}
           desktop={desktop}
@@ -816,11 +862,53 @@ const defaultDateRangeMessages: DateRangeMessages = {
   cancel: 'Cancel',
   done: 'Done',
   reversed: 'End must not precede start.',
-  invalid: 'Enter valid dates.',
+  invalid: 'Choose valid dates.',
   outside: 'Choose dates within the allowed period.',
   selectStart: 'Select start date.',
   selectEnd: 'Select end date.',
   selected: (days) => days + (days === 1 ? ' day selected' : ' days selected'),
+}
+
+function RangeSelectionSummary({
+  label,
+  start,
+  end,
+  messages = defaultDateRangeMessages,
+  startClock,
+  endClock,
+}: {
+  label: string
+  start: string
+  end: string
+  messages?: DateRangeMessages
+  startClock?: string
+  endClock?: string
+}) {
+  return (
+    <PickerSelectionSummary
+      label={label}
+      items={[
+        {
+          label: messages.from,
+          value: start,
+          emptyLabel: messages.selectStart,
+          detail:
+            startClock === undefined
+              ? undefined
+              : startClock || 'Time not selected',
+        },
+        {
+          label: messages.to,
+          value: end,
+          emptyLabel: messages.selectEnd,
+          detail:
+            endClock === undefined
+              ? undefined
+              : endClock || 'Time not selected',
+        },
+      ]}
+    />
+  )
 }
 
 function RangeDateEditor({
@@ -834,6 +922,7 @@ function RangeDateEditor({
   min,
   max,
   messages = defaultDateRangeMessages,
+  showSummary = true,
 }: {
   label: string
   start: string
@@ -845,6 +934,7 @@ function RangeDateEditor({
   min?: string
   max?: string
   messages?: DateRangeMessages
+  showSummary?: boolean
 }) {
   const range = compareRange(start, end, 'date')
   const from = rangeDateInBounds(start, min, max)
@@ -857,51 +947,16 @@ function RangeDateEditor({
     ...(first ? [{ before: first }] : []),
     ...(last ? [{ after: last }] : []),
   ]
-  function navigateTyped(next: string) {
-    const date = rangeDateInBounds(next, min, max)
-      ? parseDateOnly(next)
-      : undefined
-    if (date) onMonthChange(date)
-  }
   return (
     <div className="portal-range-date-editor">
-      <div className="portal-range-fields grid grid-cols-2 gap-2">
-        <label className="space-y-1 text-xs font-medium">
-          {messages.from}
-          <Input
-            aria-label={label + ' ' + messages.from.toLowerCase()}
-            aria-invalid={!!start && !rangeDateInBounds(start, min, max)}
-            placeholder="YYYY-MM-DD"
-            controlSize="sm"
-            className="portal-range-edit"
-            value={start}
-            onChange={(event) => {
-              const next = event.target.value
-              onChange({ start: next, end })
-              navigateTyped(next)
-            }}
-          />
-        </label>
-        <label className="space-y-1 text-xs font-medium">
-          {messages.to}
-          <Input
-            aria-label={label + ' ' + messages.to.toLowerCase()}
-            aria-invalid={
-              !!end &&
-              (!rangeDateInBounds(end, min, max) || range === 'reversed')
-            }
-            placeholder="YYYY-MM-DD"
-            controlSize="sm"
-            className="portal-range-edit"
-            value={end}
-            onChange={(event) => {
-              const next = event.target.value
-              onChange({ start, end: next })
-              if (next) navigateTyped(next)
-            }}
-          />
-        </label>
-      </div>
+      {showSummary && (
+        <RangeSelectionSummary
+          label={label}
+          start={from ? start : ''}
+          end={to ? end : ''}
+          messages={messages}
+        />
+      )}
       <Calendar
         mode="range"
         captionLayout="dropdown"
@@ -914,7 +969,11 @@ function RangeDateEditor({
         disabled={disabledDays}
         excludeDisabled
         selected={
-          from ? { from, to: range === 'valid' ? to : undefined } : undefined
+          from
+            ? { from, to: range === 'valid' ? to : undefined }
+            : to
+              ? { from: to, to: undefined }
+              : undefined
         }
         month={month}
         onMonthChange={onMonthChange}
@@ -955,6 +1014,9 @@ function DateRangePanel({
     () =>
       (rangeDateInBounds(initial.start, min, max)
         ? parseDateOnly(initial.start)
+        : undefined) ??
+      (rangeDateInBounds(initial.end, min, max)
+        ? parseDateOnly(initial.end)
         : undefined) ??
       (max ? parseDateOnly(max) : undefined) ??
       (min ? parseDateOnly(min) : undefined) ??
@@ -1067,7 +1129,10 @@ function DateTimeRangePanel({
     end: initialEnd.time.split(':')[2] ?? '00',
   })
   const [month, setMonth] = useState(
-    () => parseDateOnly(initialStart.date) ?? new Date(),
+    () =>
+      parseDateOnly(initialStart.date) ??
+      parseDateOnly(initialEnd.date) ??
+      new Date(),
   )
   const [pane, setPane] = useState('dates')
   const [endpoint, setEndpoint] = useState<RangeEndpoint>('start')
@@ -1189,6 +1254,7 @@ function DateTimeRangePanel({
       month={month}
       onMonthChange={setMonth}
       fixedWeeks
+      showSummary={desktop}
     />
   )
   const timeEditor = (
@@ -1303,22 +1369,13 @@ function DateTimeRangePanel({
               Times
             </TabsTrigger>
           </TabsList>
-          <div className="portal-datetime-summary text-xs">
-            <div>
-              <span>Start</span>
-              <strong>
-                {parseDateOnly(dates.start) ? dates.start : 'Not selected'}
-              </strong>
-              <span>{startClock || 'Time not selected'}</span>
-            </div>
-            <div>
-              <span>End</span>
-              <strong>
-                {parseDateOnly(dates.end) ? dates.end : 'Not selected'}
-              </strong>
-              <span>{endClock || 'Time not selected'}</span>
-            </div>
-          </div>
+          <RangeSelectionSummary
+            label={label}
+            start={parseDateOnly(dates.start) ? dates.start : ''}
+            end={parseDateOnly(dates.end) ? dates.end : ''}
+            startClock={startClock}
+            endClock={endClock}
+          />
           <div className="portal-datetime-range-stage">
             <TabsContent value="dates">{dateEditor}</TabsContent>
             <TabsContent value="times">{timeEditor}</TabsContent>

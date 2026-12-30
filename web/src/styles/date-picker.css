@@ -36,30 +36,34 @@
 .portal-picker-popover .portal-datetime-calendar .rdp-week {
   margin-top: 1px;
 }
-.portal-datetime-summary {
+.portal-picker-summary {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--muted) 45%, var(--popover));
+  gap: 12px;
+  padding: 4px 2px 6px;
   font-variant-numeric: tabular-nums;
 }
-.portal-datetime-summary > div {
+.portal-picker-summary > div {
   display: grid;
+  align-content: start;
   gap: 2px;
   min-width: 0;
 }
-.portal-datetime-summary > div + div {
-  padding-inline-start: 10px;
-  border-inline-start: 1px solid var(--border);
-}
-.portal-datetime-summary span {
+.portal-picker-summary dt,
+.portal-picker-summary .portal-picker-summary-detail {
   color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 18px;
 }
-.portal-datetime-summary strong {
+.portal-picker-summary dd:not(.portal-picker-summary-detail) {
+  font-size: 14px;
   font-weight: 600;
+  line-height: 20px;
+  min-block-size: 20px;
+}
+.portal-picker-summary-empty {
+  color: var(--muted-foreground);
+  font-weight: 500;
 }
 .portal-datetime-stage {
   /* Stable stage for six calendar weeks or five-wheel rows. Do not reserve
@@ -383,14 +387,6 @@
   flex-direction: column;
   gap: 8px;
 }
-.portal-range-panel .portal-range-fields {
-  padding-inline: 2px;
-}
-.portal-range-fields .portal-range-edit {
-  font-family: var(--portal-font-mono);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
 .portal-picker-popover .portal-range-calendar[data-slot='calendar'] {
   --cell-size: 32px;
   padding: 2px 0;
@@ -537,10 +533,6 @@
   font-weight: 550;
 }
 @media (max-width: 767px), (pointer: coarse) {
-  .portal-range-fields .portal-range-edit {
-    font-size: 16px;
-    padding-inline: 6px;
-  }
   .portal-range-panel .portal-range-footer {
     gap: 6px;
   }
@@ -550,10 +542,6 @@
   }
 }
 @media (max-width: 359px) {
-  .portal-range-panel .portal-range-fields {
-    padding-inline: 0;
-    gap: 6px;
-  }
   .portal-range-panel .portal-range-footer > span {
     flex-basis: 100%;
   }
