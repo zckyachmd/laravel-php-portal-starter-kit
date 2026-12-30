@@ -187,7 +187,7 @@ export function NewsFeed({
             options: [
               {
                 value: 'all',
-                label: t('All announcements', 'Semua pengumuman'),
+                label: t('All statuses', 'Semua status'),
               },
               { value: 'unread', label: t('Unread only', 'Belum dibaca') },
             ],
