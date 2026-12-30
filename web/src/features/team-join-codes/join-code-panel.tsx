@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate, useSearch } from '@tanstack/react-router'
+import { validateTeamOfferSearch } from '@/features/access-management/team-offer-filter-state'
 import { Ban, Copy, Eye, Plus, RefreshCw, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -488,12 +490,35 @@ export function JoinCodesPanel({
     format = useAccessDate(),
     summary = useEligibilityLabel(),
     qc = useQueryClient()
-  const [search, setSearch] = useState(''),
-    [state, setState] = useState<JoinCodeState | 'all'>('all'),
-    [sort, setSort] = useState<'name' | 'expires'>('name'),
-    [direction, setDirection] = useState<'asc' | 'desc'>('asc'),
-    [page, setPage] = useState(1),
-    [action, setAction] = useState<Action | null>(null),
+  const route = useSearch({ strict: false })
+  const navigate = useNavigate()
+  const settings = validateTeamOfferSearch(route)
+  const search = settings.joinQ ?? ''
+  const state: JoinCodeState | 'all' = settings.joinStatus ?? 'all'
+  const sort = settings.joinSort ?? 'name'
+  const direction = settings.joinDirection ?? 'asc'
+  const page = settings.joinPage ?? 1
+  const updateFilters = useCallback(
+    (patch: Record<string, unknown>, replace = false) => {
+      void navigate({
+        to: transport === 'workspace' ? '/workspace/$teamId' : '/teams/$teamId',
+        params: { teamId },
+        search: (previous) => ({
+          ...previous,
+          tab: 'invitations',
+          ...validateTeamOfferSearch({
+            ...previous,
+            ...patch,
+            inviteMode: 'join',
+          }),
+        }),
+        replace,
+        resetScroll: false,
+      })
+    },
+    [navigate, teamId, transport],
+  )
+  const [action, setAction] = useState<Action | null>(null),
     [result, setResult] = useState<JoinCodeRecord | null>(null),
     [notice, setNotice] = useState<'ambiguous' | 'revoked' | null>(null)
   const secret = useRef<string | null>(null),
@@ -527,6 +552,24 @@ export function JoinCodesPanel({
     staleTime: 0,
     refetchOnWindowFocus: 'always',
   })
+  useEffect(() => {
+    if (
+      q.isSuccess &&
+      !q.isFetching &&
+      search === debounced &&
+      q.data.page !== page
+    ) {
+      updateFilters({ joinPage: q.data.page }, true)
+    }
+  }, [
+    q.isSuccess,
+    q.isFetching,
+    q.data?.page,
+    search,
+    debounced,
+    page,
+    updateFilters,
+  ])
   const denied = !authority || accessDenied(q.error)
   const fresh = !denied && q.isSuccess && !q.isFetching && search === debounced
   const createAllowed = fresh && q.data.can_create
@@ -644,9 +687,7 @@ export function JoinCodesPanel({
   ]
   function sortBy(id: string, next: 'asc' | 'desc') {
     if (id === 'name' || id === 'expires') {
-      setSort(id)
-      setDirection(next)
-      setPage(1)
+      updateFilters({ joinSort: id, joinDirection: next, joinPage: undefined })
     }
   }
   const proof =
@@ -660,8 +701,10 @@ export function JoinCodesPanel({
       <AccessToolbar
         search={search}
         onSearch={(value) => {
-          setSearch(value.slice(0, 100))
-          setPage(1)
+          updateFilters(
+            { joinQ: value.slice(0, 100), joinPage: undefined },
+            true,
+          )
         }}
         placeholder={t('Search join codes…', 'Cari kode bergabung…')}
         filters={[
@@ -680,8 +723,10 @@ export function JoinCodesPanel({
                 value === 'all' ||
                 joinCodeStates.some((key) => key === value)
               ) {
-                setState(value as JoinCodeState | 'all')
-                setPage(1)
+                updateFilters({
+                  joinStatus: value === 'all' ? undefined : value,
+                  joinPage: undefined,
+                })
               }
             },
           },
@@ -702,9 +747,11 @@ export function JoinCodesPanel({
         }
         canClear={!!search || state !== 'all'}
         onClear={() => {
-          setSearch('')
-          setState('all')
-          setPage(1)
+          updateFilters({
+            joinQ: undefined,
+            joinStatus: undefined,
+            joinPage: undefined,
+          })
         }}
         actions={
           <>
@@ -790,7 +837,7 @@ export function JoinCodesPanel({
             page: q.data?.page ?? page,
             pageSize: q.data?.per_page ?? 20,
             total: q.data?.total ?? 0,
-            onPageChange: setPage,
+            onPageChange: (joinPage) => updateFilters({ joinPage }),
           }}
         />
       </AccessLoadState>

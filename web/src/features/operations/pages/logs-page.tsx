@@ -494,11 +494,6 @@ function LogsTable({
         }
         facets={
           <>
-            {scope && (
-              <span className="min-w-0 flex-[1_1_8rem] rounded-lg border bg-card px-3 py-1.5 text-sm break-words sm:flex-initial">
-                {scope.teamName}
-              </span>
-            )}
             <div className="min-w-0 flex-[1_1_9rem] max-[359px]:basis-full sm:flex-initial">
               <OperationsDate
                 value={filters}
@@ -542,6 +537,19 @@ function LogsTable({
       <DataTable
         rows={data?.data ?? []}
         rowId={(r) => r.id}
+        getRowAction={
+          scope && detailAllowed
+            ? (row) => ({
+                label: t('View event details', 'Lihat detail peristiwa'),
+                icon: ChevronRight,
+                available: () => !busy && row.can_detail,
+                onSelect: (selectedRow) => {
+                  if (!busy && detailAllowed && selectedRow.can_detail)
+                    setSelected(selectedRow)
+                },
+              })
+            : undefined
+        }
         columns={columns}
         hiddenColumns={hidden}
         locale={language}
@@ -554,7 +562,7 @@ function LogsTable({
                 name={r.action_label}
                 secondary={[
                   r.target.label,
-                  r.scope.label,
+                  scope ? null : r.scope.label,
                   displayActor(r, t),
                   operationDateTime(r.time, timezone, language),
                   kind === 'activity' ? outcomeLabel(r.outcome, t) : null,
@@ -587,7 +595,10 @@ function LogsTable({
             filter({ direction: filters.direction === 'asc' ? 'desc' : 'asc' }),
           onSelect: (_, direction) => filter({ direction }),
         }}
-        loading={busy}
+        loading={
+          scope ? pendingSearch || q.isPending || q.isPlaceholderData : busy
+        }
+        refreshing={!!scope && q.isFetching}
         error={q.isError}
         onRetry={() => void q.refetch()}
         navigation={{

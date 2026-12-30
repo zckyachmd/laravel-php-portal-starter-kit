@@ -1,6 +1,7 @@
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useSessionIdentity } from '@/features/auth'
 import { SettingsError } from '@/features/settings/components/settings-error'
+import { decodeTeamDirectoryContext } from '@/features/access-management/directory-filter-state'
 import { validTeamId } from '@/features/access-management/route-state'
 import { TeamDetailPage } from './team-detail-page'
 export function TeamDetailRoutePage() {
@@ -18,14 +19,18 @@ export function TeamDetailRoutePage() {
         void navigate({
           to: '/teams/$teamId',
           params: { teamId: params.teamId },
-          search: { tab },
+          search: (previous) => ({ ...previous, tab, member: undefined }),
           replace,
           resetScroll: false,
         })
       }}
       onBack={
         session.capabilities.includes('teams.view')
-          ? () => void navigate({ to: '/teams' })
+          ? () =>
+              void navigate({
+                to: '/teams',
+                search: decodeTeamDirectoryContext(search),
+              })
           : undefined
       }
     />

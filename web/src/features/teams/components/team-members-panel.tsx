@@ -1,4 +1,5 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
+import { validateTeamMemberSearch } from '@/features/access-management/directory-filter-state'
 import { Eye, Mail, Pencil, UserMinus } from 'lucide-react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -60,7 +61,11 @@ export function TeamMembersPanel({
       void navigate({
         to: scope === 'console' ? '/teams/$teamId' : '/workspace/$teamId',
         params: { teamId: team.id },
-        search: { tab: 'members' },
+        search: (previous) => ({
+          ...previous,
+          tab: 'members',
+          member: undefined,
+        }),
         replace: true,
         resetScroll: false,
       })
@@ -91,19 +96,36 @@ export function TeamMembersPanel({
       void navigate({
         to: scope === 'console' ? '/teams/$teamId' : '/workspace/$teamId',
         params: { teamId: team.id },
-        search: { tab: 'members', member: row.id },
+        search: (previous) => ({ ...previous, tab: 'members', member: row.id }),
         resetScroll: false,
       })
     else setSelectedMember(row.id)
   }
-  const [search, setSearch] = useState(''),
-    [status, setStatus] = useState('all'),
-    [roleId, setRoleId] = useState('all'),
-    [page, setPage] = useState(1),
-    [action, setAction] = useState<{
-      kind: 'assign' | 'edit' | 'remove' | 'reset-email'
-      member?: TeamMember
-    } | null>(null)
+  const memberFilters = validateTeamMemberSearch(routeSearch)
+  const search = memberFilters.memberSearch ?? ''
+  const status = memberFilters.memberStatus ?? 'all'
+  const roleId = memberFilters.memberRole ?? 'all'
+  const page = memberFilters.memberPage ?? 1
+  const updateFilters = useCallback(
+    (patch: Record<string, unknown>, replace = false) => {
+      void navigate({
+        to: scope === 'console' ? '/teams/$teamId' : '/workspace/$teamId',
+        params: { teamId: team.id },
+        search: (previous) => ({
+          ...previous,
+          tab: 'members',
+          ...validateTeamMemberSearch({ ...previous, ...patch }),
+        }),
+        replace,
+        resetScroll: false,
+      })
+    },
+    [navigate, scope, team.id],
+  )
+  const [action, setAction] = useState<{
+    kind: 'assign' | 'edit' | 'remove' | 'reset-email'
+    member?: TeamMember
+  } | null>(null)
   const canFilterRole =
     team.capabilities.manage_members ||
     (scope === 'console' && session.capabilities.includes('teams.view'))
@@ -158,15 +180,14 @@ export function TeamMembersPanel({
   })
   useEffect(() => {
     if (
-      !canFilterRole ||
-      roleChoices.isError ||
-      (roleChoices.isSuccess &&
-        roleId !== 'all' &&
-        !roleChoices.data.some((role) => role.id === roleId))
+      roleId !== 'all' &&
+      (!canFilterRole ||
+        roleChoices.isError ||
+        (roleChoices.isSuccess &&
+          !roleChoices.data.some((role) => role.id === roleId)))
     ) {
       queueMicrotask(() => {
-        setRoleId('all')
-        setPage(1)
+        updateFilters({ memberRole: undefined, memberPage: undefined }, true)
       })
     }
   }, [
@@ -175,6 +196,7 @@ export function TeamMembersPanel({
     roleChoices.isSuccess,
     roleChoices.data,
     roleId,
+    updateFilters,
   ])
   const denied = accessDenied(query.error) || !team.capabilities.view_members
   useEffect(() => {
@@ -283,8 +305,10 @@ export function TeamMembersPanel({
       <AccessToolbar
         search={search}
         onSearch={(v) => {
-          setSearch(v)
-          setPage(1)
+          updateFilters(
+            { memberSearch: v.slice(0, 100), memberPage: undefined },
+            true,
+          )
         }}
         placeholder={t('Search members…', 'Cari anggota…')}
         filters={[
@@ -300,8 +324,7 @@ export function TeamMembersPanel({
               { value: 'inactive', label: t('Inactive', 'Nonaktif') },
             ],
             onChange: (v) => {
-              setStatus(v)
-              setPage(1)
+              updateFilters({ memberStatus: v, memberPage: undefined })
             },
           },
           ...(canFilterRole
@@ -316,8 +339,7 @@ export function TeamMembersPanel({
                     ),
                   ],
                   onChange: (value: string) => {
-                    setRoleId(value)
-                    setPage(1)
+                    updateFilters({ memberRole: value, memberPage: undefined })
                   },
                 },
               ]
@@ -325,10 +347,12 @@ export function TeamMembersPanel({
         ]}
         canClear={search !== '' || status !== 'all' || roleId !== 'all'}
         onClear={() => {
-          setSearch('')
-          setStatus('all')
-          setRoleId('all')
-          setPage(1)
+          updateFilters({
+            memberSearch: undefined,
+            memberStatus: undefined,
+            memberRole: undefined,
+            memberPage: undefined,
+          })
         }}
         actions={
           manage && (
@@ -413,7 +437,7 @@ export function TeamMembersPanel({
               page: query.data?.page ?? page,
               pageSize: query.data?.per_page ?? 20,
               total: query.data?.total ?? 0,
-              onPageChange: setPage,
+              onPageChange: (memberPage) => updateFilters({ memberPage }),
             }}
           />
         }

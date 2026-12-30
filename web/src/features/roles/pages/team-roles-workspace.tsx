@@ -1,0 +1,1134 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useBlocker, useNavigate, useSearch } from '@tanstack/react-router'
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowLeft,
+  Copy,
+  Eye,
+  Lock,
+  Pencil,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogCancel,
+  AlertDialogAction,
+} from '@/components/ui/alert-dialog'
+import {
+  DataTable,
+  DataTableOrder,
+  type DataColumn,
+  type DataRowAction,
+} from '@/components/shared/data-table'
+import { SearchableOptionSelect } from '@/components/shared/option-select'
+import { notifyPortal } from '@/components/shared/notify-portal'
+import {
+  AccessToolbar,
+  AccessLoadState,
+} from '@/features/access-management/components/access-presentation'
+import {
+  accessDenied,
+  useDebouncedSearch,
+} from '@/features/access-management/api/use-access-list'
+import { AuthError, useAuthLanguage, useSessionRefresh } from '@/features/auth'
+import { blocksAccountDraftNavigation } from '@/features/account/components/account-draft-navigation'
+import { SettingsError } from '@/features/settings/components/settings-error'
+import { ApiHttpError } from '@/services/api/client'
+import {
+  changeTeamRoleState,
+  getTeam,
+  getTeamRoles,
+  getTeamRole,
+  getTeams,
+  saveTeamRole,
+  type TeamDetail,
+  type TeamRole,
+} from '@/features/teams/api/teams-client'
+import { TeamStatus } from '@/features/teams/pages/teams-page'
+import { TeamStateFlow } from '@/features/teams/components/team-state-flow'
+import {
+  RoleEditorPage,
+  RoleEditorSkeleton,
+  type RoleDraft,
+  type RoleEditorState,
+} from '../components/role-editor-page'
+import { RoleReadDialog } from '../components/role-read-dialog'
+import { RoleChangeSummary } from '../components/role-change-summary'
+import { RoleProofDialog } from '../components/role-proof-dialog'
+import { RolesDirectoryHeader } from '../components/roles-directory-header'
+import {
+  permissionMap,
+  roleDraftSame,
+  type PermissionGroup,
+  type RolePermission,
+} from '../permission-draft'
+
+const emptyDraft: RoleDraft = { name: '', description: '', permissions: [] }
+const groupNames = {
+  administration: ['Team administration', 'Administrasi tim'],
+  activity: ['Activity', 'Aktivitas'],
+  audit: ['Audit', 'Audit'],
+  analytics: ['Analytics', 'Analitik'],
+  other: ['Team permissions', 'Izin tim'],
+} as const
+function teamGroups(catalog: readonly RolePermission[]): PermissionGroup[] {
+  const groups = new Map<string, PermissionGroup>()
+  for (const permission of catalog) {
+    const key = permission.key.split('.')[1]
+    const groupKey =
+      key === 'members' || key === 'join_codes'
+        ? 'administration'
+        : key === 'activity' || key === 'audit' || key === 'analytics'
+          ? key
+          : 'other'
+    let group = groups.get(groupKey)
+    if (!group) {
+      const labels = groupNames[groupKey]
+      group = {
+        key: groupKey,
+        label_en: labels[0],
+        label_id: labels[1],
+        permissions: [],
+      }
+      groups.set(groupKey, group)
+    }
+    group.permissions.push(permission)
+  }
+  return Array.from(groups.values())
+}
+function TeamPicker({
+  accountId,
+  team,
+  activeOnly,
+  disabled,
+  hideLabel = false,
+  onChange,
+}: {
+  accountId: string
+  team?: TeamDetail
+  activeOnly: boolean
+  disabled?: boolean
+  hideLabel?: boolean
+  onChange: (value: string) => void
+}) {
+  const { t } = useAuthLanguage()
+  const [search, setSearch] = useState('')
+  const debounced = useDebouncedSearch(search)
+  const query = useQuery({
+    queryKey: [
+      'team-admin',
+      accountId,
+      'role-team-picker',
+      activeOnly,
+      debounced,
+    ],
+    queryFn: ({ signal }) =>
+      getTeams(
+        {
+          search: debounced,
+          page: 1,
+          status: activeOnly ? 'active' : 'all',
+          sort: 'name',
+          direction: 'asc',
+        },
+        signal,
+      ),
+    enabled: !disabled && search === debounced,
+    retry: false,
+    staleTime: 0,
+  })
+  const options =
+    query.isSuccess && !query.isFetching && search === debounced
+      ? query.data.items
+          .filter((item) => !activeOnly || item.active)
+          .map((item) => ({
+            value: item.id,
+            label:
+              item.name +
+              (item.active ? '' : ' · ' + t('Archived', 'Diarsipkan')),
+          }))
+      : []
+  return (
+    <div className="min-w-0 space-y-2">
+      <SearchableOptionSelect
+        label={t('Team', 'Tim')}
+        hideLabel={hideLabel}
+        value={team?.id ?? ''}
+        options={options}
+        disabled={disabled}
+        searchable
+        responsiveSheet
+        allowClear={!activeOnly}
+        remoteSearch={{
+          onQueryChange: (value) => setSearch(value.slice(0, 100)),
+          pending: search !== debounced || query.isFetching || query.isPending,
+          selectedOption: team
+            ? { value: team.id, label: team.name }
+            : undefined,
+          loadingLabel: t('Finding teams…', 'Mencari tim…'),
+        }}
+        messages={{
+          select: t('Select team', 'Pilih tim'),
+          search: t('Search eligible teams…', 'Cari tim yang memenuhi syarat…'),
+          clear: t('Clear', 'Hapus'),
+          clearSearch: t('Clear search', 'Hapus pencarian'),
+          current: t('Current selection', 'Pilihan saat ini'),
+          empty: t(
+            'No eligible teams found. Refine your search.',
+            'Tidak ada tim yang memenuhi syarat. Persempit pencarian.',
+          ),
+          count: (count) => count + ' ' + t('teams', 'tim'),
+          close: t('Close', 'Tutup'),
+          expand: t('Expand options', 'Perluas opsi'),
+          collapse: t('Collapse options', 'Perkecil opsi'),
+        }}
+        onChange={(value) => {
+          if (!value || options.some((option) => option.value === value))
+            onChange(value)
+        }}
+      />
+      {query.isError && <AuthError error={query.error} />}
+    </div>
+  )
+}
+
+type Action = {
+  teamId: string
+  roleId: string
+  kind: 'view' | 'duplicate' | 'archive' | 'restore'
+  version: number
+}
+export function TeamRolesWorkspace({
+  accountId,
+  appVisible,
+  appManage,
+}: {
+  accountId: string
+  appVisible: boolean
+  appManage: boolean
+}) {
+  const { t, language } = useAuthLanguage()
+  const route = useSearch({ from: '/auth-flow/roles' })
+  const navigate = useNavigate(),
+    qc = useQueryClient(),
+    refresh = useSessionRefresh()
+  const teamId = route.team ?? ''
+  const routeKey = route.editor
+    ? [teamId, route.editor, route.role ?? ''].join(':')
+    : ''
+  const filters = {
+    search: route.search ?? '',
+    status: route.status ?? 'all',
+    direction: route.direction ?? 'asc',
+    page: route.page ?? 1,
+  }
+  const [draftState, setDraftState] = useState<{
+    key: string
+    editor: RoleEditorState
+  } | null>(null)
+  const [action, setAction] = useState<Action | null>(null),
+    [proof, setProof] = useState(false)
+  const [error, setError] = useState<unknown>(null),
+    [stale, setStale] = useState(false),
+    [discard, setDiscard] = useState<'close' | 'reload' | null>(null)
+  const teamQuery = useQuery({
+    queryKey: ['team-admin', accountId, teamId, 'detail'],
+    queryFn: ({ signal }) => getTeam(teamId, signal),
+    enabled: !!teamId,
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
+  })
+  const team =
+    teamQuery.isSuccess &&
+    teamQuery.data.id === teamId &&
+    teamQuery.data.capabilities.view_roles
+      ? teamQuery.data
+      : undefined
+  const teamFresh = !!team && !teamQuery.isFetching
+  const manage = teamFresh && team.active && team.capabilities.manage_roles
+  const querySearch = useDebouncedSearch(filters.search)
+  const listQuery = useQuery({
+    queryKey: [
+      'team-admin',
+      accountId,
+      teamId,
+      'roles',
+      filters.page,
+      querySearch,
+      filters.status,
+      filters.direction,
+    ],
+    queryFn: ({ signal }) =>
+      getTeamRoles(
+        teamId,
+        { ...filters, search: querySearch, sort: 'name' },
+        signal,
+      ),
+    enabled: !!team && querySearch === filters.search,
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
+  })
+  const fresh =
+    teamFresh &&
+    listQuery.isSuccess &&
+    !listQuery.isFetching &&
+    querySearch === filters.search
+  const detailId =
+    route.editor !== 'create' && route.editor
+      ? route.role
+      : action?.teamId === teamId
+        ? action.roleId
+        : undefined
+  const detailQuery = useQuery({
+    queryKey: ['team-admin', accountId, teamId, 'role-detail', detailId],
+    queryFn: ({ signal }) => getTeamRole(teamId, detailId!, signal),
+    enabled: !!team && !!detailId,
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
+  })
+  const detail =
+    detailQuery.isSuccess &&
+    detailQuery.data.team_id === teamId &&
+    detailQuery.data.role.id === detailId
+      ? detailQuery.data
+      : undefined
+  const detailFresh =
+    teamFresh &&
+    !!detail &&
+    !detailQuery.isFetching &&
+    detail.team_version === team.version
+  const groups = useMemo(
+    () =>
+      teamGroups(
+        (route.editor && route.editor !== 'create') || action
+          ? (detail?.permission_catalog ?? [])
+          : (listQuery.data?.permission_catalog ?? []),
+      ),
+    [
+      route.editor,
+      action,
+      detail?.permission_catalog,
+      listQuery.data?.permission_catalog,
+    ],
+  )
+  const listCatalog = useMemo(
+    () => permissionMap(teamGroups(listQuery.data?.permission_catalog ?? [])),
+    [listQuery.data?.permission_catalog],
+  )
+  const catalog = useMemo(() => permissionMap(groups), [groups])
+  const eligible = (role: TeamRole, source = listCatalog) =>
+    role.permissions.every((key) => source.get(key)?.grantable === true)
+  const denied =
+    accessDenied(teamQuery.error) ||
+    accessDenied(listQuery.error) ||
+    (!!teamId && teamQuery.isSuccess && !team)
+  const lostAuthority =
+    denied || (!!team && (!team.active || !team.capabilities.manage_roles))
+  const unavailable =
+    detail && (!detail.role.active || !eligible(detail.role, catalog))
+  const editor = draftState?.key === routeKey ? draftState.editor : null
+  const dirty = !!editor && !roleDraftSame(editor.original, editor.draft)
+  const conflict =
+    stale ||
+    !!(
+      editor &&
+      editor.version !== null &&
+      team &&
+      editor.version !== team.version
+    )
+  const blocker = useBlocker({
+    shouldBlockFn: ({ current, next }) =>
+      blocksAccountDraftNavigation(dirty, current.pathname, next.pathname) ||
+      (dirty &&
+        current.pathname === next.pathname &&
+        JSON.stringify(current.search) !== JSON.stringify(next.search)),
+    enableBeforeUnload: () => dirty,
+    withResolver: true,
+  })
+  useEffect(() => {
+    let cancelled = false
+    queueMicrotask(() => {
+      if (cancelled) return
+      if (!routeKey || lostAuthority) {
+        setDraftState(null)
+        setProof(false)
+        setStale(false)
+        setDiscard(null)
+        return
+      }
+      if (draftState?.key === routeKey) {
+        // For new team selection (no scope) the next exact team version is pinned once available.
+        if (draftState.editor.version === null && manage && fresh)
+          setDraftState((old) =>
+            old?.key === routeKey
+              ? { ...old, editor: { ...old.editor, version: team!.version } }
+              : old,
+          )
+        return
+      }
+      if (route.editor === 'create') {
+        if (teamId && (!manage || !fresh)) return
+        setDraftState({
+          key: routeKey,
+          editor: {
+            mode: 'create',
+            id: null,
+            version: team?.version ?? null,
+            assignedUsers: 0,
+            original: emptyDraft,
+            draft: { ...emptyDraft, permissions: [] },
+          },
+        })
+      } else {
+        if (!manage || !detailFresh || !detail || unavailable) return
+        const source = detail.role
+        const original = {
+          name: source.name,
+          description: source.description ?? '',
+          permissions: [...source.permissions],
+        }
+        setDraftState({
+          key: routeKey,
+          editor:
+            route.editor === 'duplicate'
+              ? {
+                  mode: 'duplicate',
+                  id: null,
+                  version: detail.team_version,
+                  assignedUsers: 0,
+                  original: emptyDraft,
+                  draft: {
+                    ...original,
+                    name:
+                      source.name.slice(
+                        0,
+                        120 - t(' copy', ' salinan').length,
+                      ) + t(' copy', ' salinan'),
+                  },
+                }
+              : {
+                  mode: 'edit',
+                  id: source.id,
+                  version: detail.team_version,
+                  assignedUsers: source.members,
+                  original,
+                  draft: { ...original },
+                },
+        })
+      }
+      setError(null)
+      setStale(false)
+      setProof(false)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [
+    routeKey,
+    route.editor,
+    teamId,
+    team?.version,
+    manage,
+    fresh,
+    detailFresh,
+    detail,
+    unavailable,
+    lostAuthority,
+    draftState,
+    t,
+  ])
+  useEffect(() => {
+    if (
+      action &&
+      (action.teamId !== teamId ||
+        denied ||
+        accessDenied(detailQuery.error) ||
+        (action.kind !== 'view' && lostAuthority))
+    )
+      queueMicrotask(() => setAction(null))
+  }, [action, teamId, denied, detailQuery.error, lostAuthority])
+  function filter(next: Partial<typeof filters>) {
+    void navigate({
+      to: '/roles',
+      search: (old) => ({
+        ...old,
+        tab: 'team',
+        ...filters,
+        ...next,
+        page: next.page ?? 1,
+        sort: 'name',
+      }),
+      replace: true,
+      resetScroll: false,
+    })
+  }
+  function directory() {
+    setDraftState(null)
+    setProof(false)
+    setDiscard(null)
+    setError(null)
+    setStale(false)
+    void navigate({
+      to: '/roles',
+      search: { ...route, tab: 'team', editor: undefined, role: undefined },
+      replace: true,
+      ignoreBlocker: true,
+    })
+  }
+  function closeEditor() {
+    if (dirty) setDiscard('close')
+    else directory()
+  }
+  function pickTeam(id: string) {
+    if (id === teamId) return
+    void navigate({
+      to: '/roles',
+      search: {
+        tab: 'team',
+        ...(id ? { team: id } : {}),
+        ...(route.editor === 'create' ? { editor: 'create' } : {}),
+      },
+    })
+  }
+  function select(role: TeamRole, kind: Action['kind'] | 'edit') {
+    if (!fresh || !team) return
+    if (kind !== 'view' && (!manage || !eligible(role))) return
+    if (kind === 'edit') {
+      if (!role.active) return
+      setAction(null)
+      void navigate({
+        to: '/roles',
+        search: {
+          ...route,
+          tab: 'team',
+          team: team.id,
+          editor: 'edit',
+          role: role.id,
+        },
+      })
+    } else
+      setAction({
+        teamId: team.id,
+        roleId: role.id,
+        kind,
+        version: team.version,
+      })
+  }
+  async function refreshAll() {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ['team-admin', accountId] }),
+      qc.invalidateQueries({ queryKey: ['team-workspace', accountId] }),
+      refresh().catch(() => {}),
+    ])
+  }
+  async function save() {
+    if (
+      !manage ||
+      !team ||
+      !editor ||
+      conflict ||
+      editor.version === null ||
+      editor.version !== team.version ||
+      (route.editor !== 'create' && !detailFresh) ||
+      !editor.draft.permissions.every(
+        (key) =>
+          catalog.get(key)?.grantable === true &&
+          catalog
+            .get(key)!
+            .requires.every((required) =>
+              editor.draft.permissions.includes(required),
+            ),
+      )
+    )
+      throw new ApiHttpError(409)
+    await saveTeamRole(team.id, editor.id, {
+      version: editor.version,
+      name: editor.draft.name.trim(),
+      description: editor.draft.description.trim(),
+      permissions: editor.draft.permissions,
+    })
+    notifyPortal({
+      operationId: 'team-role.saved',
+      title: t('Team role saved', 'Peran tim disimpan'),
+      variant: 'success',
+      dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
+    })
+    directory()
+    await refreshAll()
+  }
+  function proofError(cause: unknown) {
+    if (cause instanceof ApiHttpError && cause.status === 409) {
+      setProof(false)
+      setStale(true)
+      setError(cause)
+      void teamQuery.refetch()
+      void detailQuery.refetch()
+    } else setError(cause)
+  }
+  const columns: DataColumn<TeamRole>[] = [
+    {
+      id: 'name',
+      label: t('Role', 'Peran'),
+      required: true,
+      sortable: true,
+      cell: (role) => (
+        <div className="min-w-0">
+          <p className="break-words font-semibold">{role.name}</p>
+          {role.description && (
+            <p className="break-words text-xs text-muted-foreground">
+              {role.description}
+            </p>
+          )}
+        </div>
+      ),
+    },
+    {
+      id: 'members',
+      label: t('Members', 'Anggota'),
+      cell: (role) => role.members ?? '—',
+    },
+    {
+      id: 'permissions',
+      label: t('Permissions', 'Izin'),
+      cell: (role) => role.permissions.length,
+    },
+    {
+      id: 'status',
+      label: t('Status', 'Status'),
+      cell: (role) => <TeamStatus active={role.active} />,
+    },
+  ]
+  const actions: DataRowAction<TeamRole>[] = [
+    {
+      label: t('View details', 'Lihat detail'),
+      icon: Eye,
+      available: () => fresh,
+      onSelect: (role) => select(role, 'view'),
+    },
+    {
+      label: t('Edit role', 'Edit peran'),
+      icon: Pencil,
+      available: (role) => manage && fresh && eligible(role) && role.active,
+      onSelect: (role) => select(role, 'edit'),
+    },
+    {
+      label: t('Duplicate role', 'Duplikat peran'),
+      icon: Copy,
+      available: (role) => manage && fresh && eligible(role) && role.active,
+      onSelect: (role) => select(role, 'duplicate'),
+    },
+    {
+      label: t('Restore role', 'Pulihkan peran'),
+      icon: ArchiveRestore,
+      available: (role) => manage && fresh && eligible(role) && !role.active,
+      onSelect: (role) => select(role, 'restore'),
+    },
+    {
+      label: t('Archive role', 'Arsipkan peran'),
+      icon: Archive,
+      destructive: true,
+      available: (role) => manage && fresh && eligible(role) && role.active,
+      onSelect: (role) => select(role, 'archive'),
+    },
+  ]
+  const exactAction =
+    action &&
+    action.teamId === teamId &&
+    detailFresh &&
+    detail &&
+    detail.role.id === action.roleId
+      ? action
+      : null
+  const canAction = !!(
+    exactAction &&
+    manage &&
+    detail &&
+    detail.team_version === exactAction.version &&
+    eligible(detail.role, catalog)
+  )
+  const teamPicker = (
+    <TeamPicker
+      accountId={accountId}
+      team={team}
+      activeOnly={route.editor === 'create'}
+      disabled={proof}
+      onChange={pickTeam}
+    />
+  )
+  return (
+    <div className="min-w-0 space-y-5">
+      {!route.editor && (
+        <>
+          <RolesDirectoryHeader
+            tab="team"
+            appVisible={appVisible}
+            teamVisible
+            appCreate={appManage}
+            teamCreate
+            onTabChange={(tab) =>
+              void navigate({ to: '/roles', search: { tab } })
+            }
+            onCreate={(kind) =>
+              void navigate({
+                to: '/roles',
+                search:
+                  kind === 'application'
+                    ? { tab: kind, editor: 'create' }
+                    : {
+                        tab: kind,
+                        editor: 'create',
+                        ...(team?.active ? { team: team.id } : {}),
+                      },
+              })
+            }
+          />
+          <div className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="font-semibold">{t('Team', 'Tim')}</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {t(
+                  'Definitions for this team only.',
+                  'Definisi hanya untuk tim ini.',
+                )}
+              </p>
+            </div>
+            <div className="min-w-0 sm:w-80">
+              <TeamPicker
+                accountId={accountId}
+                team={team}
+                activeOnly={false}
+                hideLabel
+                onChange={pickTeam}
+              />
+            </div>
+          </div>
+          {denied ? (
+            <SettingsError code={403} />
+          ) : !teamId ? (
+            <div className="rounded-xl border bg-card p-6 text-center">
+              <p className="font-semibold">
+                {t('No team selected', 'Belum ada tim dipilih')}
+              </p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {t(
+                  'Select an eligible team to see its role definitions.',
+                  'Pilih tim yang memenuhi syarat untuk melihat definisi perannya.',
+                )}
+              </p>
+            </div>
+          ) : (
+            <AccessLoadState
+              loading={teamQuery.isPending}
+              error={teamQuery.error}
+              onRetry={() => void teamQuery.refetch()}
+            >
+              {team && (
+                <>
+                  <AccessToolbar
+                    search={filters.search}
+                    onSearch={(search) =>
+                      filter({ search: search.slice(0, 100) })
+                    }
+                    placeholder={t('Search roles…', 'Cari peran…')}
+                    filters={[
+                      {
+                        label: t('Role status', 'Status peran'),
+                        value: filters.status,
+                        options: [
+                          {
+                            value: 'all',
+                            label: t('All statuses', 'Semua status'),
+                          },
+                          { value: 'active', label: t('Active', 'Aktif') },
+                          {
+                            value: 'archived',
+                            label: t('Archived', 'Diarsipkan'),
+                          },
+                        ],
+                        onChange: (status) => {
+                          if (
+                            status === 'all' ||
+                            status === 'active' ||
+                            status === 'archived'
+                          )
+                            filter({ status })
+                        },
+                      },
+                    ]}
+                    order={
+                      <DataTableOrder
+                        locale={language}
+                        columns={columns}
+                        columnId="name"
+                        direction={filters.direction}
+                        label={t('Sort roles', 'Urutkan peran')}
+                        ascendingLabel={t('Ascending', 'Naik')}
+                        descendingLabel={t('Descending', 'Turun')}
+                        compact
+                        disabled={!fresh}
+                        onSelect={(_, direction) => filter({ direction })}
+                      />
+                    }
+                    canClear={!!filters.search || filters.status !== 'all'}
+                    onClear={() => filter({ search: '', status: 'all' })}
+                  />
+                  <DataTable
+                    rows={listQuery.data?.items ?? []}
+                    rowId={(role) => role.id}
+                    rowLabel={(role) => role.name}
+                    columns={columns}
+                    hiddenColumns={[]}
+                    actions={actions}
+                    getRowAction={() => actions[0]}
+                    locale={language}
+                    compactMobile={{
+                      identity: (role) => (
+                        <div className="min-w-0">
+                          <p className="break-words font-semibold">
+                            {role.name}
+                          </p>
+                          {role.description && (
+                            <p className="break-words text-xs text-muted-foreground">
+                              {role.description}
+                            </p>
+                          )}
+                        </div>
+                      ),
+                      summary: (role) => <TeamStatus active={role.active} />,
+                      summaryColumnIds: ['status'],
+                      orderInToolbar: true,
+                      sortLabel: t('Sort roles', 'Urutkan peran'),
+                      ascendingLabel: t('Ascending', 'Naik'),
+                      descendingLabel: t('Descending', 'Turun'),
+                    }}
+                    sort={{
+                      columnId: 'name',
+                      direction: filters.direction,
+                      onChange: () =>
+                        filter({
+                          direction:
+                            filters.direction === 'asc' ? 'desc' : 'asc',
+                        }),
+                      onSelect: (_, direction) => filter({ direction }),
+                    }}
+                    navigation={{
+                      mode: 'pagination',
+                      page: listQuery.data?.page ?? 1,
+                      pageSize: listQuery.data?.per_page ?? 20,
+                      total: listQuery.data?.total ?? 0,
+                      onPageChange: (page) => filter({ page }),
+                    }}
+                    loading={
+                      listQuery.isPending || querySearch !== filters.search
+                    }
+                    refreshing={listQuery.isFetching}
+                    error={listQuery.isError}
+                    onRetry={() => void listQuery.refetch()}
+                    emptyTitle={t(
+                      'No matching roles',
+                      'Tidak ada peran yang cocok',
+                    )}
+                  />
+                  <p className="flex items-start gap-2 text-xs text-muted-foreground">
+                    <Lock className="size-4 shrink-0" />
+                    {t(
+                      'Team Admin is a protected membership grant, not an editable team role.',
+                      'Admin Tim adalah penetapan keanggotaan dilindungi, bukan peran tim yang dapat diedit.',
+                    )}
+                  </p>
+                </>
+              )}
+            </AccessLoadState>
+          )}
+        </>
+      )}
+      {route.editor &&
+        (lostAuthority || unavailable ? (
+          <>
+            <Button variant="text" onClick={directory}>
+              <ArrowLeft />
+              {t('Back to Roles', 'Kembali ke Peran')}
+            </Button>
+            <SettingsError code={403} />
+          </>
+        ) : teamQuery.isError || detailQuery.isError || listQuery.isError ? (
+          <>
+            <Button variant="text" onClick={directory}>
+              <ArrowLeft />
+              {t('Back to Roles', 'Kembali ke Peran')}
+            </Button>
+            <AuthError
+              error={teamQuery.error ?? detailQuery.error ?? listQuery.error}
+            />
+          </>
+        ) : !editor ? (
+          <RoleEditorSkeleton mode={route.editor} />
+        ) : (
+          <RoleEditorPage
+            editor={editor}
+            groups={groups}
+            busy={proof}
+            readOnly={
+              !!teamId &&
+              (!manage || !fresh || (route.editor !== 'create' && !detailFresh))
+            }
+            conflict={conflict}
+            error={error}
+            scope={{
+              kind: 'team',
+              teamName: team?.name ?? null,
+              ready: !!manage && fresh,
+              picker: route.editor === 'create' ? teamPicker : undefined,
+            }}
+            onChange={(draft) => {
+              setDraftState({ key: routeKey, editor: { ...editor, draft } })
+              setError(null)
+            }}
+            onClose={closeEditor}
+            onSave={() => {
+              if (manage && fresh && !conflict) setProof(true)
+            }}
+            onReload={() => setDiscard('reload')}
+          />
+        ))}
+      {proof && editor && team && !lostAuthority && (
+        <RoleProofDialog
+          accountId={accountId}
+          title={t('Review role changes', 'Tinjau perubahan peran')}
+          description={t(
+            'Confirm the exact role and team before saving.',
+            'Konfirmasi peran dan tim yang tepat sebelum menyimpan.',
+          )}
+          summary={
+            <RoleChangeSummary
+              editor={editor}
+              groups={groups}
+              teamName={team.name}
+            />
+          }
+          actionLabel={t('Verify and save', 'Verifikasi dan simpan')}
+          wide
+          authorityReady={
+            manage &&
+            fresh &&
+            !conflict &&
+            (route.editor === 'create' || detailFresh)
+          }
+          onClose={() => setProof(false)}
+          onCommit={save}
+          onError={proofError}
+        />
+      )}
+      {action && !exactAction && !accessDenied(detailQuery.error) && (
+        <div className="text-sm text-muted-foreground" role="status">
+          {detailQuery.isError ? (
+            <AuthError error={detailQuery.error} />
+          ) : (
+            t('Loading role details…', 'Memuat detail peran…')
+          )}
+          <Button variant="text" onClick={() => setAction(null)}>
+            {t('Cancel', 'Batal')}
+          </Button>
+        </div>
+      )}
+      {exactAction?.kind === 'view' && detail && team && (
+        <RoleReadDialog
+          role={{
+            ...detail.role,
+            protected: false,
+            archived: !detail.role.active,
+            assigned_users: detail.role.members,
+          }}
+          groups={groups}
+          teamName={team.name}
+          onClose={() => setAction(null)}
+          onEdit={
+            canAction && detail.role.active
+              ? () => select(detail.role, 'edit')
+              : undefined
+          }
+          onDuplicate={
+            canAction && detail.role.active
+              ? () => select(detail.role, 'duplicate')
+              : undefined
+          }
+          onArchive={
+            canAction && detail.role.active
+              ? () => select(detail.role, 'archive')
+              : undefined
+          }
+          onRestore={
+            canAction && !detail.role.active
+              ? () => select(detail.role, 'restore')
+              : undefined
+          }
+        />
+      )}
+      {exactAction?.kind === 'duplicate' && detail && team && (
+        <AlertDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setAction(null)
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {t('Duplicate role?', 'Duplikat peran?')}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {team.name} · {detail.role.name}.{' '}
+                {t(
+                  'Permissions and description are copied into a new draft; member assignments are not.',
+                  'Izin dan deskripsi disalin ke draf baru; penetapan anggota tidak.',
+                )}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter layout="adaptive">
+              <AlertDialogCancel>{t('Cancel', 'Batal')}</AlertDialogCancel>
+              <AlertDialogAction
+                disabled={!canAction || !detail.role.active}
+                onClick={() => {
+                  setAction(null)
+                  notifyPortal({
+                    operationId: 'team-role.duplicate-draft',
+                    title: t('Duplicate draft ready', 'Draf duplikat siap'),
+                    variant: 'info',
+                    dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
+                  })
+                  void navigate({
+                    to: '/roles',
+                    search: {
+                      ...route,
+                      tab: 'team',
+                      team: team.id,
+                      editor: 'duplicate',
+                      role: detail.role.id,
+                    },
+                  })
+                }}
+              >
+                {t('Duplicate role', 'Duplikat peran')}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
+      {action &&
+        (action.kind === 'archive' || action.kind === 'restore') &&
+        detail &&
+        team &&
+        detail.role.id === action.roleId && (
+          <TeamStateFlow
+            accountId={accountId}
+            title={
+              action.kind === 'archive'
+                ? t('Archive role', 'Arsipkan peran')
+                : t('Restore role', 'Pulihkan peran')
+            }
+            target={team.name + ' · ' + detail.role.name}
+            description={
+              action.kind === 'archive'
+                ? t(
+                    'Archiving removes existing grants to this role.',
+                    'Pengarsipan menghapus pemberian peran ini yang sudah ada.',
+                  )
+                : t(
+                    'Restoring makes the role available without restoring prior grants.',
+                    'Pemulihan menyediakan kembali peran tanpa memulihkan izin sebelumnya.',
+                  )
+            }
+            destructive={action.kind === 'archive'}
+            authorityReady={
+              canAction && detail.role.active === (action.kind === 'archive')
+            }
+            onClose={() => setAction(null)}
+            onCommit={(reason) =>
+              changeTeamRoleState(
+                team.id,
+                detail.role.id,
+                action.kind as 'archive' | 'restore',
+                { version: action.version, reason },
+              )
+            }
+            onSaved={async () => {
+              setAction(null)
+              await refreshAll()
+            }}
+          />
+        )}
+      <AlertDialog
+        open={!!discard || blocker.status === 'blocked'}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDiscard(null)
+            if (blocker.status === 'blocked') blocker.reset()
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {discard === 'reload'
+                ? t(
+                    'Discard and reload latest?',
+                    'Buang dan muat versi terbaru?',
+                  )
+                : t(
+                    'Discard unsaved changes?',
+                    'Buang perubahan yang belum disimpan?',
+                  )}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t(
+                'Changes in this draft will not be saved.',
+                'Perubahan dalam draf ini tidak akan disimpan.',
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter layout="adaptive">
+            <AlertDialogCancel
+              onClick={() => {
+                setDiscard(null)
+                if (blocker.status === 'blocked') blocker.reset()
+              }}
+            >
+              {t('Cancel', 'Batal')}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (blocker.status === 'blocked') {
+                  setDraftState(null)
+                  blocker.proceed()
+                } else if (discard === 'reload') {
+                  setDraftState(null)
+                  setStale(false)
+                  setError(null)
+                  void teamQuery.refetch()
+                  if (detailId) void detailQuery.refetch()
+                  void listQuery.refetch()
+                } else directory()
+                setDiscard(null)
+              }}
+            >
+              {t('Discard changes', 'Buang perubahan')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  )
+}

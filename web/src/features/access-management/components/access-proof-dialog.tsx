@@ -31,6 +31,7 @@ export function AccessProofDialog({
   actionLabel,
   destructive = false,
   authorityReady = true,
+  wide = false,
   onClose,
   onCommit,
   onError,
@@ -42,6 +43,7 @@ export function AccessProofDialog({
   actionLabel: string
   destructive?: boolean
   authorityReady?: boolean
+  wide?: boolean
   onClose: () => void
   onCommit: () => Promise<void>
   onError: (error: unknown) => void
@@ -133,7 +135,7 @@ export function AccessProofDialog({
       }}
     >
       <DialogContent
-        size="standard"
+        size={wide ? 'wide' : 'standard'}
         layout="scroll"
         showCloseButton={!action.busy}
         onEscapeKeyDown={(e) => {

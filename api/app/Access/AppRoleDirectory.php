@@ -21,7 +21,9 @@ final class AppRoleDirectory
     public function list(string $status, string $search, string $sort, string $direction, int $page): array
     {
         $query = $this->query();
-        $status === 'archived' ? $query->whereNotNull('definition.archived_at') : $query->whereNull('definition.archived_at');
+        if ($status !== 'all') {
+            $status === 'archived' ? $query->whereNotNull('definition.archived_at') : $query->whereNull('definition.archived_at');
+        }
         if ($search !== '') {
             $like = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], Str::lower($search)).'%';
             $query->where(fn (Builder $q) => $q->whereRaw("LOWER(roles.name) LIKE ? ESCAPE '!'", [$like])->orWhereRaw("LOWER(definition.description) LIKE ? ESCAPE '!'", [$like]));

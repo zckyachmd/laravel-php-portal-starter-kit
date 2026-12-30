@@ -753,3 +753,68 @@ it('preserves the same nonsensitive email verification continuation for valid or
         expect($target->fresh()->getAllPermissions())->toHaveCount(0);
     }
 });
+
+it('exports only the selected authorized invitation projection with current filters and timezone', function (): void {
+    $actor = invitationActor(['users.view', 'users.invitations.manage', 'users.export']);
+    $actor->preferences()->updateOrCreate([], ['timezone' => 'Asia/Jakarta']);
+    $first = User::factory()->create(['name' => '=Export QA Alpha', 'email' => 'alpha-invite@example.test']);
+    $second = User::factory()->create(['name' => 'Export QA Bravo', 'email' => 'bravo-invite@example.test']);
+    $ignored = User::factory()->create(['name' => 'Ignored']);
+    $role = invitationRole('Export Role', [PortalSession::ENTRY_PERMISSION]);
+    $this->actingAs($actor, 'web')->withSession(invitationSession($actor));
+    $alpha = $this->withSession(invitationSession($actor))->postJson('/api/v1/users/invitations', issueBody($first, $role))->assertCreated()->json();
+    $this->withSession(invitationSession($actor))->postJson('/api/v1/users/invitations', issueBody($second, $role))->assertCreated();
+    $this->withSession(invitationSession($actor))->postJson('/api/v1/users/invitations', issueBody($ignored, $role))->assertCreated();
+    $filters = ['search' => 'Export QA', 'state' => 'pending', 'sort' => 'recipient', 'direction' => 'asc'];
+    $this->getJson('/api/v1/users/invitations?'.http_build_query($filters))->assertOk()->assertJsonPath('total', 2);
+    $input = ['filters' => $filters, 'columns' => ['recipient_name', 'role', 'state', 'expires_at']];
+    $csv = $this->postJson('/api/v1/users/invitations/export', $input)
+        ->assertOk()->assertHeader('Content-Type', 'text/csv; charset=UTF-8')
+        ->assertHeader('Content-Disposition', 'attachment; filename="invitations.csv"')
+        ->assertHeader('Cache-Control', 'no-store, private')->getContent();
+    expect($csv)->toContain('recipient_name,role,state,expires_at', "'=Export QA Alpha", 'Export QA Bravo', '+07:00')
+        ->not->toContain($alpha['manual_code'], 'token_digest', 'alpha-invite@example.test', 'Ignored');
+    expect(strpos($csv, '=Export QA Alpha'))->toBeLessThan(strpos($csv, 'Export QA Bravo'));
+    $this->assertDatabaseHas('user_directory_export_events', ['event' => 'invitations.exported', 'actor_user_id' => $actor->id, 'row_count' => 2]);
+    $this->postJson('/api/v1/users/invitations/export', [...$input, 'columns' => ['manual_code']])->assertUnprocessable();
+    $this->postJson('/api/v1/users/invitations/export', [...$input, 'filters' => ['page' => 1]])->assertUnprocessable();
+    $this->postJson('/api/v1/users/invitations/export', [...$input, 'columns' => ['role', 'role']])->assertUnprocessable();
+    $reader = invitationActor(['users.view', 'users.invitations.manage']);
+    $this->actingAs($reader, 'web')->withSession(invitationSession($reader))->postJson('/api/v1/users/invitations/export', $input)->assertForbidden();
+    $exporter = invitationActor(['users.view', 'users.export']);
+    $this->actingAs($exporter, 'web')->withSession(invitationSession($exporter))->postJson('/api/v1/users/invitations/export', $input)->assertForbidden();
+    $this->assertDatabaseCount('user_directory_export_events', 1);
+});
+
+it('keeps exact team invitation exports confined to Users Console global authorization', function (): void {
+    if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
+        $actor = invitationActor(['users.view', 'users.invitations.manage', 'users.export']);
+        $this->actingAs($actor, 'web')->withSession(invitationSession($actor))
+            ->postJson('/api/v1/users/invitations/export', ['team_id' => (string) Str::uuid7(), 'filters' => [], 'columns' => ['recipient_name']])->assertForbidden();
+
+        return;
+    }
+    $actor = invitationActor(['users.view', 'users.invitations.manage', 'users.export', 'teams.view', 'teams.invitations.manage']);
+    $team = Team::create(['name' => 'Export Team Alpha', 'active' => true]);
+    $other = Team::create(['name' => 'Export Team Bravo', 'active' => true]);
+    $teamRole = TeamRole::create(['team_id' => $team->id, 'name' => 'Alpha Reader', 'active' => true])->refresh();
+    $otherRole = TeamRole::create(['team_id' => $other->id, 'name' => 'Bravo Reader', 'active' => true])->refresh();
+    $a = User::factory()->create(['name' => 'Alpha Recipient']);
+    $b = User::factory()->create(['name' => 'Bravo Recipient']);
+    $app = User::factory()->create(['name' => 'App Recipient']);
+    $appRole = invitationRole('App Reader', [PortalSession::ENTRY_PERMISSION]);
+    $this->actingAs($actor, 'web')->withSession(invitationSession($actor));
+    $this->withSession(invitationSession($actor))->postJson('/api/v1/teams/'.$team->id.'/invitations', issueBody($a, $teamRole))->assertCreated();
+    $this->withSession(invitationSession($actor))->postJson('/api/v1/teams/'.$other->id.'/invitations', issueBody($b, $otherRole))->assertCreated();
+    $this->withSession(invitationSession($actor))->postJson('/api/v1/users/invitations', issueBody($app, $appRole))->assertCreated();
+    $input = ['filters' => [], 'columns' => ['recipient_name', 'role']];
+    $csv = $this->postJson('/api/v1/users/invitations/export', [...$input, 'team_id' => $team->id])->assertOk()->getContent();
+    expect($csv)->toContain('Alpha Recipient', 'Alpha Reader')->not->toContain('Bravo Recipient', 'App Recipient');
+    $csv = $this->postJson('/api/v1/users/invitations/export', $input)->assertOk()->getContent();
+    expect($csv)->toContain('App Recipient')->not->toContain('Alpha Recipient', 'Bravo Recipient');
+    $scoped = invitationActor(['users.view', 'users.invitations.manage', 'users.export']);
+    TeamMembership::create(['team_id' => $team->id, 'user_id' => $scoped->id, 'active' => true, 'team_admin' => true]);
+    $this->actingAs($scoped, 'web')->withSession(invitationSession($scoped));
+    $this->postJson('/api/v1/users/invitations/export', [...$input, 'team_id' => $team->id])->assertForbidden();
+    $this->assertDatabaseCount('user_directory_export_events', 2);
+});

@@ -86,7 +86,7 @@ final class TeamAccess
             'manage' => $global && $this->global($actor, self::MANAGE),
             'view_members' => $global || $own['admin'] || in_array('team.members.view', $own['permissions'], true),
             'manage_members' => $active && (($global && $this->global($actor, self::MEMBERS)) || $own['admin']),
-            'manage_admins' => $active && $global && $this->global($actor, self::MEMBERS) && $this->global($actor, self::ADMINS),
+            'manage_admins' => $active && (($global && $this->global($actor, self::MEMBERS) && $this->global($actor, self::ADMINS)) || ($workspace && $own['admin'])),
             'view_roles' => $global && $this->global($actor, self::ROLES),
             'manage_roles' => $active && $global && $this->global($actor, self::ROLES),
             'manage_join_codes' => $this->canManageJoinCodes($actor, $team, $workspace),

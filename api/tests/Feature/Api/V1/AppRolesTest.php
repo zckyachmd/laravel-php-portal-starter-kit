@@ -233,3 +233,14 @@ it('invalidates a previously reviewed archive count when a role receives or lose
     $this->getJson('/api/v1/roles/'.$role->id)->assertOk()->assertJsonPath('version', 3)->assertJsonPath('assigned_users', 0);
     $this->assertDatabaseCount('app_role_events', 2);
 });
+
+it('supports an explicit all-statuses role list while preserving the active default', function (): void {
+    $active = appRoleFixture('Active role', ['modules.view']);
+    $archived = appRoleFixture('Archived role', ['modules.view']);
+    DB::table('app_role_definitions')->where('role_id', $archived->id)->update(['archived_at' => now()]);
+    $actor = appRoleActor(['roles.view']);
+    $this->actingAs($actor, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor)]);
+    $this->getJson('/api/v1/roles')->assertOk()->assertJsonCount(1, 'items')->assertJsonPath('items.0.id', (string) $active->id);
+    $this->getJson('/api/v1/roles?status=archived')->assertOk()->assertJsonCount(1, 'items')->assertJsonPath('items.0.id', (string) $archived->id);
+    $this->getJson('/api/v1/roles?status=all')->assertOk()->assertJsonCount(2, 'items');
+});

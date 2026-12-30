@@ -36,6 +36,7 @@ Route::middleware([PortalAuthBoundary::class])->prefix('invitations')->group(fun
 
 Route::middleware([PortalAuthBoundary::class, 'auth:web'])->group(function (): void {
     Route::prefix('users/invitations')->group(function (): void {
+        Route::post('/export', [InvitationController::class, 'export'])->middleware('throttle:5,1,invitation-export')->block(10, 10);
         Route::get('/', [InvitationController::class, 'index']);
         Route::get('/recipients', [InvitationController::class, 'recipients'])->middleware('throttle:20,1,invitation-recipient');
         Route::get('/roles', [InvitationController::class, 'roles'])->middleware('throttle:20,1,invitation-roles');

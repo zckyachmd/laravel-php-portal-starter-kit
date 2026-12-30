@@ -141,7 +141,7 @@ it('keeps global App Console authority out of the explicitly selected own Team W
     $this->getJson('/api/v1/workspace/'.$own->id.'/candidates')->assertForbidden();
 });
 
-it('lets a scoped Team Admin manage only exact non-admin membership with fresh own proof', function (): void {
+it('lets a scoped Team Admin manage exact membership with fresh own proof', function (): void {
     if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
         $this->markTestSkipped('TeamWorkspace required.');
     }
@@ -154,7 +154,7 @@ it('lets a scoped Team Admin manage only exact non-admin membership with fresh o
     workspaceMembership($team, $admin, true);
     $this->actingAs($admin, 'web')->withSession(workspaceProof($admin));
     $scope = '/api/v1/workspace/'.$team->id;
-    $this->getJson($scope)->assertOk()->assertHeader('Cache-Control', 'no-store, private')->assertHeader('X-Portal-Url-Prefix', PortalUrl::header())->assertJsonPath('capabilities.manage_members', true)->assertJsonPath('capabilities.manage_roles', false)->assertJsonPath('capabilities.manage_admins', false);
+    $this->getJson($scope)->assertOk()->assertHeader('Cache-Control', 'no-store, private')->assertHeader('X-Portal-Url-Prefix', PortalUrl::header())->assertJsonPath('capabilities.manage_members', true)->assertJsonPath('capabilities.manage_roles', false)->assertJsonPath('capabilities.manage_admins', true);
     $this->getJson($scope.'/roles')->assertNotFound();
     $this->getJson($scope.'/role-options')->assertOk()->assertJsonPath('items.0.id', $role->id)->assertJsonPath('items.0.can_assign', true)->assertJsonMissingPath('items.0.permissions')->assertJsonMissingPath('permission_catalog');
     $this->getJson('/api/v1/workspace/'.$foreign->id.'/role-options')->assertNotFound();
@@ -168,7 +168,6 @@ it('lets a scoped Team Admin manage only exact non-admin membership with fresh o
     $this->postJson('/api/v1/auth/user/confirm-password', ['password' => 'password'])->assertCreated();
     $this->postJson($scope.'/members', [...$body, 'recipient_username' => 'wrong-user'])->assertNotFound();
     $this->postJson($scope.'/members', [...$body, 'role_ids' => [$foreignRole->id]])->assertUnprocessable();
-    $this->postJson($scope.'/members', [...$body, 'team_admin' => true])->assertForbidden();
     $this->postJson($scope.'/members', $body)->assertOk()->assertJsonPath('version', 2);
     $member = TeamMembership::query()->where('team_id', $team->id)->where('user_id', $target->id)->firstOrFail();
     expect($target->fresh()->getAllPermissions()->isEmpty())->toBeTrue();
@@ -409,4 +408,42 @@ it('does not expose the scoped member inspector when Teams mode is disabled', fu
     $id = Str::uuid7();
     $this->getJson('/api/v1/teams/'.$team.'/members/'.$id)->assertNotFound();
     $this->getJson('/api/v1/workspace/'.$team.'/members/'.$id)->assertNotFound();
+});
+
+it('authorizes only the exact eligible scoped administrator to manage the workspace admin flag', function (): void {
+    if (ProductProfile::TEAMS_MODE !== TeamsMode::TeamWorkspace) {
+        $this->markTestSkipped('TeamWorkspace required.');
+    }
+    $admin = workspaceAccount();
+    $member = workspaceAccount();
+    $target = workspaceAccount();
+    $unverified = workspaceAccount();
+    $unverified->forceFill(['email_verified_at' => null])->save();
+    $team = workspaceTeam('Admin assignment');
+    $outside = workspaceTeam('Another team');
+    $role = workspaceRole($team, 'Reader');
+    $adminMembership = workspaceMembership($team, $admin, true);
+    workspaceMembership($team, $member, false, [$role]);
+    $scope = '/api/v1/workspace/'.$team->id;
+    $body = ['version' => 1, 'user_id' => (string) $target->id, 'recipient_username' => $target->username, 'role_ids' => [], 'team_admin' => true];
+
+    $this->actingAs($member, 'web')->withSession(workspaceProof($member, true));
+    $this->getJson($scope)->assertOk()->assertJsonPath('capabilities.manage_admins', false);
+    $this->postJson($scope.'/members', $body)->assertForbidden();
+
+    $this->actingAs($admin, 'web')->withSession(workspaceProof($admin));
+    $this->getJson($scope)->assertOk()->assertJsonPath('capabilities.manage_admins', true)->assertJsonPath('capabilities.manage_roles', false);
+    $this->postJson($scope.'/members', $body)->assertStatus(423);
+    $this->withSession(workspaceProof($admin, true))->patchJson($scope.'/members/'.$adminMembership->id, ['version' => 1, 'role_ids' => [$role->id], 'team_admin' => false])->assertConflict();
+    $this->postJson($scope.'/members', [...$body, 'user_id' => (string) $unverified->id, 'recipient_username' => $unverified->username])->assertUnprocessable();
+    $this->postJson('/api/v1/workspace/'.$outside->id.'/members', $body)->assertNotFound();
+    $this->postJson($scope.'/members', $body)->assertOk()->assertJsonPath('version', 2);
+    $assigned = TeamMembership::query()->where('team_id', $team->id)->where('user_id', $target->id)->firstOrFail();
+    expect($assigned->team_admin)->toBeTrue();
+    expect($target->fresh()->getAllPermissions())->toBeEmpty();
+    $change = ['version' => 2, 'role_ids' => [$role->id], 'team_admin' => false];
+    $this->patchJson($scope.'/members/'.$assigned->id, $change)->assertStatus(423);
+    $this->withSession(workspaceProof($admin, true))->patchJson($scope.'/members/'.$assigned->id, $change)->assertOk()->assertJsonPath('version', 3);
+    expect($assigned->fresh()->team_admin)->toBeFalse();
+    expect($adminMembership->fresh()->team_admin)->toBeTrue();
 });

@@ -9,6 +9,7 @@ export type ListAppRolesStatus = typeof ListAppRolesStatus[keyof typeof ListAppR
 
 
 export const ListAppRolesStatus = {
+  all: 'all',
   active: 'active',
   archived: 'archived',
 } as const;

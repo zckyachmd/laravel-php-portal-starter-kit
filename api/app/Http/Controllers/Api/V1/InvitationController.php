@@ -6,6 +6,7 @@ use App\Access\InvitationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 final class InvitationController
@@ -17,6 +18,29 @@ final class InvitationController
         $input = $request->validate(['search' => ['sometimes', 'nullable', 'string', 'max:100'], 'state' => ['sometimes', 'in:all,pending,accepted,declined,revoked,expired,invalidated,superseded'], 'sort' => ['sometimes', 'in:recipient,expires'], 'direction' => ['sometimes', 'in:asc,desc'], 'page' => ['sometimes', 'integer', 'min:1', 'max:100000']]);
 
         return response()->json($this->invitations->listing($request, $team, $input));
+    }
+
+    public function export(Request $request): Response
+    {
+        $this->fields($request, ['team_id', 'filters', 'columns']);
+        $input = $request->validate([
+            'team_id' => ['sometimes', 'nullable', 'uuid'],
+            'filters' => ['present', 'array:search,state,sort,direction'],
+            'filters.search' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'filters.state' => ['sometimes', 'in:all,pending,accepted,declined,revoked,expired,invalidated,superseded'],
+            'filters.sort' => ['sometimes', 'in:recipient,expires'],
+            'filters.direction' => ['sometimes', 'in:asc,desc'],
+            'columns' => ['required', 'array', 'list', 'min:1', 'max:'.count(InvitationService::EXPORT_COLUMNS)],
+            'columns.*' => ['required', 'string', 'distinct:strict', Rule::in(InvitationService::EXPORT_COLUMNS)],
+        ]);
+        $csv = $this->invitations->export($request, $input['team_id'] ?? null, $input['filters'], $input['columns']);
+
+        return response($csv, 200, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="invitations.csv"',
+            'Cache-Control' => 'no-store, private',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     public function recipients(Request $request, ?string $team = null): JsonResponse

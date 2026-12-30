@@ -24,14 +24,22 @@ import {
 import { useDebouncedSearch } from '@/features/access-management/api/use-access-list'
 import { useAccessDate } from '@/features/access-management/components/access-date'
 import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
+import { authBoundaryIdentity } from '@/features/auth/api/session-state'
+import { sameRetainedListAuthority } from '@/features/access-management/api/retained-list-authority'
 import { SettingsError } from '@/features/settings/components/settings-error'
-import { getUsers, type UserSummary, type UserQuery } from '../api/users-client'
+import { getUsers, type UserSummary } from '../api/users-client'
 import { UserDetailDrawer } from '../components/user-detail-drawer'
+import { UserShortcutDialog } from '../components/user-shortcut-dialog'
 import {
   type UserShortcutAction,
   canAssignUserAccess,
 } from '../user-action-availability'
-import type { UsersTab } from '@/features/access-management/route-state'
+import { safeUserColumns } from '@/features/access-management/route-state'
+import type {
+  UsersTab,
+  UserInvitationTableSettings,
+  UserDirectoryTableSettings,
+} from '@/features/access-management/route-state'
 import { UserDirectoryExportMenu } from '../components/user-directory-export-menu'
 import { AccessRequestsPanel } from '@/features/access-management/components/access-requests-panel'
 import { InvitationsPanel } from '@/features/access-management/components/invitations-panel'
@@ -45,6 +53,10 @@ export function UsersPage({
   onOpenTeam,
   renderInvitations,
   renderRequests,
+  invitationSettings,
+  onInvitationSettingsChange,
+  directorySettings,
+  onDirectorySettingsChange,
 }: {
   requestedTab?: UsersTab
   onTabChange?: (tab: UsersTab, replace: boolean) => void
@@ -53,13 +65,23 @@ export function UsersPage({
   onOpenTeam?: (id: string) => void
   renderInvitations?: () => ReactNode
   renderRequests?: () => ReactNode
+  invitationSettings?: UserInvitationTableSettings
+  onInvitationSettingsChange?: (
+    settings: UserInvitationTableSettings,
+    replace?: boolean,
+  ) => void
+  directorySettings?: UserDirectoryTableSettings
+  onDirectorySettingsChange?: (
+    settings: UserDirectoryTableSettings,
+    replace?: boolean,
+  ) => void
 }) {
   const { t, language } = useAuthLanguage(),
     session = useSessionIdentity(),
     accountId = session.user?.id ?? '',
     format = useAccessDate()
-  const returnFocusLabel = useRef<string | null>(null)
-  const seenShortcut = useRef<string | null>(null)
+  const authority = authBoundaryIdentity(session)
+  const returnFocusRowId = useRef<string | null>(null)
   const canView = session.capabilities.includes('users.view')
   const inviteAllowed = session.capabilities.includes(
     'users.invitations.manage',
@@ -73,6 +95,7 @@ export function UsersPage({
       null,
       'list',
       { search: '', state: 'all', sort: 'expires', direction: 'desc', page: 1 },
+      authority,
     ],
     queryFn: ({ signal }) =>
       getInvitations(
@@ -91,29 +114,36 @@ export function UsersPage({
     staleTime: 0,
     refetchOnWindowFocus: 'always',
   })
-  const [search, setSearch] = useState(''),
-    [status, setStatus] = useState<UserQuery['status']>('all'),
-    [roleFilter, setRoleFilter] = useState(''),
-    [sort, setSort] = useState<UserQuery['sort']>('name'),
-    [direction, setDirection] = useState<UserQuery['direction']>('asc'),
-    [page, setPage] = useState(1),
-    [size, setSize] = useState(20),
-    [selected, setSelected] = useState<string | null>(null),
-    [hiddenColumns, setHiddenColumns] = useState<string[]>([]),
+  const [localDirectory, setLocalDirectory] =
+    useState<UserDirectoryTableSettings>({})
+  const directory = onDirectorySettingsChange
+    ? (directorySettings ?? {})
+    : localDirectory
+  const updateDirectory = (
+    patch: UserDirectoryTableSettings,
+    replace = false,
+  ) => {
+    if (onDirectorySettingsChange) onDirectorySettingsChange(patch, replace)
+    else setLocalDirectory((current) => ({ ...current, ...patch }))
+  }
+  const search = directory.userQ ?? '',
+    status = directory.userStatus ?? 'all',
+    roleFilter = directory.userRole ?? '',
+    sort = directory.userSort ?? 'name',
+    direction = directory.userDirection ?? 'asc',
+    page = directory.userPage ?? 1,
+    size = directory.userSize ?? 20,
+    hiddenColumns = safeUserColumns(directory.userColumns)
+  const [selected, setSelected] = useState<string | null>(null),
     [localTab, setLocalTab] = useState<UsersTab>('users'),
     [shortcut, setShortcut] = useState<{
       id: string
+      accountId: string
       action: UserShortcutAction
     } | null>(null)
+  const currentShortcut = useRef(shortcut)
+  currentShortcut.current = shortcut
   const activeId = onSelectUser ? selectedUserId : selected
-  useEffect(() => {
-    if (!shortcut) {
-      seenShortcut.current = null
-      return
-    }
-    if (activeId === shortcut.id) seenShortcut.current = shortcut.id
-    else if (seenShortcut.current === shortcut.id) setShortcut(null)
-  }, [activeId, shortcut])
   const tab = onTabChange ? (requestedTab ?? 'users') : localTab
   const debounced = useDebouncedSearch(search)
   const input = {
@@ -125,16 +155,58 @@ export function UsersPage({
     per_page: size,
     role_id: roleFilter || undefined,
   }
+  const directoryKey = [
+    'user-admin',
+    accountId,
+    'directory',
+    input,
+    authority,
+  ] as const
   const query = useQuery({
-    queryKey: ['user-admin', accountId, 'directory', input],
+    queryKey: directoryKey,
     queryFn: ({ signal }) => getUsers(input, signal),
     enabled: canView,
     placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey[1] === accountId ? previous : undefined,
+      canView &&
+      sameRetainedListAuthority(previousQuery?.queryKey, directoryKey, 3)
+        ? previous
+        : undefined,
     retry: false,
     staleTime: 0,
     refetchOnWindowFocus: 'always',
   })
+  useEffect(() => {
+    if (
+      query.isSuccess &&
+      !query.isFetching &&
+      !query.isPlaceholderData &&
+      search === debounced &&
+      query.data.page !== page
+    ) {
+      const corrected = query.data.page
+      if (onDirectorySettingsChange)
+        onDirectorySettingsChange(
+          { userPage: corrected === 1 ? undefined : corrected },
+          true,
+        )
+      else
+        setLocalDirectory((current) => ({
+          ...current,
+          userPage: corrected === 1 ? undefined : corrected,
+        }))
+    }
+  }, [
+    query.isSuccess,
+    query.isFetching,
+    query.isPlaceholderData,
+    query.data?.page,
+    search,
+    debounced,
+    page,
+    onDirectorySettingsChange,
+  ])
+  const retainingResults =
+    !!query.data && (query.isPlaceholderData || search !== debounced)
   const denied = accessDenied(query.error)
   useEffect(() => {
     if (denied || !canView)
@@ -161,17 +233,63 @@ export function UsersPage({
     )
       onTabChange(activeTab, true)
   }, [onTabChange, requestedTab, activeTab, selectedUserId, query.isPending])
+  const restoreRowFocus = useCallback(() => {
+    const id = returnFocusRowId.current
+    const row = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-row-id]'),
+    ).find(
+      (element) =>
+        element.dataset.rowId === id && element.getClientRects().length > 0,
+    )
+    const prefix = t('Actions for ', 'Tindakan untuk ')
+    const target =
+      row &&
+      Array.from(
+        row.querySelectorAll<HTMLButtonElement>('button[aria-label]'),
+      ).find(
+        (button) =>
+          button.getAttribute('aria-label')?.startsWith(prefix) &&
+          button.getClientRects().length > 0 &&
+          !button.disabled,
+      )
+    ;(
+      target ??
+      document.querySelector<HTMLInputElement>(
+        'input[aria-label="' + t('Search users…', 'Cari pengguna…') + '"]',
+      )
+    )?.focus({ preventScroll: true })
+  }, [t])
+  const closeShortcut = useCallback(() => {
+    if (currentShortcut.current !== shortcut) return
+    currentShortcut.current = null
+    setShortcut((current) => (current === shortcut ? null : current))
+    requestAnimationFrame(() => {
+      if (!currentShortcut.current) restoreRowFocus()
+    })
+  }, [restoreRowFocus, shortcut])
+  useEffect(() => {
+    if (
+      shortcut &&
+      (activeId ||
+        activeTab !== 'users' ||
+        !canView ||
+        denied ||
+        shortcut.accountId !== accountId)
+    )
+      queueMicrotask(() =>
+        setShortcut((current) => (current === shortcut ? null : current)),
+      )
+  }, [shortcut, activeId, activeTab, canView, denied, accountId])
   if (!canView || denied) return <SettingsError code={403} />
-  const pick = (id: string | null, action?: UserShortcutAction) => {
-    setShortcut(id && action ? { id, action } : null)
-    if (id) {
-      const row = query.data?.items.find((row) => row.id === id)
-      returnFocusLabel.current = row
-        ? t('Actions for ', 'Tindakan untuk ') + row.name
-        : null
-    }
+  const pick = (id: string | null) => {
+    setShortcut(null)
+    if (id) returnFocusRowId.current = id
     if (onSelectUser) onSelectUser(id)
     else setSelected(id)
+  }
+  const shortcutFor = (id: string, action: UserShortcutAction) => {
+    returnFocusRowId.current = id
+    setShortcut({ id, action, accountId })
   }
   const columns: DataColumn<UserSummary>[] = [
     {
@@ -243,7 +361,7 @@ export function UsersPage({
           accountId,
           session.capabilities,
         ),
-      onSelect: (row) => pick(row.id, 'roles'),
+      onSelect: (row) => shortcutFor(row.id, 'roles'),
     },
     {
       label: t('Activate account', 'Aktifkan akun'),
@@ -252,7 +370,7 @@ export function UsersPage({
         row.can_manage &&
         session.capabilities.includes('users.manage') &&
         row.status === 'inactive',
-      onSelect: (row) => pick(row.id, 'activate'),
+      onSelect: (row) => shortcutFor(row.id, 'activate'),
     },
     {
       label: t('Deactivate account', 'Nonaktifkan akun'),
@@ -262,7 +380,7 @@ export function UsersPage({
         row.can_manage &&
         session.capabilities.includes('users.manage') &&
         row.status === 'active',
-      onSelect: (row) => pick(row.id, 'deactivate'),
+      onSelect: (row) => shortcutFor(row.id, 'deactivate'),
     },
     {
       label: t('Revoke sessions', 'Cabut sesi'),
@@ -270,14 +388,12 @@ export function UsersPage({
       destructive: true,
       available: (row) =>
         row.can_manage && session.capabilities.includes('users.manage'),
-      onSelect: (row) => pick(row.id, 'revoke'),
+      onSelect: (row) => shortcutFor(row.id, 'revoke'),
     },
   ]
   function sortBy(id: string, next: 'asc' | 'desc') {
     if (id !== 'name' && id !== 'last_sign_in') return
-    setSort(id)
-    setDirection(next)
-    setPage(1)
+    updateDirectory({ userSort: id, userDirection: next, userPage: undefined })
   }
   return (
     <main className="min-w-0 space-y-5">
@@ -366,8 +482,10 @@ export function UsersPage({
             groupMobileFilters
             search={search}
             onSearch={(v) => {
-              setSearch(v)
-              setPage(1)
+              updateDirectory(
+                { userQ: v.slice(0, 100) || undefined, userPage: undefined },
+                true,
+              )
             }}
             placeholder={t('Search users…', 'Cari pengguna…')}
             filters={[
@@ -381,8 +499,10 @@ export function UsersPage({
                 ],
                 onChange: (v) => {
                   if (v === 'all' || v === 'active' || v === 'inactive') {
-                    setStatus(v)
-                    setPage(1)
+                    updateDirectory({
+                      userStatus: v === 'all' ? undefined : v,
+                      userPage: undefined,
+                    })
                   }
                 },
               },
@@ -405,8 +525,10 @@ export function UsersPage({
                         })),
                       ],
                       onChange: (value: string) => {
-                        setRoleFilter(value)
-                        setPage(1)
+                        updateDirectory({
+                          userRole: value || undefined,
+                          userPage: undefined,
+                        })
                       },
                     },
                   ]
@@ -417,6 +539,7 @@ export function UsersPage({
                 locale={language}
                 columns={columns.filter((c) => !hiddenColumns.includes(c.id))}
                 columnId={sort}
+                updating={retainingResults}
                 direction={direction}
                 label={t('Sort users', 'Urutkan pengguna')}
                 ascendingLabel={t('Ascending', 'Menaik')}
@@ -433,10 +556,12 @@ export function UsersPage({
             }
             canClear={search !== '' || status !== 'all' || roleFilter !== ''}
             onClear={() => {
-              setSearch('')
-              setStatus('all')
-              setRoleFilter('')
-              setPage(1)
+              updateDirectory({
+                userQ: undefined,
+                userStatus: undefined,
+                userRole: undefined,
+                userPage: undefined,
+              })
             }}
             actions={
               <div className="flex min-w-0 basis-full flex-wrap gap-2 sm:basis-auto sm:flex-nowrap sm:shrink-0">
@@ -445,12 +570,19 @@ export function UsersPage({
                     columns={columns}
                     hiddenColumns={hiddenColumns}
                     onColumnsChange={(value) => {
-                      setHiddenColumns(value)
-                      if (value.includes(sort)) {
-                        setSort('name')
-                        setDirection('asc')
-                        setPage(1)
-                      }
+                      updateDirectory(
+                        {
+                          userColumns: safeUserColumns(value),
+                          ...(value.includes(sort)
+                            ? {
+                                userSort: 'name',
+                                userDirection: 'asc',
+                                userPage: undefined,
+                              }
+                            : {}),
+                        },
+                        true,
+                      )
                     }}
                     locale={language}
                   />
@@ -458,12 +590,13 @@ export function UsersPage({
                 {session.capabilities.includes('users.export') && (
                   <div className="flex-[1_1_7.25rem]">
                     <UserDirectoryExportMenu
-                      key={accountId}
+                      key={authority}
                       query={input}
                       hiddenColumns={hiddenColumns}
                       teamsEnabled={query.data?.teams_enabled === true}
                       rowCount={
                         query.isSuccess &&
+                        !query.isFetching &&
                         !query.isPlaceholderData &&
                         search === debounced
                           ? query.data.total
@@ -491,12 +624,9 @@ export function UsersPage({
             {
               <DataTable
                 rows={query.data?.items ?? []}
-                loading={
-                  query.isPending ||
-                  query.isPlaceholderData ||
-                  search !== debounced
-                }
-                refreshing={query.isFetching}
+                loading={query.isPending && !query.data}
+                refreshing={query.isFetching || retainingResults}
+                retainingResults={retainingResults}
                 error={query.isError}
                 onRetry={() => void query.refetch()}
                 rowId={(row) => row.id}
@@ -559,10 +689,15 @@ export function UsersPage({
                   page: query.data?.page ?? page,
                   pageSize: query.data?.per_page ?? size,
                   total: query.data?.total ?? 0,
-                  onPageChange: setPage,
+                  onPageChange: (value) =>
+                    updateDirectory({
+                      userPage: value === 1 ? undefined : value,
+                    }),
                   onPageSizeChange: (value) => {
-                    setSize(value)
-                    setPage(1)
+                    updateDirectory({
+                      userSize: value === 20 ? undefined : value,
+                      userPage: undefined,
+                    })
                   },
                 }}
               />
@@ -581,11 +716,13 @@ export function UsersPage({
               <InvitationsPanel
                 teamId={null}
                 externalIssueAction
+                usersTableSettings={invitationSettings ?? {}}
+                onUsersTableSettingsChange={onInvitationSettingsChange}
                 issueRequested={requestIssue}
                 onIssueRequestHandled={clearIssueRequest}
                 onOpenTeam={onOpenTeam}
                 allowTeamScope={
-                  query.data?.teams_enabled === true &&
+                  query.data?.teams_enabled !== false &&
                   session.capabilities.includes('teams.view') &&
                   session.capabilities.includes('teams.invitations.manage') &&
                   session.capabilities.includes('admin.console.enter')
@@ -604,36 +741,24 @@ export function UsersPage({
           </TabsContent>
         )}
       </Tabs>
+      {shortcut &&
+        !activeId &&
+        activeTab === 'users' &&
+        shortcut.accountId === accountId && (
+          <UserShortcutDialog
+            key={accountId + ':' + shortcut.id + ':' + shortcut.action}
+            accountId={accountId}
+            userId={shortcut.id}
+            action={shortcut.action}
+            onClose={closeShortcut}
+          />
+        )}
       {activeId && !accessDenied(query.error) && (
         <UserDetailDrawer
           userId={activeId}
-          shortcutAction={
-            shortcut?.id === activeId ? shortcut.action : undefined
-          }
           accountId={accountId}
-          onShortcutHandled={() => setShortcut(null)}
           onClose={() => pick(null)}
-          onRestoreFocus={() => {
-            const label = returnFocusLabel.current
-            const target = Array.from(
-              document.querySelectorAll<HTMLButtonElement>(
-                'button[aria-label]',
-              ),
-            ).find(
-              (e) =>
-                e.getAttribute('aria-label') === label &&
-                e.getClientRects().length > 0 &&
-                !e.disabled,
-            )
-            ;(
-              target ??
-              document.querySelector<HTMLInputElement>(
-                'input[aria-label="' +
-                  t('Search users…', 'Cari pengguna…') +
-                  '"]',
-              )
-            )?.focus({ preventScroll: true })
-          }}
+          onRestoreFocus={restoreRowFocus}
           onOpenTeam={onOpenTeam}
         />
       )}

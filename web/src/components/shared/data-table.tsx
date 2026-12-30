@@ -141,6 +141,7 @@ export function DataTableOrder({
   ascendingLabel,
   descendingLabel,
   disabled = false,
+  updating = false,
   compact = false,
   locale = 'en',
 }: {
@@ -152,6 +153,7 @@ export function DataTableOrder({
   ascendingLabel: string
   descendingLabel: string
   disabled?: boolean
+  updating?: boolean
   compact?: boolean
   locale?: 'en' | 'id'
 }) {
@@ -181,18 +183,22 @@ export function DataTableOrder({
         <Button
           variant="outline"
           className="min-h-12 w-full min-w-0 justify-between gap-2 px-3"
-          aria-label={label}
+          aria-label={
+            updating ? t('Updating records', 'Memperbarui data') : label
+          }
           ref={triggerRef}
-          disabled={disabled || !sortable.length}
+          disabled={updating || disabled || !sortable.length}
         >
           <span className="min-w-0 truncate">
-            {selected
-              ? compact
-                ? selected.label + (direction === 'asc' ? ' ↑' : ' ↓')
-                : selected.label +
-                  ' · ' +
-                  (direction === 'asc' ? ascendingLabel : descendingLabel)
-              : label}
+            {updating
+              ? t('Updating…', 'Memperbarui…')
+              : selected
+                ? compact
+                  ? selected.label + (direction === 'asc' ? ' ↑' : ' ↓')
+                  : selected.label +
+                    ' · ' +
+                    (direction === 'asc' ? ascendingLabel : descendingLabel)
+                : label}
           </span>
           <ChevronDown
             aria-hidden
@@ -298,6 +304,8 @@ interface DataTableProps<T> {
   navigation: TableNavigation
   loading?: boolean
   refreshing?: boolean
+  /** Previous rows from the exact same authorized scope, visibly read-only during filter replacement. */
+  retainingResults?: boolean
   error?: boolean
   onRetry?: () => void
   emptyTitle?: string
@@ -373,6 +381,7 @@ export function DataTable<T>({
   navigation,
   loading,
   refreshing,
+  retainingResults = false,
   error,
   onRetry,
   emptyTitle,
@@ -435,7 +444,7 @@ export function DataTable<T>({
     if (selection && !selection.disabled)
       selection.onChange(toggleVisible(selection.selected, visibleIds))
   }
-  const busy = !!(loading || refreshing || error)
+  const busy = !!(loading || refreshing || retainingResults || error)
   const primaryHandlers = useRowPrimaryAction()
   const primaryFor = (row: T) => resolveRowPrimary(row, busy, getRowAction)
   const showRows = !loading && !error
@@ -444,14 +453,19 @@ export function DataTable<T>({
     <div className="p-8 text-center">
       <Search className="mx-auto mb-3 size-6 text-muted-foreground" />
       <p className="font-medium">
-        {emptyTitle ?? tr('No matching records', 'Tidak ada data yang cocok')}
+        {retainingResults
+          ? tr('Updating records…', 'Memperbarui data…')
+          : (emptyTitle ??
+            tr('No matching records', 'Tidak ada data yang cocok'))}
       </p>
       <p className="mt-1 text-sm text-muted-foreground">
-        {emptyDescription ??
-          tr(
-            'Adjust your search or filters to try again.',
-            'Sesuaikan pencarian atau filter untuk mencoba lagi.',
-          )}
+        {retainingResults
+          ? tr('Waiting for matching results.', 'Menunggu hasil yang sesuai.')
+          : (emptyDescription ??
+            tr(
+              'Adjust your search or filters to try again.',
+              'Sesuaikan pencarian atau filter untuk mencoba lagi.',
+            ))}
       </p>
     </div>
   )
@@ -470,7 +484,8 @@ export function DataTable<T>({
   return (
     <div
       className="min-w-0 overflow-hidden rounded-xl border"
-      aria-busy={!!(loading || refreshing)}
+      aria-busy={!!(loading || refreshing || retainingResults)}
+      data-retaining-results={retainingResults ? true : undefined}
     >
       {loading && (
         <span
@@ -481,12 +496,12 @@ export function DataTable<T>({
           {tr('Loading records', 'Memuat data')}
         </span>
       )}
-      {refreshing && !loading && (
+      {(refreshing || retainingResults) && !loading && (
         <span role="status" className="sr-only">
           {tr('Updating records', 'Memperbarui data')}
         </span>
       )}
-      <div className="hidden md:block">
+      <div className={cn('hidden md:block', retainingResults && 'opacity-75')}>
         <Table>
           <TableHeader>
             <TableRow>
@@ -684,7 +699,9 @@ export function DataTable<T>({
           </TableBody>
         </Table>
       </div>
-      <div className="divide-y md:hidden">
+      <div
+        className={cn('divide-y md:hidden', retainingResults && 'opacity-75')}
+      >
         {selection && (
           <label className="flex min-h-11 cursor-pointer items-center gap-3 px-3 text-xs font-medium">
             <Checkbox
@@ -701,6 +718,7 @@ export function DataTable<T>({
             <div className="p-3">
               <DataTableOrder
                 columns={visible}
+                updating={retainingResults}
                 columnId={sort.columnId}
                 direction={sort.direction}
                 onSelect={sort.onSelect}
@@ -781,6 +799,11 @@ export function DataTable<T>({
               (action) => !action.available || action.available(row),
             )
             const primary = primaryFor(row)
+            const mobilePrimary =
+              primary ??
+              (retainingResults
+                ? resolveRowPrimary(row, false, getRowAction)
+                : undefined)
             const mobileIdentity =
               compactMobile?.identity?.(row) ?? identity?.cell(row) ?? id
             const detailColumns = visible
@@ -805,15 +828,19 @@ export function DataTable<T>({
                       onCheckedChange={() => toggleSelection(id)}
                     />
                   )}
-                  {primary ? (
+                  {mobilePrimary ? (
                     <>
                       <button
                         type="button"
                         className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left rounded-md focus-visible:outline-2 focus-visible:outline-ring"
-                        aria-label={primary.label + ': ' + rowLabel(row)}
-                        {...primaryHandlers(() => primary.onSelect(row), {
-                          nativeButton: true,
-                        })}
+                        disabled={!primary}
+                        aria-label={mobilePrimary.label + ': ' + rowLabel(row)}
+                        {...primaryHandlers(
+                          primary ? () => primary.onSelect(row) : undefined,
+                          {
+                            nativeButton: true,
+                          },
+                        )}
                       >
                         <span className="min-w-0 flex-1 break-words font-medium">
                           {mobileIdentity}
@@ -825,6 +852,7 @@ export function DataTable<T>({
                           size="icon"
                           variant="ghost"
                           className="size-11 shrink-0"
+                          disabled={retainingResults}
                           aria-expanded={isExpanded}
                           aria-label={
                             (isExpanded
@@ -859,6 +887,7 @@ export function DataTable<T>({
                     <button
                       type="button"
                       className="flex min-w-0 flex-1 items-center gap-3 text-left min-h-11"
+                      disabled={retainingResults}
                       aria-expanded={isExpanded}
                       onClick={() =>
                         setExpanded((value) =>
@@ -931,14 +960,23 @@ export function DataTable<T>({
                 aria-live="polite"
                 className="min-w-0 break-words text-sm leading-5 text-muted-foreground"
               >
-                <span className="font-medium tabular-nums text-foreground">
-                  {loading ? '—' : `${pagination.first}–${pagination.last}`}
-                </span>{' '}
-                {tr('of', 'dari')}{' '}
-                <span className="font-medium tabular-nums text-foreground">
-                  {loading ? '—' : navigation.total}
-                </span>{' '}
-                {tr('records', 'data')}
+                {retainingResults ? (
+                  tr(
+                    'Updating · previous results',
+                    'Memperbarui · hasil sebelumnya',
+                  )
+                ) : (
+                  <>
+                    <span className="font-medium tabular-nums text-foreground">
+                      {loading ? '—' : `${pagination.first}–${pagination.last}`}
+                    </span>{' '}
+                    {tr('of', 'dari')}{' '}
+                    <span className="font-medium tabular-nums text-foreground">
+                      {loading ? '—' : navigation.total}
+                    </span>{' '}
+                    {tr('records', 'data')}
+                  </>
+                )}
               </p>
               {navigation.onPageSizeChange && (
                 <label className="flex shrink-0 items-center gap-2 border-l border-border/75 pl-3 text-sm font-medium text-foreground">
@@ -976,11 +1014,11 @@ export function DataTable<T>({
               <p className="text-sm text-muted-foreground">
                 {tr('Page', 'Halaman')}{' '}
                 <span className="font-medium tabular-nums text-foreground">
-                  {navigation.page}
+                  {retainingResults ? '—' : navigation.page}
                 </span>{' '}
                 {tr('of', 'dari')}{' '}
                 <span className="font-medium tabular-nums text-foreground">
-                  {loading ? '—' : pagination.totalPages}
+                  {loading || retainingResults ? '—' : pagination.totalPages}
                 </span>
               </p>
               <div className="flex shrink-0 items-center gap-2">

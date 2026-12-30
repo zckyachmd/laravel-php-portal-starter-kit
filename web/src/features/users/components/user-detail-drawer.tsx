@@ -1,8 +1,9 @@
 import {
   canAssignUserAccess,
+  canRunUserShortcut,
   type UserShortcutAction,
 } from '../user-action-availability'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
@@ -26,26 +27,16 @@ import {
 } from '@/features/access-management/components/access-presentation'
 import { useAccessDate } from '@/features/access-management/components/access-date'
 import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
-import {
-  getUser,
-  revokeUserSessions,
-  updateUserStatus,
-  type UserDetail,
-} from '../api/users-client'
-import { UserAccessAssignFlow } from './user-access-assign-flow'
-import { TeamStateFlow } from '@/features/teams/components/team-state-flow'
+import { getUser, type UserDetail } from '../api/users-client'
+import { UserActionFlow } from './user-action-flow'
 export function UserDetailDrawer({
   userId,
-  shortcutAction,
-  onShortcutHandled,
   accountId,
   onClose,
   onOpenTeam,
   onRestoreFocus,
 }: {
   userId: string
-  shortcutAction?: UserShortcutAction
-  onShortcutHandled?: () => void
   accountId: string
   onClose: () => void
   onOpenTeam?: (id: string) => void
@@ -100,8 +91,6 @@ export function UserDetailDrawer({
             authorityReady={
               query.isSuccess && query.isFetchedAfterMount && !query.isFetching
             }
-            shortcutAction={shortcutAction}
-            onShortcutHandled={onShortcutHandled}
             accountId={accountId}
             onOpenTeam={onOpenTeam}
             onSaved={async () => {
@@ -120,16 +109,12 @@ export function UserDetailDrawer({
 }
 function UserDetailContent({
   detail,
-  shortcutAction,
-  onShortcutHandled,
   authorityReady,
   accountId,
   onOpenTeam,
   onSaved,
 }: {
   detail: UserDetail
-  shortcutAction?: UserShortcutAction
-  onShortcutHandled?: () => void
   authorityReady: boolean
   accountId: string
   onOpenTeam?: (id: string) => void
@@ -140,14 +125,7 @@ function UserDetailContent({
     format = useAccessDate(),
     user = detail.user
   const [action, setAction] = useState<UserShortcutAction | null>(null)
-  const [tab, setTab] = useState(
-    shortcutAction === 'roles'
-      ? 'access'
-      : shortcutAction === 'revoke'
-        ? 'security'
-        : 'overview',
-  )
-  const consumed = useRef(false)
+  const [tab, setTab] = useState('overview')
   const close = () => setAction(null)
   const saved = async () => {
     close()
@@ -161,28 +139,9 @@ function UserDetailContent({
     accountId,
     session.capabilities,
   )
-  useEffect(() => {
-    if (!shortcutAction || consumed.current || !authorityReady) return
-    consumed.current = true
-    onShortcutHandled?.()
-    const allowed =
-      shortcutAction === 'roles'
-        ? assign
-        : manage &&
-          (shortcutAction === 'revoke' ||
-            (shortcutAction === 'activate'
-              ? user.status === 'inactive'
-              : user.status === 'active'))
-    if (allowed) queueMicrotask(() => setAction(shortcutAction))
-  }, [
-    shortcutAction,
-    authorityReady,
-    assign,
-    manage,
-    user.status,
-    onShortcutHandled,
-  ])
-  const lostAction = action === 'roles' ? !assign : !!action && !manage
+  const lostAction =
+    !!action &&
+    !canRunUserShortcut(action, detail, accountId, session.capabilities)
   useEffect(() => {
     if (lostAction) queueMicrotask(() => setAction(null))
   }, [lostAction])
@@ -426,57 +385,13 @@ function UserDetailContent({
           )}
         </TabsContent>
       </Tabs>
-      {action === 'roles' && assign && (
-        <UserAccessAssignFlow
+      {action && !lostAction && (
+        <UserActionFlow
+          action={action}
           accountId={accountId}
           authorityReady={authorityReady}
           detail={detail}
           onClose={close}
-          onSaved={saved}
-        />
-      )}
-      {action && action !== 'roles' && manage && (
-        <TeamStateFlow
-          accountId={accountId}
-          authorityReady={authorityReady}
-          title={
-            action === 'revoke'
-              ? t('Revoke sessions', 'Cabut sesi')
-              : action === 'activate'
-                ? t('Activate account', 'Aktifkan akun')
-                : t('Deactivate account', 'Nonaktifkan akun')
-          }
-          description={
-            action === 'revoke'
-              ? t(
-                  'Sign this account out of its current sessions.',
-                  'Keluarkan akun ini dari sesinya saat ini.',
-                )
-              : action === 'activate'
-                ? t(
-                    'Restore access eligibility. Existing roles still determine permissions.',
-                    'Pulihkan kelayakan akses. Peran yang ada tetap menentukan izin.',
-                  )
-                : t(
-                    'Prevent sign-in and revoke current sessions.',
-                    'Cegah proses masuk dan cabut sesi saat ini.',
-                  )
-          }
-          target={user.name}
-          destructive={action !== 'activate'}
-          onClose={close}
-          onCommit={(reason) =>
-            action === 'revoke'
-              ? revokeUserSessions(user.id, {
-                  version: user.access_revision,
-                  reason,
-                })
-              : updateUserStatus(user.id, {
-                  version: user.access_revision,
-                  active: action === 'activate',
-                  reason,
-                })
-          }
           onSaved={saved}
         />
       )}

@@ -2,6 +2,8 @@
 
 namespace App\Modules;
 
+use App\Installation\InstallationProfile;
+use App\Installation\TeamsMode;
 use Closure;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -103,7 +105,7 @@ final class NavigationTree
             }
             $baseline = $defaultGroups[$parent] ?? [];
             usort($baseline, fn (array $a, array $b): int => $a['position'] <=> $b['position']);
-            $this->ensure(array_column(array_values(array_filter($group, fn (array $n): bool => $n['locked'])), 'id') === array_column($baseline, 'id'));
+            $this->ensure($this->registry->acceptsProtectedOrder($parent, array_column(array_values(array_filter($group, fn (array $n): bool => $n['locked'])), 'id'), array_column($baseline, 'id')));
         }
         unset($group);
         $ordered = [];
@@ -152,7 +154,14 @@ final class NavigationTree
                         continue;
                     }
                     $required = $module['permission_any_of'] ?? ($module['permission'] === null ? [] : [$module['permission']]);
-                    if (array_intersect($required, $capabilities) === []) {
+                    $authorized = array_intersect($required, $capabilities) !== [];
+                    if ($module['key'] === 'roles') {
+                        $authorized = in_array('roles.view', $capabilities, true)
+                            || (app(InstallationProfile::class)->verifyMarker() === TeamsMode::TeamWorkspace
+                                && in_array('teams.view', $capabilities, true)
+                                && in_array('teams.roles.manage', $capabilities, true));
+                    }
+                    if (! $authorized) {
                         continue;
                     }
                     $route = $module['route_key'];

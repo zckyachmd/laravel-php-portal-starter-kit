@@ -82,3 +82,68 @@ test('permission catalog rejects unknown or duplicate dependencies', () => {
     }),
   )
 })
+
+test('exact team role decoder rejects mismatched role or team and invalid permission metadata', async () => {
+  const { decodeTeamRoleDetail } =
+    await import('../src/features/teams/api/teams-client.ts')
+  const team = '01957d3c-d955-7a2d-9a2e-9d782e123456'
+  const id = '01957d3c-d955-7a2d-9a2e-9d782e123457'
+  const role = {
+    id,
+    name: 'Viewer',
+    description: null,
+    active: true,
+    permissions: ['team.members.view'],
+    members: 0,
+    created_at: null,
+    updated_at: null,
+    can_assign: true,
+    can_invite: false,
+    can_approve: false,
+    version: 1,
+  }
+  const entry = {
+    key: 'team.members.view',
+    label_en: 'View team members',
+    label_id: 'Lihat anggota',
+    requires: [],
+    grantable: true,
+  }
+  const response = {
+    team_id: team,
+    team_version: 2,
+    role,
+    permission_catalog: [entry],
+  }
+  assert.deepEqual(decodeTeamRoleDetail(response, team, id), response)
+  assert.throws(() =>
+    decodeTeamRoleDetail({ ...response, team_id: id }, team, id),
+  )
+  assert.throws(() =>
+    decodeTeamRoleDetail(
+      { ...response, role: { ...role, id: team } },
+      team,
+      id,
+    ),
+  )
+  assert.throws(() =>
+    decodeTeamRoleDetail({ ...response, team_version: 0 }, team, id),
+  )
+  assert.throws(() =>
+    decodeTeamRoleDetail(
+      {
+        ...response,
+        permission_catalog: [{ ...entry, requires: ['missing'] }],
+      },
+      team,
+      id,
+    ),
+  )
+  assert.throws(() =>
+    decodeTeamRoleDetail(
+      { ...response, permission_catalog: [entry, entry] },
+      team,
+      id,
+    ),
+  )
+})

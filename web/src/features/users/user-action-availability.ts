@@ -1,4 +1,4 @@
-import type { UserSummary } from './api/users-client'
+import type { UserSummary, UserDetail } from './api/users-client'
 export type UserShortcutAction = 'roles' | 'activate' | 'deactivate' | 'revoke'
 export function canAssignUserAccess(
   user: Pick<UserSummary, 'id' | 'team_count' | 'email_verified' | 'status'>,
@@ -15,5 +15,30 @@ export function canAssignUserAccess(
       capabilities.includes('teams.view') &&
       capabilities.includes('teams.members.manage') &&
       capabilities.includes('admin.console.enter'))
+  )
+}
+
+/** An available row action is only a hint; revalidate the exact fresh detail. */
+export function canRunUserShortcut(
+  action: UserShortcutAction,
+  detail: UserDetail,
+  accountId: string,
+  capabilities: readonly string[],
+) {
+  if (!capabilities.includes('users.view')) return false
+  if (action === 'roles')
+    return canAssignUserAccess(
+      detail.user,
+      detail.can_assign,
+      accountId,
+      capabilities,
+    )
+  return (
+    detail.can_manage &&
+    capabilities.includes('users.manage') &&
+    (action === 'revoke' ||
+      (action === 'activate'
+        ? detail.user.status === 'inactive'
+        : detail.user.status === 'active'))
   )
 }

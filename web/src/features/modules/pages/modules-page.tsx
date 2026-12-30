@@ -10,7 +10,8 @@ import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useRef, useState } from 'react'
 import './modules-layout.css'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useBlocker } from '@tanstack/react-router'
+import { useBlocker, useNavigate, useSearch } from '@tanstack/react-router'
+import { validateModuleDirectorySearch } from '@/features/access-management/directory-filter-state'
 import {
   SlidersHorizontal,
   Lock,
@@ -315,11 +316,22 @@ function RegistryEditor({
   const { t } = useAuthLanguage(),
     qc = useQueryClient(),
     locale = t('en', 'id') as 'en' | 'id'
-  const [search, setSearch] = useState(''),
-    [filter, setFilter] = useState('all'),
-    [scopeFilter, setScopeFilter] = useState('all'),
-    [sort, setSort] = useState('name-asc'),
-    [mode, setMode] = useState<'list' | 'organizer'>('list'),
+  const route = useSearch({ from: '/auth-flow/modules' })
+  const navigate = useNavigate()
+  const search = route.search ?? ''
+  const filter = route.availability ?? 'all'
+  const scopeFilter = route.scope ?? 'all'
+  const sort = route.sort ?? 'name-asc'
+  function updateFilters(patch: Record<string, unknown>, replace = false) {
+    void navigate({
+      to: '/modules',
+      search: (previous) =>
+        validateModuleDirectorySearch({ ...previous, ...patch }),
+      replace,
+      resetScroll: false,
+    })
+  }
+  const [mode, setMode] = useState<'list' | 'organizer'>('list'),
     [selected, setSelected] = useState<string | null>(null)
   const [draft, setDraft] = useState<{
       version: number
@@ -478,7 +490,7 @@ function RegistryEditor({
       ? t('Available', 'Tersedia')
       : t('Unavailable', 'Belum tersedia')
   const toggleSort = () =>
-    setSort((old) => (old === 'name-asc' ? 'name-desc' : 'name-asc'))
+    updateFilters({ sort: sort === 'name-asc' ? 'name-desc' : undefined })
   const navStatus = (m: ModuleRecord) =>
     m.availability === 'unavailable'
       ? t('Not shown', 'Tidak ditampilkan')
@@ -541,7 +553,9 @@ function RegistryEditor({
         <div className="min-w-0 space-y-3">
           <AccessToolbar
             search={search}
-            onSearch={setSearch}
+            onSearch={(search) =>
+              updateFilters({ search: search.slice(0, 120) }, true)
+            }
             placeholder={t('Search modules', 'Cari modul')}
             filters={[
               {
@@ -556,7 +570,7 @@ function RegistryEditor({
                   },
                   { value: 'own', label: t('Own', 'Milik sendiri') },
                 ],
-                onChange: setScopeFilter,
+                onChange: (scope) => updateFilters({ scope }),
               },
               {
                 label: t('Availability filter', 'Filter ketersediaan'),
@@ -572,14 +586,16 @@ function RegistryEditor({
                     label: t('Unavailable', 'Belum tersedia'),
                   },
                 ],
-                onChange: setFilter,
+                onChange: (availability) => updateFilters({ availability }),
               },
             ]}
             canClear={!!search || filter !== 'all' || scopeFilter !== 'all'}
             onClear={() => {
-              setSearch('')
-              setFilter('all')
-              setScopeFilter('all')
+              updateFilters({
+                search: undefined,
+                availability: undefined,
+                scope: undefined,
+              })
             }}
             actions={
               <Button

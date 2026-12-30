@@ -127,3 +127,121 @@ test('Users directory tabs accept known IDs and account deep-links remain in Dir
     user: '42',
   })
 })
+
+test('centralized Team role deep links use exact team and role UUIDs and an independent role kind', async () => {
+  const { validateRolesSearch, canViewTeamRoles } =
+    await import('../src/features/access-management/route-state.ts')
+  const team = '01957d3c-d955-7a2d-9a2e-9d782e123456'
+  const role = '01957d3c-d955-7a2d-9a2e-9d782e123457'
+  assert.deepEqual(
+    validateRolesSearch({ tab: 'team', team, editor: 'edit', role }),
+    { tab: 'team', team, editor: 'edit', role },
+  )
+  assert.deepEqual(
+    validateRolesSearch({ tab: 'team', team, editor: 'edit', role: '7' }),
+    { tab: 'team', team },
+  )
+  assert.deepEqual(
+    validateRolesSearch({
+      tab: 'team',
+      team: '../team',
+      editor: 'duplicate',
+      role,
+    }),
+    { tab: 'team' },
+  )
+  assert.deepEqual(validateRolesSearch({ tab: 'team', editor: 'create' }), {
+    tab: 'team',
+    editor: 'create',
+  })
+  assert.deepEqual(
+    validateRolesSearch({
+      tab: 'application',
+      team,
+      editor: 'edit',
+      role: '7',
+    }),
+    { tab: 'application', editor: 'edit', role: '7' },
+  )
+  assert.equal(
+    canViewTeamRoles([
+      'admin.console.enter',
+      'teams.view',
+      'teams.roles.manage',
+    ]),
+    true,
+  )
+  assert.equal(
+    canViewTeamRoles(['admin.console.enter', 'teams.roles.manage']),
+    false,
+  )
+  assert.equal(canViewTeamRoles(['teams.view', 'teams.roles.manage']), false)
+  assert.equal(canViewTeamRoles(['admin.console.enter', 'teams.view']), false)
+  const navigation = decodeAuthorizedNavigation({
+    version: 1,
+    navigation: [
+      {
+        id: 'roles',
+        kind: 'link',
+        parent_id: null,
+        position: 0,
+        label_en: 'Roles',
+        label_id: 'Peran',
+        route_key: 'roles',
+        icon: 'roles',
+        locked: true,
+      },
+    ],
+  })
+  const paths = (capabilities: string[]) =>
+    projectAuthorizedNavigation(navigation, capabilities, (x) => x).flatMap(
+      (g) => g.items.map((item) => item.id),
+    )
+  assert.deepEqual(
+    paths(['admin.console.enter', 'teams.view', 'teams.roles.manage']),
+    ['/roles'],
+  )
+  assert.deepEqual(paths(['admin.console.enter', 'teams.view']), [])
+  assert.deepEqual(paths(['admin.console.enter', 'team.roles.manage']), [])
+})
+
+test('Roles search, status, sort, page survive validated URLs without applying App-only sort to Team scope', async () => {
+  const { validateRolesSearch } =
+    await import('../src/features/access-management/route-state.ts')
+  const team = '01957d3c-d955-7a2d-9a2e-9d782e123456'
+  assert.deepEqual(
+    validateRolesSearch({
+      tab: 'team',
+      team,
+      search: 'Operations',
+      status: 'archived',
+      sort: 'name',
+      direction: 'desc',
+      page: '2',
+    }),
+    {
+      tab: 'team',
+      team,
+      search: 'Operations',
+      status: 'archived',
+      sort: 'name',
+      direction: 'desc',
+      page: 2,
+    },
+  )
+  assert.deepEqual(
+    validateRolesSearch({
+      tab: 'team',
+      team,
+      sort: 'assigned_users',
+      direction: 'invalid',
+      page: '-1',
+      search: 'a'.repeat(121),
+    }),
+    { tab: 'team', team },
+  )
+  assert.deepEqual(
+    validateRolesSearch({ tab: 'application', sort: 'assigned_users' }),
+    { tab: 'application', sort: 'assigned_users' },
+  )
+})

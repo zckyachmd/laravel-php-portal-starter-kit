@@ -46,7 +46,7 @@ export type RoleReadInfo = {
   description: string | null
   protected: boolean
   archived: boolean
-  assigned_users: number
+  assigned_users: number | null
   permissions: string[]
 }
 
@@ -60,6 +60,7 @@ export function RoleReadDialog({
   onArchive,
   onRestore,
   busy = false,
+  teamName,
 }: {
   role: RoleReadInfo
   groups: PermissionGroup[]
@@ -70,6 +71,7 @@ export function RoleReadDialog({
   onArchive?: () => void
   onRestore?: () => void
   busy?: boolean
+  teamName?: string
 }) {
   const { t } = useAuthLanguage()
   const mobile = useIsMobile()
@@ -176,7 +178,9 @@ export function RoleReadDialog({
       <div className="grid grid-cols-2 divide-x overflow-hidden rounded-lg border">
         <div className="min-w-0 p-3">
           <p className="text-xs text-muted-foreground">
-            {t('Assigned users', 'Pengguna ditetapkan')}
+            {teamName
+              ? t('Assigned members', 'Anggota ditetapkan')
+              : t('Assigned users', 'Pengguna ditetapkan')}
           </p>
           {onAssignments ? (
             <Button
@@ -185,12 +189,12 @@ export function RoleReadDialog({
               onClick={onAssignments}
               aria-label={t('View assignments', 'Lihat penetapan')}
             >
-              {role.assigned_users}
+              {role.assigned_users ?? '—'}
               <ArrowUpRight aria-hidden className="size-4 shrink-0" />
             </Button>
           ) : (
             <p className="mt-1 text-lg font-semibold tabular-nums">
-              {role.assigned_users}
+              {role.assigned_users ?? '—'}
             </p>
           )}
         </div>
@@ -281,7 +285,9 @@ export function RoleReadDialog({
                   {heading}
                 </DrawerTitle>
                 <DrawerDescription className="flex flex-wrap items-center gap-2">
-                  {t('Application role', 'Peran aplikasi')}
+                  {teamName
+                    ? t('Team role', 'Peran tim') + ' · ' + teamName
+                    : t('Application role', 'Peran aplikasi')}
                   <Badge
                     variant="outline"
                     className={
@@ -336,7 +342,9 @@ export function RoleReadDialog({
             {heading}
           </DialogTitle>
           <DialogDescription className="flex flex-wrap items-center gap-2">
-            {t('Application role', 'Peran aplikasi')}
+            {teamName
+              ? t('Team role', 'Peran tim') + ' · ' + teamName
+              : t('Application role', 'Peran aplikasi')}
             <Badge
               variant="outline"
               className={

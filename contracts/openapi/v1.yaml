@@ -2057,7 +2057,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [active, archived]
+            enum: [all, active, archived]
         - name: sort
           in: query
           schema:
@@ -2743,7 +2743,7 @@ paths:
       summary: "Read App Console team role definitions and permission catalogue"
       description: Requires App Console entry, global teams.view and teams.roles.manage. Archived team definitions are read-only.
       security: [{"sessionCookie": []}]
-      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "search", "in": "query", "schema": {"type": "string", "maxLength": 100}}, {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["all", "active", "archived"]}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "search", "in": "query", "schema": {"type": "string", "maxLength": 100}}, {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["all", "active", "archived"]}}, {"name": "sort", "in": "query", "schema": {"type": "string", "enum": ["name"]}}, {"name": "direction", "in": "query", "schema": {"type": "string", "enum": ["asc", "desc"]}}, {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000}}]
       responses:
         "200":
           description: "Authorized response."
@@ -2785,6 +2785,23 @@ paths:
         "423":
           description: "Fresh identity confirmation required."
   /api/v1/teams/{team}/roles/{role}:
+    get:
+      operationId: "getTeamRole"
+      summary: "Read an exact App Console team role definition"
+      description: Requires global teams.view and teams.roles.manage. Exact same-team role, including archived read-only definitions and current team version.
+      security: [{"sessionCookie": []}]
+      parameters: [{"name": "team", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "role", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      responses:
+        "200":
+          description: "Authorized response."
+          headers:
+            Cache-Control: {"$ref": "#/components/headers/NoStore"}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TeamRoleDetail"}
+        "401": {"$ref": "#/components/responses/Unauthenticated"}
+        "403": {"$ref": "#/components/responses/Forbidden"}
+        "404": {"$ref": "#/components/responses/NotFound"}
     patch:
       operationId: "updateTeamRole"
       summary: "Update an authorized same-team role definition"
@@ -3316,6 +3333,34 @@ paths:
         "419": {"$ref":"#/components/responses/CsrfExpired"}
         "422": {"$ref":"#/components/responses/Invalid"}
         "423": {"description":"Fresh identity confirmation required."}
+        "429": {"$ref":"#/components/responses/RateLimited"}
+        "503": {"$ref":"#/components/responses/ServiceUnavailable"}
+  /api/v1/users/invitations/export:
+    post:
+      operationId: exportUserInvitations
+      summary: Download exact authorized Users invitation scope as CSV
+      description: Requires users.view, users.invitations.manage and users.export in the App Console. A team scope additionally requires teams.view and teams.invitations.manage and an authorized exact team. Exports selected visible columns and filters across all matching rows, bounded to 2000 rows, no stored file or invitation secrets.
+      security: [{"sessionCookie":[]}]
+      parameters: [{"$ref":"#/components/parameters/CsrfHeader"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref":"#/components/schemas/UserInvitationExportInput"}
+      responses:
+        "200":
+          description: Private CSV download.
+          headers:
+            Cache-Control: {"$ref":"#/components/headers/NoStore"}
+            X-Portal-Url-Prefix: {"$ref":"#/components/headers/PortalUrlPrefix"}
+          content:
+            text/csv:
+              schema: {"type":"string","format":"binary"}
+        "401": {"$ref":"#/components/responses/Unauthenticated"}
+        "403": {"$ref":"#/components/responses/Forbidden"}
+        "404": {"$ref":"#/components/responses/NotFound"}
+        "419": {"$ref":"#/components/responses/CsrfExpired"}
+        "422": {"$ref":"#/components/responses/Invalid"}
         "429": {"$ref":"#/components/responses/RateLimited"}
         "503": {"$ref":"#/components/responses/ServiceUnavailable"}
   /api/v1/users/invitations/recipients:
@@ -4673,6 +4718,30 @@ components:
     InvitationPrepareInput: {"type":"object","additionalProperties":false,"required":["code"],"properties":{"code":{"type":"string","pattern":"^[A-Za-z0-9_-]{43}$"}}}
     InvitationDecisionInput: {"type":"object","additionalProperties":false,"required":["version"],"properties":{"version":{"type":"integer","minimum":1,"maximum":9007199254740990}}}
     InvitationReviewEnvelope: {"type":"object","additionalProperties":false,"required":["invitation"],"properties":{"invitation":{"type":"object","additionalProperties":false,"required":["id","scope","team_name","role_name","version","expires_at","kind"],"properties":{"id":{"type":"string","format":"uuid"},"scope":{"type":"string","enum":["app","team"]},"team_name":{"type":["string","null"]},"role_name":{"type":"string"},"version":{"type":"integer","minimum":1,"maximum":9007199254740990},"expires_at":{"type":"string","format":"date-time"},"kind":{"type":"string","enum":["personal","join_code"]}}}}}
+    UserInvitationExportFilters:
+      type: object
+      additionalProperties: false
+      properties:
+        search: {"type":["string","null"],"maxLength":100}
+        state: {"type":"string","enum":["all","pending","accepted","declined","revoked","expired","invalidated","superseded"]}
+        sort: {"type":"string","enum":["recipient","expires"]}
+        direction: {"type":"string","enum":["asc","desc"]}
+    UserInvitationExportInput:
+      type: object
+      additionalProperties: false
+      required: [filters, columns]
+      properties:
+        team_id: {"type":["string","null"],"format":"uuid"}
+        filters:
+          $ref: "#/components/schemas/UserInvitationExportFilters"
+        columns:
+          type: array
+          minItems: 1
+          maxItems: 7
+          uniqueItems: true
+          items:
+            type: string
+            enum: [recipient_name, recipient_email, role, delivery_method, delivery_state, state, expires_at]
     UserDirectoryExportFilters:
       type: object
       additionalProperties: false
@@ -5069,6 +5138,15 @@ components:
         page: {"type": "integer", "minimum": 1}
         per_page: {"type": "integer", "minimum": 1}
         permission_catalog: {"type": "array", "items": {"$ref": "#/components/schemas/RolePermissionItem"}}
+    TeamRoleDetail:
+      type: object
+      additionalProperties: false
+      required: [team_id, team_version, role, permission_catalog]
+      properties:
+        team_id: {"type": "string", "format": "uuid"}
+        team_version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
+        role: {"$ref": "#/components/schemas/TeamRole"}
+        permission_catalog: {"type": "array", "items": {"$ref": "#/components/schemas/RolePermissionItem"}}
     TeamRoleOption:
       type: object
       additionalProperties: false
@@ -5183,8 +5261,8 @@ components:
         version: {"type": "integer", "minimum": 1, "maximum": 9007199254740990}
         user_id: {"type": "string", "pattern": "^[1-9][0-9]{0,18}$"}
         recipient_username: {"type": "string", "maxLength": 32}
-        role_ids: {"type": "array", "items": {"type": "string", "format": "uuid"}, "minItems": 1, "maxItems": 20}
-        team_admin: {"type": "boolean", "enum": [false]}
+        role_ids: {"type": "array", "items": {"type": "string", "format": "uuid"}, "maxItems": 20}
+        team_admin: {"type": "boolean", "description": "Only the eligible current administrator of this exact active workspace may assign the team admin flag; ordinary members require at least one role."}
     TeamUpdateMemberInput:
       type: "object"
       additionalProperties: false

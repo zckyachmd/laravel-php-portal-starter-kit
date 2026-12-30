@@ -114,13 +114,33 @@ final class TeamsController
         $record = $this->team($team);
         $this->access->authorize($actor, $record, 'view_roles', TeamWorkspaceAccess::scopedRequest($request));
         [$search, $page] = $this->searchPage($request);
-        $input = $request->validate(['status' => ['sometimes', 'in:active,archived,all']]);
-        $result = $this->read->roles($record, $page, $search, $input['status'] ?? 'all');
-        $caps = $this->access->capabilities($actor, $record, TeamWorkspaceAccess::scopedRequest($request));
+        $input = $request->validate(['status' => ['sometimes', 'in:active,archived,all'], 'sort' => ['sometimes', 'in:name'], 'direction' => ['sometimes', 'in:asc,desc']]);
+        $result = $this->read->roles($record, $page, $search, $input['status'] ?? 'all', $input['direction'] ?? 'asc');
+
+        return $this->json($this->roleReadResult($actor, $record, $result, TeamWorkspaceAccess::scopedRequest($request)));
+    }
+
+    public function showRole(Request $request, string $team, string $role): JsonResponse
+    {
+        $actor = $this->actor($request);
+        $record = $this->team($team);
+        $this->access->authorize($actor, $record, 'view_roles');
+        $result = $this->roleReadResult($actor, $record, $this->read->roles($record, 1, roleId: $role), false);
+        abort_unless(count($result['items']) === 1, 404);
+
+        return $this->json(['team_id' => (string) $record->getKey(), 'team_version' => $record->version, 'role' => $result['items'][0], 'permission_catalog' => $result['permission_catalog']]);
+    }
+
+    /** @param array<string,mixed> $result
+     * @return array<string,mixed>
+     */
+    private function roleReadResult(User $actor, Team $record, array $result, bool $workspace): array
+    {
+        $caps = $this->access->capabilities($actor, $record, $workspace);
         $grantKeys = [
-            'can_assign' => $caps['manage_members'] ? $this->access->grantableRoleKeys($actor, $record, TeamAccess::MEMBERS, TeamWorkspaceAccess::scopedRequest($request)) : null,
-            'can_invite' => $caps['manage_invitations'] ? $this->access->grantableRoleKeys($actor, $record, TeamAccess::INVITATIONS, TeamWorkspaceAccess::scopedRequest($request)) : null,
-            'can_approve' => $caps['manage_requests'] ? $this->access->grantableRoleKeys($actor, $record, TeamAccess::REQUESTS, TeamWorkspaceAccess::scopedRequest($request)) : null,
+            'can_assign' => $caps['manage_members'] ? $this->access->grantableRoleKeys($actor, $record, TeamAccess::MEMBERS, $workspace) : null,
+            'can_invite' => $caps['manage_invitations'] ? $this->access->grantableRoleKeys($actor, $record, TeamAccess::INVITATIONS, $workspace) : null,
+            'can_approve' => $caps['manage_requests'] ? $this->access->grantableRoleKeys($actor, $record, TeamAccess::REQUESTS, $workspace) : null,
         ];
         $result['items'] = array_map(function ($role) use ($grantKeys): array {
             foreach ($grantKeys as $key => $keys) {
@@ -129,7 +149,7 @@ final class TeamsController
 
             return $role;
         }, $result['items']);
-        if ($this->access->capabilities($actor, $record, TeamWorkspaceAccess::scopedRequest($request))['manage_roles']) {
+        if ($this->access->capabilities($actor, $record, $workspace)['manage_roles']) {
             $result['permission_catalog'] = array_map(fn ($key, $entry) => [
                 'key' => $key, 'label_en' => $entry['label_en'], 'label_id' => $entry['label_id'],
                 'requires' => $entry['requires'], 'grantable' => $this->access->global($actor, $entry['delegate']),
@@ -138,7 +158,7 @@ final class TeamsController
             $result['permission_catalog'] = [];
         }
 
-        return $this->json($result);
+        return $result;
     }
 
     public function roleOptions(Request $request, string $team): JsonResponse

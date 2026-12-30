@@ -146,7 +146,7 @@ final class TeamReadModel
     }
 
     /** @return array<string,mixed> */
-    public function roles(Team $team, int $page, string $search = '', string $status = 'all'): array
+    public function roles(Team $team, int $page, string $search = '', string $status = 'all', string $direction = 'asc', ?string $roleId = null): array
     {
         $count = DB::table('team_role_assignments as assignment')->whereColumn('assignment.team_role_id', 'role.id')
             ->whereColumn('assignment.team_id', 'role.team_id')->join('team_memberships as membership', function ($join): void {
@@ -154,6 +154,9 @@ final class TeamReadModel
             })->join('users as account', 'account.id', '=', 'membership.user_id')
             ->where('membership.active', true)->whereNull('account.deactivated_at')->whereNotNull('account.email_verified_at')->selectRaw('COUNT(*)');
         $query = DB::table('team_roles as role')->useWritePdo()->where('role.team_id', $team->getKey());
+        if ($roleId !== null) {
+            $query->where('role.id', $roleId);
+        }
         if ($search !== '') {
             $pattern = $this->pattern($search);
             $query->where(fn ($q) => $q->whereRaw("LOWER(role.name) LIKE ? ESCAPE '!'", [$pattern])->orWhereRaw("LOWER(role.description) LIKE ? ESCAPE '!'", [$pattern]));
@@ -162,7 +165,7 @@ final class TeamReadModel
             $query->where('role.active', $status === 'active');
         }
         $total = $query->count();
-        $result = $query->select('role.*')->selectSub($count, 'member_count')->orderByRaw('LOWER(role.name)')->orderBy('role.id')
+        $result = $query->select('role.*')->selectSub($count, 'member_count')->orderByRaw('LOWER(role.name) '.($direction === 'desc' ? 'DESC' : 'ASC'))->orderBy('role.id')
             ->paginate(20, page: min($page, max(1, (int) ceil($total / 20))), total: $total);
         $ids = array_column($result->items(), 'id');
         $permissions = DB::table('team_role_permissions')->useWritePdo()->where('team_id', $team->getKey())->whereIn('team_role_id', $ids)

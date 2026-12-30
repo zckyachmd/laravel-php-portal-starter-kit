@@ -7,6 +7,8 @@ import {
 } from 'lucide-react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useEffect, useState } from 'react'
+import { useNavigate, useSearch } from '@tanstack/react-router'
+import { validateTeamDirectorySearch } from '@/features/access-management/directory-filter-state'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import {
@@ -68,12 +70,23 @@ export function TeamsPage({
     manageTeam &&
     session.capabilities.includes('teams.admins.manage') &&
     session.capabilities.includes('teams.members.manage')
-  const [search, setSearch] = useState(''),
-    [status, setStatus] = useState<TeamQuery['status']>('all'),
-    [sort, setSort] = useState<TeamQuery['sort']>('name'),
-    [direction, setDirection] = useState<TeamQuery['direction']>('asc'),
-    [page, setPage] = useState(1),
-    [create, setCreate] = useState(false),
+  const route = useSearch({ from: '/auth-flow/teams' })
+  const navigate = useNavigate()
+  const search = route.search ?? ''
+  const status: TeamQuery['status'] = route.status ?? 'all'
+  const sort = route.sort ?? 'name'
+  const direction = route.direction ?? 'asc'
+  const page = route.page ?? 1
+  function updateFilters(patch: Record<string, unknown>, replace = false) {
+    void navigate({
+      to: '/teams',
+      search: (previous) =>
+        validateTeamDirectorySearch({ ...previous, ...patch }),
+      replace,
+      resetScroll: false,
+    })
+  }
+  const [create, setCreate] = useState(false),
     [rowMutation, setRowMutation] = useState<{
       accountId: string
       team: TeamSummary
@@ -199,9 +212,7 @@ export function TeamsPage({
   }
   function selectSort(id: string, next: 'asc' | 'desc') {
     if (!['name', 'members', 'effective_admins', 'created'].includes(id)) return
-    setSort(id as TeamQuery['sort'])
-    setDirection(next)
-    setPage(1)
+    updateFilters({ sort: id, direction: next, page: undefined })
   }
   return (
     <main className="min-w-0 space-y-5">
@@ -261,8 +272,10 @@ export function TeamsPage({
         <AccessToolbar
           search={search}
           onSearch={(value) => {
-            setSearch(value)
-            setPage(1)
+            updateFilters(
+              { search: value.slice(0, 100), page: undefined },
+              true,
+            )
           }}
           placeholder={t('Search teams…', 'Cari tim…')}
           filters={[
@@ -280,8 +293,7 @@ export function TeamsPage({
                   value === 'active' ||
                   value === 'archived'
                 ) {
-                  setStatus(value)
-                  setPage(1)
+                  updateFilters({ status: value, page: undefined })
                 }
               },
             },
@@ -307,9 +319,11 @@ export function TeamsPage({
           }
           canClear={search !== '' || status !== 'all'}
           onClear={() => {
-            setSearch('')
-            setStatus('all')
-            setPage(1)
+            updateFilters({
+              search: undefined,
+              status: undefined,
+              page: undefined,
+            })
           }}
         />
         <AccessLoadState
@@ -368,7 +382,7 @@ export function TeamsPage({
                 page: query.data?.page ?? page,
                 pageSize: query.data?.per_page ?? 20,
                 total: query.data?.total ?? 0,
-                onPageChange: setPage,
+                onPageChange: (page) => updateFilters({ page }),
               }}
             />
           }

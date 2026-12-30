@@ -42,6 +42,10 @@ final class NavigationSettings
         $old = $this->current(lock: true);
         abort_unless($old['version'] === $version, 409, 'Navigation changed. Reload the current settings.');
         $navigation = $this->tree->validate($input);
+        $lockedIds = fn (array $nodes): array => array_column(array_filter($nodes, fn (array $node): bool => $node['locked']), 'id');
+        if ($lockedIds($old['navigation']) !== $lockedIds($navigation)) {
+            throw ValidationException::withMessages(['navigation' => ['The protected navigation order cannot be changed.']]);
+        }
         if ($old['navigation'] === $navigation) {
             return $old;
         }

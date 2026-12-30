@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useNavigate, useSearch } from '@tanstack/react-router'
+import { ChevronLeft } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { AnalyticsLoadingSkeleton } from '@/components/shared/page-loading-skeleton'
@@ -18,7 +19,13 @@ import {
   type AnalyticsFilters,
   type OperationsScope,
 } from '../api/operations-client'
-import { dateOffset, operationDateTime } from '../operations-format'
+import { operationDateTime } from '../operations-format'
+import {
+  analyticsFiltersFromSearch,
+  analyticsModuleLabels,
+  validateAnalyticsSearch,
+  validateScopedAnalyticsSearch,
+} from '../analytics-route-state'
 import { OperationsDate } from '../components/operations-date'
 import {
   useOperationsDay,
@@ -119,15 +126,15 @@ function AnalyticsWorkspace({
 }) {
   const { t, language } = useAuthLanguage()
   const today = useOperationsDay(timezone)
-  const [filters, setFilters] = useState<AnalyticsFilters>(() => ({
-    from: dateOffset(today, -6),
-    to: today,
-    scope: scope
-      ? undefined
-      : scopes.some((s) => s.id !== 'app' && s.id !== 'all')
-        ? 'all'
-        : 'app',
-  }))
+  const search = useSearch({ strict: false })
+  const navigate = useNavigate()
+  const filters = analyticsFiltersFromSearch(search, today, scopes, !!scope)
+  const requestedScope = validateAnalyticsSearch(search).scope
+  const scopeUnavailable =
+    !scope &&
+    requestedScope !== undefined &&
+    requestedScope !== 'all' &&
+    requestedScope !== filters.scope
   const q = useQuery({
     queryKey: [...operationsKey(accountId, scope), 'analytics', filters],
     queryFn: ({ signal }) => getAnalytics(scope, filters, signal),
@@ -143,15 +150,55 @@ function AnalyticsWorkspace({
   const selected = current?.filters.modules.find(
     (m) => m.key === filters.module,
   )
+  const moduleTitle = filters.module
+    ? (selected?.label ??
+      analyticsModuleLabels[
+        filters.module as keyof typeof analyticsModuleLabels
+      ])
+    : undefined
   function update(v: Partial<AnalyticsFilters>) {
-    setFilters((old) => ({ ...old, ...v }))
+    const next = { ...filters, ...v }
+    if (scope) {
+      void navigate({
+        to: '/workspace/$teamId',
+        params: { teamId: scope.teamId },
+        search: (previous) => ({
+          ...previous,
+          tab: 'analytics',
+          ...validateScopedAnalyticsSearch({
+            analyticsFrom: next.from,
+            analyticsTo: next.to,
+            analyticsModule: next.module,
+          }),
+        }),
+        resetScroll: false,
+      })
+    } else {
+      void navigate({
+        to: '/analytics',
+        search: validateAnalyticsSearch(next),
+        resetScroll: false,
+      })
+    }
   }
   return (
     <div className="min-w-0 space-y-4">
       <AccessPageHeader
-        title={selected?.label ?? t('Analytics', 'Analitik')}
+        title={moduleTitle ?? t('Analytics', 'Analitik')}
+        back={
+          filters.module && (
+            <Button
+              variant="text"
+              className="-ml-2.5 min-h-11 px-2.5"
+              onClick={() => update({ module: undefined })}
+            >
+              <ChevronLeft aria-hidden />
+              {t('Back to analytics', 'Kembali ke analitik')}
+            </Button>
+          )
+        }
         description={
-          selected
+          filters.module
             ? t('Analytics / Module detail', 'Analitik / Detail modul')
             : t(
                 'Module usage and service behavior, in aggregate.',
@@ -160,14 +207,6 @@ function AnalyticsWorkspace({
         }
         actions={
           <>
-            {selected && (
-              <Button
-                variant="outline"
-                onClick={() => update({ module: undefined })}
-              >
-                {t('All modules', 'Semua modul')}
-              </Button>
-            )}
             {current ? (
               <CollectionBadge status={current.collection_status} />
             ) : (
@@ -177,22 +216,24 @@ function AnalyticsWorkspace({
         }
       />
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        {!selected && (
-          <AccessFilterControl
-            f={{
-              label: t('Module filter', 'Filter modul'),
-              value: filters.module ?? 'all',
-              options: [
-                { value: 'all', label: t('All modules', 'Semua modul') },
-                ...(current?.filters.modules.map((m) => ({
-                  value: m.key,
-                  label: m.label,
-                })) ?? []),
-              ],
-              onChange: (v) => update({ module: v === 'all' ? undefined : v }),
-            }}
-          />
-        )}
+        <AccessFilterControl
+          f={{
+            label: t('Module filter', 'Filter modul'),
+            value: filters.module ?? 'all',
+            options: [
+              { value: 'all', label: t('All modules', 'Semua modul') },
+              ...Object.entries(analyticsModuleLabels).map(
+                ([value, label]) => ({
+                  value,
+                  label:
+                    current?.filters.modules.find((m) => m.key === value)
+                      ?.label ?? label,
+                }),
+              ),
+            ],
+            onChange: (v) => update({ module: v === 'all' ? undefined : v }),
+          }}
+        />
         {!scope && scopes.some((s) => s.id !== 'app' && s.id !== 'all') && (
           <AccessFilterControl
             f={{
@@ -234,6 +275,14 @@ function AnalyticsWorkspace({
               operationDateTime(current.updated_at, current.timezone, language)}
         </p>
       </div>
+      {scopeUnavailable && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {t(
+            'The requested scope is no longer available. Showing application analytics.',
+            'Cakupan yang diminta tidak lagi tersedia. Menampilkan analitik aplikasi.',
+          )}
+        </p>
+      )}
       {q.isError ? (
         <div className="space-y-3 rounded-lg border bg-card p-4">
           <AuthError error={q.error} />

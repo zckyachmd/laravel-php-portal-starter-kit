@@ -2,11 +2,25 @@
 
 namespace App\Modules;
 
+use App\Installation\InstallationProfile;
+use App\Installation\TeamsMode;
+
 final class RuntimeSettingsNavigationRegistry extends ModuleRegistry
 {
     public function modules(): array
     {
-        return [...(new OperationsNavigationRegistry)->modules(),
+        $modules = array_map(function (array $module): array {
+            if ($module['key'] === 'roles' && app(InstallationProfile::class)->verifyMarker() === TeamsMode::TeamWorkspace) {
+                $module['description_en'] = 'Manage authorized application and team role definitions.';
+                $module['description_id'] = 'Kelola definisi peran aplikasi dan tim yang diizinkan.';
+                $module['permission'] = null;
+                $module['permission_any_of'] = ['roles.view', 'teams.roles.manage'];
+            }
+
+            return $module;
+        }, (new OperationsNavigationRegistry)->modules());
+
+        return [...$modules,
             $this->module('settings-operations', 'Operations', 'Operasi', 'Manage aggregate analytics and export policies.', 'Kelola kebijakan analitik agregat dan ekspor.', 'settings-operations', 'settings.operations.view', 'lucide:sliders-horizontal')];
     }
 

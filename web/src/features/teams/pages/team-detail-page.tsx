@@ -1,13 +1,19 @@
 import { resolveTeamTab, type TeamTab } from '../team-tab-state'
-import { TeamDetailLoadingSkeleton } from '@/components/shared/page-loading-skeleton'
+import {
+  DirectoryLoadingSkeleton,
+  TeamDetailLoadingSkeleton,
+} from '@/components/shared/page-loading-skeleton'
 import {
   RowActionMenuContent,
   RowActionMenuItem,
 } from '@/components/shared/action-menu'
+import { useNavigate } from '@tanstack/react-router'
+import { canViewTeamRoles } from '@/features/access-management/route-state'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ChevronLeft,
+  ArrowUpRight,
   Pencil,
   Archive,
   ArchiveRestore,
@@ -32,7 +38,6 @@ import { getTeam, setTeamState, type TeamDetail } from '../api/teams-client'
 import { TeamEditFlow } from '../components/team-edit-flow'
 import { TeamStateFlow } from '../components/team-state-flow'
 import { TeamMembersPanel } from '../components/team-members-panel'
-import { TeamRolesPanel } from '../components/team-roles-panel'
 import { LogsPanel } from '@/features/operations/pages/logs-page'
 import {
   getOperationsAccess,
@@ -118,6 +123,10 @@ function TeamDetailContent({
   const { t } = useAuthLanguage(),
     [action, setAction] = useState<'edit' | 'archive' | 'restore' | null>(null)
   const caps = team.capabilities
+  const session = useSessionIdentity()
+  const navigate = useNavigate()
+  const rolesShortcut =
+    caps.view_roles && canViewTeamRoles(session.capabilities)
   const opsScope = {
     teamId: team.id,
     teamName: team.name,
@@ -141,21 +150,6 @@ function TeamDetailContent({
             label: t('Members', 'Anggota'),
             body: (
               <TeamMembersPanel
-                accountId={accountId}
-                team={team}
-                onSaved={onSaved}
-              />
-            ),
-          },
-        ]
-      : []),
-    ...(caps.view_roles
-      ? [
-          {
-            id: 'roles',
-            label: t('Team roles', 'Peran tim'),
-            body: (
-              <TeamRolesPanel
                 accountId={accountId}
                 team={team}
                 onSaved={onSaved}
@@ -204,11 +198,23 @@ function TeamDetailContent({
             id: 'activity',
             label: t('Activity', 'Aktivitas'),
             body: (
-              <LogsPanel
-                kind="activity"
-                scope={opsScope}
-                detailAllowed={ops?.can_activity_detail === true}
-              />
+              <AccessLoadState
+                loading={opsAccess.isPending}
+                error={opsAccess.error}
+                onRetry={() => void opsAccess.refetch()}
+                fallback={
+                  <DirectoryLoadingSkeleton
+                    label={t('Loading history', 'Memuat riwayat')}
+                    filters={3}
+                  />
+                }
+              >
+                <LogsPanel
+                  kind="activity"
+                  scope={opsScope}
+                  detailAllowed={ops?.can_activity_detail === true}
+                />
+              </AccessLoadState>
             ),
           },
         ]
@@ -219,11 +225,23 @@ function TeamDetailContent({
             id: 'audit',
             label: t('Audit', 'Audit'),
             body: (
-              <LogsPanel
-                kind="audit"
-                scope={opsScope}
-                detailAllowed={ops?.can_audit_detail === true}
-              />
+              <AccessLoadState
+                loading={opsAccess.isPending}
+                error={opsAccess.error}
+                onRetry={() => void opsAccess.refetch()}
+                fallback={
+                  <DirectoryLoadingSkeleton
+                    label={t('Loading history', 'Memuat riwayat')}
+                    filters={3}
+                  />
+                }
+              >
+                <LogsPanel
+                  kind="audit"
+                  scope={opsScope}
+                  detailAllowed={ops?.can_audit_detail === true}
+                />
+              </AccessLoadState>
             ),
           },
         ]
@@ -234,8 +252,16 @@ function TeamDetailContent({
     tabList.map((tab) => tab.id),
   ) as TeamTab | undefined
   useEffect(() => {
+    if (activeTab === 'roles' && rolesShortcut) {
+      void navigate({
+        to: '/roles',
+        search: { tab: 'team', team: team.id },
+        replace: true,
+      })
+      return
+    }
     if (selected && selected !== activeTab) onTabChange(selected, true)
-  }, [activeTab, selected, onTabChange])
+  }, [activeTab, selected, onTabChange, rolesShortcut, navigate, team.id])
   const close = () => setAction(null)
   const saved = async () => {
     close()
@@ -275,53 +301,70 @@ function TeamDetailContent({
           </span>
         }
         actions={
-          caps.manage && (
-            <>
-              {team.active && (
-                <Button
-                  className="min-h-11 whitespace-nowrap"
-                  variant="outline"
-                  onClick={() => setAction('edit')}
-                >
-                  <Pencil aria-hidden />
-                  {t('Edit team', 'Edit tim')}
-                </Button>
-              )}
-              {team.active ? (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      className="size-11 shrink-0"
-                      aria-label={t('Team actions', 'Tindakan tim')}
-                    >
-                      <Ellipsis aria-hidden />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <RowActionMenuContent>
-                    <RowActionMenuItem
-                      label={t('Archive team', 'Arsipkan tim')}
-                      className="min-h-11 gap-2"
-                      variant="destructive"
-                      onSelect={() => setAction('archive')}
-                    >
-                      <Archive aria-hidden />
-                    </RowActionMenuItem>
-                  </RowActionMenuContent>
-                </DropdownMenu>
-              ) : (
-                <Button
-                  className="min-h-11 whitespace-nowrap"
-                  variant="outline"
-                  onClick={() => setAction('restore')}
-                >
-                  <ArchiveRestore aria-hidden />
-                  {t('Restore team', 'Pulihkan tim')}
-                </Button>
-              )}
-            </>
-          )
+          <>
+            {rolesShortcut && (
+              <Button
+                variant="outline"
+                className="min-h-11 whitespace-normal"
+                onClick={() =>
+                  void navigate({
+                    to: '/roles',
+                    search: { tab: 'team', team: team.id },
+                  })
+                }
+              >
+                <ArrowUpRight aria-hidden />
+                {t('Manage team roles', 'Kelola peran tim')}
+              </Button>
+            )}
+            {caps.manage && (
+              <>
+                {team.active && (
+                  <Button
+                    className="min-h-11 whitespace-nowrap"
+                    variant="outline"
+                    onClick={() => setAction('edit')}
+                  >
+                    <Pencil aria-hidden />
+                    {t('Edit team', 'Edit tim')}
+                  </Button>
+                )}
+                {team.active ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        className="size-11 shrink-0"
+                        aria-label={t('Team actions', 'Tindakan tim')}
+                      >
+                        <Ellipsis aria-hidden />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <RowActionMenuContent>
+                      <RowActionMenuItem
+                        label={t('Archive team', 'Arsipkan tim')}
+                        className="min-h-11 gap-2"
+                        variant="destructive"
+                        onSelect={() => setAction('archive')}
+                      >
+                        <Archive aria-hidden />
+                      </RowActionMenuItem>
+                    </RowActionMenuContent>
+                  </DropdownMenu>
+                ) : (
+                  <Button
+                    className="min-h-11 whitespace-nowrap"
+                    variant="outline"
+                    onClick={() => setAction('restore')}
+                  >
+                    <ArchiveRestore aria-hidden />
+                    {t('Restore team', 'Pulihkan tim')}
+                  </Button>
+                )}
+              </>
+            )}
+          </>
         }
       />
       {selected && (

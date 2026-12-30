@@ -21,7 +21,7 @@ final class AppRolesController
     {
         $actor = $this->authorize($request);
         $input = $request->validate([
-            'status' => ['sometimes', Rule::in(['active', 'archived'])],
+            'status' => ['sometimes', Rule::in(['all', 'active', 'archived'])],
             'search' => ['sometimes', 'nullable', 'string', 'max:120'],
             'sort' => ['sometimes', Rule::in(['name', 'assigned_users'])],
             'direction' => ['sometimes', Rule::in(['asc', 'desc'])],

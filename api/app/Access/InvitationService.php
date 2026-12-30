@@ -3,6 +3,7 @@
 namespace App\Access;
 
 use App\Auth\AccessSettings;
+use App\Auth\AccountPreferences;
 use App\Auth\PortalSession;
 use App\Auth\PortalUrl;
 use App\Auth\VerificationLink;
@@ -32,6 +33,12 @@ use Throwable;
 
 final class InvitationService
 {
+    public const EXPORT_COLUMNS = ['recipient_name', 'recipient_email', 'role', 'delivery_method', 'delivery_state', 'state', 'expires_at'];
+
+    private const EXPORT_MAX_ROWS = 2000;
+
+    private const EXPORT_MAX_BYTES = 8388608;
+
     private const CLAIM = 'portal.invitation_claim';
 
     private const INTENT = 'portal.invitation_intent';
@@ -45,7 +52,7 @@ final class InvitationService
 
     private function scope(?string $teamId): Builder
     {
-        return DB::table('portal_invitations')->useWritePdo()->where('scope', $teamId === null ? 'app' : 'team')->where('team_id', $teamId);
+        return DB::table('portal_invitations')->useWritePdo()->where('portal_invitations.scope', $teamId === null ? 'app' : 'team')->where('portal_invitations.team_id', $teamId);
     }
 
     private function manager(Request $request, ?string $teamId, bool $lock = false): array
@@ -85,6 +92,16 @@ final class InvitationService
     {
         [$actor, $team, $workspace] = $this->manager($request, $teamId);
         $policy = $this->settings->current();
+        $query = $this->filteredListing($teamId, $filters, $policy);
+        $total = $query->getCountForPagination();
+        $page = $query->paginate(30, page: min((int) ($filters['page'] ?? 1), max(1, (int) ceil($total / 30))), total: $total);
+
+        return ['data' => array_map(fn (stdClass $row) => $this->present($row, $policy, $actor, $team, $workspace), $page->items()), 'current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $total,
+            'can_issue' => $policy['invitation_enabled'] && ($team === null || $team->active), 'can_issue_new_account' => $policy['invitation_enabled'] && ($team === null || $team->active) && $this->canProvision($actor, $workspace), 'email_available' => $this->emailAvailable()];
+    }
+
+    private function filteredListing(?string $teamId, array $filters, array $policy): Builder
+    {
         $query = $this->scope($teamId)->leftJoin('users as recipient', 'recipient.id', '=', 'portal_invitations.recipient_user_id')->select('portal_invitations.*');
         $expression = "CASE WHEN portal_invitations.state = 'pending' AND portal_invitations.expires_at <= ? THEN 'expired' WHEN portal_invitations.state = 'pending' AND (portal_invitations.invitation_epoch <> ? OR ? = 0) THEN 'invalidated' ELSE portal_invitations.state END";
         $stateArgs = [now(), $policy['invitation_epoch'], (int) $policy['invitation_enabled']];
@@ -103,11 +120,84 @@ final class InvitationService
             $query->orderBy('portal_invitations.expires_at', $direction);
         }
         $query->orderBy('portal_invitations.id');
-        $total = $query->getCountForPagination();
-        $page = $query->paginate(30, page: min((int) ($filters['page'] ?? 1), max(1, (int) ceil($total / 30))), total: $total);
 
-        return ['data' => array_map(fn (stdClass $row) => $this->present($row, $policy, $actor, $team, $workspace), $page->items()), 'current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $total,
-            'can_issue' => $policy['invitation_enabled'] && ($team === null || $team->active), 'can_issue_new_account' => $policy['invitation_enabled'] && ($team === null || $team->active) && $this->canProvision($actor, $workspace), 'email_available' => $this->emailAvailable()];
+        return $query;
+    }
+
+    /** Export only the selected Users console scope; Team workspace grants do not confer export authority. */
+    public function export(Request $request, ?string $teamId, array $filters, array $columns): string
+    {
+        return DB::transaction(function () use ($request, $teamId, $filters, $columns): string {
+            AccessMutationLock::acquire();
+            [$actor] = $this->manager($request, null, lock: true);
+            abort_unless(in_array('users.export', app(PortalSession::class)->grantedCapabilities($actor), true), 403);
+            if ($teamId !== null) {
+                abort_unless(app(TeamAccess::class)->global($actor, TeamAccess::INVITATIONS), 403);
+                $this->manager($request, $teamId);
+            }
+            $policy = $this->settings->current();
+            $query = $this->filteredListing($teamId, $filters, $policy);
+            if ($teamId === null) {
+                $query->leftJoin('roles as offered_role', 'offered_role.id', '=', 'portal_invitations.app_role_id');
+            } else {
+                $query->leftJoin('team_roles as offered_role', function ($join): void {
+                    $join->on('offered_role.id', '=', 'portal_invitations.team_role_id')
+                        ->on('offered_role.team_id', '=', 'portal_invitations.team_id');
+                });
+            }
+            // Select only fields used in the authorized list projection and state calculation.
+            $rows = $query->select(['recipient.name as recipient_name', 'portal_invitations.recipient_email', 'offered_role.name as role',
+                'portal_invitations.delivery_method', 'portal_invitations.delivery_state', 'portal_invitations.state', 'portal_invitations.expires_at',
+                'portal_invitations.invitation_epoch'])->limit(self::EXPORT_MAX_ROWS + 1)->get();
+            if ($rows->count() > self::EXPORT_MAX_ROWS) {
+                throw ValidationException::withMessages(['filters' => ['Too many matching invitations. Narrow the filters before exporting.']]);
+            }
+            $timezone = app(AccountPreferences::class)->effective($actor)['timezone'];
+            $stream = fopen('php://memory', 'w+b');
+            abort_unless(is_resource($stream), 503);
+            try {
+                $this->writeExportRow($stream, $columns);
+                foreach ($rows as $row) {
+                    $cells = [
+                        'recipient_name' => (string) ($row->recipient_name ?? ''),
+                        'recipient_email' => (string) $row->recipient_email,
+                        'role' => (string) ($row->role ?? ''),
+                        'delivery_method' => (string) $row->delivery_method,
+                        'delivery_state' => (string) $row->delivery_state,
+                        'state' => $this->state($row, $policy),
+                        'expires_at' => CarbonImmutable::parse($row->expires_at, 'UTC')->setTimezone($timezone)->toIso8601String(),
+                    ];
+                    $this->writeExportRow($stream, array_map(fn (string $column): string => $this->safeExportCell($cells[$column]), $columns));
+                }
+                rewind($stream);
+                $csv = stream_get_contents($stream);
+                abort_unless(is_string($csv), 503);
+            } finally {
+                fclose($stream);
+            }
+            DB::table('user_directory_export_events')->insert([
+                'id' => (string) Str::uuid7(), 'actor_user_id' => $actor->getKey(), 'event' => 'invitations.exported',
+                'row_count' => $rows->count(), 'created_at' => now(),
+            ]);
+
+            return $csv;
+        });
+    }
+
+    /** @param resource $stream @param list<string> $cells */
+    private function writeExportRow($stream, array $cells): void
+    {
+        abort_unless(fputcsv($stream, $cells, ',', '"', '', "\r\n") !== false, 503);
+        if (ftell($stream) > self::EXPORT_MAX_BYTES) {
+            throw ValidationException::withMessages(['filters' => ['The export is too large. Narrow the filters.']]);
+        }
+    }
+
+    private function safeExportCell(string $cell): string
+    {
+        $value = preg_replace('/[\x00-\x1F\x7F]/u', ' ', $cell) ?? '';
+
+        return preg_match('/\A[\p{Z}\x{FEFF}]*[=+@-]/u', $value) === 1 ? "'".$value : $value;
     }
 
     public function recipients(Request $request, ?string $teamId, string $search): array

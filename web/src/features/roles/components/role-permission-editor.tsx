@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { Lock, Search } from 'lucide-react'
 import { CollapsibleCard } from '@/components/shared/collapsible-card'
+import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { useAuthLanguage } from '@/features/auth'
@@ -35,11 +36,17 @@ export function RolePermissionEditor({
             .filter((g) =>
               selected.length
                 ? !g.permissions.some((p) => selected.includes(p.key))
-                : !['workspace', 'modules'].includes(g.key),
+                : ![
+                    'workspace',
+                    'modules',
+                    'administration',
+                    'activity',
+                  ].includes(g.key),
             )
             .map((g) => g.key)
         : [],
     )
+  const [selectedOnly, setSelectedOnly] = useState(false)
   const [searchCollapsed, setSearchCollapsed] = useState<string[]>([])
   const listRef = useRef<HTMLDivElement>(null)
   const catalog = useMemo(() => permissionMap(groups), [groups])
@@ -49,11 +56,12 @@ export function RolePermissionEditor({
       group,
       permissions: group.permissions.filter(
         (p) =>
-          !query ||
-          [p.key, p.label_en, p.label_id, group.label_en, group.label_id]
-            .join(' ')
-            .toLowerCase()
-            .includes(query),
+          (!selectedOnly || selected.includes(p.key)) &&
+          (!query ||
+            [p.key, p.label_en, p.label_id, group.label_en, group.label_id]
+              .join(' ')
+              .toLowerCase()
+              .includes(query)),
       ),
     }))
     .filter((item) => item.permissions.length > 0)
@@ -67,27 +75,51 @@ export function RolePermissionEditor({
           </span>
         </div>
       )}
-      <div
-        className={cn(
-          'relative min-w-0',
-          presentation !== 'page' && 'max-w-sm',
-        )}
-      >
-        <Search
-          aria-hidden
-          className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-        />
-        <Input
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value)
-            setSearchCollapsed([])
-            if (listRef.current) listRef.current.scrollTop = 0
-          }}
-          className="min-h-11 pl-9"
-          aria-label={t('Find a permission', 'Cari izin')}
-          placeholder={t('Find a permission…', 'Cari izin…')}
-        />
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div
+          className={cn(
+            'relative min-w-0 flex-1 max-[359px]:basis-full',
+            presentation !== 'page' && 'max-w-sm',
+          )}
+        >
+          <Search
+            aria-hidden
+            className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value)
+              setSearchCollapsed([])
+              if (listRef.current) listRef.current.scrollTop = 0
+            }}
+            className="min-h-11 pl-9"
+            aria-label={t('Find a permission', 'Cari izin')}
+            placeholder={t('Find a permission…', 'Cari izin…')}
+          />
+        </div>
+        <div
+          role="group"
+          aria-label={t('Filter permissions', 'Filter izin')}
+          className="flex shrink-0 items-center rounded-md border bg-muted/30 p-0.5"
+        >
+          {([false, true] as const).map((only) => (
+            <Button
+              key={String(only)}
+              type="button"
+              variant={selectedOnly === only ? 'secondary' : 'text'}
+              className="min-h-11 min-w-11 px-2 text-xs sm:min-h-9"
+              aria-pressed={selectedOnly === only}
+              onClick={() => {
+                setSelectedOnly(only)
+                setSearchCollapsed([])
+                if (listRef.current) listRef.current.scrollTop = 0
+              }}
+            >
+              {only ? t('Selected', 'Dipilih') : t('All', 'Semua')}
+            </Button>
+          ))}
+        </div>
       </div>
       <div
         ref={listRef}
@@ -108,13 +140,15 @@ export function RolePermissionEditor({
         )}
       >
         {visible.map(({ group, permissions }) => {
-          const expanded = !(query ? searchCollapsed : collapsed).includes(
-            group.key,
-          )
+          const expanded = !(
+            query || selectedOnly ? searchCollapsed : collapsed
+          ).includes(group.key)
           const label = t(group.label_en, group.label_id)
+          const visibleGroup =
+            query || selectedOnly ? { ...group, permissions } : group
           const groupToggle = permissionGroupToggleState(
             selected,
-            group,
+            visibleGroup,
             catalog,
           )
           const count = group.permissions.filter((p) =>
@@ -125,10 +159,11 @@ export function RolePermissionEditor({
               key={group.key}
               open={expanded}
               onOpenChange={(open) =>
-                (query ? setSearchCollapsed : setCollapsed)((old) =>
-                  open
-                    ? old.filter((key) => key !== group.key)
-                    : [...old, group.key],
+                (query || selectedOnly ? setSearchCollapsed : setCollapsed)(
+                  (old) =>
+                    open
+                      ? old.filter((key) => key !== group.key)
+                      : [...old, group.key],
                 )
               }
               unframed={presentation !== 'page'}
@@ -153,14 +188,20 @@ export function RolePermissionEditor({
                         : groupToggle.checked
                     }
                     aria-label={
-                      t('Select permission group ', 'Pilih grup izin ') + label
+                      (query || selectedOnly
+                        ? t(
+                            'Select matching permissions in ',
+                            'Pilih izin yang cocok pada ',
+                          )
+                        : t('Select permission group ', 'Pilih grup izin ')) +
+                      label
                     }
                     disabled={readOnly || !groupToggle.canToggle}
                     onCheckedChange={(checked) =>
                       onChange(
                         togglePermissionGroup(
                           selected,
-                          group,
+                          visibleGroup,
                           checked === true,
                           catalog,
                         ),

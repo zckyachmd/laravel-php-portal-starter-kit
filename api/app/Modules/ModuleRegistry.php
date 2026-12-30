@@ -37,7 +37,7 @@ class ModuleRegistry
             'dashboard' => ['workspace', 0], 'teams' => ['administration', 0], 'roles' => ['administration', 1],
             'users' => ['administration', 2], 'modules' => ['administration', 3],
             'settings-application' => ['settings', 0], 'settings-authentication' => ['settings', 1], 'settings-operations' => ['settings', 2],
-            'logs' => ['operations', 0], 'analytics' => ['operations', 1],
+            'analytics' => ['operations', 0], 'logs' => ['operations', 1],
         ];
         $nextWorkspacePosition = 1;
         foreach ($this->modules() as $module) {
@@ -50,6 +50,19 @@ class ModuleRegistry
         }
 
         return $tree;
+    }
+
+    /** @param list<string> $actual
+     * @param  list<string>  $expected
+     */
+    public function acceptsProtectedOrder(string $parent, array $actual, array $expected): bool
+    {
+        // Only the live catalogue recognizes its previous default order in saved custom layouts.
+        // Frozen historical registries continue enforcing their exact original ordering.
+        return $actual === $expected
+            || (static::class === self::class && $parent === 'operations'
+                && $expected === ['analytics', 'logs', 'settings']
+                && $actual === ['logs', 'analytics', 'settings']);
     }
 
     /** @return array{id:string,kind:string,parent_id:?string,position:int,label_en:string,label_id:string,icon:?string,module_key:?string,shown:bool,locked:bool} */

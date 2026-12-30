@@ -10,7 +10,7 @@ import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useBlocker, useNavigate, useSearch } from '@tanstack/react-router'
-import { ArrowLeft, Lock, Plus } from 'lucide-react'
+import { ArrowLeft, Lock } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -29,11 +29,7 @@ import {
   type DataColumn,
   type DataRowAction,
 } from '@/components/shared/data-table'
-import {
-  AccessPageHeader,
-  AccessStats,
-  AccessToolbar,
-} from '@/features/access-management/components/access-presentation'
+import { AccessToolbar } from '@/features/access-management/components/access-presentation'
 import { useDebouncedSearch } from '@/features/access-management/api/use-access-list'
 import { notifyPortal } from '@/components/shared/notify-portal'
 import {
@@ -66,9 +62,13 @@ import { RoleProofDialog } from '../components/role-proof-dialog'
 import { RoleReadDialog } from '../components/role-read-dialog'
 import { RoleAssignmentsDialog } from '../components/role-assignments-dialog'
 import { permissionMap, roleDraftSame } from '../permission-draft'
+import { canViewTeamRoles } from '@/features/access-management/route-state'
+import { RolesDirectoryHeader } from '../components/roles-directory-header'
+import { RoleChangeSummary } from '../components/role-change-summary'
+import { TeamRolesWorkspace } from './team-roles-workspace'
 
 const initialFilters: RoleFilters = {
-  status: 'active',
+  status: 'all',
   search: '',
   sort: 'name',
   direction: 'asc',
@@ -80,14 +80,32 @@ type Operation =
 
 export function RolesPage() {
   const session = useSessionIdentity()
-  if (!session.capabilities.includes('roles.view'))
+  const route = useSearch({ from: '/auth-flow/roles' })
+  const appVisible = session.capabilities.includes('roles.view')
+  const appManage = appVisible && session.capabilities.includes('roles.manage')
+  const teamVisible = canViewTeamRoles(session.capabilities)
+  if (session.state !== 'authenticated' || (!appVisible && !teamVisible))
     return <SettingsError code={403} />
+  const tab = route.tab ?? (appVisible ? 'application' : 'team')
+  if (tab === 'team') {
+    if (!teamVisible) return <SettingsError code={403} />
+    return (
+      <TeamRolesWorkspace
+        key={session.user?.id ?? ''}
+        accountId={session.user?.id ?? ''}
+        appVisible={appVisible}
+        appManage={appManage}
+      />
+    )
+  }
+  if (!appVisible) return <SettingsError code={403} />
   return (
     <RolesWorkspace
       key={session.user?.id ?? ''}
       accountId={session.user?.id ?? ''}
-      manageCapability={session.capabilities.includes('roles.manage')}
+      manageCapability={appManage}
       assignmentsCapability={session.capabilities.includes('users.view')}
+      teamVisible={teamVisible}
     />
   )
 }
@@ -95,10 +113,12 @@ function RolesWorkspace({
   accountId,
   manageCapability,
   assignmentsCapability,
+  teamVisible,
 }: {
   accountId: string
   manageCapability: boolean
   assignmentsCapability: boolean
+  teamVisible: boolean
 }) {
   const { t } = useAuthLanguage(),
     qc = useQueryClient(),
@@ -111,8 +131,15 @@ function RolesWorkspace({
   const directoryScroll = useRef(0)
   const duplicateNotice = useRef<string | null>(null)
   const [editorKey, setEditorKey] = useState('')
-  const [filters, setFilters] = useState<RoleFilters>(initialFilters),
-    [editor, setEditor] = useState<RoleEditorState | null>(null),
+  const filters: RoleFilters = {
+    ...initialFilters,
+    search: route.search ?? '',
+    status: route.status ?? initialFilters.status,
+    sort: route.sort ?? initialFilters.sort,
+    direction: route.direction ?? initialFilters.direction,
+    page: route.page ?? 1,
+  }
+  const [editor, setEditor] = useState<RoleEditorState | null>(null),
     [view, setView] = useState<AppRole | null>(null),
     [assigned, setAssigned] = useState<AppRole | null>(null),
     [assignmentSearch, setAssignmentSearch] = useState(''),
@@ -139,43 +166,17 @@ function RolesWorkspace({
     staleTime: 0,
     refetchOnWindowFocus: 'always',
   })
-  const activeStats = useQuery({
-    queryKey: ['roles', accountId, 'list', initialFilters],
-    queryFn: ({ signal }) => getRoles(initialFilters, signal),
-    retry: false,
-    staleTime: 20_000,
-    refetchOnWindowFocus: true,
-  })
-  const archivedFilters: RoleFilters = { ...initialFilters, status: 'archived' }
-  const archivedStats = useQuery({
-    queryKey: ['roles', accountId, 'list', archivedFilters],
-    queryFn: ({ signal }) => getRoles(archivedFilters, signal),
-    retry: false,
-    staleTime: 20_000,
-    refetchOnWindowFocus: true,
-  })
-  const activeCount = activeStats.isError
-    ? null
-    : (activeStats.data?.total ?? null)
-  const archivedCount = archivedStats.isError
-    ? null
-    : (archivedStats.data?.total ?? null)
   const groups = useMemo(
     () => query.data?.permission_groups ?? [],
     [query.data?.permission_groups],
   )
-  const denied =
-    accessDenied(query.error) ||
-    accessDenied(activeStats.error) ||
-    accessDenied(archivedStats.error)
+  const denied = accessDenied(query.error)
   const fresh =
     query.isSuccess &&
     !query.isFetching &&
     !query.isPlaceholderData &&
     !pendingSearch
   const canManage = manageCapability && fresh && query.data?.can_manage === true
-  const showManage =
-    manageCapability && !denied && (!fresh || query.data?.can_manage === true)
   const canAssignments =
     assignmentsCapability && fresh && query.data?.can_view_assignments === true
   const lostManage =
@@ -372,7 +373,18 @@ function RolesWorkspace({
     !role.protected &&
     role.permissions.every((key) => catalog.get(key)?.grantable === true)
   function filter(next: Partial<RoleFilters>) {
-    setFilters((old) => ({ ...old, ...next, page: next.page ?? 1 }))
+    void navigate({
+      to: '/roles',
+      search: (old) => ({
+        ...old,
+        tab: 'application',
+        ...filters,
+        ...next,
+        page: next.page ?? 1,
+      }),
+      replace: true,
+      resetScroll: false,
+    })
     setError(null)
   }
   function closeEditor() {
@@ -388,7 +400,12 @@ function RolesWorkspace({
       focusAfterEditor.current = true
       void navigate({
         to: '/roles',
-        search: {},
+        search: {
+          ...route,
+          tab: 'application',
+          editor: undefined,
+          role: undefined,
+        },
         replace: true,
         resetScroll: false,
         ignoreBlocker: true,
@@ -404,7 +421,12 @@ function RolesWorkspace({
     focusAfterEditor.current = true
     void navigate({
       to: '/roles',
-      search: { editor: 'create' },
+      search: {
+        ...route,
+        tab: 'application',
+        editor: 'create',
+        role: undefined,
+      },
       resetScroll: false,
     })
   }
@@ -420,7 +442,7 @@ function RolesWorkspace({
       setView(null)
       void navigate({
         to: '/roles',
-        search: { editor: mode, role: role.id },
+        search: { ...route, tab: 'application', editor: mode, role: role.id },
         resetScroll: false,
       })
       return
@@ -471,7 +493,12 @@ function RolesWorkspace({
     focusAfterEditor.current = true
     void navigate({
       to: '/roles',
-      search: { editor: 'duplicate', role: role.id },
+      search: {
+        ...route,
+        tab: 'application',
+        editor: 'duplicate',
+        role: role.id,
+      },
       resetScroll: false,
     }).catch(() => {
       duplicateNotice.current = null
@@ -690,51 +717,28 @@ function RolesWorkspace({
       ? t('Archive role?', 'Arsipkan peran?')
       : operation?.kind === 'restore'
         ? t('Restore role?', 'Pulihkan peran?')
-        : t('Confirm role change', 'Konfirmasi perubahan peran')
+        : t('Review role changes', 'Tinjau perubahan peran')
   return (
     <div className="min-w-0 space-y-5">
       {!routeKey && (
         <>
-          <AccessPageHeader
-            summary
-            title={t('Roles', 'Peran')}
-            description={t(
-              'Define application permissions.',
-              'Tentukan izin aplikasi.',
-            )}
-            stats={
-              <AccessStats
-                layout="summary"
-                pending={activeStats.isPending || archivedStats.isPending}
-                items={[
-                  {
-                    count:
-                      activeCount !== null && archivedCount !== null
-                        ? activeCount + archivedCount
-                        : null,
-                    label: t('Total roles', 'Total peran'),
-                  },
-                  {
-                    count: activeCount,
-                    label: t('Active', 'Aktif'),
-                    tone: 'active',
-                  },
-                  { count: archivedCount, label: t('Archived', 'Diarsipkan') },
-                ]}
-              />
+          <RolesDirectoryHeader
+            tab="application"
+            appVisible
+            teamVisible={teamVisible}
+            appCreate={canManage}
+            teamCreate={teamVisible}
+            onTabChange={(tab) =>
+              void navigate({ to: '/roles', search: { tab } })
             }
-            actions={
-              showManage && (
-                <Button
-                  className="min-h-11 whitespace-nowrap"
-                  disabled={!canManage}
-                  onClick={openCreate}
-                >
-                  <Plus aria-hidden="true" />
-                  {t('Create role', 'Buat peran')}
-                </Button>
-              )
-            }
+            onCreate={(kind) => {
+              if (kind === 'application') openCreate()
+              else if (teamVisible)
+                void navigate({
+                  to: '/roles',
+                  search: { tab: 'team', editor: 'create' },
+                })
+            }}
           />
           <AccessToolbar
             search={filters.search}
@@ -745,11 +749,16 @@ function RolesWorkspace({
                 label: t('Role status', 'Status peran'),
                 value: filters.status,
                 options: [
+                  { value: 'all', label: t('All statuses', 'Semua status') },
                   { value: 'active', label: t('Active', 'Aktif') },
                   { value: 'archived', label: t('Archived', 'Diarsipkan') },
                 ],
                 onChange: (value) => {
-                  if (value === 'active' || value === 'archived')
+                  if (
+                    value === 'all' ||
+                    value === 'active' ||
+                    value === 'archived'
+                  )
                     filter({ status: value })
                 },
               },
@@ -771,8 +780,8 @@ function RolesWorkspace({
                 }}
               />
             }
-            canClear={!!filters.search || filters.status !== 'active'}
-            onClear={() => filter({ search: '', status: 'active' })}
+            canClear={!!filters.search || filters.status !== 'all'}
+            onClear={() => filter({ search: '', status: 'all' })}
           />
           {error != null && !editor && <AuthError error={error} />}
           <DataTable
@@ -949,9 +958,17 @@ function RolesWorkspace({
         !(operation.kind === 'save' && editorUnavailable) && (
           <RoleProofDialog
             accountId={accountId}
-            authorityReady={fresh}
+            authorityReady={fresh && !conflict}
+            wide={operation.kind === 'save'}
             title={proofTitle}
-            description={selectedOperation?.name ?? editor?.draft.name ?? ''}
+            description={
+              operation.kind === 'save'
+                ? t(
+                    'Confirm the permissions and scope before saving.',
+                    'Konfirmasi izin dan lingkup sebelum menyimpan.',
+                  )
+                : (selectedOperation?.name ?? '')
+            }
             destructive={operation.kind === 'archive'}
             actionLabel={
               operation.kind === 'archive'
@@ -991,15 +1008,9 @@ function RolesWorkspace({
                     'Definisi tersedia kembali untuk penetapan. Penetapan pengguna sebelumnya tidak dipulihkan.',
                   )}
                 </p>
-              ) : (
-                <p>
-                  {editor?.draft.permissions.length ?? 0}{' '}
-                  {t(
-                    'application permissions selected.',
-                    'izin aplikasi dipilih.',
-                  )}
-                </p>
-              )
+              ) : editor ? (
+                <RoleChangeSummary editor={editor} groups={groups} />
+              ) : null
             }
             onClose={() => setOperation(null)}
             onCommit={async () => {

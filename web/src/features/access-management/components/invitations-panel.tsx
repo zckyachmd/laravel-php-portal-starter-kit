@@ -2,9 +2,24 @@ import { Ban, Eye, RefreshCw } from 'lucide-react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate, useSearch } from '@tanstack/react-router'
+import {
+  teamInvitationListPatch,
+  teamInvitationListSettings,
+  validateTeamOfferSearch,
+  type InvitationListSettings,
+} from '../team-offer-filter-state'
 import { MailPlus } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { SearchableOptionSelect } from '@/components/shared/option-select'
+import { getTeam, getTeams } from '@/features/teams/api/teams-client'
+import {
+  validTeamId,
+  safeInvitationColumns,
+  type UserInvitationTableSettings,
+} from '../route-state'
+import { InvitationExportMenu } from './invitation-export-menu'
 import {
   Select,
   SelectContent,
@@ -16,10 +31,13 @@ import { JoinCodesPanel } from '@/features/team-join-codes/join-code-panel'
 import {
   DataTable,
   DataTableOrder,
+  DataTableColumnsMenu,
   type DataColumn,
   type DataRowAction,
 } from '@/components/shared/data-table'
 import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
+import { authBoundaryIdentity } from '@/features/auth/api/session-state'
+import { sameRetainedListAuthority } from '../api/retained-list-authority'
 import { ApiHttpError } from '@/services/api/client'
 import {
   AccessIdentity,
@@ -75,21 +93,44 @@ const deliveryLabels: Record<InvitationDelivery, [string, string]> = {
 type Action =
   | { kind: 'issue' }
   | { kind: 'view' | 'revoke' | 'rotate'; invitation: InvitationRecord }
-export function InvitationsPanel(
-  scope: InvitationScope & {
-    allowTeamScope?: boolean
-    canPersonalInvitations?: boolean
-    canJoinCodes?: boolean
-    externalIssueAction?: boolean
-    issueRequested?: boolean
-    onIssueRequestHandled?: () => void
-    onOpenTeam?: (id: string) => void
-  },
-) {
+type InvitationsPanelProps = InvitationScope & {
+  allowTeamScope?: boolean
+  canPersonalInvitations?: boolean
+  canJoinCodes?: boolean
+  externalIssueAction?: boolean
+  issueRequested?: boolean
+  onIssueRequestHandled?: () => void
+  onOpenTeam?: (id: string) => void
+  usersTableSettings?: UserInvitationTableSettings
+  onUsersTableSettingsChange?: (
+    settings: UserInvitationTableSettings,
+    replace?: boolean,
+  ) => void
+}
+export function InvitationsPanel(scope: InvitationsPanelProps) {
   const { language, t } = useAuthLanguage()
   const session = useSessionIdentity()
   const accountId = session.user?.id ?? ''
-  const [mode, setMode] = useState<'personal' | 'join'>('personal')
+  const route = useSearch({ strict: false })
+  const navigate = useNavigate()
+  const mode = validateTeamOfferSearch(route).inviteMode ?? 'personal'
+  function updateTeamFilters(patch: Record<string, unknown>, replace = false) {
+    if (scope.teamId === null) return
+    void navigate({
+      to:
+        scope.transport === 'workspace'
+          ? '/workspace/$teamId'
+          : '/teams/$teamId',
+      params: { teamId: scope.teamId },
+      search: (previous) => ({
+        ...previous,
+        tab: 'invitations',
+        ...validateTeamOfferSearch({ ...previous, ...patch }),
+      }),
+      replace,
+      resetScroll: false,
+    })
+  }
   const personal = scope.canPersonalInvitations !== false
   const join = scope.teamId !== null && scope.canJoinCodes === true
   const current = join && (!personal || mode === 'join') ? 'join' : 'personal'
@@ -98,7 +139,10 @@ export function InvitationsPanel(
       <Select
         value={current}
         onValueChange={(value) => {
-          if (value === 'personal' || value === 'join') setMode(value)
+          if (value === 'personal' || value === 'join')
+            updateTeamFilters({
+              inviteMode: value === 'join' ? 'join' : undefined,
+            })
         }}
       >
         <SelectTrigger
@@ -118,6 +162,19 @@ export function InvitationsPanel(
         </SelectContent>
       </Select>
     ) : undefined
+  if (
+    scope.usersTableSettings !== undefined &&
+    scope.teamId === null &&
+    (scope.transport ?? 'console') === 'console'
+  )
+    return (
+      <UsersScopeInvitations
+        key={accountId}
+        {...scope}
+        accountId={accountId}
+        language={language}
+      />
+    )
   if (current === 'join' && scope.teamId && scope.teamName)
     return (
       <JoinCodesPanel
@@ -146,6 +203,205 @@ export function InvitationsPanel(
       accountId={accountId}
       language={language}
       modeSelect={typeSelect}
+      listSettings={
+        scope.teamId !== null ? teamInvitationListSettings(route) : undefined
+      }
+      onListSettingsChange={(patch, replace) =>
+        updateTeamFilters(teamInvitationListPatch(patch), replace)
+      }
+    />
+  )
+}
+
+/** Users only: no aggregation, every selected Team uses its existing exact listing route. */
+function UsersScopeInvitations(
+  scope: InvitationsPanelProps & { accountId: string; language: 'en' | 'id' },
+) {
+  const { t } = useAuthLanguage()
+  const external = scope.onUsersTableSettingsChange
+  const [localSettings, setLocalSettings] =
+    useState<UserInvitationTableSettings>({})
+  const settings = external ? (scope.usersTableSettings ?? {}) : localSettings
+  const update = (patch: UserInvitationTableSettings, replace = false) => {
+    if (external) external(patch, replace)
+    else setLocalSettings((current) => ({ ...current, ...patch }))
+  }
+  const teamId = settings.inviteTeam ?? null
+  const allow = scope.allowTeamScope === true
+  const [teamSearch, setTeamSearch] = useState('')
+  const debounced = useDebouncedSearch(teamSearch)
+  const teams = useQuery({
+    queryKey: [
+      'access-invitations',
+      scope.accountId,
+      'list-scope-teams',
+      debounced,
+    ],
+    queryFn: ({ signal }) =>
+      getTeams(
+        {
+          search: debounced,
+          status: 'all',
+          sort: 'name',
+          direction: 'asc',
+          page: 1,
+        },
+        signal,
+      ),
+    enabled: allow,
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+  })
+  const team = useQuery({
+    queryKey: [
+      'access-invitations',
+      scope.accountId,
+      'list-scope-team',
+      teamId,
+    ],
+    queryFn: ({ signal }) => getTeam(teamId!, signal),
+    enabled: allow && teamId !== null,
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+    refetchOnWindowFocus: 'always',
+  })
+  const verifiedTeam =
+    allow &&
+    teamId &&
+    team.isSuccess &&
+    team.data.id === teamId &&
+    team.data.capabilities.view
+      ? team.data
+      : null
+  const appOption = {
+    value: 'app',
+    label: t('Application invitations', 'Undangan aplikasi'),
+  }
+  const options = [
+    appOption,
+    ...(allow &&
+    teamSearch === debounced &&
+    teams.isSuccess &&
+    !teams.isFetching
+      ? teams.data.items
+          .filter((item) => validTeamId(item.id))
+          .map((item) => ({
+            value: item.id,
+            label: item.name,
+            description: item.active
+              ? t('Team invitations', 'Undangan tim')
+              : t('Archived team', 'Tim diarsipkan'),
+          }))
+      : []),
+  ]
+  const picker =
+    allow || teamId !== null ? (
+      <SearchableOptionSelect
+        label={t('Invitation scope', 'Cakupan undangan')}
+        value={teamId ?? 'app'}
+        options={options}
+        allowClear={false}
+        compact
+        hideLabel
+        responsiveSheet
+        searchable
+        className="min-w-0 max-w-full flex-[1_1_10rem] sm:flex-initial"
+        remoteSearch={
+          allow
+            ? {
+                onQueryChange: (value) => setTeamSearch(value.slice(0, 100)),
+                pending:
+                  teams.isPending ||
+                  teams.isFetching ||
+                  teamSearch !== debounced,
+                selectedOption: verifiedTeam
+                  ? { value: verifiedTeam.id, label: verifiedTeam.name }
+                  : teamId === null
+                    ? appOption
+                    : undefined,
+                loadingLabel: t('Finding teams…', 'Mencari tim…'),
+              }
+            : undefined
+        }
+        messages={{
+          select: t('Invitation scope', 'Cakupan undangan'),
+          search: t('Search teams…', 'Cari tim…'),
+          clear: t('Clear', 'Hapus'),
+          clearSearch: t('Clear search', 'Hapus pencarian'),
+          current: t('Current selection', 'Pilihan saat ini'),
+          empty: t('No matching teams.', 'Tidak ada tim yang sesuai.'),
+          count: (count) => t(count + ' options', count + ' pilihan'),
+          close: t('Close', 'Tutup'),
+          expand: t('Expand options', 'Perluas pilihan'),
+          collapse: t('Collapse options', 'Ciutkan pilihan'),
+        }}
+        onChange={(value) => {
+          if (value === 'app')
+            update({ inviteTeam: undefined, invitePage: undefined })
+          else if (
+            allow &&
+            validTeamId(value) &&
+            options.some((option) => option.value === value)
+          )
+            update({ inviteTeam: value, invitePage: undefined })
+          else return
+          scope.onIssueRequestHandled?.()
+        }}
+      />
+    ) : undefined
+  const unavailable =
+    teamId !== null &&
+    (!allow || team.isError || (team.isSuccess && !verifiedTeam))
+  const onIssueRequestHandled = scope.onIssueRequestHandled
+  const issueRequested = scope.issueRequested
+  useEffect(() => {
+    if (unavailable && issueRequested && onIssueRequestHandled)
+      onIssueRequestHandled()
+  }, [unavailable, issueRequested, onIssueRequestHandled])
+  if (teamId !== null && !verifiedTeam)
+    return (
+      <section className="min-w-0 space-y-3">
+        <div className="flex flex-wrap items-center gap-2">{picker}</div>
+        {unavailable ? (
+          <div className="rounded-lg border bg-card p-4 space-y-2 text-sm">
+            <p className="text-muted-foreground">
+              {t(
+                'This invitation scope is not available.',
+                'Cakupan undangan ini tidak tersedia.',
+              )}
+            </p>
+            <Button
+              variant="outline"
+              onClick={() =>
+                update({ inviteTeam: undefined, invitePage: undefined })
+              }
+            >
+              {t('Application invitations', 'Undangan aplikasi')}
+            </Button>
+          </div>
+        ) : (
+          <AccessLoadState
+            loading
+            error={null}
+            onRetry={() => void team.refetch()}
+          >
+            {null}
+          </AccessLoadState>
+        )}
+      </section>
+    )
+  return (
+    <ScopedInvitationsPanel
+      key={teamId ?? 'app'}
+      {...scope}
+      teamId={teamId}
+      teamName={verifiedTeam?.name}
+      scopePicker={picker}
+      scopeReadOnly={verifiedTeam ? !verifiedTeam.active : false}
+      usersSettings={settings}
+      onUsersSettingsChange={update}
     />
   )
 }
@@ -162,6 +418,12 @@ function ScopedInvitationsPanel({
   onIssueRequestHandled,
   onOpenTeam,
   modeSelect,
+  scopePicker,
+  scopeReadOnly = false,
+  usersSettings,
+  onUsersSettingsChange,
+  listSettings,
+  onListSettingsChange,
 }: InvitationScope & {
   allowTeamScope?: boolean
   issueRequested?: boolean
@@ -171,15 +433,48 @@ function ScopedInvitationsPanel({
   accountId: string
   language: 'en' | 'id'
   modeSelect?: ReactNode
+  scopePicker?: ReactNode
+  scopeReadOnly?: boolean
+  usersSettings?: UserInvitationTableSettings
+  listSettings?: InvitationListSettings
+  onListSettingsChange?: (
+    settings: InvitationListSettings,
+    replace?: boolean,
+  ) => void
+  onUsersSettingsChange?: (
+    settings: UserInvitationTableSettings,
+    replace?: boolean,
+  ) => void
 }) {
+  const session = useSessionIdentity()
+  const authority = authBoundaryIdentity(session)
   const { t } = useAuthLanguage(),
     format = useAccessDate(),
     client = useQueryClient()
-  const [search, setSearch] = useState('')
-  const [state, setState] = useState<InvitationState | 'all'>('all')
-  const [sort, setSort] = useState<'recipient' | 'expires'>('expires')
-  const [direction, setDirection] = useState<'asc' | 'desc'>('desc')
-  const [page, setPage] = useState(1)
+  const [localSettings, setLocalSettings] =
+    useState<UserInvitationTableSettings>({})
+  const settings = usersSettings ?? listSettings ?? localSettings
+  const updateSettings = (
+    patch: UserInvitationTableSettings,
+    replace = false,
+  ) => {
+    if (usersSettings && onUsersSettingsChange)
+      onUsersSettingsChange(patch, replace)
+    else if (listSettings && onListSettingsChange)
+      onListSettingsChange(patch, replace)
+    else setLocalSettings((current) => ({ ...current, ...patch }))
+  }
+  const usersColumns = usersSettings
+    ? safeInvitationColumns(usersSettings.inviteColumns)
+    : undefined
+  const search = settings.inviteQ ?? ''
+  const state = settings.inviteStatus ?? 'all'
+  const sort =
+    settings.inviteSort ??
+    (usersColumns?.includes('expires') ? 'recipient' : 'expires')
+  const direction =
+    settings.inviteDirection ?? (sort === 'recipient' ? 'asc' : 'desc')
+  const page = settings.invitePage ?? 1
   const [action, setAction] = useState<Action | null>(null)
   const [outcome, setOutcome] = useState<InvitationRecord | null>(null)
   const [issuedTeam, setIssuedTeam] = useState<{
@@ -207,11 +502,17 @@ function ScopedInvitationsPanel({
     teamId,
     'list',
   ] as const
-  const query = useQuery({
-    queryKey: [
-      ...cacheKey,
-      { search: debounced, state, sort, direction, page },
-    ],
+  const listKey = [
+    ...cacheKey,
+    { search: debounced, state, sort, direction, page },
+    authority,
+  ] as const
+  const query = useQuery<Awaited<ReturnType<typeof getInvitations>>>({
+    queryKey: listKey,
+    placeholderData: (previous, previousQuery) =>
+      sameRetainedListAuthority(previousQuery?.queryKey, listKey, 4)
+        ? previous
+        : undefined,
     queryFn: ({ signal }) =>
       getInvitations(
         teamId,
@@ -230,6 +531,37 @@ function ScopedInvitationsPanel({
         : false,
     refetchIntervalInBackground: false,
   })
+  useEffect(() => {
+    if (
+      query.isSuccess &&
+      !query.isFetching &&
+      !query.isPlaceholderData &&
+      search === debounced &&
+      query.data.page !== page
+    ) {
+      const corrected = query.data.page === 1 ? undefined : query.data.page
+      if (usersSettings && onUsersSettingsChange)
+        onUsersSettingsChange({ invitePage: corrected }, true)
+      else if (listSettings && onListSettingsChange)
+        onListSettingsChange({ invitePage: corrected }, true)
+      else
+        setLocalSettings((current) => ({ ...current, invitePage: corrected }))
+    }
+  }, [
+    query.isSuccess,
+    query.isFetching,
+    query.isPlaceholderData,
+    query.data?.page,
+    search,
+    debounced,
+    page,
+    usersSettings,
+    onUsersSettingsChange,
+    listSettings,
+    onListSettingsChange,
+  ])
+  const retainingResults =
+    !!query.data && (query.isPlaceholderData || search !== debounced)
   const denied =
     query.error instanceof ApiHttpError &&
     [401, 403, 404].includes(query.error.status)
@@ -244,7 +576,11 @@ function ScopedInvitationsPanel({
       setAction(null)
     })
   }, [denied])
-  const fresh = query.isSuccess && !query.isFetching && search === debounced
+  const fresh =
+    query.isSuccess &&
+    !query.isFetching &&
+    !query.isPlaceholderData &&
+    search === debounced
   const canIssue = fresh && query.data.can_issue
   const emailAvailable = query.isSuccess && query.data.email_available
   useEffect(() => {
@@ -388,6 +724,7 @@ function ScopedInvitationsPanel({
       icon: RefreshCw,
       available: (r) =>
         fresh &&
+        !scopeReadOnly &&
         r.state === 'pending' &&
         r.can_rotate &&
         (r.delivery_method === 'manual_code' || emailAvailable),
@@ -397,16 +734,29 @@ function ScopedInvitationsPanel({
       label: t('Revoke invitation', 'Cabut undangan'),
       icon: Ban,
       destructive: true,
-      available: (r) => fresh && r.state === 'pending' && r.can_revoke,
+      available: (r) =>
+        fresh && !scopeReadOnly && r.state === 'pending' && r.can_revoke,
       onSelect: (r) => open({ kind: 'revoke', invitation: r }),
     },
   ]
   function sortBy(id: string, next: 'asc' | 'desc') {
     if (id !== 'recipient' && id !== 'expires') return
-    setSort(id)
-    setDirection(next)
-    setPage(1)
+    updateSettings({
+      inviteSort: id,
+      inviteDirection: next,
+      invitePage: undefined,
+    })
   }
+  const hiddenColumns = usersColumns ?? []
+  const visibleColumns = columns.filter(
+    (column) => !hiddenColumns.includes(column.id),
+  )
+  const canExport =
+    usersColumns !== undefined &&
+    session.capabilities.includes('users.export') &&
+    session.capabilities.includes('users.view') &&
+    session.capabilities.includes('users.invitations.manage') &&
+    (teamId === null || allowTeamScope === true)
   const common = {
     accountId,
     authorityReady: fresh,
@@ -422,8 +772,13 @@ function ScopedInvitationsPanel({
       <AccessToolbar
         search={search}
         onSearch={(value) => {
-          setSearch(value.slice(0, 100))
-          setPage(1)
+          updateSettings(
+            {
+              inviteQ: value.slice(0, 100) || undefined,
+              invitePage: undefined,
+            },
+            true,
+          )
         }}
         placeholder={t('Search recipient…', 'Cari penerima…')}
         filters={[
@@ -442,17 +797,22 @@ function ScopedInvitationsPanel({
                 value === 'all' ||
                 invitationStates.some((item) => item === value)
               ) {
-                setState(value as InvitationState | 'all')
-                setPage(1)
+                updateSettings({
+                  inviteStatus:
+                    value === 'all' ? undefined : (value as InvitationState),
+                  invitePage: undefined,
+                })
               }
             },
           },
         ]}
+        facets={scopePicker}
         order={
           <DataTableOrder
             locale={language}
-            columns={columns}
+            columns={visibleColumns}
             columnId={sort}
+            updating={retainingResults}
             direction={direction}
             label={t('Sort invitations', 'Urutkan undangan')}
             ascendingLabel={t('Ascending', 'Menaik')}
@@ -464,13 +824,60 @@ function ScopedInvitationsPanel({
         }
         canClear={!!search || state !== 'all'}
         onClear={() => {
-          setSearch('')
-          setState('all')
-          setPage(1)
+          updateSettings({
+            inviteQ: undefined,
+            inviteStatus: undefined,
+            invitePage: undefined,
+          })
         }}
         actions={
           <>
             {modeSelect}
+            {usersColumns !== undefined && onUsersSettingsChange && (
+              <div
+                className={
+                  'flex min-w-0 basis-full gap-2 sm:basis-auto sm:shrink-0 ' +
+                  (canExport ? 'sm:w-60' : 'sm:w-28')
+                }
+              >
+                <div className="min-w-0 flex-1">
+                  <DataTableColumnsMenu
+                    columns={columns}
+                    hiddenColumns={hiddenColumns}
+                    locale={language}
+                    onColumnsChange={(value) => {
+                      updateSettings(
+                        {
+                          inviteColumns: safeInvitationColumns(value),
+                          ...(value.includes(sort)
+                            ? {
+                                inviteSort: 'recipient',
+                                inviteDirection: 'asc',
+                                invitePage: undefined,
+                              }
+                            : {}),
+                        },
+                        true,
+                      )
+                    }}
+                  />
+                </div>
+                {canExport && (
+                  <div className="min-w-0 flex-1">
+                    <InvitationExportMenu
+                      key={authority + ':' + (teamId ?? 'app')}
+                      teamId={teamId}
+                      query={{ search: debounced, state, sort, direction }}
+                      hiddenColumns={hiddenColumns}
+                      authorized={
+                        query.isSuccess && !query.isPlaceholderData && !denied
+                      }
+                      rowCount={fresh ? query.data.total : null}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
             {!externalIssueAction && (
               <Button
                 type="button"
@@ -540,14 +947,15 @@ function ScopedInvitationsPanel({
         {
           <DataTable
             rows={query.data?.items ?? []}
-            loading={query.isPending || search !== debounced}
-            refreshing={query.isFetching}
+            loading={query.isPending && !query.data}
+            refreshing={query.isFetching || retainingResults}
+            retainingResults={retainingResults}
             error={query.isError}
             onRetry={() => void query.refetch()}
             rowId={(r) => r.id}
             rowLabel={(r) => r.recipient_name ?? r.recipient_email}
             columns={columns}
-            hiddenColumns={[]}
+            hiddenColumns={hiddenColumns}
             actions={actions}
             locale={language}
             emptyTitle={t('No invitations', 'Tidak ada undangan')}
@@ -587,7 +995,8 @@ function ScopedInvitationsPanel({
               page: query.data?.page ?? page,
               pageSize: query.data?.per_page ?? 20,
               total: query.data?.total ?? 0,
-              onPageChange: setPage,
+              onPageChange: (value) =>
+                updateSettings({ invitePage: value === 1 ? undefined : value }),
             }}
           />
         }

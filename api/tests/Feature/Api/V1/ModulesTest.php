@@ -16,6 +16,7 @@ use App\Modules\NavigationSettings;
 use App\Modules\NavigationTree;
 use App\Modules\OperationsNavigationActivation;
 use App\Modules\RuntimeSettingsNavigationActivation;
+use App\Modules\RuntimeSettingsNavigationRegistry;
 use App\Modules\UnifiedAuthenticationNavigationRegistry;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -278,7 +279,9 @@ it('records the fresh exact system catalogue revision even with null default tre
     expect((int) $audit[3]->previous_version)->toBe(4);
     expect((int) $audit[3]->version)->toBe(5);
     expect(json_decode($audit[3]->previous_navigation, true))->toBe(json_decode($audit[2]->navigation, true));
-    expect(json_decode($audit[3]->navigation, true))->toBe(app(NavigationSettings::class)->current()['navigation']);
+    expect(json_decode($audit[3]->navigation, true))->toBe((new NavigationTree(new RuntimeSettingsNavigationRegistry))->validate((new RuntimeSettingsNavigationRegistry)->defaults()));
+    $currentSystem = array_values(array_filter(app(NavigationSettings::class)->current()['navigation'], fn (array $node): bool => $node['parent_id'] === 'operations'));
+    expect(array_column($currentSystem, 'id'))->toBe(['analytics', 'logs', 'settings']);
     expect(array_column(json_decode($audit[1]->navigation, true), 'id'))->not->toContain('settings-access-registration');
     $this->assertDatabaseCount('portal_navigation_changes', 0);
     $this->assertDatabaseCount('portal_navigation_catalog_changes', 4);
@@ -441,4 +444,37 @@ it('refuses an unexpected prior navigation or audit without partial consolidatio
     expect((int) DB::table('portal_navigation_settings')->where('id', 1)->value('version'))->toBe(2);
     expect(DB::table('portal_navigation_settings')->where('id', 1)->value('navigation'))->toBeNull();
     $this->assertDatabaseCount('portal_navigation_catalog_changes', 0);
+});
+
+it('uses the new default system order without replacing an existing saved custom ordering', function (): void {
+    $actor = moduleActor([ModuleRegistry::VIEW, ModuleRegistry::MANAGE, 'activity.view', 'analytics.view', ApplicationSettings::VIEW]);
+    $this->actingAs($actor, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($actor)]);
+    $fresh = $this->getJson('/api/v1/navigation')->assertOk()->json('navigation');
+    expect(array_column(array_filter($fresh, fn (array $node): bool => $node['parent_id'] === 'operations'), 'id'))->toBe(['analytics', 'logs', 'settings']);
+    $registry = new RuntimeSettingsNavigationRegistry;
+    $historical = (new NavigationTree($registry))->validate($registry->defaults());
+    DB::table('portal_navigation_settings')->where('id', 1)->update(['navigation' => json_encode($historical, JSON_THROW_ON_ERROR)]);
+    $old = $this->getJson('/api/v1/modules')->assertOk()->json();
+    expect(array_column(array_filter($old['navigation'], fn (array $node): bool => $node['parent_id'] === 'operations'), 'id'))->toBe(['logs', 'analytics', 'settings']);
+    $this->patchJson('/api/v1/modules/navigation', ['version' => $old['version'], 'navigation' => $old['navigation']])->assertOk()->assertJsonPath('version', $old['version']);
+    $new = app(NavigationTree::class)->validate(app(ModuleRegistry::class)->defaults());
+    $this->patchJson('/api/v1/modules/navigation', ['version' => $old['version'], 'navigation' => $new])->assertUnprocessable();
+    $this->assertDatabaseCount('portal_navigation_changes', 0);
+});
+
+it('projects Roles for either authorized definition scope without granting the other scope', function (): void {
+    $teams = ProductProfile::TEAMS_MODE === TeamsMode::TeamWorkspace;
+    foreach ([
+        [['roles.view'], true],
+        [[], false],
+        [['teams.view'], false],
+        [['teams.roles.manage'], false],
+        [['teams.view', 'teams.roles.manage'], $teams],
+    ] as [$grants, $expected]) {
+        $user = moduleActor($grants);
+        $this->actingAs($user, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($user)]);
+        $projection = $this->getJson('/api/v1/navigation')->assertOk()->json('navigation');
+        expect(in_array('roles', array_column($projection, 'id'), true))->toBe($expected);
+        $this->getJson('/api/v1/roles')->assertStatus(in_array('roles.view', $grants, true) ? 200 : 403);
+    }
 });

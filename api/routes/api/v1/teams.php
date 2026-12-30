@@ -15,6 +15,7 @@ Route::middleware([PortalAuthBoundary::class, 'auth:sanctum', RequirePortalAcces
         Route::get('/members', [TeamsController::class, 'members'])->name('api.v1.teams.members.index');
         Route::get('/members/{membership}', [TeamsController::class, 'memberInspector'])->whereUuid('membership')->name('api.v1.teams.members.inspector');
         Route::get('/roles', [TeamsController::class, 'roles'])->name('api.v1.teams.roles.index');
+        Route::get('/roles/{role}', [TeamsController::class, 'showRole'])->whereUuid('role')->name('api.v1.teams.roles.show');
         Route::get('/role-options', [TeamsController::class, 'roleOptions'])->name('api.v1.teams.role-options.index');
         Route::get('/activity', [TeamsController::class, 'activity'])->name('api.v1.teams.activity');
         Route::get('/audit', [TeamsController::class, 'audit'])->name('api.v1.teams.audit');

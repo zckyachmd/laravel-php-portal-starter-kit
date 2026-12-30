@@ -208,8 +208,10 @@ it('redirects browser verification failures safely but keeps JSON errors', funct
 it('keeps versioned API paths unique and separates stateless from cookie routes', function (): void {
     $routes = collect(app('router')->getRoutes()->getRoutes());
     $api = $routes->filter(fn ($route) => str_starts_with($route->uri(), 'api/'));
-    expect($api->count())->toBe(179);
-    expect($api->pluck('uri')->unique()->count())->toBe(154);
+    expect($api->count())->toBe(181);
+    expect($api->where('uri', 'api/v1/teams/{team}/roles/{role}')->count())->toBe(2);
+    expect($api->pluck('uri')->unique()->count())->toBe(155);
+    expect($api->where('uri', 'api/v1/users/invitations/export')->count())->toBe(1);
     expect($api->where('uri', 'api/v1/realtime/presence')->count())->toBe(1);
     expect($api->where('uri', 'api/v1/account/profile/avatar')->count())->toBe(1);
     expect($api->every(fn ($route) => str_starts_with($route->uri(), 'api/v1/')))->toBeTrue();

@@ -48,6 +48,7 @@ export function AccessPageHeader({
   actions,
   back,
   summary = false,
+  compactActions = false,
 }: {
   title: string
   description?: string
@@ -55,6 +56,7 @@ export function AccessPageHeader({
   actions?: ReactNode
   back?: ReactNode
   summary?: boolean
+  compactActions?: boolean
 }) {
   return (
     <header className="min-w-0 space-y-3 border-b pb-4">
@@ -69,12 +71,13 @@ export function AccessPageHeader({
           className={cn(
             'min-w-0 flex-1 basis-56',
             summary && 'basis-auto sm:basis-56',
+            compactActions && 'basis-auto',
           )}
         >
           <h1 className="break-words text-2xl font-semibold tracking-tight sm:text-3xl">
             {title}
           </h1>
-          {description && (
+          {description && !compactActions && (
             <p className="mt-1.5 text-sm text-muted-foreground">
               {description}
             </p>
@@ -100,6 +103,9 @@ export function AccessPageHeader({
           </div>
         )}
       </div>
+      {compactActions && description && (
+        <p className="text-sm text-muted-foreground">{description}</p>
+      )}
       {summary && stats && <div aria-live="polite">{stats}</div>}
     </header>
   )
@@ -274,7 +280,7 @@ export function AccessIdentity({
                 aria-label={administratorLabel}
                 tabIndex={compact ? undefined : 0}
                 data-row-action-ignore
-                className="absolute -top-0.5 right-0 grid size-4 place-items-center rounded-full border border-background bg-card text-foreground shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                className="absolute -top-0.5 left-0 grid size-4 place-items-center rounded-full border border-background bg-card text-foreground shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 <Crown aria-hidden className="size-3" />
               </span>

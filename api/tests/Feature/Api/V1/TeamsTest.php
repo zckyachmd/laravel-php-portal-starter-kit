@@ -366,12 +366,13 @@ it('restricts role definitions to App Console role managers and filters exact te
     $active = teamRoleFixture($team, 'Active viewer');
     $archived = teamRoleFixture($team, 'Archived viewer');
     $archived->update(['active' => false]);
-    teamRoleFixture($other, 'Active foreign');
+    $foreign = teamRoleFixture($other, 'Active foreign');
     $path = '/api/v1/teams/'.$team->id;
     $viewer = teamApiActor([TeamAccess::VIEW]);
     $this->actingAs($viewer, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($viewer)]);
     $this->getJson($path)->assertOk()->assertJsonPath('capabilities.view_roles', false);
     $this->getJson($path.'/roles')->assertForbidden();
+    $this->getJson($path.'/roles/'.$active->id)->assertForbidden();
     $this->getJson($path.'/role-options')->assertOk()->assertJsonPath('items.0.can_assign', false)->assertJsonMissingPath('items.0.permissions');
     $manager = teamApiActor([TeamAccess::VIEW, TeamAccess::ROLES]);
     $this->actingAs($manager, 'web')->withSession(['portal.credential_proof' => app(PortalSession::class)->credentialFingerprint($manager)]);
@@ -380,8 +381,13 @@ it('restricts role definitions to App Console role managers and filters exact te
     $this->getJson($path.'/roles?status=archived')->assertOk()->assertJsonPath('total', 1)->assertJsonPath('items.0.id', $archived->id);
     $this->getJson($path.'/roles?status=all&search=foreign')->assertOk()->assertJsonPath('total', 0);
     $this->getJson($path.'/roles?status=unknown')->assertUnprocessable();
+    $this->getJson($path.'/roles?sort=name&direction=desc')->assertOk()->assertJsonPath('items.0.id', $archived->id);
+    $this->getJson($path.'/roles/'.$active->id)->assertOk()->assertHeader('Cache-Control', 'no-store, private')->assertJsonPath('team_id', $team->id)->assertJsonPath('team_version', $team->version)->assertJsonPath('role.id', $active->id)->assertJsonStructure(['permission_catalog']);
+    $this->getJson($path.'/roles/'.$archived->id)->assertOk()->assertJsonPath('role.active', false);
+    $this->getJson($path.'/roles/'.$foreign->id)->assertNotFound();
     $this->getJson($path.'/role-options')->assertOk()->assertJsonPath('total', 1)->assertJsonPath('items.0.can_assign', false)->assertJsonMissingPath('items.0.permissions');
     $team->update(['active' => false]);
     $this->getJson($path)->assertOk()->assertJsonPath('capabilities.view_roles', true)->assertJsonPath('capabilities.manage_roles', false);
     $this->getJson($path.'/roles')->assertOk()->assertJsonCount(0, 'permission_catalog');
+    $this->getJson($path.'/roles/'.$active->id)->assertOk()->assertJsonCount(0, 'permission_catalog')->assertJsonPath('role.members', null);
 });

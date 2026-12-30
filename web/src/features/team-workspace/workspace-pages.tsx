@@ -416,7 +416,11 @@ function WorkspaceContent({
       void navigate({
         to: '/workspace/$teamId',
         params: { teamId: team.id },
-        search: { tab: value as TeamTab },
+        search: (previous) => ({
+          ...previous,
+          tab: value as TeamTab,
+          member: undefined,
+        }),
         replace,
         resetScroll: false,
       })

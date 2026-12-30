@@ -75,7 +75,7 @@ final class OperationEvents
         'settings_app' => ['updated' => ['Application settings updated', 'succeeded', true, true]],
         'navigation' => ['updated' => ['Navigation updated', 'succeeded', true, true]],
         'catalog' => ['updated' => ['Navigation catalogue updated', 'succeeded', true, true]],
-        'directory_export' => ['users.exported' => ['CSV ready', 'succeeded', true, true]],
+        'directory_export' => ['users.exported' => ['CSV ready', 'succeeded', true, true], 'invitations.exported' => ['Invitation CSV ready', 'succeeded', true, true]],
         'operations_export' => [
             'queued' => ['Log export requested', 'queued', true, false],
             'ready' => ['Log CSV ready', 'succeeded', true, true],

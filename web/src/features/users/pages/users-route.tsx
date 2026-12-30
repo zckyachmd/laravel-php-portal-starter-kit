@@ -3,6 +3,7 @@ import { useSessionIdentity } from '@/features/auth'
 import {
   validTeamId,
   validUserId,
+  validateUsersSearch,
 } from '@/features/access-management/route-state'
 import { UsersPage } from './users-page'
 export function UsersRoutePage() {
@@ -15,7 +16,43 @@ export function UsersRoutePage() {
       onTabChange={(tab, replace) =>
         void navigate({
           to: '/users',
-          search: { tab },
+          search: (old) =>
+            validateUsersSearch({ ...old, tab, user: undefined }),
+          replace,
+          resetScroll: false,
+        })
+      }
+      invitationSettings={{
+        inviteTeam: search.inviteTeam,
+        inviteColumns: search.inviteColumns,
+        inviteQ: search.inviteQ,
+        inviteStatus: search.inviteStatus,
+        inviteSort: search.inviteSort,
+        inviteDirection: search.inviteDirection,
+        invitePage: search.invitePage,
+      }}
+      onInvitationSettingsChange={(settings, replace = false) =>
+        void navigate({
+          to: '/users',
+          search: (old) => validateUsersSearch({ ...old, ...settings }),
+          replace,
+          resetScroll: false,
+        })
+      }
+      directorySettings={{
+        userQ: search.userQ,
+        userStatus: search.userStatus,
+        userRole: search.userRole,
+        userSort: search.userSort,
+        userDirection: search.userDirection,
+        userPage: search.userPage,
+        userSize: search.userSize,
+        userColumns: search.userColumns,
+      }}
+      onDirectorySettingsChange={(settings, replace = false) =>
+        void navigate({
+          to: '/users',
+          search: (old) => validateUsersSearch({ ...old, ...settings }),
           replace,
           resetScroll: false,
         })
@@ -25,7 +62,12 @@ export function UsersRoutePage() {
         if (id === null || validUserId(id))
           void navigate({
             to: '/users',
-            search: { tab: 'users', user: id ?? undefined },
+            search: (old) =>
+              validateUsersSearch({
+                ...old,
+                tab: 'users',
+                user: id ?? undefined,
+              }),
             resetScroll: false,
           })
       }}

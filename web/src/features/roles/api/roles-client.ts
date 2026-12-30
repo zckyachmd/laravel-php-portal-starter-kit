@@ -172,7 +172,7 @@ function decodeAssignments(v: unknown): AppRoleAssignmentsPage {
   }
 }
 export type RoleFilters = {
-  status: 'active' | 'archived'
+  status: 'all' | 'active' | 'archived'
   search: string
   sort: 'name' | 'assigned_users'
   direction: 'asc' | 'desc'

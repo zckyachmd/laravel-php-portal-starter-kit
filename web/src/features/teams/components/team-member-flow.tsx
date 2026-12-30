@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Input } from '@/components/ui/input'
+import { Crown } from 'lucide-react'
+import { Switch } from '@/components/ui/switch'
+import { SearchableOptionSelect } from '@/components/shared/option-select'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Label } from '@/components/ui/label'
 import { useAuthLanguage } from '@/features/auth'
 import { AccessActionDialog } from '@/features/access-management/components/access-action-dialog'
-import { AccessSelect } from '@/features/access-management/components/access-presentation'
 import { useDebouncedSearch } from '@/features/access-management/api/use-access-list'
 import { AccessProofDialog } from '@/features/access-management/components/access-proof-dialog'
 import {
@@ -14,6 +14,7 @@ import {
   getTeamRoleOptions,
   teamQueryPrefix,
   type TeamApiScope,
+  type TeamCandidate,
   updateTeamMember,
   type TeamDetail,
   type TeamMember,
@@ -49,6 +50,9 @@ export function TeamMemberFlow({
     [admin, setAdmin] = useState(member?.team_admin ?? false),
     [proof, setProof] = useState(false),
     [error, setError] = useState<unknown>(null)
+  const pickedCandidate = useRef<TeamCandidate | null>(null)
+  const [selectedCandidate, setSelectedCandidate] =
+    useState<TeamCandidate | null>(null)
   const debounced = useDebouncedSearch(search)
   const candidates = useQuery({
     queryKey: [
@@ -228,34 +232,84 @@ export function TeamMemberFlow({
         </div>
       ) : (
         <div className="space-y-2">
-          <Label htmlFor="team-recipient-search">
-            {t('Find registered account', 'Cari akun terdaftar')}
-          </Label>
-          <Input
-            id="team-recipient-search"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value)
-              setUser('')
-            }}
-            className="min-h-11"
-            placeholder={
-              globalDirectory
-                ? t('Search name or username', 'Cari nama atau username')
-                : t('Exact username', 'Username yang persis')
-            }
-          />
-          <AccessSelect
-            id="team-recipient"
+          <SearchableOptionSelect
             label={t('Recipient', 'Penerima')}
             value={user}
-            choices={(candidates.data?.items ?? []).map((item) => ({
-              id: item.id,
-              label: item.name + ' · @' + item.username,
-            }))}
-            onChange={setUser}
-            disabled={!candidates.isSuccess || search !== debounced}
+            options={
+              candidates.isSuccess &&
+              !candidates.isFetching &&
+              search === debounced
+                ? candidates.data.items.map((item) => ({
+                    value: item.id,
+                    label:
+                      item.name +
+                      (item.username.trim() ? ' · @' + item.username : ''),
+                  }))
+                : []
+            }
+            searchable
+            responsiveSheet
+            remoteSearch={{
+              onQueryChange: (value) =>
+                setSearch(
+                  (value || pickedCandidate.current?.username || '').slice(
+                    0,
+                    120,
+                  ),
+                ),
+              pending: search !== debounced || candidates.isFetching,
+              selectedOption:
+                selectedCandidate?.id === user
+                  ? { value: user, label: selectedCandidate.name }
+                  : undefined,
+              loadingLabel: t('Finding accounts…', 'Mencari akun…'),
+            }}
+            messages={{
+              select: t(
+                'Select eligible account',
+                'Pilih akun yang memenuhi syarat',
+              ),
+              search: globalDirectory
+                ? t('Search name or username', 'Cari nama atau username')
+                : t('Exact username', 'Username yang persis'),
+              clear: t('Clear', 'Hapus'),
+              clearSearch: t('Clear search', 'Hapus pencarian'),
+              current: t('Current selection', 'Pilihan saat ini'),
+              empty: t(
+                'Enter a username to find an eligible account.',
+                'Masukkan username untuk mencari akun yang memenuhi syarat.',
+              ),
+              count: (count) => count + ' ' + t('accounts', 'akun'),
+              close: t('Close', 'Tutup'),
+              expand: t('Expand options', 'Perluas opsi'),
+              collapse: t('Collapse options', 'Perkecil opsi'),
+            }}
+            onChange={(id) => {
+              const actual =
+                candidates.isSuccess &&
+                !candidates.isFetching &&
+                search === debounced
+                  ? candidates.data.items.find((item) => item.id === id)
+                  : undefined
+              if (id && !actual) return
+              pickedCandidate.current = actual ?? null
+              setSelectedCandidate(actual ?? null)
+              setUser(id)
+              setSearch(actual?.username ?? '')
+              if (!member) setAdmin(false)
+            }}
           />
+          <p className="text-xs text-muted-foreground">
+            {globalDirectory
+              ? t(
+                  'Search registered accounts in the recipient picker.',
+                  'Cari akun terdaftar dalam pemilih penerima.',
+                )
+              : t(
+                  'Find a registered account by exact username.',
+                  'Cari akun terdaftar berdasarkan username yang persis.',
+                )}
+          </p>
         </div>
       )}
       <fieldset className="min-w-0 space-y-2">
@@ -306,24 +360,49 @@ export function TeamMemberFlow({
         )}
       </fieldset>
       {team.capabilities.manage_admins && (
-        <label className="flex min-h-11 items-center gap-3 rounded-md border px-3 text-sm">
-          <Checkbox
-            checked={admin}
-            onCheckedChange={(v) => setAdmin(v === true)}
-            disabled={lastAdmin || (!admin && !workspaceEligible)}
-          />
-          <span>
-            {t('Team Admin', 'Admin Tim')}
-            {lastAdmin && (
-              <span className="block text-xs text-muted-foreground">
-                {t(
+        <div className="space-y-2 rounded-xl border bg-muted/25 p-3">
+          <label className="flex min-h-11 items-center justify-between gap-3 text-sm">
+            <span className="min-w-0">
+              <span className="flex items-center gap-2 font-semibold">
+                <Crown
+                  aria-hidden
+                  className="size-4 shrink-0 text-amber-600 dark:text-amber-300"
+                />
+                {t('Team Admin', 'Admin Tim')}
+              </span>
+              <span className="mt-1 block text-xs text-muted-foreground">
+                {t('Administrative membership', 'Keanggotaan administratif')}
+              </span>
+            </span>
+            <Switch
+              checked={admin}
+              onCheckedChange={setAdmin}
+              disabled={
+                !authorityReady ||
+                lastAdmin ||
+                (!admin && (!workspaceEligible || !validUser))
+              }
+              aria-label={t('Team Admin', 'Admin Tim')}
+            />
+          </label>
+          <p className="text-xs text-muted-foreground">
+            {t(
+              'Manage eligible team members and access. This grant is separate from team roles.',
+              'Kelola anggota dan akses tim yang memenuhi syarat. Penetapan ini terpisah dari peran tim.',
+            )}
+          </p>
+          <p className="border-t pt-2 text-xs text-muted-foreground">
+            {lastAdmin
+              ? t(
                   'The last effective admin must remain.',
                   'Admin efektif terakhir harus dipertahankan.',
+                )
+              : t(
+                  'Requires an eligible account and identity confirmation.',
+                  'Memerlukan akun yang memenuhi syarat dan konfirmasi identitas.',
                 )}
-              </span>
-            )}
-          </span>
-        </label>
+          </p>
+        </div>
       )}
     </AccessActionDialog>
   )

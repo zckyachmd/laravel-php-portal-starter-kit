@@ -2,6 +2,8 @@ import { ClipboardCheck, Eye } from 'lucide-react'
 import { accessDenied } from '@/features/access-management/api/use-access-list'
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate, useSearch } from '@tanstack/react-router'
+import { validateRequestPageSearch } from '../team-offer-filter-state'
 import { Badge } from '@/components/ui/badge'
 import {
   DataTable,
@@ -44,12 +46,33 @@ export function AccessRequestsPanel({
     session = useSessionIdentity(),
     accountId = session.user?.id ?? '',
     format = useAccessDate(),
-    client = useQueryClient(),
-    [page, setPage] = useState(1),
-    [action, setAction] = useState<{
-      kind: 'view' | 'review'
-      request: AccessRequest
-    } | null>(null)
+    client = useQueryClient()
+  const route = useSearch({ strict: false })
+  const navigate = useNavigate()
+  const page = validateRequestPageSearch(route).requestPage ?? 1
+  function setPage(value: number) {
+    const requestPage = validateRequestPageSearch({
+      requestPage: value,
+    }).requestPage
+    if (teamId) {
+      void navigate({
+        to: scoped ? '/workspace/$teamId' : '/teams/$teamId',
+        params: { teamId },
+        search: (previous) => ({ ...previous, tab: 'requests', requestPage }),
+        resetScroll: false,
+      })
+    } else {
+      void navigate({
+        to: '/users',
+        search: (previous) => ({ ...previous, tab: 'requests', requestPage }),
+        resetScroll: false,
+      })
+    }
+  }
+  const [action, setAction] = useState<{
+    kind: 'view' | 'review'
+    request: AccessRequest
+  } | null>(null)
   const query = useQuery({
     queryKey: [
       scoped ? 'workspace-admission' : 'access-admission',

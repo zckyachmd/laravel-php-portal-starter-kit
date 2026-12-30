@@ -15,10 +15,8 @@ export interface WorkspaceTeamAssignMemberInput {
   user_id: string;
   /** @maxLength 32 */
   recipient_username: string;
-  /**
-     * @minItems 1
-     * @maxItems 20
-     */
+  /** @maxItems 20 */
   role_ids: string[];
-  team_admin?: false;
+  /** Only the eligible current administrator of this exact active workspace may assign the team admin flag; ordinary members require at least one role. */
+  team_admin?: boolean;
 }

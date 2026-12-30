@@ -155,7 +155,7 @@ final class OperationsLogs
             $add(DB::table('portal_application_setting_changes as e'), 'settings_app', "'updated'", "'settings'", "'settings'", "'Application'", version: 'e.version');
             $add(DB::table('portal_navigation_changes as e'), 'navigation', "'updated'", "'modules'", "'navigation'", "'Navigation'", version: 'e.version');
             $add(DB::table('portal_navigation_catalog_changes as e'), 'catalog', "'updated'", "'modules'", "'navigation'", "'Navigation catalogue'", version: 'e.version', actor: false);
-            $add(DB::table('user_directory_export_events as e'), 'directory_export', 'e.event', "'users'", "'export'", "'Users directory'");
+            $add(DB::table('user_directory_export_events as e'), 'directory_export', 'e.event', "'users'", "'export'", "CASE WHEN e.event = 'invitations.exported' THEN 'Invitation list' ELSE 'Users directory' END");
         }
         if ($scope !== 'app' && $this->access->teamsInstalled()) {
             $team = DB::table('team_events as e')->join('teams as scope_team', 'scope_team.id', '=', 'e.team_id')

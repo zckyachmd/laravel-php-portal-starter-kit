@@ -1,4 +1,7 @@
-import { isTeamDetailPath } from '../../access-management/route-state.ts'
+import {
+  canViewTeamRoles,
+  isTeamDetailPath,
+} from '../../access-management/route-state.ts'
 import { availableAuthenticationSettingsTabs } from '../../settings/authentication-route-state.ts'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -214,6 +217,8 @@ const byPosition = (a: ProjectedNavigationNode, b: ProjectedNavigationNode) =>
   a.position - b.position
 
 function routePermitted(key: RouteKey, caps: ReadonlySet<string>): boolean {
+  if (key === 'roles')
+    return caps.has('roles.view') || canViewTeamRoles([...caps])
   if (key === 'logs') return caps.has('activity.view') || caps.has('audit.view')
   if (key === 'settings-authentication')
     return availableAuthenticationSettingsTabs([...caps]).length > 0

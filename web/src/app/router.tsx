@@ -1,4 +1,9 @@
 import { validateTeamTabSearch } from '@/features/teams/team-tab-state'
+import { validateAnalyticsSearch } from '@/features/operations/analytics-route-state'
+import {
+  validateModuleDirectorySearch,
+  validateTeamDirectorySearch,
+} from '@/features/access-management/directory-filter-state'
 import { RouteUnexpectedError } from './route-unexpected-error'
 import { ColdRoutePending } from './cold-route-pending'
 import { queryClient } from './query-client'
@@ -222,6 +227,7 @@ const workspaceDetailRoute = createRoute({
 const modulesRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/modules',
+  validateSearch: validateModuleDirectorySearch,
   component: lazyRouteComponent(
     () => import('@/features/modules/pages/modules-page'),
     'ModulesPage',
@@ -239,6 +245,7 @@ const logsRoute = createRoute({
 const analyticsRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/analytics',
+  validateSearch: validateAnalyticsSearch,
   component: lazyRouteComponent(
     () => import('@/features/operations/pages/analytics-page'),
     'AnalyticsPage',
@@ -256,6 +263,7 @@ const rolesRoute = createRoute({
 const teamsRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/teams',
+  validateSearch: validateTeamDirectorySearch,
   component: lazyRouteComponent(
     () => import('@/features/teams/pages/teams-route'),
     'TeamsRoutePage',

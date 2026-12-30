@@ -204,7 +204,8 @@ export function getTeam(
           !team.active ||
           !team.capabilities.view ||
           team.capabilities.manage ||
-          team.capabilities.manage_admins ||
+          (team.capabilities.manage_admins &&
+            !team.capabilities.manage_members) ||
           team.capabilities.manage_roles ||
           team.capabilities.request_reset_email)
       )
@@ -283,10 +284,7 @@ export function assignTeamMember(
   },
   scope: TeamApiScope = 'console',
 ) {
-  if (
-    scope === 'workspace' &&
-    (!input.recipient_username || input.team_admin === true)
-  )
+  if (scope === 'workspace' && !input.recipient_username)
     throw new ApiResponseError('Invalid scoped assignment')
   return accessMutate(
     `${teamPath(id, scope)}/members`,
@@ -390,7 +388,13 @@ export function getTeamCandidates(
 }
 export function getTeamRoles(
   team: string,
-  query: { page: number; search: string; status: string },
+  query: {
+    page: number
+    search: string
+    status: string
+    sort?: 'name'
+    direction?: 'asc' | 'desc'
+  },
   signal?: AbortSignal,
 ) {
   return accessGet(
@@ -411,6 +415,61 @@ export function getTeamRoles(
         }),
       }
     },
+    signal,
+  )
+}
+export function decodeTeamRoleDetail(
+  value: unknown,
+  team: string,
+  roleId: string,
+) {
+  if (!validTeamId(team) || !validTeamId(roleId))
+    throw new ApiResponseError('Invalid team role identity')
+  const r = record(value)
+  const role = decodeTeamRole(r.role)
+  const teamVersion = int(r.team_version)
+  if (
+    r.team_id !== team ||
+    role.id !== roleId ||
+    teamVersion < 1 ||
+    role.version < 1 ||
+    teamVersion > Number.MAX_SAFE_INTEGER - 1 ||
+    role.version > Number.MAX_SAFE_INTEGER - 1
+  )
+    throw new ApiResponseError('Invalid team role response')
+  const permission_catalog = list(r.permission_catalog, (x) => {
+    const p = record(x)
+    return {
+      key: string(p.key),
+      label_en: string(p.label_en),
+      label_id: string(p.label_id),
+      requires: list(p.requires, string),
+      grantable: bool(p.grantable),
+    }
+  })
+  const keys = new Set(permission_catalog.map((p) => p.key))
+  if (
+    keys.size !== permission_catalog.length ||
+    permission_catalog.some(
+      (p) =>
+        new Set(p.requires).size !== p.requires.length ||
+        p.requires.some((k) => k === p.key || !keys.has(k)),
+    ) ||
+    new Set(role.permissions).size !== role.permissions.length
+  )
+    throw new ApiResponseError('Invalid team role catalogue')
+  return { team_id: team, team_version: teamVersion, role, permission_catalog }
+}
+export function getTeamRole(
+  team: string,
+  roleId: string,
+  signal?: AbortSignal,
+) {
+  if (!validTeamId(team) || !validTeamId(roleId))
+    throw new ApiResponseError('Invalid team role identity')
+  return accessGet(
+    `${teamPath(team)}/roles/${accessSegment(roleId)}`,
+    (value) => decodeTeamRoleDetail(value, team, roleId),
     signal,
   )
 }
