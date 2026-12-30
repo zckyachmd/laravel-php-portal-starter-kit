@@ -36,7 +36,13 @@ final class ReviewProtectedAddonPermissions extends Command
         $user = (string) $this->argument('user');
         $version = (string) $this->argument('version');
         $change = (string) $this->argument('change');
-        $requested = array_values($this->argument('permission'));
+        $individual = $this->argument('permission');
+        if (! is_array($individual) || array_filter($individual, fn (mixed $value): bool => ! is_string($value)) !== []) {
+            $this->error('Exact individual permission keys are required.');
+
+            return self::FAILURE;
+        }
+        $requested = array_values($individual);
         foreach ([$role, $user, $version] as $id) {
             if (preg_match('/\A[1-9][0-9]{0,18}\z/D', $id) !== 1 || (string) (int) $id !== $id) {
                 $this->error('Exact role, account and role revision are required.');

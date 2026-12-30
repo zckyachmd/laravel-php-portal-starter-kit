@@ -91,7 +91,9 @@ final class RuntimePermissionCatalog
         }
         $definition = self::team()[$key] ?? null;
 
-        return $definition !== null && self::canDelegateGlobal($actor, $definition['delegate']);
+        return $definition !== null
+            && self::canDelegateGlobal($actor, $definition['delegate'])
+            && AppAdminInvariant::eligibleAccountsWithPermissions([PortalSession::ENTRY_PERMISSION, 'teams.view'])->where('users.id', $actor->getKey())->exists();
     }
 
     /** @return array<string,array{string,string}> */

@@ -37,6 +37,8 @@ it('keeps historical bootstrap separate from registered add-on role settings and
     $registered = app(AddonPermissions::class);
     expect(RuntimePermissionCatalog::addonGlobal($addon))->toBe([])
         ->and(RuntimePermissionCatalog::global())->not->toHaveKey($key);
+    DB::table('permissions')->insert(['name' => $key, 'guard_name' => 'web', 'created_at' => now(), 'updated_at' => now()]);
+    expect(RuntimePermissionCatalog::addonGlobal($addon))->toBe([]);
     $actor = User::factory()->create();
     $role = Role::create(['name' => 'Synthetic protected operator', 'guard_name' => 'web']);
     $role->syncPermissions(array_keys(PermissionCatalog::availableGlobal()));
