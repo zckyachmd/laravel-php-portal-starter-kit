@@ -197,10 +197,10 @@ it('keeps access-request cancellation owner-only and consumes manager proof only
     $this->actingAs($target, 'web')->withSession(admissionSession($target));
     $first = $this->postJson($own, ['team_id' => $team?->id])->assertCreated()->json('request.id');
     $this->actingAs($other, 'web')->withSession(admissionSession($other));
-    $this->postJson($own.'/'.$first.'/cancel', ['version' => 1])->assertNotFound();
+    $this->deleteJson($own.'/'.$first, ['version' => 1])->assertNotFound();
     $second = $this->postJson($own, ['team_id' => $team?->id])->assertCreated()->json('request.id');
-    $this->postJson($own.'/'.$second.'/cancel', ['version' => 2])->assertConflict();
-    $this->postJson($own.'/'.$second.'/cancel', ['version' => 1])->assertOk()->assertJsonPath('request.state', 'cancelled')->assertJsonPath('request.version', 2);
+    $this->deleteJson($own.'/'.$second, ['version' => 2])->assertConflict();
+    $this->deleteJson($own.'/'.$second, ['version' => 1])->assertOk()->assertJsonPath('request.state', 'cancelled')->assertJsonPath('request.version', 2);
     $third = $this->postJson($own, ['team_id' => $team?->id])->assertCreated()->json('request.id');
     $review = $teams ? '/api/v1/teams/'.$team->id.'/access-requests' : '/api/v1/users/access-requests';
     $body = ['version' => 1, 'decision' => 'reject', 'reason' => 'Synthetic review boundary'];
