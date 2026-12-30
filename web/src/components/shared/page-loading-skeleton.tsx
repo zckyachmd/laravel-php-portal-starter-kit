@@ -267,65 +267,135 @@ export function SettingsLoadingSkeleton({
 export function AnalyticsLoadingSkeleton({
   label,
   chrome = false,
+  module = false,
+  teamScoped = false,
 }: {
   label: string
   chrome?: boolean
+  module?: boolean
+  teamScoped?: boolean
 }) {
+  const chart = (
+    <Card className="min-w-0 gap-0 py-0">
+      <CardHeader className="gap-2 p-4">
+        <Line className="h-5 w-32" />
+        <Line className="h-3 w-52 max-w-full" />
+      </CardHeader>
+      <CardContent className="p-3">
+        <Line className="h-44 w-full sm:h-52" />
+        <Line className="mt-2 h-8 w-full" />
+      </CardContent>
+    </Card>
+  )
   return (
     <Loading label={label}>
       {chrome && (
         <>
-          <div className="space-y-2">
+          <div className="space-y-2 border-b pb-4">
+            {module && <Line className="h-8 w-36" />}
             <Line className="h-7 w-40" />
             <Line className="h-3.5 w-64 max-w-full" />
           </div>
-          <ToolbarPlaceholder count={2} />
+          <Card className="min-w-0 gap-0 py-0">
+            <CardContent className="grid grid-cols-2 gap-3 p-3 sm:flex sm:flex-wrap">
+              {[0, 1, 2].map((i) => (
+                <div
+                  key={i}
+                  className={
+                    'min-w-0 space-y-1.5 sm:min-w-40 ' +
+                    (i === 2 ? 'col-span-2 sm:min-w-52' : '')
+                  }
+                >
+                  <Line className="h-3 w-16" />
+                  <Line className="h-(--portal-control-height-sm) w-full" />
+                </div>
+              ))}
+            </CardContent>
+          </Card>
         </>
       )}
-      <div className="grid min-w-0 gap-3 lg:grid-cols-3">
-        <div className="order-1 grid min-w-0 grid-cols-2 gap-2 lg:order-2 lg:grid-cols-1 lg:gap-3">
-          {[0, 1, 2].map((i) => (
-            <Card
-              key={i}
-              className={
-                'gap-0 py-0 ' + (i === 2 ? 'col-span-2 lg:col-span-1' : '')
-              }
-            >
-              <CardContent className="flex min-h-20 min-w-0 flex-col justify-center gap-2 p-3">
-                <div className="flex items-start justify-between gap-2">
-                  <Line className="h-3 w-16 max-w-full" />
-                  <Line className="h-6 w-12 max-w-full" />
-                </div>
-                <Line className="h-3 w-3/4" />
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-        <Card className="order-2 min-w-0 gap-0 py-0 lg:order-1 lg:col-span-2">
-          <CardHeader className="gap-2 p-4">
-            <Line className="h-5 w-32" />
-            <Line className="h-3 w-52 max-w-full" />
-            <Line className="h-8 w-24" />
-          </CardHeader>
-          <CardContent className="p-3">
-            <div className="min-h-40 rounded-md border border-dashed p-4 sm:min-h-48">
-              <Line className="h-full min-h-32 w-full opacity-60" />
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-      <div className="grid min-w-0 gap-3 lg:grid-cols-2">
-        {[0, 1].map((i) => (
-          <Panel key={i}>
-            {[0, 1, 2].map((j) => (
-              <div key={j} className="flex items-center justify-between gap-3">
-                <Line className="h-4 w-24 max-w-full" />
-                <Line className="h-4 w-16 shrink-0" />
-              </div>
-            ))}
-          </Panel>
+      <div className="grid min-w-0 grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <Card key={i} className="min-w-0 gap-0 py-0">
+            <CardContent className="flex min-h-24 min-w-0 flex-col justify-center gap-2 p-3 sm:p-4">
+              <Line className="h-3 w-24 max-w-full" />
+              <Line className="h-7 w-16 max-w-full" />
+              <Line className="h-3 w-4/5" />
+            </CardContent>
+          </Card>
         ))}
       </div>
+      {module ? (
+        <>
+          {chart}
+          <div className="grid min-w-0 gap-3 lg:grid-cols-2">
+            {[0, 1].map((i) => (
+              <Panel key={i}>
+                {[0, 1, 2, 3].map((j) => (
+                  <div
+                    key={j}
+                    className="flex items-center justify-between gap-3"
+                  >
+                    <Line className="h-4 w-24 max-w-full" />
+                    <Line className="h-4 w-16 shrink-0" />
+                  </div>
+                ))}
+              </Panel>
+            ))}
+          </div>
+        </>
+      ) : (
+        <div className="grid min-w-0 gap-3 lg:grid-cols-3">
+          <div
+            className={
+              teamScoped ? 'min-w-0 lg:col-span-3' : 'min-w-0 lg:col-span-2'
+            }
+          >
+            {chart}
+          </div>
+          {!teamScoped && (
+            <div className="order-3 lg:order-2">
+              <Panel>
+                {[0, 1, 2, 3].map((i) => (
+                  <div
+                    className="flex h-8 items-center justify-between gap-3"
+                    key={i}
+                  >
+                    <Line className="h-4 w-20" />
+                    <Line className="h-5 w-16" />
+                  </div>
+                ))}
+              </Panel>
+            </div>
+          )}
+          <div className="order-2 lg:order-3 lg:col-span-3">
+            <Card className="min-w-0 gap-0 py-0">
+              <CardHeader className="gap-2 p-4">
+                <Line className="h-5 w-36 max-w-full" />
+                <Line className="h-3 w-52 max-w-full" />
+              </CardHeader>
+              {[0, 1, 2, 3, 4].map((i) => (
+                <div
+                  key={i}
+                  className={
+                    'grid min-w-0 grid-cols-[30%_32%_19%_19%] items-center border-t px-2 sm:px-4 ' +
+                    (i === 0 ? 'min-h-10 bg-muted/40' : 'min-h-14')
+                  }
+                >
+                  {[0, 1, 2, 3].map((j) => (
+                    <div key={j} className="min-w-0 space-y-1 px-1">
+                      <Line
+                        className={j < 2 ? 'h-3 w-4/5' : 'h-3 w-10 max-w-full'}
+                      />
+                      {i > 0 && j === 1 && <Line className="h-2 w-4/5" />}
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </Card>
+          </div>
+        </div>
+      )}
     </Loading>
   )
 }

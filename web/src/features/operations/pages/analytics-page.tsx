@@ -2,9 +2,11 @@ import { validateTeamTabSearch } from '@/features/teams/team-tab-state'
 import { usePageRouteState } from '@/hooks/use-page-route-state'
 import { ChevronLeft } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
+import { useSearch } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { AnalyticsLoadingSkeleton } from '@/components/shared/page-loading-skeleton'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Card, CardContent } from '@/components/ui/card'
 import {
   AccessPageHeader,
   AccessFilterControl,
@@ -25,6 +27,7 @@ import {
   analyticsFiltersFromSearch,
   analyticsModuleLabels,
   validateAnalyticsSearch,
+  validateScopedAnalyticsSearch,
 } from '../analytics-route-state'
 import { OperationsDate } from '../components/operations-date'
 import {
@@ -33,6 +36,7 @@ import {
 } from '../hooks/use-operations-time'
 import { AnalyticsView, CollectionBadge } from '../components/analytics-view'
 export function AnalyticsPage() {
+  const search = useSearch({ strict: false })
   const session = useSessionIdentity(),
     { t } = useAuthLanguage(),
     grant = session.capabilities.includes('analytics.view')
@@ -65,6 +69,7 @@ export function AnalyticsPage() {
       <AnalyticsLoadingSkeleton
         label={t('Loading analytics', 'Memuat analitik')}
         chrome
+        module={!!validateAnalyticsSearch(search).module}
       />
     )
   return <AnalyticsPanel scope={null} scopes={access.data.scopes} />
@@ -76,6 +81,7 @@ export function AnalyticsPanel({
   scope: OperationsScope
   scopes?: ScopeOption[]
 }) {
+  const search = useSearch({ strict: false })
   const session = useSessionIdentity(),
     { timezone, error, retry } = useOperationsTimezone(),
     { t } = useAuthLanguage()
@@ -93,6 +99,12 @@ export function AnalyticsPanel({
       <AnalyticsLoadingSkeleton
         label={t('Loading preferences', 'Memuat preferensi')}
         chrome
+        module={
+          !!(scope
+            ? validateScopedAnalyticsSearch(search).analyticsModule
+            : validateAnalyticsSearch(search).module)
+        }
+        teamScoped={!!scope}
       />
     )
   return (
@@ -139,15 +151,13 @@ function AnalyticsWorkspace({
   const q = useQuery({
     queryKey: [...operationsKey(accountId, scope), 'analytics', filters],
     queryFn: ({ signal }) => getAnalytics(scope, filters, signal),
-    placeholderData: (previous) => previous,
     retry: false,
     staleTime: 0,
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',
   })
   if (accessDenied(q.error)) return <SettingsError code={403} />
-  const current = q.isPlaceholderData ? undefined : q.data,
-    ready = q.isSuccess && !q.isFetching && !q.isPlaceholderData
+  const current = q.data
   const selected = current?.filters.modules.find(
     (m) => m.key === filters.module,
   )
@@ -159,15 +169,20 @@ function AnalyticsWorkspace({
     : undefined
   function update(v: Partial<AnalyticsFilters>) {
     const next = { ...filters, ...v }
+    const resetScroll =
+      Object.hasOwn(v, 'module') && next.module !== filters.module
     if (scope) {
-      updateRoute({
-        tab: 'analytics',
-        analyticsFrom: next.from,
-        analyticsTo: next.to,
-        analyticsModule: next.module,
-      })
+      updateRoute(
+        {
+          tab: 'analytics',
+          analyticsFrom: next.from,
+          analyticsTo: next.to,
+          analyticsModule: next.module,
+        },
+        { resetScroll },
+      )
     } else {
-      updateRoute(validateAnalyticsSearch(next))
+      updateRoute(validateAnalyticsSearch(next), { resetScroll })
     }
   }
   return (
@@ -188,10 +203,13 @@ function AnalyticsWorkspace({
         }
         description={
           filters.module
-            ? t('Analytics / Module detail', 'Analitik / Detail modul')
+            ? t(
+                'Module analytics · Usage and service behavior for this module.',
+                'Analitik modul · Penggunaan dan perilaku layanan modul ini.',
+              )
             : t(
-                'Module usage and service behavior, in aggregate.',
-                'Penggunaan modul dan perilaku layanan dalam agregat.',
+                'Understand module usage and service behavior across authorized scopes.',
+                'Pahami penggunaan modul dan perilaku layanan dalam cakupan berizin.',
               )
         }
         actions={
@@ -204,66 +222,98 @@ function AnalyticsWorkspace({
           </>
         }
       />
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <AccessFilterControl
-          f={{
-            label: t('Module filter', 'Filter modul'),
-            value: filters.module ?? 'all',
-            options: [
-              { value: 'all', label: t('All modules', 'Semua modul') },
-              ...Object.entries(analyticsModuleLabels).map(
-                ([value, label]) => ({
-                  value,
-                  label:
-                    current?.filters.modules.find((m) => m.key === value)
-                      ?.label ?? label,
-                }),
-              ),
-            ],
-            onChange: (v) => update({ module: v === 'all' ? undefined : v }),
-          }}
-        />
-        {!scope && scopes.some((s) => s.id !== 'app' && s.id !== 'all') && (
-          <AccessFilterControl
-            f={{
-              label: t('Scope filter', 'Filter cakupan'),
-              value: filters.scope ?? 'all',
-              options: [
-                {
-                  value: 'all',
-                  label: t('Authorized scopes', 'Cakupan berizin'),
-                },
-                ...scopes
-                  .filter((s) => s.id !== 'all')
-                  .map((s) => ({ value: s.id, label: s.label })),
-              ],
-              onChange: (scope) => update({ scope }),
-            }}
-          />
-        )}
-        <div className="min-w-0 flex-[1_1_9rem] max-[359px]:basis-full sm:flex-initial">
-          <OperationsDate
-            value={filters}
-            today={today}
-            timezone={timezone}
-            onChange={(range) => update(range)}
-          />
-        </div>
-        {scope && (
-          <span className="rounded-lg border bg-card px-3 py-2.5 text-sm">
-            {scope.teamName}
-          </span>
-        )}
-        <p className="min-w-0 break-words text-xs text-muted-foreground">
-          {timezone}
-          {ready &&
-            current?.updated_at &&
-            ' · ' +
-              t('Updated', 'Diperbarui') +
-              ' ' +
-              operationDateTime(current.updated_at, current.timezone, language)}
-        </p>
-      </div>
+      <Card className="min-w-0 gap-0 py-0">
+        <CardContent className="grid min-w-0 grid-cols-2 items-end gap-3 p-3 sm:flex sm:flex-wrap">
+          <div className="min-w-0 space-y-1.5 sm:min-w-40">
+            <p
+              className="text-xs font-medium text-muted-foreground"
+              aria-hidden
+            >
+              {t('Module', 'Modul')}
+            </p>
+            <AccessFilterControl
+              full
+              f={{
+                label: t('Module filter', 'Filter modul'),
+                value: filters.module ?? 'all',
+                options: [
+                  { value: 'all', label: t('All modules', 'Semua modul') },
+                  ...Object.entries(analyticsModuleLabels).map(
+                    ([value, label]) => ({
+                      value,
+                      label:
+                        current?.filters.modules.find((m) => m.key === value)
+                          ?.label ?? label,
+                    }),
+                  ),
+                ],
+                onChange: (v) =>
+                  update({ module: v === 'all' ? undefined : v }),
+              }}
+            />
+          </div>
+          <div className="min-w-0 space-y-1.5 sm:min-w-40">
+            <p
+              className="text-xs font-medium text-muted-foreground"
+              aria-hidden={
+                !scope && scopes.some((s) => s.id !== 'app' && s.id !== 'all')
+              }
+            >
+              {t('Scope', 'Cakupan')}
+            </p>
+            {!scope && scopes.some((s) => s.id !== 'app' && s.id !== 'all') ? (
+              <AccessFilterControl
+                full
+                f={{
+                  label: t('Scope filter', 'Filter cakupan'),
+                  value: filters.scope ?? 'all',
+                  options: [
+                    {
+                      value: 'all',
+                      label: t('Authorized scopes', 'Cakupan berizin'),
+                    },
+                    ...scopes
+                      .filter((s) => s.id !== 'all')
+                      .map((s) => ({ value: s.id, label: s.label })),
+                  ],
+                  onChange: (scope) => update({ scope }),
+                }}
+              />
+            ) : (
+              <div className="flex min-h-(--portal-control-height-sm) min-w-0 items-center rounded-lg border bg-background px-3 py-1.5 text-sm break-words">
+                {scope?.teamName ?? t('Application', 'Aplikasi')}
+              </div>
+            )}
+          </div>
+          <div className="col-span-2 min-w-0 space-y-1.5 sm:min-w-52">
+            <p
+              className="text-xs font-medium text-muted-foreground"
+              aria-hidden
+            >
+              {t('Date range', 'Rentang tanggal')}
+            </p>
+            <OperationsDate
+              value={filters}
+              today={today}
+              timezone={timezone}
+              onChange={(range) => update(range)}
+            />
+          </div>
+          <div className="col-span-2 flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground sm:ml-auto sm:self-center">
+            <span>{timezone}</span>
+            {current?.updated_at && (
+              <span className="font-medium text-foreground">
+                {t('Updated', 'Diperbarui')}{' '}
+                {operationDateTime(
+                  current.updated_at,
+                  current.timezone,
+                  language,
+                )}
+              </span>
+            )}
+          </div>
+        </CardContent>
+      </Card>
       {scopeUnavailable && (
         <p role="status" className="text-sm text-muted-foreground">
           {t(
@@ -282,6 +332,8 @@ function AnalyticsWorkspace({
       ) : !current ? (
         <AnalyticsLoadingSkeleton
           label={t('Loading analytics', 'Memuat analitik')}
+          module={!!filters.module}
+          teamScoped={!!scope}
         />
       ) : (
         <AnalyticsView

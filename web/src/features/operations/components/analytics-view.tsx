@@ -6,6 +6,15 @@ import {
   ChartTooltipContent,
 } from '@/components/ui/chart'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 import { CollapsibleCard } from '@/components/shared/collapsible-card'
 import {
   Card,
@@ -81,8 +90,10 @@ export function AnalyticsEmpty({
           ]
   return (
     <Card className="gap-0 py-0">
-      <CardContent className="flex min-h-48 flex-col items-center justify-center px-6 py-8 text-center">
-        <BarChart3 aria-hidden className="mb-3 size-8 text-muted-foreground" />
+      <CardContent className="flex min-h-56 flex-col items-center justify-center px-6 py-8 text-center sm:min-h-64">
+        <div className="mb-3 grid size-11 place-items-center rounded-xl border bg-muted/50 text-muted-foreground">
+          <BarChart3 aria-hidden className="size-6" />
+        </div>
         <p className="font-semibold">{title}</p>
         <p className="mt-2 max-w-sm text-sm text-muted-foreground">{desc}</p>
       </CardContent>
@@ -111,6 +122,14 @@ export function AnalyticsView({
   const trend = dailyTrend({ from: data.from, to: data.to }, data.trend)
   const metrics = [
     {
+      title: t('Completed operations', 'Operasi selesai'),
+      value: number(s.actions),
+      description: t(
+        'Successful eligible requests',
+        'Permintaan memenuhi syarat yang berhasil',
+      ),
+    },
+    {
       title: t('Active accounts', 'Akun aktif'),
       value: number(s.active_accounts),
       description:
@@ -124,15 +143,23 @@ export function AnalyticsView({
     {
       title: t('p95 latency', 'Latensi p95'),
       value: ms(s.p95_ms),
-      description: t('Eligible requests', 'Permintaan yang memenuhi syarat'),
+      description: t(
+        'Eligible request samples',
+        'Sampel permintaan memenuhi syarat',
+      ),
     },
     {
       title: t('Error rate', 'Rasio galat'),
       value: percent(s.error_rate),
-      description: t(
-        '5xx / eligible requests',
-        '5xx / permintaan yang memenuhi syarat',
-      ),
+      description:
+        s.eligible_requests === null
+          ? t('5xx / eligible requests', '5xx / permintaan memenuhi syarat')
+          : t(
+              '5xx / ' + number(s.eligible_requests) + ' eligible requests',
+              '5xx / ' +
+                number(s.eligible_requests) +
+                ' permintaan memenuhi syarat',
+            ),
     },
   ]
   const hasData =
@@ -146,269 +173,360 @@ export function AnalyticsView({
     return (
       <div className="space-y-4">
         <AnalyticsEmpty status={data.collection_status} />
-        {!teamScoped && data.health.length > 0 && <Health data={data} />}
+        {!teamScoped && data.health.length > 0 && (
+          <div className="lg:max-w-[66.667%]">
+            <Health data={data} />
+          </div>
+        )}
       </div>
     )
+  const comparison = [...data.modules].sort(
+    (a, b) => (b.actions ?? -1) - (a.actions ?? -1),
+  )
+  const trendCard = (
+    <Card className="min-w-0 gap-0 py-0">
+      <CardHeader className="gap-1 p-4">
+        <CardTitle>
+          {module
+            ? t('Module action trend', 'Tren tindakan modul')
+            : t('Activity volume', 'Volume aktivitas')}
+        </CardTitle>
+        <CardDescription>
+          {t('Daily completed operations', 'Operasi selesai harian')} ·{' '}
+          {dateLabel(data.from, language)} – {dateLabel(data.to, language)}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="min-w-0 px-3 pb-3">
+        {trend.some((d) => d.actions !== null) ? (
+          <>
+            <ChartContainer
+              config={{
+                actions: {
+                  label: t('Completed operations', 'Operasi selesai'),
+                  color: 'var(--chart-1)',
+                },
+              }}
+              className="h-44 w-full min-w-0 aspect-auto sm:h-52"
+              aria-label={t(
+                'Daily completed operations chart',
+                'Grafik operasi selesai harian',
+              )}
+            >
+              <AreaChart
+                accessibilityLayer
+                data={trend}
+                margin={{ left: 0, right: 12, bottom: 3, top: 4 }}
+              >
+                <CartesianGrid vertical={false} />
+                <XAxis
+                  dataKey="date"
+                  tickLine={false}
+                  axisLine={false}
+                  tickMargin={8}
+                  minTickGap={24}
+                  padding={{ left: 8, right: 12 }}
+                  tickFormatter={(d) => dateLabel(String(d), language)}
+                />
+                <YAxis
+                  width={40}
+                  allowDecimals={false}
+                  tickLine={false}
+                  axisLine={false}
+                />
+                <ChartTooltip
+                  content={
+                    <ChartTooltipContent
+                      labelFormatter={(d) => dateLabel(String(d), language)}
+                    />
+                  }
+                />
+                <Area
+                  type="linear"
+                  dataKey="actions"
+                  stroke="var(--color-actions)"
+                  strokeWidth={2}
+                  dot={{
+                    r: 3,
+                    fill: 'var(--color-actions)',
+                    stroke: 'var(--card)',
+                    strokeWidth: 1,
+                  }}
+                  fill="var(--color-actions)"
+                  fillOpacity={0.16}
+                  connectNulls={false}
+                  isAnimationActive={false}
+                />
+              </AreaChart>
+            </ChartContainer>
+            <CollapsibleCard
+              title={t('View chart data', 'Lihat data grafik')}
+              unframed
+              triggerClassName="border-t rounded-none text-xs text-muted-foreground"
+            >
+              <dl className="max-h-52 space-y-1 overflow-y-auto rounded-md border p-2 text-xs">
+                {trend.map((d) => (
+                  <div
+                    className="flex items-center justify-between gap-2 border-b pb-1 last:border-b-0"
+                    key={d.date}
+                  >
+                    <dt>{dateLabel(d.date, language)}</dt>
+                    <dd className="tabular-nums">{number(d.actions)}</dd>
+                  </div>
+                ))}
+              </dl>
+            </CollapsibleCard>
+          </>
+        ) : (
+          <p className="p-6 text-center text-sm text-muted-foreground">
+            {t('No recorded trend samples.', 'Belum ada sampel tren tercatat.')}
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  )
   return (
     <div className="min-w-0 space-y-4">
-      <div className="grid min-w-0 gap-3 lg:grid-cols-3">
-        <div className="order-1 grid min-w-0 grid-cols-2 gap-2 lg:order-2 lg:grid-cols-1 lg:gap-3">
-          {metrics.map((m, i) => (
-            <Card
-              key={m.title}
-              className={
-                i === 2
-                  ? 'col-span-2 min-w-0 gap-0 py-0 lg:col-span-1'
-                  : 'min-w-0 gap-0 py-0'
-              }
-            >
-              <CardContent className="flex h-full min-h-20 min-w-0 flex-col justify-center gap-1 p-3">
-                <div className="flex flex-wrap items-start justify-between gap-1">
-                  <p className="text-xs font-medium">{m.title}</p>
-                  <p className="break-words text-xl font-semibold tracking-tight tabular-nums">
-                    {m.value}
-                  </p>
-                </div>
-                <p className="break-words text-xs text-muted-foreground">
-                  {m.description}
-                </p>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-        <Card className="order-2 min-w-0 gap-0 py-0 lg:order-1 lg:col-span-2">
-          <CardHeader className="gap-1 p-4">
-            <CardTitle>
-              {module
-                ? t('Module action trend', 'Tren tindakan modul')
-                : t('Activity volume', 'Volume aktivitas')}
-            </CardTitle>
-            <CardDescription>
-              {t('Daily completed operations', 'Operasi selesai harian')} ·{' '}
-              {dateLabel(data.from, language)} – {dateLabel(data.to, language)}
-            </CardDescription>
-            <p className="text-3xl font-semibold tracking-tight tabular-nums">
-              {number(s.actions)}
-            </p>
-            <CardDescription>
-              {t('Total in selected period', 'Total dalam periode terpilih')}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="min-w-0 px-3 pb-3">
-            {trend.some((d) => d.actions !== null) ? (
-              <>
-                <ChartContainer
-                  config={{
-                    actions: {
-                      label: t('Completed operations', 'Operasi selesai'),
-                      color: 'var(--chart-1)',
-                    },
-                  }}
-                  className="h-44 w-full min-w-0 aspect-auto sm:h-48"
-                  aria-label={t(
-                    'Daily completed operations chart',
-                    'Grafik operasi selesai harian',
-                  )}
-                >
-                  <AreaChart
-                    accessibilityLayer
-                    data={trend}
-                    margin={{ left: 0, right: 8, bottom: 3, top: 4 }}
-                  >
-                    <CartesianGrid vertical={false} />
-                    <XAxis
-                      dataKey="date"
-                      tickLine={false}
-                      axisLine={false}
-                      tickMargin={8}
-                      minTickGap={28}
-                      tickFormatter={(d) => dateLabel(String(d), language)}
-                    />
-                    <YAxis
-                      width={42}
-                      allowDecimals={false}
-                      tickLine={false}
-                      axisLine={false}
-                    />
-                    <ChartTooltip
-                      content={
-                        <ChartTooltipContent
-                          labelFormatter={(d) => dateLabel(String(d), language)}
-                        />
-                      }
-                    />
-                    <Area
-                      type="linear"
-                      dataKey="actions"
-                      stroke="var(--color-actions)"
-                      strokeWidth={2}
-                      fill="var(--color-actions)"
-                      fillOpacity={0.1}
-                      connectNulls={false}
-                      isAnimationActive={false}
-                    />
-                  </AreaChart>
-                </ChartContainer>
-                <CollapsibleCard
-                  title={t('View chart data', 'Lihat data grafik')}
-                  unframed
-                  triggerClassName="text-xs text-muted-foreground"
-                >
-                  <dl className="max-h-52 space-y-1 overflow-y-auto rounded-md border p-2 text-xs">
-                    {trend.map((d) => (
-                      <div
-                        className="flex items-center justify-between gap-2 border-b pb-1 last:border-b-0"
-                        key={d.date}
-                      >
-                        <dt>{dateLabel(d.date, language)}</dt>
-                        <dd className="tabular-nums">{number(d.actions)}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </CollapsibleCard>
-              </>
-            ) : (
-              <p className="p-6 text-center text-sm text-muted-foreground">
-                {t(
-                  'No recorded trend samples.',
-                  'Belum ada sampel tren tercatat.',
-                )}
+      <div
+        className="grid min-w-0 grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4"
+        aria-label={t('Analytics summary', 'Ringkasan analitik')}
+      >
+        {metrics.map((m) => (
+          <Card key={m.title} className="min-w-0 gap-0 py-0">
+            <CardContent className="flex min-h-24 min-w-0 flex-col justify-center gap-1 px-3 py-3 sm:p-4">
+              <p className="break-words text-xs font-medium text-muted-foreground">
+                {m.title}
               </p>
-            )}
-          </CardContent>
-        </Card>
+              <p className="break-words text-2xl font-semibold tracking-tight tabular-nums sm:text-3xl">
+                {m.value}
+              </p>
+              <p className="break-words text-xs text-muted-foreground">
+                {m.description}
+              </p>
+            </CardContent>
+          </Card>
+        ))}
       </div>
       {module ? (
-        <div className="grid min-w-0 gap-3 lg:grid-cols-2">
-          <Card className="gap-0 py-0">
-            <CardHeader className="p-4">
-              <CardTitle>
-                {t('Operation breakdown', 'Rincian operasi')}
-              </CardTitle>
-              <CardDescription>
-                {t(
-                  'Completed actions in this module',
-                  'Tindakan selesai dalam modul ini',
+        <>
+          {trendCard}
+          <div className="grid min-w-0 gap-3 lg:grid-cols-2">
+            <Card className="min-w-0 gap-0 py-0">
+              <CardHeader className="p-4">
+                <CardTitle>
+                  {t('Operation breakdown', 'Rincian operasi')}
+                </CardTitle>
+                <CardDescription>
+                  {t(
+                    'Completed actions in this module',
+                    'Tindakan selesai dalam modul ini',
+                  )}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="p-0">
+                {data.operation_breakdown.length ? (
+                  [...data.operation_breakdown]
+                    .sort((a, b) => (b.actions ?? -1) - (a.actions ?? -1))
+                    .map((x) => (
+                      <div key={x.key} className="space-y-2 border-t px-4 py-3">
+                        <div className="flex min-w-0 items-start justify-between gap-2 text-sm">
+                          <span className="min-w-0 break-words font-medium">
+                            {x.label}
+                          </span>
+                          <span className="shrink-0 text-xs tabular-nums">
+                            {number(x.actions)} · {percent(x.share)}
+                          </span>
+                        </div>
+                        <Bar share={x.share} />
+                      </div>
+                    ))
+                ) : (
+                  <NoSamples />
                 )}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3 p-4 pt-0">
-              {data.operation_breakdown.length ? (
-                data.operation_breakdown.map((x) => (
-                  <div key={x.key} className="space-y-1">
-                    <div className="flex min-w-0 justify-between gap-2 text-sm">
-                      <span className="break-words font-medium">{x.label}</span>
-                      <span className="shrink-0 text-xs tabular-nums">
-                        {number(x.actions)} · {percent(x.share)}
-                      </span>
-                    </div>
-                    <Bar share={x.share} />
-                  </div>
-                ))
-              ) : (
-                <NoSamples />
-              )}
-            </CardContent>
-          </Card>
-          <Card className="gap-0 py-0">
-            <CardHeader className="p-4">
-              <CardTitle>
-                {t('Request categories', 'Kategori permintaan')}
-              </CardTitle>
-              <CardDescription>
-                {t(
-                  'Registered route templates, not raw URLs.',
-                  'Templat rute terdaftar, bukan URL mentah.',
-                )}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-2 p-4 pt-0">
-              {data.request_categories.length ? (
-                data.request_categories.map((x) => (
-                  <div
-                    key={x.key}
-                    className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b pb-2 last:border-b-0"
+              </CardContent>
+            </Card>
+            <Card className="min-w-0 gap-0 py-0">
+              <CardHeader className="p-4">
+                <CardTitle>
+                  {t('Request categories', 'Kategori permintaan')}
+                </CardTitle>
+                <CardDescription>
+                  {t(
+                    'Registered route templates, not raw URLs.',
+                    'Templat rute terdaftar, bukan URL mentah.',
+                  )}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="p-0">
+                {data.request_categories.length ? (
+                  <Table
+                    className="table-fixed"
+                    aria-label={t('Request categories', 'Kategori permintaan')}
                   >
-                    <p className="min-w-0 break-all text-sm font-medium">
-                      {x.label}
-                    </p>
-                    <p className="text-xs tabular-nums text-muted-foreground">
-                      p95 {ms(x.p95_ms)} · {percent(x.error_rate)} 5xx
-                    </p>
-                  </div>
-                ))
-              ) : (
-                <NoSamples />
-              )}
-            </CardContent>
-          </Card>
-        </div>
+                    <TableHeader className="border-t bg-muted/40">
+                      <TableRow className="hover:bg-transparent">
+                        <TableHead className="w-[58%] px-3 text-xs text-muted-foreground sm:px-4">
+                          {t('Category', 'Kategori')}
+                        </TableHead>
+                        <TableHead className="px-2 text-right text-xs text-muted-foreground">
+                          p95
+                        </TableHead>
+                        <TableHead className="px-3 text-right text-xs text-muted-foreground sm:px-4">
+                          5xx
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {[...data.request_categories]
+                        .sort(
+                          (a, b) => b.eligible_requests - a.eligible_requests,
+                        )
+                        .map((x) => (
+                          <TableRow
+                            key={x.key}
+                            className="hover:bg-transparent"
+                          >
+                            <TableCell className="px-3 py-3 whitespace-normal sm:px-4">
+                              <p className="break-words font-medium">
+                                {x.label}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                {number(x.eligible_requests)}{' '}
+                                {t(
+                                  'eligible requests',
+                                  'permintaan memenuhi syarat',
+                                )}
+                              </p>
+                            </TableCell>
+                            <TableCell className="px-2 text-right text-xs whitespace-normal tabular-nums max-[359px]:px-1">
+                              {ms(x.p95_ms)}
+                            </TableCell>
+                            <TableCell className="px-3 text-right text-xs whitespace-normal tabular-nums sm:px-4">
+                              {percent(x.error_rate)}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                    </TableBody>
+                  </Table>
+                ) : (
+                  <NoSamples />
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </>
       ) : (
-        <div
-          className={
-            teamScoped
-              ? 'grid min-w-0 gap-3'
-              : 'grid min-w-0 gap-3 lg:grid-cols-3'
-          }
-        >
-          <Card
+        <div className="grid min-w-0 gap-3 lg:grid-cols-3">
+          <div
             className={
-              teamScoped
-                ? 'min-w-0 gap-0 py-0'
-                : 'min-w-0 gap-0 py-0 lg:col-span-2'
+              teamScoped ? 'min-w-0 lg:col-span-3' : 'min-w-0 lg:col-span-2'
             }
           >
+            {trendCard}
+          </div>
+          {!teamScoped && (
+            <div className="order-3 min-w-0 lg:order-2">
+              <Health data={data} />
+            </div>
+          )}
+          <Card className="order-2 min-w-0 gap-0 py-0 lg:order-3 lg:col-span-3">
             <CardHeader className="p-4">
               <CardTitle>
                 {t('Module comparison', 'Perbandingan modul')}
               </CardTitle>
               <CardDescription>
                 {t(
-                  'Actions · share of total · p95 / errors',
-                  'Tindakan · bagian total · p95 / galat',
+                  'Select a module to explore its operations.',
+                  'Pilih modul untuk melihat rincian operasinya.',
                 )}
               </CardDescription>
             </CardHeader>
-            <CardContent className="p-4 pt-0">
-              {data.modules.length ? (
-                [...data.modules]
-                  .sort((a, b) => (b.actions ?? -1) - (a.actions ?? -1))
-                  .map((x) => (
-                    <button
-                      key={x.key}
-                      type="button"
-                      className="grid min-h-11 w-full min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1 border-b py-2 text-left last:border-b-0 hover:bg-muted/30 sm:grid-cols-[minmax(6rem,1fr)_minmax(5rem,2fr)_auto_auto_auto]"
-                      onClick={() => onModule(x.key)}
-                    >
-                      <span className="min-w-0">
-                        <span className="block break-words text-sm font-medium">
-                          {x.label}
-                        </span>
-                        <span className="text-xs text-muted-foreground tabular-nums">
-                          {number(x.actions)} · {percent(x.share)}
-                        </span>
-                      </span>
-                      <span className="col-start-1 row-start-2 sm:col-start-auto sm:row-start-auto">
-                        <Bar share={x.share} />
-                      </span>
-                      <span className="whitespace-nowrap text-xs tabular-nums">
-                        {ms(x.p95_ms)}
-                      </span>
-                      <span className="whitespace-nowrap text-xs tabular-nums">
-                        {percent(x.error_rate)}
-                      </span>
-                      <ChevronRight
-                        aria-hidden
-                        className="hidden size-4 shrink-0 text-muted-foreground sm:block"
-                      />
-                    </button>
-                  ))
+            <CardContent className="p-0">
+              {comparison.length ? (
+                <Table
+                  className="table-fixed"
+                  aria-label={t('Module comparison', 'Perbandingan modul')}
+                >
+                  <TableHeader className="border-t bg-muted/40">
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead className="w-[30%] px-2 text-xs text-muted-foreground sm:w-[26%] sm:px-4">
+                        {t('Module', 'Modul')}
+                      </TableHead>
+                      <TableHead className="w-[32%] px-2 text-xs whitespace-normal text-muted-foreground sm:w-[34%]">
+                        {t('Actions · share', 'Tindakan · porsi')}
+                      </TableHead>
+                      <TableHead className="px-2 text-right text-xs text-muted-foreground">
+                        p95
+                      </TableHead>
+                      <TableHead className="px-2 text-right text-xs text-muted-foreground sm:px-4">
+                        5xx
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {comparison.map((x) => {
+                      const canOpen = data.filters.modules.some(
+                        (m) => m.key === x.key,
+                      )
+                      return (
+                        <TableRow
+                          key={x.key}
+                          className={
+                            canOpen ? 'cursor-pointer' : 'hover:bg-transparent'
+                          }
+                          onClick={canOpen ? () => onModule(x.key) : undefined}
+                        >
+                          <TableCell className="px-2 py-1 whitespace-normal sm:px-4">
+                            {canOpen ? (
+                              <Button
+                                variant="text"
+                                className="h-auto min-h-11 w-full justify-start gap-1 px-0 text-left whitespace-normal max-[359px]:text-xs max-[359px]:gap-0.5"
+                                onClick={(event) => {
+                                  event.stopPropagation()
+                                  onModule(x.key)
+                                }}
+                                aria-label={t(
+                                  'View ' + x.label + ' analytics',
+                                  'Lihat analitik ' + x.label,
+                                )}
+                              >
+                                <span className="min-w-0 break-words">
+                                  {x.label}
+                                </span>
+                                <ChevronRight
+                                  className="size-3.5 shrink-0 text-muted-foreground max-[359px]:size-3"
+                                  aria-hidden
+                                />
+                              </Button>
+                            ) : (
+                              <span className="break-words font-medium">
+                                {x.label}
+                              </span>
+                            )}
+                          </TableCell>
+                          <TableCell className="px-2 py-3 whitespace-normal">
+                            <div className="text-xs tabular-nums">
+                              {number(x.actions)} · {percent(x.share)}
+                            </div>
+                            <div className="mt-1.5">
+                              <Bar share={x.share} />
+                            </div>
+                          </TableCell>
+                          <TableCell className="px-2 text-right text-xs whitespace-normal tabular-nums max-[359px]:px-1">
+                            {ms(x.p95_ms)}
+                          </TableCell>
+                          <TableCell className="px-2 text-right text-xs whitespace-normal tabular-nums sm:px-4">
+                            {percent(x.error_rate)}
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })}
+                  </TableBody>
+                </Table>
               ) : (
                 <NoSamples />
               )}
             </CardContent>
           </Card>
-          {!teamScoped && <Health data={data} />}
         </div>
       )}
       <p className="flex min-w-0 items-start gap-1.5 text-xs text-muted-foreground">
@@ -422,11 +540,12 @@ export function AnalyticsView({
   )
 }
 function Bar({ share }: { share: number | null }) {
+  if (share === null) return null
   return (
     <span className="block h-2 w-full rounded-full bg-muted" aria-hidden>
       <span
         className="block h-2 rounded-full bg-[var(--chart-1)]"
-        style={{ width: (share ?? 0) + '%' }}
+        style={{ width: share + '%' }}
       />
     </span>
   )
@@ -449,7 +568,7 @@ function Health({ data }: { data: Analytics }) {
           {t('Latest verified probe', 'Probe terverifikasi terakhir')}
         </CardDescription>
       </CardHeader>
-      <CardContent className="p-4 pt-0">
+      <CardContent className="p-0">
         {data.health.length ? (
           data.health.map((h) => {
             const status =
@@ -465,7 +584,7 @@ function Health({ data }: { data: Analytics }) {
             return (
               <div
                 key={h.service}
-                className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b py-2 last:border-b-0"
+                className="flex min-h-14 flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5"
               >
                 <div className="min-w-0">
                   <p className="break-words text-sm font-medium">{h.service}</p>
