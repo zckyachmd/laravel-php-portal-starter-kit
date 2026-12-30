@@ -3,6 +3,7 @@ import test from 'node:test'
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import {
   nextFilterRequest,
+  filteredObserverKey,
   settleFilterRequest,
   waitForFilterStability,
   type FilterRequestState,
@@ -89,6 +90,35 @@ test('TanStack cancellation across exact raw query keys suppresses intermediate 
     assert.equal(observer.getCurrentResult().data, 'typed-ab-sort-desc')
   } finally {
     unsub()
+    client.clear()
+  }
+})
+
+test('disabling a still-observed filter key detaches and cancels an unresolved read', async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const rawKey = ['fixture-directory', 'same-input'] as const
+  const calls: string[] = []
+  const opts = (disabled: boolean) => ({
+    queryKey: filteredObserverKey(rawKey, disabled),
+    enabled: !disabled,
+    queryFn: async ({ signal }: { signal: AbortSignal }) => {
+      await waitForFilterStability(signal, 40)
+      calls.push('network')
+      return []
+    },
+  })
+  const observer = new QueryObserver(client, opts(false))
+  const unsubscribe = observer.subscribe(() => {})
+  try {
+    observer.setOptions(opts(true))
+    await new Promise((resolve) => setTimeout(resolve, 65))
+    assert.deepEqual(calls, [])
+    assert.equal(observer.getCurrentResult().data, undefined)
+    assert.deepEqual(filteredObserverKey(rawKey, false), rawKey)
+  } finally {
+    unsubscribe()
     client.clear()
   }
 })

@@ -48,3 +48,14 @@ export function settleFilterRequest(
     ? { ...current, waiting: false }
     : current
 }
+
+/** Closing a filter read gate must detach the old observer even if the raw
+ * input has not changed. Disabled TanStack queries alone may retain it. */
+export function filteredObserverKey<TKey extends readonly unknown[]>(
+  key: TKey,
+  disabled: boolean,
+): TKey {
+  return disabled
+    ? ([...key, { portalFilteredRead: 'disabled' }] as unknown as TKey)
+    : key
+}

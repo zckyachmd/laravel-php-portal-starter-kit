@@ -13,6 +13,7 @@ import {
   FILTER_REQUEST_DELAY,
   waitForFilterStability,
   nextFilterRequest,
+  filteredObserverKey,
   settleFilterRequest,
   type FilterRequestState,
 } from './filter-request-delay'
@@ -76,20 +77,24 @@ export function useFilteredQuery<
   }, [waiting, generation, delay])
 
   const priorData = options.placeholderData
+  const disabled = options.enabled === false
   return useQuery({
     ...options,
+    queryKey: filteredObserverKey(options.queryKey, disabled),
     meta: { ...options.meta, portalFilterScope: scopeKey },
     queryFn: async (context) => {
+      if (disabled) throw new Error('Filtered read unavailable')
       if (waiting) await waitForFilterStability(context.signal, delay)
       return options.queryFn(context)
     },
     // A retained list is a presentation only. Never carry it through a change
     // of actor, access revision, endpoint scope, or dialog target.
-    placeholderData: priorData
-      ? (previous, previousQuery) =>
-          previousQuery?.meta?.portalFilterScope === scopeKey
-            ? priorData(previous, previousQuery)
-            : undefined
-      : undefined,
+    placeholderData:
+      priorData && !disabled
+        ? (previous, previousQuery) =>
+            previousQuery?.meta?.portalFilterScope === scopeKey
+              ? priorData(previous, previousQuery)
+              : undefined
+        : undefined,
   })
 }
