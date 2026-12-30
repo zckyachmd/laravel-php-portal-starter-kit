@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Bell } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -22,7 +29,7 @@ function applicationKey(key: string): Uint8Array<ArrayBuffer> {
     '='.repeat((4 - (key.length % 4)) % 4)
   return Uint8Array.from(atob(value), (character) => character.charCodeAt(0))
 }
-export function PortalPushPreferences({ accountId }: { accountId: string }) {
+function usePortalPushController(accountId: string) {
   const { t } = useAuthLanguage()
   const query = useQuery({
     queryKey: ['account', accountId, 'web-push'],
@@ -46,6 +53,7 @@ export function PortalPushPreferences({ accountId }: { accountId: string }) {
     mounted.current = true
     let active = true
     if (
+      !accountId ||
       !import.meta.env.PROD ||
       !window.isSecureContext ||
       !('serviceWorker' in navigator) ||
@@ -97,7 +105,7 @@ export function PortalPushPreferences({ accountId }: { accountId: string }) {
       mounted.current = false
       window.removeEventListener('focus', sync)
     }
-  }, [])
+  }, [accountId])
   const status =
     query.data?.account_id === accountId && !query.isError
       ? query.data
@@ -182,6 +190,141 @@ export function PortalPushPreferences({ accountId }: { accountId: string }) {
       if (mounted.current) setBusy(false)
     }
   }
+  const description = query.isPending
+    ? t('Checking availability…', 'Memeriksa ketersediaan…')
+    : query.isError || !status
+      ? t('Unable to check availability', 'Ketersediaan tidak dapat diperiksa')
+      : !status.available
+        ? t(
+            'Not configured on this server',
+            'Belum dikonfigurasi di server ini',
+          )
+        : permission === 'denied'
+          ? t('Blocked by browser permission', 'Diblokir oleh izin browser')
+          : active
+            ? t('Enabled for this session', 'Aktif untuk sesi ini')
+            : !supported
+              ? t(
+                  'Use a supported installed app or secure browser',
+                  'Gunakan app terpasang yang didukung atau browser aman',
+                )
+              : t('Not enabled', 'Belum aktif')
+  return {
+    description,
+    active,
+    busy,
+    message,
+    failed: query.isError,
+    canDisable: status?.subscribed === true,
+    canEnable:
+      supported &&
+      status?.available === true &&
+      permission !== 'denied' &&
+      !active,
+    enable,
+    disable,
+    retry: () => void query.refetch(),
+  }
+}
+
+const PushContext = createContext<ReturnType<
+  typeof usePortalPushController
+> | null>(null)
+
+export function PortalPushProvider({
+  accountId,
+  children,
+}: {
+  accountId: string
+  children: ReactNode
+}) {
+  const controller = usePortalPushController(accountId)
+  return (
+    <PushContext.Provider value={accountId ? controller : null}>
+      {children}
+    </PushContext.Provider>
+  )
+}
+
+function PushControls({ compact = false }: { compact?: boolean }) {
+  const push = useContext(PushContext)
+  const { t } = useAuthLanguage()
+  if (!push) return null
+  return (
+    <div className={compact ? 'shrink-0 border-b px-4 py-2' : 'space-y-3'}>
+      <div
+        className={
+          compact
+            ? 'flex items-center justify-between gap-3'
+            : 'flex flex-wrap items-center justify-between gap-3'
+        }
+      >
+        <div className="min-w-0 space-y-0.5">
+          {compact && (
+            <p className="text-sm font-medium">
+              {t('Browser notifications', 'Notifikasi browser')}
+            </p>
+          )}
+          <p
+            role="status"
+            className={
+              compact ? 'text-xs text-muted-foreground' : 'text-sm font-medium'
+            }
+          >
+            {push.description}
+          </p>
+        </div>
+        <div className="flex max-w-full shrink-0 flex-wrap gap-2">
+          {push.failed && (
+            <Button variant="text" size="sm" type="button" onClick={push.retry}>
+              {t('Retry', 'Coba lagi')}
+            </Button>
+          )}
+          {push.canDisable && (
+            <Button
+              variant="outline"
+              size={compact ? 'sm' : 'default'}
+              type="button"
+              className={compact ? 'max-md:min-h-11' : undefined}
+              disabled={push.busy}
+              onClick={() => void push.disable()}
+            >
+              {t('Disable', 'Nonaktifkan')}
+            </Button>
+          )}
+          {push.canEnable && !push.canDisable && (
+            <Button
+              size={compact ? 'sm' : 'default'}
+              type="button"
+              className={compact ? 'max-md:min-h-11' : undefined}
+              disabled={push.busy}
+              onClick={() => void push.enable()}
+            >
+              {compact
+                ? t('Enable', 'Aktifkan')
+                : t(
+                    'Enable browser notifications',
+                    'Aktifkan notifikasi browser',
+                  )}
+            </Button>
+          )}
+        </div>
+      </div>
+      {push.message && (
+        <p role="alert" className="mt-1 text-sm text-destructive">
+          {push.message}
+        </p>
+      )}
+    </div>
+  )
+}
+
+export function PortalPushMenuAction() {
+  return <PushControls compact />
+}
+
+export function PortalPushPreferences() {
+  const { t } = useAuthLanguage()
   return (
     <Card className="gap-0 settings-panel">
       <CardHeader className="border-b bg-muted/30 pb-3">
@@ -203,76 +346,7 @@ export function PortalPushPreferences({ accountId }: { accountId: string }) {
             'Hanya peringatan umum ditampilkan, bukan detail akun. Pendaftaran berakhir bersama sesi ini atau setelah 30 hari. Aktifkan lagi setelah masuk jika perlu.',
           )}
         </p>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p role="status" className="text-sm font-medium">
-            {query.isPending
-              ? t('Checking availability…', 'Memeriksa ketersediaan…')
-              : query.isError || !status
-                ? t(
-                    'Unable to check availability',
-                    'Ketersediaan tidak dapat diperiksa',
-                  )
-                : !status.available
-                  ? t(
-                      'Not configured on this server',
-                      'Belum dikonfigurasi di server ini',
-                    )
-                  : permission === 'denied'
-                    ? t(
-                        'Blocked by browser permission',
-                        'Diblokir oleh izin browser',
-                      )
-                    : active
-                      ? t('Enabled for this session', 'Aktif untuk sesi ini')
-                      : !supported
-                        ? t(
-                            'Use a supported installed app or secure browser',
-                            'Gunakan app terpasang yang didukung atau browser aman',
-                          )
-                        : t('Not enabled', 'Belum aktif')}
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            {query.isError && (
-              <Button
-                variant="outline"
-                type="button"
-                onClick={() => void query.refetch()}
-              >
-                {t('Retry', 'Coba lagi')}
-              </Button>
-            )}
-            {status?.subscribed && (
-              <Button
-                variant="outline"
-                type="button"
-                disabled={busy}
-                onClick={() => void disable()}
-              >
-                {t('Disable', 'Nonaktifkan')}
-              </Button>
-            )}
-            {supported &&
-              status?.available &&
-              permission !== 'denied' &&
-              !active && (
-                <Button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void enable()}
-                >
-                  {t(
-                    'Enable browser notifications',
-                    'Aktifkan notifikasi browser',
-                  )}
-                </Button>
-              )}
-          </div>
-        </div>
-        {message && (
-          <p role="alert" className="text-sm text-destructive">
-            {message}
-          </p>
-        )}
+        <PushControls />
       </CardContent>
     </Card>
   )

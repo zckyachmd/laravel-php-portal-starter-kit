@@ -141,6 +141,7 @@ interface PortalShellProps {
   }
   notices?: readonly PortalNotice[]
   inbox?: PortalInbox
+  notificationControls?: ReactNode
   translate?: (en: string, id: string) => string
   topbarControls?: ReactNode
   onAppearanceChange?: (theme: ThemeMode, origin: HTMLElement) => void
@@ -597,10 +598,12 @@ function Sidebar({
 function NotificationMenu({
   notices = [],
   inbox,
+  controls,
   translate,
 }: {
   notices?: readonly PortalNotice[]
   inbox?: PortalInbox
+  controls?: ReactNode
   translate?: PortalShellProps['translate']
 }) {
   const t = translate ?? ((en: string) => en)
@@ -645,6 +648,7 @@ function NotificationMenu({
       Math.max(
         360,
         150 +
+          (controls ? 64 : 0) +
           visible.length * 84 +
           (inbox?.hasMore ? 52 : 0) +
           (inbox?.failed ? 80 : 0),
@@ -742,6 +746,7 @@ function NotificationMenu({
           </button>
         ))}
       </div>
+      {controls}
     </>
   )
   const items = (
@@ -1120,6 +1125,7 @@ export function PortalShell(props: PortalShellProps) {
               <NotificationMenu
                 notices={props.notices}
                 inbox={props.inbox}
+                controls={props.notificationControls}
                 translate={t}
               />
             )}

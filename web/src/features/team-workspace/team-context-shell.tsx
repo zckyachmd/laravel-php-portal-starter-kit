@@ -1,3 +1,4 @@
+import { PortalPushMenuAction } from '@/features/account/components/portal-push-preferences'
 import { OwnAvatar } from '@/features/account/components/own-avatar'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
@@ -274,6 +275,7 @@ export function TeamContextShell({
           void navigate({ to: '/guide', search: { topic: undefined } }),
       }}
       inbox={inbox}
+      notificationControls={<PortalPushMenuAction />}
       account={{
         name: session.user?.name ?? t('Account', 'Akun'),
         initials: workspaceInitials(session.user?.name ?? ''),

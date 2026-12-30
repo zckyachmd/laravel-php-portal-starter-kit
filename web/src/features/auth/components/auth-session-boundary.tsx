@@ -23,6 +23,7 @@ import {
 } from 'react'
 import { flushSync } from 'react-dom'
 import { PreferencesSync, AuthenticatedPortalShell } from '@/features/account'
+import { PortalPushProvider } from '@/features/account/components/portal-push-preferences'
 import {
   Navigate,
   Outlet,
@@ -529,93 +530,98 @@ function AuthFlowPage() {
     <LogoutProvider value={() => void signout()}>
       <recoveryReceiptContext.Provider value={setReceipt}>
         <sessionContext.Provider value={session}>
-          <PolicyRealtimeBridge
-            session={session}
-            onAuthorizationRevision={onAuthorizationRevision}
+          <PortalPushProvider
+            key={admitted ? session.user?.id : 'guest'}
+            accountId={admitted ? (session.user?.id ?? '') : ''}
           >
-            {admitted && (
-              <>
-                <ConnectionFeedback blocked={connectionBlocked} />
-                <PortalUpdateFeedback blocked={connectionBlocked} />
-              </>
-            )}
-            {connectionBlocked && admitted && (
-              <ConnectionUnavailable
-                offline={!browserOnline}
-                checking={rechecking}
-                retry={() => void recheck()}
-                retained
-              />
-            )}
-            {!connectionBlocked && switchingScope && (
-              <PortalSessionPending
-                label={t('Changing workspace', 'Memuat ruang kerja')}
-              />
-            )}
-            <div
-              hidden={connectionBlocked || switchingScope}
-              inert={connectionBlocked || switchingScope}
+            <PolicyRealtimeBridge
+              session={session}
+              onAuthorizationRevision={onAuthorizationRevision}
             >
-              {(session.state === 'team_workspace' ||
-                (session.state === 'authenticated' && !!lastContext)) &&
-              (isSelfAccountPath(committedPath) ||
-                committedPath === '/guide') ? (
+              {admitted && (
                 <>
-                  {checking && workspaceLoading}
-                  <div hidden={checking} inert={checking}>
-                    <PreferencesSync
-                      key={session.user?.id}
-                      fallback={workspaceLoading}
-                      greetingReady={!checking}
-                    >
-                      <TeamAccountShell contextId={lastContext}>
-                        <Outlet />
-                      </TeamAccountShell>
-                    </PreferencesSync>
-                  </div>
+                  <ConnectionFeedback blocked={connectionBlocked} />
+                  <PortalUpdateFeedback blocked={connectionBlocked} />
                 </>
-              ) : (session.state === 'team_workspace' ||
-                  (session.state === 'authenticated' &&
-                    isWorkspacePath(committedPath))) &&
-                isWorkspacePath(committedPath) ? (
-                <>
-                  {checking && workspaceLoading}
-                  <div hidden={checking} inert={checking}>
-                    <PreferencesSync
-                      key={session.user?.id}
-                      fallback={workspaceLoading}
-                      greetingReady={!checking}
-                    >
-                      <Outlet />
-                    </PreferencesSync>
-                  </div>
-                </>
-              ) : session.state === 'authenticated' &&
-                committedPath !== '/invitation' ? (
-                <>
-                  {checking && workspaceLoading}
-                  <div hidden={checking} inert={checking}>
-                    <PreferencesSync
-                      key={session.user?.id}
-                      fallback={workspaceLoading}
-                      greetingReady={!checking}
-                    >
-                      <AuthenticatedPortalShell>
-                        <Outlet />
-                      </AuthenticatedPortalShell>
-                    </PreferencesSync>
-                  </div>
-                </>
-              ) : session.state === 'guest' &&
-                usesSharedGuestChrome(committedPath) ? (
-                <GuestAuthFrame path={committedPath}>
-                  <Outlet />
-                </GuestAuthFrame>
-              ) : (
-                <Outlet />
               )}
-            </div>
-          </PolicyRealtimeBridge>
+              {connectionBlocked && admitted && (
+                <ConnectionUnavailable
+                  offline={!browserOnline}
+                  checking={rechecking}
+                  retry={() => void recheck()}
+                  retained
+                />
+              )}
+              {!connectionBlocked && switchingScope && (
+                <PortalSessionPending
+                  label={t('Changing workspace', 'Memuat ruang kerja')}
+                />
+              )}
+              <div
+                hidden={connectionBlocked || switchingScope}
+                inert={connectionBlocked || switchingScope}
+              >
+                {(session.state === 'team_workspace' ||
+                  (session.state === 'authenticated' && !!lastContext)) &&
+                (isSelfAccountPath(committedPath) ||
+                  committedPath === '/guide') ? (
+                  <>
+                    {checking && workspaceLoading}
+                    <div hidden={checking} inert={checking}>
+                      <PreferencesSync
+                        key={session.user?.id}
+                        fallback={workspaceLoading}
+                        greetingReady={!checking}
+                      >
+                        <TeamAccountShell contextId={lastContext}>
+                          <Outlet />
+                        </TeamAccountShell>
+                      </PreferencesSync>
+                    </div>
+                  </>
+                ) : (session.state === 'team_workspace' ||
+                    (session.state === 'authenticated' &&
+                      isWorkspacePath(committedPath))) &&
+                  isWorkspacePath(committedPath) ? (
+                  <>
+                    {checking && workspaceLoading}
+                    <div hidden={checking} inert={checking}>
+                      <PreferencesSync
+                        key={session.user?.id}
+                        fallback={workspaceLoading}
+                        greetingReady={!checking}
+                      >
+                        <Outlet />
+                      </PreferencesSync>
+                    </div>
+                  </>
+                ) : session.state === 'authenticated' &&
+                  committedPath !== '/invitation' ? (
+                  <>
+                    {checking && workspaceLoading}
+                    <div hidden={checking} inert={checking}>
+                      <PreferencesSync
+                        key={session.user?.id}
+                        fallback={workspaceLoading}
+                        greetingReady={!checking}
+                      >
+                        <AuthenticatedPortalShell>
+                          <Outlet />
+                        </AuthenticatedPortalShell>
+                      </PreferencesSync>
+                    </div>
+                  </>
+                ) : session.state === 'guest' &&
+                  usesSharedGuestChrome(committedPath) ? (
+                  <GuestAuthFrame path={committedPath}>
+                    <Outlet />
+                  </GuestAuthFrame>
+                ) : (
+                  <Outlet />
+                )}
+              </div>
+            </PolicyRealtimeBridge>
+          </PortalPushProvider>
         </sessionContext.Provider>
       </recoveryReceiptContext.Provider>
     </LogoutProvider>

@@ -1,3 +1,4 @@
+import { PortalPushMenuAction } from '@/features/account/components/portal-push-preferences'
 import { OwnAvatar } from './own-avatar'
 import {
   useWorkspaceList,
@@ -246,6 +247,7 @@ export function AuthenticatedPortalShell({
       appearanceDisabled={preferenceDisabled}
       onAppearanceChange={(appearance, origin) => save({ appearance }, origin)}
       inbox={inbox}
+      notificationControls={<PortalPushMenuAction />}
       account={{
         name: user?.name ?? t('Account', 'Akun'),
         initials,

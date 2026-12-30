@@ -77,7 +77,7 @@ export function PreferencesPage() {
       ) : (
         <>
           <PreferenceForm current={preferences.data} id={id} />
-          <PortalPushPreferences key={id} accountId={id} />
+          <PortalPushPreferences />
         </>
       )}
     </AccountLayout>
