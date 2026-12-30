@@ -572,12 +572,23 @@ export function BadgeMultiSelect({
   options,
   onChange,
   filterCategories = false,
+  remoteSearch,
 }: {
   label: string
   selected: readonly string[]
   options: readonly SelectOption[]
   onChange: (value: string[]) => void
   filterCategories?: boolean
+  remoteSearch?: {
+    onSearch: (value: string) => void
+    page: number
+    hasMore: boolean
+    busy: boolean
+    onPageChange: (page: number) => void
+    pendingLabel: string
+    previousLabel: string
+    nextLabel: string
+  }
 }) {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<string>()
@@ -598,6 +609,7 @@ export function BadgeMultiSelect({
           setOpen(value)
           if (!value) {
             setQuery('')
+            remoteSearch?.onSearch('')
             setCategory(undefined)
           }
         }}
@@ -671,7 +683,10 @@ export function BadgeMultiSelect({
             <Input
               ref={search}
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => {
+                setQuery(event.target.value)
+                remoteSearch?.onSearch(event.target.value)
+              }}
               aria-label={'Search ' + label}
               placeholder="Search options…"
               controlSize="sm"
@@ -686,6 +701,7 @@ export function BadgeMultiSelect({
                 aria-label={'Clear search ' + label}
                 onClick={() => {
                   setQuery('')
+                  remoteSearch?.onSearch('')
                   search.current?.focus()
                 }}
               >
@@ -699,30 +715,63 @@ export function BadgeMultiSelect({
             category={effectiveCategory}
             onChange={setCategory}
           />
-          <div className="portal-option-list">
-            {visible.map((option) => (
-              <label
-                key={option.value}
-                className="portal-option-row flex items-center gap-2 rounded-md px-2 text-sm hover:bg-muted"
-              >
-                <Checkbox
-                  disabled={option.disabled}
-                  checked={selected.includes(option.value)}
-                  onCheckedChange={(checked) =>
-                    onChange(
-                      checked
-                        ? [...selected, option.value]
-                        : selected.filter((value) => value !== option.value),
-                    )
-                  }
-                />
-                <OptionText option={option} />
-              </label>
-            ))}
-            {!visible.length && (
+          <div className="portal-option-list" aria-busy={remoteSearch?.busy}>
+            {remoteSearch?.busy ? (
+              <div className="p-2 text-xs text-muted-foreground" role="status">
+                {remoteSearch.pendingLabel}
+              </div>
+            ) : (
+              visible.map((option) => (
+                <label
+                  key={option.value}
+                  className="portal-option-row flex items-center gap-2 rounded-md px-2 text-sm hover:bg-muted"
+                >
+                  <Checkbox
+                    disabled={option.disabled}
+                    checked={selected.includes(option.value)}
+                    onCheckedChange={(checked) =>
+                      onChange(
+                        checked
+                          ? [...selected, option.value]
+                          : selected.filter((value) => value !== option.value),
+                      )
+                    }
+                  />
+                  <OptionText option={option} />
+                </label>
+              ))
+            )}
+            {!remoteSearch?.busy && !visible.length && (
               <p className="portal-option-empty">No matching options.</p>
             )}
           </div>
+          {remoteSearch && (remoteSearch.page > 1 || remoteSearch.hasMore) && (
+            <div className="flex items-center justify-between gap-2 border-t px-2 py-1">
+              <Button
+                type="button"
+                variant="text"
+                disabled={remoteSearch.busy || remoteSearch.page <= 1}
+                onClick={() => remoteSearch.onPageChange(remoteSearch.page - 1)}
+              >
+                {remoteSearch.previousLabel}
+              </Button>
+              <span className="text-xs text-muted-foreground">
+                {remoteSearch.page}
+              </span>
+              <Button
+                type="button"
+                variant="text"
+                disabled={
+                  remoteSearch.busy ||
+                  !remoteSearch.hasMore ||
+                  remoteSearch.page >= 1000
+                }
+                onClick={() => remoteSearch.onPageChange(remoteSearch.page + 1)}
+              >
+                {remoteSearch.nextLabel}
+              </Button>
+            </div>
+          )}
           <span className="sr-only" aria-live="polite">
             {visible.length} {visible.length === 1 ? 'option' : 'options'} ·{' '}
             {selected.length} selected

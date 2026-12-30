@@ -11,6 +11,7 @@ use App\News\NewsWriter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 
@@ -60,9 +61,11 @@ final class NewsController
 
     public function options(Request $request): JsonResponse
     {
-        $data = $request->validate(['search' => ['sometimes', 'string', 'max:120']]);
+        $data = $request->validate(['search' => ['sometimes', 'string', 'max:120'], 'page' => ['sometimes', 'integer', 'min:1', 'max:1000'], 'selected' => ['sometimes', 'string', 'max:1849']]);
+        $selected = isset($data['selected']) && $data['selected'] !== '' ? explode(',', $data['selected']) : [];
+        abort_unless(count($selected) <= 50 && count(array_unique($selected)) === count($selected) && array_all($selected, fn ($id) => Str::isUuid($id)), 422);
 
-        return response()->json($this->management->options($request, $data['search'] ?? ''));
+        return response()->json($this->management->options($request, $data['search'] ?? '', (int) ($data['page'] ?? 1), $selected));
     }
 
     public function create(Request $request): JsonResponse

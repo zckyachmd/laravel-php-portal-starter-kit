@@ -129,8 +129,20 @@ test('workspace HTTP route uses the announcement id, exact own membership and ca
     $foreign = User::factory()->create();
     $teamA = httpSyntheticNewsTeam($member, ['team.announcements.view', 'team.announcements.manage', 'team.announcements.publish'], true);
     $teamB = httpSyntheticNewsTeam($foreign, ['team.announcements.view']);
+    $otherTeams = [];
+    for ($index = 0; $index < 53; $index++) {
+        $id = (string) Str::uuid7();
+        $otherTeams[] = $id;
+        DB::table('teams')->insert(['id' => $id, 'name' => sprintf('Audience %02d', $index), 'active' => true, 'created_at' => now(), 'updated_at' => now()]);
+    }
+    $admin->givePermissionTo(['announcements.view', 'announcements.manage']);
+    httpNewsLogin($this, $admin->refresh());
+    $this->getJson('/api/v1/news/manage/options')->assertOk()->assertJsonCount(50, 'data')->assertJsonPath('has_more', true);
+    $this->getJson('/api/v1/news/manage/options?page=2&selected='.$otherTeams[0])->assertOk()->assertJsonPath('has_more', false)->assertJsonPath('selected.0.id', $otherTeams[0]);
+    $this->getJson('/api/v1/news/manage/options?search=Audience+52')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $otherTeams[52]);
     httpNewsLogin($this, $member);
     $path = '/api/v1/workspace/'.$teamA.'/news';
+    $this->getJson($path.'/manage/options?selected='.$teamB)->assertOk()->assertJsonCount(0, 'selected')->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $teamA);
     $input = ['policy_version' => 2, 'scope_kind' => 'teams', 'team_ids' => [$teamA], 'title' => 'Own team', 'body_markdown' => 'Team HTTP fixture', 'expiry_days' => 30, 'pinned' => false];
     $this->postJson($path.'/manage', [...$input, 'team_ids' => [$teamB]])->assertNotFound();
     $id = $this->postJson($path.'/manage', $input)->assertCreated()->json('id');

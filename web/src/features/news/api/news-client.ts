@@ -338,27 +338,45 @@ export function getNewsManagementDetail(
     signal,
   )
 }
-export function getNewsOptions(team: string | undefined, signal?: AbortSignal) {
+export function getNewsOptions(
+  team: string | undefined,
+  signal?: AbortSignal,
+  filter?: { search: string; page: number; selected: readonly string[] },
+) {
   return accessGet(
-    `${path(team)}/manage/options`,
+    accessPath(`${path(team)}/manage/options`, {
+      search: filter?.search,
+      page: filter?.page,
+      selected: filter?.selected.map(identifier).join(','),
+    }),
     (value) => {
-      const r = record(value),
-        teams = list(r.data, (value) => {
-          const row = record(value)
-          return {
-            id: identifier(row.id),
-            name: bounded(row.name, 120, 1),
-            active: bool(row.active),
-          } satisfies NewsTeamOption
-        })
+      const r = record(value)
+      const decodeTeam = (value: unknown) => {
+        const row = record(value)
+        return {
+          id: identifier(row.id),
+          name: bounded(row.name, 120, 1),
+          active: bool(row.active),
+        } satisfies NewsTeamOption
+      }
+      const teams = list(r.data, decodeTeam),
+        selected = list(r.selected, decodeTeam),
+        page = version(r.page)
       if (
         teams.length > 50 ||
+        selected.length > 50 ||
         new Set(teams.map((t) => t.id)).size !== teams.length ||
-        (r.own_team_id ?? undefined) !== team
+        new Set(selected.map((t) => t.id)).size !== selected.length ||
+        selected.some((t) => !filter?.selected.includes(t.id)) ||
+        (r.own_team_id ?? undefined) !== team ||
+        page !== (filter?.page ?? 1)
       )
         throw new ApiResponseError('Invalid announcement options')
       return {
         teams,
+        selected,
+        page,
+        hasMore: bool(r.has_more),
         teamsEnabled: bool(r.teams_enabled),
         policyVersion: version(r.policy_version),
         defaultExpiry: expiry(r.default_expiry_days),

@@ -65,6 +65,7 @@ export function NewsDraftEditor({
   onCancel,
   formatDate,
   publishedExpiresAt = null,
+  teamSearch,
 }: {
   draft: NewsDraft
   original: NewsDraft
@@ -82,6 +83,7 @@ export function NewsDraftEditor({
   onCancel: () => void
   formatDate: (value: string) => string
   publishedExpiresAt?: string | null
+  teamSearch?: React.ComponentProps<typeof BadgeMultiSelect>['remoteSearch']
 }) {
   const { t } = useAuthLanguage(),
     [pane, setPane] = useState<'write' | 'preview'>('write'),
@@ -413,10 +415,20 @@ export function NewsDraftEditor({
                   <BadgeMultiSelect
                     label={t('Selected teams', 'Tim terpilih')}
                     selected={draft.team_ids}
-                    options={activeTeams.map((x) => ({
-                      value: x.id,
-                      label: x.name,
-                    }))}
+                    remoteSearch={teamSearch}
+                    options={[
+                      ...activeTeams.map((x) => ({
+                        value: x.id,
+                        label: x.name,
+                      })),
+                      ...draft.team_ids
+                        .filter((id) => !activeTeams.some((x) => x.id === id))
+                        .map((id) => ({
+                          value: id,
+                          label: t('Unavailable team', 'Tim tidak tersedia'),
+                          disabled: true,
+                        })),
+                    ]}
                     onChange={(team_ids) =>
                       onChange({
                         ...draft,

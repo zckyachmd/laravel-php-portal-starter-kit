@@ -76,25 +76,30 @@ final class NewsManagement
     }
 
     /** @return array<string,mixed> */
-    public function options(Request $request, string $search = ''): array
+    public function options(Request $request, string $search = '', int $page = 1, array $selected = []): array
     {
         [, $context, $grants, $version] = $this->query($request);
         $rows = [];
+        $chosen = [];
+        $hasMore = false;
         if ($context->mode === TeamsMode::TeamWorkspace) {
             $query = DB::table('teams')->useWritePdo()->where('active', true);
             if ($context->ownTeamId !== null) {
                 $query->where('id', $context->ownTeamId);
             }
+            $projection = fn ($team): array => ['id' => (string) $team->id, 'name' => $team->name, 'active' => true];
+            $chosen = (clone $query)->whereIn('id', $selected)->orderBy('id')->get(['id', 'name', 'active'])->map($projection)->all();
             if ($search !== '') {
                 $query->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", ['%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search)).'%']);
             }
-            $rows = $query->orderByRaw('LOWER(name)')->orderBy('id')->limit(50)->get(['id', 'name', 'active'])
-                ->map(fn ($team): array => ['id' => (string) $team->id, 'name' => $team->name, 'active' => true])->all();
+            $rows = $query->orderByRaw('LOWER(name)')->orderBy('id')->offset(($page - 1) * 50)->limit(51)->get(['id', 'name', 'active'])->map($projection)->all();
+            $hasMore = count($rows) > 50;
+            $rows = array_slice($rows, 0, 50);
         }
         $defaultExpiry = app(RuntimeSettings::class)->read(NewsSettings::class)->default_expiry_days;
         $this->assertCurrent($request, $context, $grants, $version);
 
-        return ['data' => $rows, 'teams_enabled' => $context->mode === TeamsMode::TeamWorkspace, 'own_team_id' => $context->ownTeamId,
+        return ['data' => $rows, 'selected' => $chosen, 'page' => $page, 'has_more' => $hasMore, 'teams_enabled' => $context->mode === TeamsMode::TeamWorkspace, 'own_team_id' => $context->ownTeamId,
             'policy_version' => $version, 'default_expiry_days' => $defaultExpiry,
             'can_create' => true, 'can_publish' => in_array(($context->ownTeamId === null ? 'announcements.' : 'team.announcements.').'publish', $grants, true)];
     }

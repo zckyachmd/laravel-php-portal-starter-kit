@@ -125,6 +125,34 @@ function Management({
     proof: boolean
   } | null>(null)
   const activeEdit = edit?.authority === authority && current ? edit : null
+  const [teamLookup, setTeamLookup] = useState({ search: '', page: 1 })
+  const selectedTeams = activeEdit?.draft.team_ids ?? []
+  const remotePicker =
+    !!activeEdit && !team && activeEdit.draft.scope_kind === 'teams'
+  const teamChoices = useFilteredQuery({
+    filterScope: [...prefix, 'team-picker', activeEdit?.row?.id ?? 'new'],
+    queryKey: [...prefix, 'team-picker', teamLookup, selectedTeams],
+    queryFn: ({ signal }) =>
+      getNewsOptions(undefined, signal, {
+        ...teamLookup,
+        selected: selectedTeams,
+      }),
+    ...queryOptions,
+    enabled: enabled && remotePicker,
+    placeholderData: (previous) => previous,
+  })
+  const teams = remotePicker
+    ? teamChoices.isError
+      ? []
+      : [
+          ...new Map(
+            [
+              ...(teamChoices.data?.teams ?? current?.opts.teams ?? []),
+              ...(teamChoices.data?.selected ?? []),
+            ].map((row) => [row.id, row]),
+          ).values(),
+        ]
+    : (current?.opts.teams ?? [])
   const activeReview =
     review?.authority === authority &&
     current &&
@@ -151,6 +179,7 @@ function Management({
     client.invalidateQueries({ queryKey: ['news', account] })
   const startCreate = () => {
     if (!current?.opts.canCreate) return
+    setTeamLookup({ search: '', page: 1 })
     const draft: NewsDraft = {
       ...defaultNewsScope(context),
       title: '',
@@ -169,6 +198,7 @@ function Management({
   const open = (row: NewsManagementRow, readOnly: boolean) =>
     void action.run(async () => {
       if (!current || !validIdentity()) return
+      setTeamLookup({ search: '', page: 1 })
       const detail = await getNewsManagementDetail(team, row.id)
       if (!validIdentity() || detail.id !== row.id) return
       setEdit({
@@ -228,7 +258,23 @@ function Management({
           original={activeEdit.original}
           context={context}
           status={activeEdit.row?.status ?? 'draft'}
-          teams={current?.opts.teams ?? []}
+          teams={teams}
+          teamSearch={
+            remotePicker
+              ? {
+                  onSearch: (search) =>
+                    setTeamLookup({ search: search.slice(0, 120), page: 1 }),
+                  page: teamLookup.page,
+                  hasMore: teamChoices.data?.hasMore ?? false,
+                  busy: teamChoices.isFetching,
+                  pendingLabel: t('Searching teams…', 'Mencari tim…'),
+                  previousLabel: t('Previous', 'Sebelumnya'),
+                  nextLabel: t('Next', 'Selanjutnya'),
+                  onPageChange: (page) =>
+                    setTeamLookup({ ...teamLookup, page }),
+                }
+              : undefined
+          }
           canEdit={!activeEdit.readOnly && !!current?.opts.canCreate}
           canPublish={
             !activeEdit.readOnly &&
