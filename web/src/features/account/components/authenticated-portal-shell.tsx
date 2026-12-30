@@ -302,6 +302,8 @@ export function AuthenticatedPortalShell({
   )
   return (
     <PortalShell
+      key={session.user?.id}
+      shortcutAccountId={session.user?.id}
       brand={{
         title: descriptor.data?.name ?? 'Portal',
         mark: (
@@ -377,6 +379,11 @@ export function AuthenticatedPortalShell({
           : undefined
       }
       guide={{
+        onKeyboardShortcuts: () =>
+          void navigate({
+            to: '/guide',
+            search: { topic: 'keyboard-shortcuts' },
+          }),
         label: t('Guide', 'Panduan'),
         onOpen: () => go('/guide'),
         active: path === '/guide',

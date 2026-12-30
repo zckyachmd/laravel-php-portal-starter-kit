@@ -377,6 +377,7 @@ export function AccessToolbar({
               ref={searchRef}
               aria-label={placeholder}
               placeholder={placeholder}
+              data-portal-shortcut-search
               value={search}
               onChange={(e) => onSearch(e.target.value)}
               controlSize="sm"

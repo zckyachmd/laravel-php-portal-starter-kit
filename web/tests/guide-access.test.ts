@@ -186,7 +186,7 @@ test('every authorized bilingual article has a destination, substantive sections
   }
   const en = guideTopics((en) => en, audience)
   const id = guideTopics((_, id) => id, audience)
-  assert.equal(en.length, 18)
+  assert.equal(en.length, 19)
   assert.deepEqual(
     en.map((topic) => topic.key),
     id.map((topic) => topic.key),

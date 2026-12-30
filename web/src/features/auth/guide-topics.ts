@@ -13,9 +13,11 @@ import {
   ChartNoAxesCombined,
   SlidersHorizontal,
   KeyRound,
+  Keyboard,
   MailPlus,
   type LucideIcon,
 } from 'lucide-react'
+import { shellShortcuts } from '../../components/shared/keyboard-shortcuts.ts'
 import type { HelpTopic } from './api/session-state'
 import { visibleGuideTopics, type GuideAudience } from './guide-access.ts'
 
@@ -139,6 +141,80 @@ export function guideTopics(
   }
 
   const items = [
+    topic(
+      'keyboard-shortcuts',
+      'start',
+      Keyboard,
+      ['Keyboard shortcuts', 'Pintasan keyboard'],
+      [
+        'Control the app without leaving the keyboard.',
+        'Kontrol aplikasi tanpa meninggalkan keyboard.',
+      ],
+      [
+        'Search commands / Keyboard shortcuts',
+        'Cari perintah / Pintasan keyboard',
+      ],
+      [
+        section(
+          'keyboard-open',
+          ['Open app controls', 'Buka kontrol aplikasi'],
+          'steps',
+          [
+            [
+              ['Open command search', 'Buka pencarian perintah'],
+              [
+                'Press Cmd+K on Mac or Ctrl+K on Windows/Linux when focus is in the app and not in an input. The browser may reserve this key; use the visible Search commands or account menu instead.',
+                'Tekan Cmd+K pada Mac atau Ctrl+K pada Windows/Linux saat fokus berada di aplikasi dan bukan input. Browser mungkin menggunakan tombol ini; gunakan Cari perintah atau menu akun.',
+              ],
+            ],
+            [
+              ['Direct shortcut mode', 'Mode pintasan langsung'],
+              [
+                'With an empty command search, press Space to open the shortcut list, then press the displayed key. Only available actions appear. You can also select the action or disable keyboard shortcuts on this device.',
+                'Saat pencarian perintah kosong, tekan Spasi untuk membuka daftar pintasan, lalu tekan tombol yang ditampilkan. Hanya tindakan yang tersedia muncul. Anda juga dapat memilih tindakan atau menonaktifkan pintasan keyboard pada perangkat ini.',
+              ],
+            ],
+          ],
+        ),
+        section(
+          'keyboard-actions',
+          ['Available command keys', 'Tombol perintah yang tersedia'],
+          'concepts',
+          shellShortcuts.map((item) => [
+            [
+              item.key + ' — ' + item.label[0],
+              item.key + ' — ' + item.label[1],
+            ],
+            item.detail,
+          ]),
+        ),
+        section(
+          'keyboard-escape',
+          ['Escape and focus mode', 'Escape dan mode fokus'],
+          'impact',
+          [
+            [
+              ['Escape closes one layer', 'Escape menutup satu lapisan'],
+              [
+                'Close the active menu, popup, dialog or shortcut mode before leaving fullscreen or focus mode. The browser itself may exit fullscreen first.',
+                'Tutup menu, popup, dialog, atau mode pintasan aktif sebelum keluar dari layar penuh atau mode fokus. Browser dapat keluar dari layar penuh terlebih dahulu.',
+              ],
+            ],
+            [
+              [
+                'Focus mode is not a locked kiosk',
+                'Mode fokus bukan kiosk terkunci',
+              ],
+              [
+                'Focus mode hides navigation chrome without changing permissions. Use Exit focus mode to restore navigation. Fullscreen is available only on supporting browsers.',
+                'Mode fokus menyembunyikan navigasi tanpa mengubah izin. Gunakan Keluar mode fokus untuk memulihkan navigasi. Layar penuh hanya tersedia pada browser yang mendukung.',
+              ],
+            ],
+          ],
+        ),
+      ],
+      ['navigation', 'preferences'],
+    ),
     topic(
       'navigation',
       'start',

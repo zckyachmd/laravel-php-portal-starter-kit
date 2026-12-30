@@ -9,6 +9,7 @@ export type GuideAudience = {
 
 export const commonGuideTopics = [
   'navigation',
+  'keyboard-shortcuts',
   'install',
   'access',
   'profile',

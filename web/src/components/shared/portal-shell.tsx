@@ -2,6 +2,8 @@ import { TeamGlyph } from './team-icon'
 import type { ReactNode, Ref } from 'react'
 import {
   Fragment,
+  useCallback,
+  useImperativeHandle,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -14,6 +16,7 @@ import {
   ChevronDown,
   ChevronsUpDown,
   Layers,
+  Keyboard,
   Menu,
   Moon,
   PanelLeft,
@@ -31,6 +34,15 @@ import type { ThemeMode } from '@/lib/theme-context'
 import { useTheme } from '@/lib/theme-context'
 import { revealAppearance } from '@/lib/appearance-transition'
 import { PortalCommand } from './portal-command'
+import {
+  bareShortcut,
+  hasOwnedLayer,
+  isEditableShortcutTarget,
+  isPaletteShortcut,
+  shortcutModifier,
+  type ShellCommand,
+} from './keyboard-shortcuts'
+import { notifyPortal } from './notify-portal'
 import { PageActionDockHostContext } from './page-action-dock-state'
 import { NavigationIcon } from './navigation-icon'
 import { showMarkAllAsRead } from './notification-menu-state'
@@ -136,7 +148,13 @@ interface PortalShellProps {
     options: readonly PortalWorkspace[]
     onChange: (id: string) => void
   }
-  guide?: { label: string; onOpen: () => void; active: boolean }
+  guide?: {
+    label: string
+    onOpen: () => void
+    onKeyboardShortcuts?: () => void
+    active: boolean
+  }
+  shortcutAccountId?: string
   account: {
     name: string
     initials: string
@@ -515,6 +533,7 @@ function Sidebar({
   compact,
   onSearch,
   searchRef,
+  shortcutHint,
 }: Pick<
   PortalShellProps,
   | 'brand'
@@ -528,6 +547,7 @@ function Sidebar({
   compact: boolean
   onSearch: () => void
   searchRef?: Ref<HTMLButtonElement>
+  shortcutHint?: string
 }) {
   const t = translate ?? ((en: string) => en)
   return (
@@ -557,11 +577,18 @@ function Sidebar({
         ref={searchRef}
         onClick={onSearch}
         aria-label={t('Search commands', 'Cari perintah')}
+        aria-keyshortcuts={
+          shortcutHint
+            ? shortcutHint === '⌘'
+              ? 'Meta+K'
+              : 'Control+K'
+            : undefined
+        }
         title={compact ? t('Search commands', 'Cari perintah') : undefined}
       >
         <Search aria-hidden="true" />
         <span>{t('Search commands', 'Cari perintah')}</span>
-        <kbd>⌘ K</kbd>
+        {shortcutHint && <kbd>{shortcutHint} K</kbd>}
       </Button>
       <nav
         className="portal-nav"
@@ -624,12 +651,14 @@ function NotificationMenu({
   controls,
   onSettings,
   translate,
+  controlRef,
 }: {
   notices?: readonly PortalNotice[]
   inbox?: PortalInbox
   controls?: ReactNode
   onSettings?: () => void
   translate?: PortalShellProps['translate']
+  controlRef?: Ref<{ open: () => void }>
 }) {
   const t = translate ?? ((en: string) => en)
   const [previewUnreadOnly, setPreviewUnreadOnly] = useState(false)
@@ -702,6 +731,11 @@ function NotificationMenu({
       inbox?.onOpen()
     }
   }
+  useImperativeHandle(controlRef, () => ({
+    open: () => {
+      if (!open) changeOpen(true)
+    },
+  }))
   const trigger = (
     <Button
       variant="ghost"
@@ -1060,7 +1094,133 @@ export function PortalShell(props: PortalShellProps) {
   }
   const [mobileOpen, setMobileOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [shortcutMode, setShortcutMode] = useState(false)
+  const [focusMode, setFocusMode] = useState(false)
+  const appFullscreen = useRef(false)
+  const [fullscreen, setFullscreen] = useState(
+    () => !!document.fullscreenElement,
+  )
+  const notificationControl = useRef<{ open: () => void }>(null)
+  const [tableSearchAvailable, setTableSearchAvailable] = useState(false)
+  const shellRef = useRef<HTMLDivElement>(null)
   const searchTrigger = useRef<HTMLButtonElement>(null)
+  const focusTrigger = useRef<HTMLButtonElement>(null)
+  const appearanceTrigger = useRef<HTMLButtonElement>(null)
+  const focusOrigin = useRef<HTMLElement | null>(null)
+  const modifier = shortcutModifier(navigator.platform)
+  const preferenceKey = props.shortcutAccountId
+    ? 'portal:keyboard-shortcuts:' + props.shortcutAccountId
+    : undefined
+  function readShortcuts() {
+    try {
+      return (
+        !preferenceKey || localStorage.getItem(preferenceKey) !== 'disabled'
+      )
+    } catch {
+      return true
+    }
+  }
+  const [shortcutsEnabled, setShortcutsEnabled] = useState(readShortcuts)
+  function updateShortcuts(enabled: boolean) {
+    setShortcutsEnabled(enabled)
+    try {
+      if (preferenceKey)
+        localStorage.setItem(preferenceKey, enabled ? 'enabled' : 'disabled')
+    } catch {
+      /* Device storage may be unavailable. */
+    }
+  }
+  const searchFields = useCallback(() => {
+    return [
+      ...(shellRef.current?.querySelectorAll<HTMLInputElement>(
+        '.portal-main [data-portal-shortcut-search]',
+      ) ?? []),
+    ].filter((el) => !el.disabled && !!el.getClientRects().length)
+  }, [])
+  const openCommand = useCallback(
+    (mode = false) => {
+      setTableSearchAvailable(searchFields().length === 1)
+      setShortcutMode(mode)
+      setSearchOpen(true)
+    },
+    [searchFields],
+  )
+  const exitFocusMode = useCallback(() => {
+    setFocusMode(false)
+    requestAnimationFrame(() => {
+      const origin = focusOrigin.current
+      if (origin?.isConnected && origin.getClientRects().length)
+        origin.focus({ preventScroll: true })
+      else if (searchTrigger.current?.getClientRects().length)
+        searchTrigger.current.focus({ preventScroll: true })
+      else shellRef.current?.focus({ preventScroll: true })
+    })
+  }, [])
+  function toggleFocusMode() {
+    if (focusMode) {
+      exitFocusMode()
+      return
+    }
+    focusOrigin.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
+    setFocusMode(true)
+    setMobileOpen(false)
+    requestAnimationFrame(() =>
+      focusTrigger.current?.focus({ preventScroll: true }),
+    )
+  }
+  useEffect(() => {
+    const sync = () => {
+      setFullscreen(!!document.fullscreenElement)
+      if (!document.fullscreenElement) appFullscreen.current = false
+    }
+    document.addEventListener('fullscreenchange', sync)
+    return () => {
+      document.removeEventListener('fullscreenchange', sync)
+      if (
+        appFullscreen.current &&
+        document.fullscreenElement === document.documentElement
+      )
+        void document.exitFullscreen().catch(() => {})
+    }
+  }, [])
+  function toggleFullscreen() {
+    const entering = !document.fullscreenElement
+    const request = document.fullscreenElement
+      ? document.exitFullscreen?.()
+      : document.fullscreenEnabled
+        ? document.documentElement.requestFullscreen?.()
+        : undefined
+    if (request && entering) appFullscreen.current = true
+    if (request)
+      void request.catch(() => {
+        if (!document.fullscreenElement) appFullscreen.current = false
+        notifyPortal({
+          title: t('Fullscreen is unavailable', 'Layar penuh tidak tersedia'),
+          variant: 'info',
+          operationId: 'shell.fullscreen',
+        })
+      })
+  }
+  function toggleAppearance() {
+    const origin = appearanceTrigger.current
+    if (!origin || props.appearanceHidden || props.appearanceDisabled) return
+    const next = resolvedTheme === 'dark' ? 'light' : 'dark'
+    if (props.onAppearanceChange) props.onAppearanceChange(next, origin)
+    else revealAppearance(origin, () => setTheme(next))
+  }
+  function toggleNavigation() {
+    if (focusMode) {
+      exitFocusMode()
+      return
+    }
+    if (window.matchMedia('(max-width: 1023px)').matches)
+      setMobileOpen((value) => !value)
+    else setCompact(!compact)
+  }
+
   const { resolvedTheme, setTheme } = useTheme()
   const allItems = props.groups.flatMap((group) => navLeaves(group.items))
   const current = allItems.find((item) => item.id === props.active)
@@ -1069,34 +1229,190 @@ export function PortalShell(props: PortalShellProps) {
     (props.guide?.active
       ? props.guide.label
       : (current?.label ?? t('Workspace', 'Ruang kerja')))
+  const focusTableSearch = useCallback(() => {
+    const targets = searchFields()
+    if (targets.length === 1) targets[0].focus({ preventScroll: false })
+  }, [searchFields])
+  const commands: ShellCommand[] = [
+    {
+      id: 'sidebar',
+      label: t('Toggle sidebar', 'Alihkan navigasi'),
+      run: toggleNavigation,
+      afterClose: true,
+    },
+    ...(document.fullscreenEnabled || fullscreen
+      ? [
+          {
+            id: 'fullscreen' as const,
+            label: fullscreen
+              ? t('Exit fullscreen', 'Keluar layar penuh')
+              : t('Enter fullscreen', 'Masuk layar penuh'),
+            run: toggleFullscreen,
+          },
+        ]
+      : []),
+    {
+      id: 'focus',
+      label: focusMode
+        ? t('Exit focus mode', 'Keluar mode fokus')
+        : t('Enter focus mode (kiosk)', 'Masuk mode fokus (kiosk)'),
+      run: toggleFocusMode,
+      afterClose: true,
+    },
+    ...(!props.appearanceHidden && !props.appearanceDisabled
+      ? [
+          {
+            id: 'appearance' as const,
+            label:
+              resolvedTheme === 'dark'
+                ? t('Switch to light appearance', 'Gunakan tampilan terang')
+                : t('Switch to dark appearance', 'Gunakan tampilan gelap'),
+            run: toggleAppearance,
+          },
+        ]
+      : []),
+    ...(props.notices || props.inbox
+      ? [
+          {
+            id: 'notifications' as const,
+            label: t('Open notifications', 'Buka notifikasi'),
+            run: () => notificationControl.current?.open(),
+            afterClose: true,
+          },
+        ]
+      : []),
+    ...(props.guide?.onKeyboardShortcuts
+      ? [
+          {
+            id: 'help' as const,
+            label: t('Keyboard shortcuts guide', 'Panduan pintasan keyboard'),
+            run: props.guide.onKeyboardShortcuts,
+            afterClose: true,
+          },
+        ]
+      : []),
+    ...(searchOpen && tableSearchAvailable
+      ? [
+          {
+            id: 'search-table' as const,
+            label: t('Search this table', 'Cari pada tabel ini'),
+            run: focusTableSearch,
+            afterClose: true,
+          },
+        ]
+      : []),
+  ]
   useEffect(() => {
-    function shortcut(event: KeyboardEvent) {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+    const blocked = new WeakSet<KeyboardEvent>()
+    function capture(event: KeyboardEvent) {
+      if (hasOwnedLayer(document) || isEditableShortcutTarget(event.target))
+        blocked.add(event)
+      if (
+        event.key === 'Escape' &&
+        event.repeat &&
+        hasOwnedLayer(document) &&
+        !isEditableShortcutTarget(event.target)
+      ) {
         event.preventDefault()
-        setSearchOpen((value) => !value)
+        event.stopPropagation()
       }
     }
+    function shortcut(event: KeyboardEvent) {
+      if (
+        blocked.has(event) ||
+        !document.hasFocus() ||
+        !(
+          event.target === document.body ||
+          (event.target instanceof Node &&
+            shellRef.current?.contains(event.target))
+        )
+      )
+        return
+      if (shortcutsEnabled && isPaletteShortcut(event, modifier)) {
+        event.preventDefault()
+        openCommand()
+      } else if (
+        event.key === 'Escape' &&
+        bareShortcut(event) &&
+        !hasOwnedLayer(document)
+      ) {
+        // Native fullscreen Escape need not reach this listener. Never force re-entry.
+        if (document.fullscreenElement && appFullscreen.current) {
+          event.preventDefault()
+          event.stopPropagation()
+          void document.exitFullscreen().catch(() => {})
+          return
+        }
+        if (document.fullscreenElement) return
+        if (focusMode && !fullscreen) {
+          event.preventDefault()
+          event.stopPropagation()
+          exitFocusMode()
+        }
+      }
+    }
+    window.addEventListener('keydown', capture, true)
     window.addEventListener('keydown', shortcut)
-    return () => window.removeEventListener('keydown', shortcut)
-  }, [])
+    return () => {
+      window.removeEventListener('keydown', capture, true)
+      window.removeEventListener('keydown', shortcut)
+    }
+  }, [
+    shortcutsEnabled,
+    modifier,
+    focusMode,
+    fullscreen,
+    openCommand,
+    exitFocusMode,
+  ])
   function navigate(id: string) {
     setMobileOpen(false)
     setSearchOpen(false)
     props.onNavigate(id)
   }
   return (
-    <div className={cn('portal-shell', compact && 'portal-shell-compact')}>
+    <div
+      ref={shellRef}
+      tabIndex={-1}
+      className={cn(
+        'portal-shell outline-none',
+        compact && 'portal-shell-compact',
+        focusMode && 'portal-shell-focus',
+      )}
+    >
       <aside className="portal-sidebar">
         <Sidebar
           {...props}
           compact={compact}
-          onSearch={() => setSearchOpen(true)}
+          onSearch={() => openCommand()}
           searchRef={searchTrigger}
+          shortcutHint={shortcutsEnabled ? modifier : undefined}
         />
       </aside>
       <div className="portal-workspace-panel">
         <header className="portal-topbar">
           <div className="portal-topbar-leading flex min-w-0 items-center gap-2">
+            {focusMode && (
+              <Button
+                ref={focusTrigger}
+                variant="outline"
+                size="sm"
+                className="min-h-11 shrink-0"
+                onClick={exitFocusMode}
+              >
+                {t('Exit focus mode', 'Keluar mode fokus')}
+              </Button>
+            )}
+            {focusMode && (
+              <Button
+                variant="text"
+                size="icon"
+                aria-label={t('Search commands', 'Cari perintah')}
+                onClick={() => openCommand()}
+              >
+                <Search aria-hidden />
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="icon-sm"
@@ -1135,7 +1451,8 @@ export function PortalShell(props: PortalShellProps) {
                 <Sidebar
                   {...props}
                   compact={false}
-                  onSearch={() => setSearchOpen(true)}
+                  onSearch={() => openCommand()}
+                  shortcutHint={shortcutsEnabled ? modifier : undefined}
                   onNavigate={navigate}
                   workspace={
                     props.workspace
@@ -1199,6 +1516,7 @@ export function PortalShell(props: PortalShellProps) {
               <Button
                 variant="ghost"
                 size="icon"
+                ref={appearanceTrigger}
                 className="portal-appearance-trigger"
                 aria-label={
                   resolvedTheme === 'dark'
@@ -1206,13 +1524,7 @@ export function PortalShell(props: PortalShellProps) {
                     : t('Switch to dark appearance', 'Gunakan tampilan gelap')
                 }
                 disabled={props.appearanceDisabled}
-                onClick={(event) => {
-                  const next = resolvedTheme === 'dark' ? 'light' : 'dark'
-                  if (props.onAppearanceChange)
-                    props.onAppearanceChange(next, event.currentTarget)
-                  else
-                    revealAppearance(event.currentTarget, () => setTheme(next))
-                }}
+                onClick={toggleAppearance}
               >
                 {resolvedTheme === 'dark' ? (
                   <Sun aria-hidden="true" />
@@ -1228,6 +1540,7 @@ export function PortalShell(props: PortalShellProps) {
                 controls={props.notificationControls}
                 onSettings={props.onNotificationSettings}
                 translate={t}
+                controlRef={notificationControl}
               />
             )}
             <DropdownMenu>
@@ -1263,6 +1576,14 @@ export function PortalShell(props: PortalShellProps) {
                   </span>
                   <span className="min-w-0 truncate">{props.account.name}</span>
                 </DropdownMenuLabel>
+                <DropdownMenuItem
+                  onSelect={() =>
+                    requestAnimationFrame(() => openCommand(true))
+                  }
+                >
+                  <Keyboard aria-hidden="true" />
+                  {t('Keyboard shortcuts', 'Pintasan keyboard')}
+                </DropdownMenuItem>
                 {props.account.actions.map((action) => {
                   const Icon = action.icon
                   return (
@@ -1302,7 +1623,13 @@ export function PortalShell(props: PortalShellProps) {
         onNavigate={navigate}
         guide={props.guide}
         translate={props.translate}
-        triggerRef={searchTrigger}
+        triggerRef={focusMode ? focusTrigger : searchTrigger}
+        commands={commands}
+        modifier={modifier}
+        shortcutsEnabled={shortcutsEnabled}
+        onShortcutsEnabled={updateShortcuts}
+        mode={shortcutMode}
+        onModeChange={setShortcutMode}
       />
     </div>
   )

@@ -273,6 +273,8 @@ export function TeamContextShell({
         }
   return (
     <PortalShell
+      key={accountId}
+      shortcutAccountId={accountId}
       brand={{
         title: descriptor.data?.name ?? 'Portal',
         tagline: t('Team workspace', 'Ruang kerja tim'),
@@ -359,6 +361,11 @@ export function TeamContextShell({
           : undefined
       }
       guide={{
+        onKeyboardShortcuts: () =>
+          void navigate({
+            to: '/guide',
+            search: { topic: 'keyboard-shortcuts' },
+          }),
         label: t('Guide', 'Panduan'),
         active: path === '/guide',
         onOpen: () =>

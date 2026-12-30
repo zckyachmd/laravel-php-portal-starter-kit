@@ -247,6 +247,7 @@ export function FilterSearchInput<Key extends string>({
           <div className="flex h-full min-w-0 flex-1 items-center gap-1">
             <Input
               ref={input}
+              data-portal-shortcut-search
               controlSize="sm"
               aria-label={placeholder}
               aria-describedby={hintId}
