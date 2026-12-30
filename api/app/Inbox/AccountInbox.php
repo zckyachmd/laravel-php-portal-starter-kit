@@ -6,6 +6,7 @@ use App\Inbox\Push\ExportNoticeDelivery;
 use App\Inbox\Push\PushConfiguration;
 use App\Jobs\SendAccountNoticePush;
 use App\Models\User;
+use App\Services\Settings\RuntimeSettings;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -52,6 +53,7 @@ final class AccountInbox
         $version = app(NotificationPreferences::class)->exportPushVersion($user);
         DB::table('account_notice_export_sources')->insert([
             'notice_id' => $id, 'export_id' => $exportId, 'push_preference_version' => $version,
+            'actor_access_revision' => (int) $user->access_revision, 'operations_policy_version' => app(RuntimeSettings::class)->revision('operations')['version'],
         ]);
         if ($version === null) {
             return;

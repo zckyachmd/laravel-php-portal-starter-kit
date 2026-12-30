@@ -2,9 +2,11 @@
 
 namespace App\Inbox\Push;
 
+use App\Inbox\AccountNoticeType;
 use App\Inbox\NotificationPreferences;
 use App\Models\User;
 use App\Services\Operations\OperationsExports;
+use App\Services\Settings\RuntimeSettings;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -16,8 +18,15 @@ final class ExportNoticeDelivery
     public function allowed(User $user, string $noticeId): bool
     {
         try {
-            $source = DB::table('account_notice_export_sources')->useWritePdo()->where('notice_id', $noticeId)->first(['export_id', 'push_preference_version']);
-            if ($source === null || $source->push_preference_version === null || $this->preferences->exportPushVersion($user) !== (int) $source->push_preference_version) {
+            $source = DB::table('account_notice_export_sources as source')->useWritePdo()
+                ->join('account_notices as notice', 'notice.id', '=', 'source.notice_id')
+                ->where('source.notice_id', $noticeId)->where('notice.user_id', $user->getKey())
+                ->where('notice.type', AccountNoticeType::ExportReady->value)->whereNull('notice.read_at')
+                ->where('notice.created_at', '>=', now()->subMinutes(5))
+                ->first(['source.export_id', 'source.push_preference_version', 'source.actor_access_revision', 'source.operations_policy_version']);
+            if ($source === null || $source->push_preference_version === null || $this->preferences->exportPushVersion($user) !== (int) $source->push_preference_version
+                || (int) $source->actor_access_revision !== (int) $user->access_revision
+                || (int) $source->operations_policy_version !== app(RuntimeSettings::class)->revision('operations')['version']) {
                 return false;
             }
 

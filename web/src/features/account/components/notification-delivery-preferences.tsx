@@ -78,7 +78,7 @@ function DeliveryPreferences({
       saving.current ||
       category.key !== 'export_jobs' ||
       channel.key !== 'browser_push' ||
-      !channel.available ||
+      (!channel.available && enabled) ||
       !channel.configurable ||
       !navigator.onLine
     )
@@ -147,7 +147,7 @@ function DeliveryPreferences({
         </h3>
         {prefs?.categories.some((category) =>
           category.channels.some(
-            (channel) => channel.configurable && channel.available,
+            (channel) => channel.configurable && (channel.available || channel.enabled),
           ),
         ) && (
           <span className="hidden text-xs font-medium text-muted-foreground sm:inline">
@@ -209,7 +209,7 @@ function DeliveryPreferences({
               const push = category.channels.find(
                 (channel) =>
                   channel.key === 'browser_push' &&
-                  channel.available &&
+                  (channel.available || channel.enabled) &&
                   channel.configurable,
               )
               return (
@@ -230,6 +230,14 @@ function DeliveryPreferences({
                         'Notifikasi saat ekspor Anda siap.',
                       )}
                     </p>
+                    {push && !push.available && (
+                      <p className="text-xs text-muted-foreground">
+                        {t(
+                          'Unavailable now. You can turn off the saved preference.',
+                          'Saat ini tidak tersedia. Preferensi tersimpan tetap dapat dinonaktifkan.',
+                        )}
+                      </p>
+                    )}
                   </div>
                   {push && (
                     <div className="flex items-center gap-3 sm:justify-end min-h-11 px-2">
@@ -274,8 +282,8 @@ function DeliveryPreferences({
       )}
       <p className="border-t pt-3 text-xs leading-relaxed text-muted-foreground">
         {t(
-          'Required security, verification, and recovery emails are always sent. In-app notifications remain available.',
-          'Email keamanan, verifikasi, dan pemulihan yang wajib selalu dikirim. Notifikasi dalam aplikasi tetap tersedia.',
+          'Required security, verification, and recovery emails are not controlled here. In-app notifications remain available.',
+          'Email keamanan, verifikasi, dan pemulihan yang wajib tidak diatur di sini. Notifikasi dalam aplikasi tetap tersedia.',
         )}
       </p>
     </section>

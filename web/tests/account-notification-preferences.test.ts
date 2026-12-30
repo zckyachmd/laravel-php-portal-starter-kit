@@ -32,7 +32,7 @@ const exports = {
     },
   ],
 }
-const result = { account_id: '1', version: 0, categories: [security, exports] }
+const result = { account_id: '1', version: 1, categories: [security, exports] }
 
 test('preferences decode only the current category registry and strip extraneous payload', () => {
   assert.deepEqual(
@@ -110,4 +110,19 @@ test('mandatory inbox and security push never become optional channel switches',
       ],
     }),
   )
+})
+
+test('an unavailable retained opt-in can be revoked but cannot be newly enabled', () => {
+  const unavailable = {
+    ...exports,
+    channels: [
+      inbox,
+      { key: 'browser_push', enabled: true, configurable: true, available: false },
+    ],
+  }
+  assert.deepEqual(
+    decodeNotificationPreferences({ ...result, categories: [security, unavailable] }),
+    { ...result, categories: [security, unavailable] },
+  )
+  assert.throws(() => decodeNotificationPreferences({ ...result, version: 0 }))
 })

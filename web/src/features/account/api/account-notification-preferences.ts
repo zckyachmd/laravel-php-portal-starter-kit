@@ -19,7 +19,8 @@ export function decodeNotificationPreferences(
     !/^\d{1,20}$/.test(data.account_id) ||
     typeof data.version !== 'number' ||
     !Number.isSafeInteger(data.version) ||
-    data.version < 0 ||
+    data.version < 1 ||
+    data.version > 9007199254740990 ||
     !Array.isArray(data.categories) ||
     !data.categories.some((category) => category?.key === 'account_security')
   )
@@ -46,14 +47,15 @@ export function decodeNotificationPreferences(
         (channel.configurable &&
           (category.key !== 'export_jobs' ||
             channel.key !== 'browser_push' ||
-            !channel.available)) ||
+            (!channel.available && !channel.enabled))) ||
+        (category.key === 'account_security' && channel.key === 'browser_push' && !channel.enabled) ||
         (channel.key === 'in_app' &&
           (!channel.enabled || !channel.available || channel.configurable))
       )
         throw new ApiResponseError('Invalid notification channel')
       channels.add(channel.key)
     }
-    if (!channels.has('in_app'))
+    if (!channels.has('in_app') || !channels.has('browser_push'))
       throw new ApiResponseError('Missing in-app channel')
   }
   return {

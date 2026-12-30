@@ -199,9 +199,20 @@ final class PushSubscriptions
                 continue;
             }
             try {
-                if ($notice->type === AccountNoticeType::ExportReady->value
-                    && ! app(ExportNoticeDelivery::class)->claim($user, $noticeId, (string) $row->endpoint_hash)) {
-                    continue;
+                if ($notice->type === AccountNoticeType::ExportReady->value) {
+                    $guard = app(ExportNoticeDelivery::class);
+                    if (! $guard->claim($user, $noticeId, (string) $row->endpoint_hash)) {
+                        continue;
+                    }
+                    // Re-read consent, export scope and exact registered device after claiming,
+                    // without holding any transaction/lock across an external transport.
+                    $row = DB::table('portal_push_subscriptions')->useWritePdo()->where('id', $id)->first();
+                    $user = User::query()->useWritePdo()->find($notice->user_id);
+                    $freshCredentials = $this->configuration->credentials();
+                    if (! $row || ! $user || ! $freshCredentials || ! $this->eligible($row, $user, $freshCredentials['publicKey']) || ! $guard->allowed($user, $noticeId)) {
+                        continue;
+                    }
+                    $credentials = $freshCredentials;
                 }
                 $value = json_decode(Crypt::decryptString($row->encrypted_subscription), true, flags: JSON_THROW_ON_ERROR);
                 $outcome = $delivery->send(['endpoint' => $value['endpoint'], 'keys' => $value['keys']], $credentials);

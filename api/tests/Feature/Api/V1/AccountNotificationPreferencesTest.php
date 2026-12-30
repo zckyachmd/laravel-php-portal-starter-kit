@@ -278,3 +278,51 @@ it('keeps an export ready if its optional notice source cannot be written and le
         DB::unprepared('DROP TRIGGER fixture_export_notice_failure');
     }
 });
+
+it('lets an account revoke retained export consent after losing the capability without exposing a scope', function (): void {
+    notificationPreferencePushConfiguration();
+    $actor = notificationPreferenceActor();
+    $path = '/api/v1/account/notification-preferences';
+    $this->actingAs($actor, 'web')->withSession(notificationPreferenceSession($actor));
+    $this->patchJson($path, notificationPreferenceBody($actor, 1, true))->assertOk()->assertJsonPath('version', 2);
+    $actor->revokePermissionTo('activity.export');
+    $this->getJson($path)->assertOk()->assertJsonPath('categories.1.channels.1', [
+        'key' => 'browser_push', 'enabled' => true, 'configurable' => true, 'available' => false,
+    ]);
+    $this->patchJson($path, notificationPreferenceBody($actor, 2, true))->assertForbidden();
+    $this->patchJson($path, notificationPreferenceBody($actor, 2, false))->assertOk()->assertJsonPath('version', 3)->assertJsonCount(1, 'categories');
+    $actor->givePermissionTo('activity.export');
+    $this->getJson($path)->assertOk()->assertJsonPath('categories.1.channels.1.enabled', false);
+});
+
+it('does not revive an old export push after an authority or operations policy generation changes', function (): void {
+    notificationPreferencePushConfiguration();
+    $actor = notificationPreferenceActor();
+    notificationPreferenceRegister($actor, 'old-revision');
+    $path = '/api/v1/account/notification-preferences';
+    $this->actingAs($actor, 'web')->withSession(notificationPreferenceSession($actor));
+    $this->patchJson($path, notificationPreferenceBody($actor, 1, true))->assertOk();
+    [, $staleAccessNotice] = notificationPreferenceReadyExport($actor);
+    $actor->increment('access_revision');
+    notificationPreferenceRegister($actor, 'new-revision');
+    [, $stalePolicyNotice] = notificationPreferenceReadyExport($actor);
+    DB::table('portal_settings_revisions')->where('domain', 'operations')->increment('version');
+    $delivery = new class implements PushDelivery
+    {
+        public int $calls = 0;
+
+        public function send(array $subscription, array $credentials): string
+        {
+            $this->calls++;
+
+            return 'accepted';
+        }
+    };
+    $push = app(PushSubscriptions::class);
+    $push->deliverNotice($staleAccessNotice, $delivery);
+    $push->deliverNotice($stalePolicyNotice, $delivery);
+    expect($delivery->calls)->toBe(0);
+    [, $freshNotice] = notificationPreferenceReadyExport($actor);
+    $push->deliverNotice($freshNotice, $delivery);
+    expect($delivery->calls)->toBe(1);
+});

@@ -90,13 +90,15 @@ final class NotificationPreferences
                 $this->channel(NotificationChannel::BrowserPush, true, false, $browserAvailable),
             ],
         ]];
-        if ($this->canConfigureExport($user)) {
-            $enabled = $snapshot['export_push_enabled'];
+        $exportAvailable = $this->canConfigureExport($user);
+        $enabled = $snapshot['export_push_enabled'];
+        if ($exportAvailable || $enabled) {
+            $available = $exportAvailable && $browserAvailable;
             $categories[] = [
                 'key' => NotificationCategory::ExportJobs->value,
                 'channels' => [
                     $this->channel(NotificationChannel::InApp, true, false, true),
-                    $this->channel(NotificationChannel::BrowserPush, $enabled, $browserAvailable || $enabled, $browserAvailable),
+                    $this->channel(NotificationChannel::BrowserPush, $enabled, $available || $enabled, $available),
                 ],
             ];
         }
@@ -112,8 +114,8 @@ final class NotificationPreferences
             $locked = User::query()->useWritePdo()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
             abort_unless(in_array($this->portal->stateForUser($request, $locked), ['authenticated', 'team_workspace'], true)
                 && (int) $locked->access_revision === (int) $user->access_revision, 409);
-            abort_unless($this->canConfigureExport($locked), 403);
             $snapshot = $this->snapshot($locked);
+            abort_unless($this->canConfigureExport($locked) || ($snapshot['export_push_enabled'] && ! $enabled), 403);
             abort_unless($snapshot['version'] === $expected, 409, 'Notification preferences changed. Reload and try again.');
             if ($snapshot['export_push_enabled'] === $enabled) {
                 return $this->current($locked);

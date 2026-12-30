@@ -19,6 +19,8 @@ return new class extends Migration
             $table->foreignUuid('notice_id')->primary()->constrained('account_notices')->cascadeOnDelete();
             $table->foreignUuid('export_id')->unique()->constrained('portal_operations_exports')->cascadeOnDelete();
             $table->unsignedBigInteger('push_preference_version')->nullable();
+            $table->unsignedBigInteger('actor_access_revision');
+            $table->unsignedBigInteger('operations_policy_version');
         });
     }
 
