@@ -29,6 +29,16 @@ final class NewsRuntimeWriteGate implements NewsWriteGate
 
     public function authorize(Request $request, NewsMutation $action, int $expectedPolicyVersion): NewsWriteContext
     {
+        return $this->authorizeCurrent($request, $action, $expectedPolicyVersion, freshProof: true);
+    }
+
+    public function reviewContext(Request $request, NewsMutation $action, int $expectedPolicyVersion): NewsWriteContext
+    {
+        return $this->authorizeCurrent($request, $action, $expectedPolicyVersion, freshProof: false);
+    }
+
+    private function authorizeCurrent(Request $request, NewsMutation $action, int $expectedPolicyVersion, bool $freshProof): NewsWriteContext
+    {
         throw_unless(DB::transactionLevel() > 0, LogicException::class);
         $mode = $this->installation->verifyMarker();
         $revision = $this->settings->revision(NewsSettings::group(), true)['version'];
@@ -47,7 +57,7 @@ final class NewsRuntimeWriteGate implements NewsWriteGate
             $grants = $this->portal->grantedCapabilities($actor);
             abort_unless(array_diff([PortalSession::ENTRY_PERMISSION, 'announcements.view', 'announcements.manage', $key], $grants) === [], 403);
         }
-        if ($action !== NewsMutation::Manage) {
+        if ($freshProof && $action !== NewsMutation::Manage) {
             $this->admission->freshProof($request);
         }
 

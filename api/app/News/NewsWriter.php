@@ -3,9 +3,7 @@
 namespace App\News;
 
 use App\Access\AccessMutationLock;
-use App\Access\AppAdminInvariant;
 use App\Installation\TeamsMode;
-use App\Teams\TeamWorkspaceAccess;
 use DateTimeImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
@@ -193,19 +191,7 @@ final class NewsWriter
 
     private function recordEligibleRecipients(NewsWriteContext $context, NewsDraft $draft, string $id, DateTimeImmutable $published): void
     {
-        $eligible = AppAdminInvariant::eligibleVerifiedAccounts()->whereIn('users.id', $this->gate->recipientUserIds($context, $draft));
-        if ($draft->scope === NewsScope::Teams) {
-            $eligible->whereIn('users.id', TeamWorkspaceAccess::activeMemberships()->join('teams as team', 'team.id', '=', 'membership.team_id')
-                ->where('team.active', true)->whereIn('membership.team_id', $draft->teamIds)->select('membership.user_id'));
-        } else {
-            $eligible->where(function (Builder $accounts) use ($context): void {
-                $accounts->whereIn('users.id', AppAdminInvariant::eligibleConsoleAccounts()->select('users.id'));
-                if ($context->mode === TeamsMode::TeamWorkspace) {
-                    $accounts->orWhereIn('users.id', TeamWorkspaceAccess::activeMemberships()->join('teams as team', 'team.id', '=', 'membership.team_id')
-                        ->where('team.active', true)->select('membership.user_id'));
-                }
-            });
-        }
+        $eligible = NewsRecipientSelection::query($context, $draft, $this->gate->recipientUserIds($context, $draft));
         $eligible->select('users.id')->chunkById(250, function ($accounts) use ($id, $published): void {
             DB::table('portal_announcement_recipients')->insert($accounts->map(fn ($account): array => [
                 'announcement_id' => $id, 'publish_generation' => 1, 'user_id' => $account->id, 'recorded_at' => $published,

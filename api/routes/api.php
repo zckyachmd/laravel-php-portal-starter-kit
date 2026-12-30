@@ -23,5 +23,6 @@ Route::prefix('v1')->group(function (): void {
         __DIR__.'/api/v1/admission.php',
         __DIR__.'/api/v1/workspace.php',
         __DIR__.'/api/v1/operations.php',
+        __DIR__.'/api/v1/news.php',
     ]);
 });

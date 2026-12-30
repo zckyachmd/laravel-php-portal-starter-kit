@@ -28,10 +28,16 @@ final class NewsReader
     ) {}
 
     /** @return list<array<string,mixed>> */
-    public function listing(Request $request, int $limit = 20): array
+    public function listing(Request $request, int $limit = 20, string $search = '', string $audience = 'all'): array
     {
         abort_unless($limit >= 1 && $limit <= 50, 422);
         [$query, $context] = $this->authorizedQuery($request);
+        if ($search !== '') {
+            $query->whereRaw("LOWER(announcement.title) LIKE ? ESCAPE '!'", ['%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($search)).'%']);
+        }
+        if (in_array($audience, ['global', 'teams'], true)) {
+            $query->where('announcement.scope_kind', $audience);
+        }
         $rows = $query->orderByDesc('announcement.pinned')->orderByDesc('announcement.published_at')
             ->orderBy('announcement.id')->limit($limit)->get()
             ->map(fn (stdClass $row): array => $this->projection($row, $context['team']))->all();
