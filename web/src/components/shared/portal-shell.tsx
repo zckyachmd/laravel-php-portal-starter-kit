@@ -1108,6 +1108,7 @@ export function PortalShell(props: PortalShellProps) {
   const notificationControl = useRef<{ open: () => void }>(null)
   const [tableSearchAvailable, setTableSearchAvailable] = useState(false)
   const shellRef = useRef<HTMLDivElement>(null)
+  const blockedShortcutEvents = useRef(new WeakSet<KeyboardEvent>())
   const searchTrigger = useRef<HTMLButtonElement>(null)
   const focusTrigger = useRef<HTMLButtonElement>(null)
   const appearanceTrigger = useRef<HTMLButtonElement>(null)
@@ -1325,7 +1326,7 @@ export function PortalShell(props: PortalShellProps) {
     return true
   })
   useEffect(() => {
-    const blocked = new WeakSet<KeyboardEvent>()
+    const blocked = blockedShortcutEvents.current
     function capture(event: KeyboardEvent) {
       const layer = hasOwnedLayer(document)
       const editable = isEditableShortcutTarget(event.target)
