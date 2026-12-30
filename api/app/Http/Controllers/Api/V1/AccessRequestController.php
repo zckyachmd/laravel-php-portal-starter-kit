@@ -3,21 +3,22 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Access\AccessRequestService;
+use App\Queries\Admissions\AccessRequestQuery;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 final class AccessRequestController
 {
-    public function __construct(private readonly AccessRequestService $requests) {}
+    public function __construct(private readonly AccessRequestService $requests, private readonly AccessRequestQuery $read) {}
 
     public function own(Request $request): JsonResponse
     {
-        return response()->json($this->requests->own($request));
+        return response()->json($this->read->own($request));
     }
 
     public function targets(Request $request): JsonResponse
     {
-        return response()->json($this->requests->targets($request));
+        return response()->json($this->read->targets($request));
     }
 
     public function create(Request $request): JsonResponse
@@ -77,7 +78,7 @@ final class AccessRequestController
     {
         $request->validate(['page' => ['sometimes', 'integer', 'min:1', 'max:100000']]);
 
-        return response()->json($this->requests->listing($request, $team));
+        return response()->json($this->read->listing($request, $team));
     }
 
     private function review(Request $request, string $id, ?string $team): JsonResponse

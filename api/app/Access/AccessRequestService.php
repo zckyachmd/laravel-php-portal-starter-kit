@@ -6,8 +6,8 @@ use App\Auth\PortalSession;
 use App\Models\Team;
 use App\Models\TeamMembership;
 use App\Models\User;
+use App\Queries\Admissions\AccessRequestQuery;
 use App\Teams\TeamWorkspaceAccess;
-use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
@@ -19,32 +19,16 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 final class AccessRequestService
 {
-    public function __construct(private readonly AdmissionAccess $access) {}
+    public function __construct(private readonly AdmissionAccess $access, private readonly AccessRequestQuery $readModel) {}
 
     public function own(Request $request): array
     {
-        $actor = $this->access->actor($request);
-        $row = DB::table('portal_access_requests')->useWritePdo()->where('user_id', $actor->getKey())
-            ->orderByDesc('created_at')->orderByDesc('id')->first();
-
-        return ['request' => $row !== null ? $this->present($row, manager: false) : null];
+        return $this->readModel->own($request);
     }
 
     public function targets(Request $request): array
     {
-        $actor = $this->access->actor($request);
-        abort_unless(app(PortalSession::class)->state($request) === 'access_required', 403);
-        if (! $this->access->teamsEnabled()) {
-            return ['scope' => 'app', 'teams' => []];
-        }
-        $query = Team::query()->where('active', true)->whereNotIn('id', TeamMembership::query()
-            ->where('user_id', $actor->getKey())->where('active', true)->select('team_id'));
-        if (! $this->access->canDiscoverTeams($actor)) {
-            $query->where('access_requests_open', true);
-        }
-        $teams = $query->orderBy('name')->orderBy('id')->limit(100)->get(['id', 'name']);
-
-        return ['scope' => 'team', 'teams' => $teams->map(fn (Team $team): array => ['id' => (string) $team->getKey(), 'name' => $team->name])->all()];
+        return $this->readModel->targets($request);
     }
 
     public function create(Request $request, ?string $teamId, ?string $reason): array
@@ -92,12 +76,7 @@ final class AccessRequestService
 
     public function listing(Request $request, ?string $teamId): array
     {
-        $actor = $this->access->actor($request, manager: true);
-        $team = $this->access->team($teamId);
-        $this->access->authorizeManager($actor, $team, invitation: false, workspace: TeamWorkspaceAccess::scopedRequest($request));
-        $page = $this->query($teamId)->orderByDesc('created_at')->orderByDesc('id')->paginate(30);
-
-        return ['data' => array_map(fn (stdClass $row): array => $this->present($row, manager: true), $page->items()), 'current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $page->total()];
+        return $this->readModel->listing($request, $teamId);
     }
 
     public function eligibleRoles(Request $request, ?string $teamId, string $id, string $search): array
@@ -205,12 +184,12 @@ final class AccessRequestService
 
     private function query(?string $teamId): Builder
     {
-        return DB::table('portal_access_requests')->useWritePdo()->where('scope', $teamId === null ? 'app' : 'team')->where('team_id', $teamId);
+        return $this->readModel->scoped($teamId);
     }
 
     private function read(string $id, bool $manager): array
     {
-        return $this->present(DB::table('portal_access_requests')->useWritePdo()->where('id', $id)->firstOrFail(), $manager);
+        return $this->readModel->present(DB::table('portal_access_requests')->useWritePdo()->where('id', $id)->firstOrFail(), $manager);
     }
 
     private function assertPending(stdClass $row, int $version): void
@@ -230,23 +209,5 @@ final class AccessRequestService
         ]);
         abort_unless($changed === 1, 409, 'The request changed. Reload it.');
         $this->access->record('access_request', (string) $row->id, $actor, $state, $version);
-    }
-
-    private function present(stdClass $row, bool $manager): array
-    {
-        $teamId = $row->team_id === null ? null : (string) $row->team_id;
-        $roleId = $row->scope === 'app' ? $row->app_role_id : $row->team_role_id;
-        $roleName = $roleId === null ? null : ($row->scope === 'app' ? DB::table('roles')->where('id', $roleId)->value('name') : DB::table('team_roles')->where('team_id', $teamId)->where('id', $roleId)->value('name'));
-        $user = $manager ? User::query()->whereKey($row->user_id)->firstOrFail(['id', 'name', 'email']) : null;
-
-        return [
-            'id' => (string) $row->id, 'user_id' => (string) $row->user_id,
-            'scope' => (string) $row->scope, 'team_id' => $teamId,
-            'team_name' => $teamId !== null && $this->access->teamsEnabled() ? DB::table('teams')->where('id', $teamId)->value('name') : null,
-            'state' => (string) $row->state, 'role_id' => $roleId !== null ? (string) $roleId : null,
-            'role_name' => $roleName, 'request_reason' => $row->request_reason, 'version' => (int) $row->version,
-            'created_at' => CarbonImmutable::parse($row->created_at)->utc()->toIso8601String(),
-            ...($manager ? ['user_name' => $user->name, 'user_email' => $user->email, 'review_reason' => $row->review_reason] : []),
-        ];
     }
 }
