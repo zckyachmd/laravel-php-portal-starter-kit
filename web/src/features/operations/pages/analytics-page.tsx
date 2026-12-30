@@ -153,6 +153,10 @@ function AnalyticsWorkspace({
     queryFn: ({ signal }) => getAnalytics(scope, filters, signal),
     retry: false,
     staleTime: 0,
+    networkMode: 'online',
+    refetchInterval: (query) =>
+      accessDenied(query.state.error) ? false : 60_000,
+    refetchIntervalInBackground: false,
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',
   })

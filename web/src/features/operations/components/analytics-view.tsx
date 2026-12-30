@@ -115,6 +115,10 @@ export function CollectionBadge({
         >
           {explanation}{' '}
           {t(
+            'This view refreshes every minute while visible.',
+            'Tampilan ini diperbarui setiap menit saat terlihat.',
+          )}{' '}
+          {t(
             'Authorized administrators can configure collection in Settings → Operations → Analytics.',
             'Administrator berwenang dapat mengatur pengumpulan di Pengaturan → Operasi → Analitik.',
           )}
