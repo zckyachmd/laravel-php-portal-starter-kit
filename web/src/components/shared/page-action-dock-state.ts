@@ -11,18 +11,18 @@ export type Labels = {
 }
 export const defaultLabels: Labels = {
   showActions: 'Show actions',
-  pinActions: 'Pin actions (Auto)',
-  unpinActions: 'Unpin actions (Pinned)',
+  pinActions: 'Lock actions (Auto)',
+  unpinActions: 'Unlock actions (Pinned)',
 }
 
 type Translate = (en: string, id: string) => string
 export function pageActionLabels(t: Translate): Labels {
   return {
     showActions: t('Show actions', 'Tampilkan tindakan'),
-    pinActions: t('Pin actions (Auto)', 'Sematkan tindakan (Otomatis)'),
+    pinActions: t('Lock actions (Auto)', 'Kunci tindakan (Otomatis)'),
     unpinActions: t(
-      'Unpin actions (Pinned)',
-      'Lepas sematan tindakan (Disematkan)',
+      'Unlock actions (Pinned)',
+      'Buka kunci tindakan (Terkunci)',
     ),
   }
 }
@@ -72,10 +72,12 @@ export type DockScrollTracker = {
 }
 
 export function dockScrollSample(scrollport: HTMLElement): DockScrollSample {
+  const viewport = scrollport.clientHeight
+  const content = scrollport.scrollHeight
   return {
-    top: Math.max(0, scrollport.scrollTop),
-    viewport: scrollport.clientHeight,
-    content: scrollport.scrollHeight,
+    top: Math.max(0, Math.min(scrollport.scrollTop, content - viewport)),
+    viewport,
+    content,
   }
 }
 
@@ -88,6 +90,7 @@ export function nextDockScroll(
   sample: DockScrollSample,
   collapsed: boolean,
   blocked: boolean,
+  collapseClearance = 64,
 ): {
   tracker: DockScrollTracker
   action: 'expand' | 'collapse' | null
@@ -107,20 +110,24 @@ export function nextDockScroll(
     return reset
 
   const remaining = dockDistanceFromEnd(sample)
-  if (sample.top <= 2 || remaining <= 64) {
+  // Keep an expanded dock close enough to the end that shrinking it would
+  // immediately hit the end zone. This avoids a collapse/expand bounce.
+  if (
+    sample.top <= 2 ||
+    remaining <= (collapsed ? 48 : Math.max(64, collapseClearance))
+  ) {
     return collapsed
       ? { ...reset, action: 'expand', preserveEnd: remaining <= 2 }
       : reset
   }
   const delta = sample.top - previous.sample.top
-  if (delta === 0)
-    return { ...reset, tracker: { sample, travel: previous.travel } }
-  const travel =
-    Math.sign(delta) === Math.sign(previous.travel)
-      ? previous.travel + delta
-      : delta
-  if (!collapsed && travel >= 10) return { ...reset, action: 'collapse' }
-  if (collapsed && travel <= -10) return { ...reset, action: 'expand' }
+  // Only accumulate travel toward the opposite state. Small reversals cancel
+  // travel instead of repeatedly toggling during a touch/momentum gesture.
+  const travel = collapsed
+    ? Math.min(0, previous.travel + delta)
+    : Math.max(0, previous.travel + delta)
+  if (!collapsed && travel >= 24) return { ...reset, action: 'collapse' }
+  if (collapsed && travel <= -32) return { ...reset, action: 'expand' }
   return { ...reset, tracker: { sample, travel } }
 }
 

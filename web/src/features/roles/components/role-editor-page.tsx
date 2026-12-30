@@ -13,6 +13,7 @@ import {
   PageActionLayout,
   PageActionStatus,
 } from '@/components/shared/page-action-dock'
+import { pageActionLabels } from '@/components/shared/page-action-dock-state'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -110,11 +111,7 @@ export function RoleEditorPage({
       valid={valid && !readOnly && error == null}
       busy={busy}
       conflict={conflict}
-      labels={{
-        showActions: t('Show actions', 'Tampilkan tindakan'),
-        pinActions: t('Pin actions', 'Sematkan tindakan'),
-        unpinActions: t('Unpin actions', 'Lepas sematan tindakan'),
-      }}
+      labels={pageActionLabels(t)}
       left={
         <PageActionStatus
           count={draft.permissions.length}

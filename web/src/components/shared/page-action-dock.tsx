@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronUp, Pin } from 'lucide-react'
+import { ChevronUp, Lock, LockOpen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -106,17 +106,18 @@ export function PageActionLayout({
   const dockRef = useRef<HTMLElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const revealRef = useRef<HTMLButtonElement>(null)
-  const pinRef = useRef<HTMLButtonElement>(null)
+  const lockRef = useRef<HTMLButtonElement>(null)
   const contentId = useId()
   const keyboardReveal = useRef(false)
   const preserveEnd = useRef(false)
+  const transitionTop = useRef<number | null>(null)
   const tracker = useRef<DockScrollTracker | null>(null)
   const previousCollapsed = useRef(false)
   const scrollport = portal?.scrollport
   const mode = controlledMode ?? localMode
   const forcedOpen = dirty || !valid || busy || conflict || loading
   const mustExpand = forcedOpen || mode === 'pinned' || !enabled
-  // Clear latent Auto collapse when a safety condition or an explicit pin opens the dock.
+  // Clear latent Auto collapse when a safety condition or an explicit lock opens the dock.
   // Clearing the condition must not resurrect a stale collapsed state.
   if (mustExpand && autoCollapsed) setAutoCollapsed(false)
   const collapsed = !mustExpand && autoCollapsed
@@ -128,15 +129,19 @@ export function PageActionLayout({
       focus &&
       (contentRef.current?.contains(focus) ||
         revealRef.current?.contains(focus) ||
-        pinRef.current?.contains(focus)),
+        lockRef.current?.contains(focus)),
     )
     const decision = nextDockScroll(
       tracker.current,
       dockScrollSample(scrollport),
       collapsed,
       mustExpand || focusedAction,
+      // Reserve enough scroll travel before collapsing so the expanded
+      // viewport cannot immediately trigger near-end auto-reveal.
+      Math.max(64, (dockRef.current?.offsetHeight ?? 44) - 44 + 64 + 8),
     )
     tracker.current = decision.tracker
+    if (decision.action) transitionTop.current = decision.tracker.sample.top
     if (decision.action === 'collapse') setAutoCollapsed(true)
     else if (decision.action === 'expand') {
       preserveEnd.current = decision.preserveEnd
@@ -171,6 +176,7 @@ export function PageActionLayout({
     if (!scrollport || !enabled) {
       tracker.current = null
       preserveEnd.current = false
+      transitionTop.current = null
       previousCollapsed.current = false
       return
     }
@@ -178,12 +184,17 @@ export function PageActionLayout({
       tracker.current &&
       tracker.current.sample.content === scrollport.scrollHeight &&
       dockDistanceFromEnd(tracker.current.sample) <= 2
-    if (
-      !collapsed &&
-      previousCollapsed.current &&
-      (preserveEnd.current || wasAtEnd)
-    ) {
-      scrollport.scrollTo({ top: scrollport.scrollHeight, behavior: 'instant' })
+    if (previousCollapsed.current !== collapsed) {
+      const top =
+        !collapsed && (preserveEnd.current || wasAtEnd)
+          ? Math.max(0, scrollport.scrollHeight - scrollport.clientHeight)
+          : transitionTop.current
+      // A single layout change may resize the scrollport; keep the content at
+      // the same scroll anchor. Do not interrupt native scroll momentum when
+      // the browser has already preserved the position.
+      if (top !== null && Math.abs(scrollport.scrollTop - top) > 1)
+        scrollport.scrollTo({ top, behavior: 'instant' })
+      transitionTop.current = null
     }
     // Rebase after the sibling's height changed before any resulting scroll
     // event can be mistaken for user travel. The scroll listener stays attached.
@@ -278,6 +289,8 @@ export function PageActionLayout({
           aria-label={labels.showActions}
           onClick={(event) => {
             keyboardReveal.current = event.detail === 0
+            if (scrollport)
+              transitionTop.current = dockScrollSample(scrollport).top
             setAutoCollapsed(false)
           }}
         >
@@ -297,9 +310,9 @@ export function PageActionLayout({
                 <TooltipTrigger asChild>
                   <Button
                     type="button"
-                    variant={mode === 'pinned' ? 'secondary' : 'text'}
+                    variant="text"
                     size="icon"
-                    className="page-action-pin size-11 shrink-0"
+                    className="page-action-lock size-11 shrink-0"
                     aria-label={
                       mode === 'pinned'
                         ? labels.unpinActions
@@ -307,15 +320,19 @@ export function PageActionLayout({
                     }
                     aria-pressed={mode === 'pinned'}
                     aria-controls={contentId}
-                    ref={pinRef}
+                    ref={lockRef}
                     onClick={(event) => {
-                      // Pointer unpin is explicit permission to Auto-hide; keyboard focus stays safe.
+                      // Pointer unlock is explicit permission to Auto-hide; keyboard focus stays safe.
                       if (mode === 'pinned' && event.detail > 0)
                         event.currentTarget.blur()
                       toggleMode()
                     }}
                   >
-                    <Pin aria-hidden="true" className="size-5" />
+                    {mode === 'pinned' ? (
+                      <Lock aria-hidden="true" className="size-[18px]" />
+                    ) : (
+                      <LockOpen aria-hidden="true" className="size-[18px]" />
+                    )}
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent side="top">

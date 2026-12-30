@@ -6,6 +6,7 @@ import {
   pageActionLabels,
   pageActionState,
   nextDockScroll,
+  dockScrollSample,
   dockDistanceFromEnd,
   type DockScrollSample,
 } from '../src/components/shared/page-action-dock-state.ts'
@@ -56,16 +57,16 @@ test('Auto collapses only after deliberate downward travel and expands after upw
   assert.equal(r.action, null)
   r = nextDockScroll(r.tracker, sample(5), false, false)
   assert.equal(r.action, null)
-  r = nextDockScroll(r.tracker, sample(10), false, false)
+  r = nextDockScroll(r.tracker, sample(24), false, false)
   assert.equal(r.action, 'collapse')
   // Rebase when the dock shrinks and the scrollport gains height.
-  r = nextDockScroll(r.tracker, sample(10, 560), true, false)
+  r = nextDockScroll(r.tracker, sample(24, 560), true, false)
   assert.equal(r.action, null)
-  r = nextDockScroll(r.tracker, sample(40, 560), true, false)
+  r = nextDockScroll(r.tracker, sample(80, 560), true, false)
   assert.equal(r.action, null)
-  r = nextDockScroll(r.tracker, sample(35, 560), true, false)
+  r = nextDockScroll(r.tracker, sample(67, 560), true, false)
   assert.equal(r.action, null)
-  r = nextDockScroll(r.tracker, sample(30, 560), true, false)
+  r = nextDockScroll(r.tracker, sample(48, 560), true, false)
   assert.equal(r.action, 'expand')
 })
 
@@ -87,7 +88,7 @@ test('Auto treats geometry and focus/safety changes as baselines, not scroll int
 
 test('Auto expands on top or near end, preserving only the actual end anchor', () => {
   let r = nextDockScroll(null, sample(500), true, false)
-  r = nextDockScroll(r.tracker, sample(650), true, false)
+  r = nextDockScroll(r.tracker, sample(660), true, false)
   assert.equal(r.action, 'expand')
   assert.equal(r.preserveEnd, false)
   r = nextDockScroll(r.tracker, sample(700), true, false)
@@ -97,4 +98,41 @@ test('Auto expands on top or near end, preserving only the actual end anchor', (
   r = nextDockScroll(r.tracker, sample(0), true, false)
   assert.equal(r.action, 'expand')
   assert.equal(r.preserveEnd, false)
+})
+
+test('small reversals do not promote touch jitter to a new dock state', () => {
+  let r = nextDockScroll(null, sample(100), false, false)
+  for (const top of [112, 107, 117, 111, 120, 115]) {
+    r = nextDockScroll(r.tracker, sample(top), false, false)
+    assert.equal(r.action, null)
+  }
+  r = nextDockScroll(r.tracker, sample(125), false, false)
+  assert.equal(r.action, 'collapse')
+  for (const top of [143, 135, 141, 130, 139, 126]) {
+    r = nextDockScroll(r.tracker, sample(top), true, false)
+    assert.equal(r.action, null)
+  }
+  r = nextDockScroll(r.tracker, sample(95), true, false)
+  assert.equal(r.action, 'expand')
+})
+
+test('expanded mobile dock has a clearance zone before the end to avoid a resize bounce', () => {
+  let r = nextDockScroll(null, sample(500), false, false, 144)
+  r = nextDockScroll(r.tracker, sample(570), false, false, 144)
+  assert.equal(r.action, null)
+  // Retreating from the end permits a later intentional downward scroll.
+  r = nextDockScroll(r.tracker, sample(420), false, false, 144)
+  r = nextDockScroll(r.tracker, sample(450), false, false, 144)
+  assert.equal(r.action, 'collapse')
+  r = nextDockScroll(r.tracker, sample(450, 580), true, false, 144)
+  assert.equal(r.action, null)
+  r = nextDockScroll(r.tracker, sample(470, 580), true, false, 144)
+  assert.equal(r.action, null)
+})
+
+test('clamp browser rubber-band overscroll to the actual scroll range', () => {
+  const mock = (scrollTop: number) =>
+    ({ scrollTop, clientHeight: 500, scrollHeight: 1200 }) as HTMLElement
+  assert.equal(dockScrollSample(mock(-30)).top, 0)
+  assert.equal(dockScrollSample(mock(750)).top, 700)
 })
