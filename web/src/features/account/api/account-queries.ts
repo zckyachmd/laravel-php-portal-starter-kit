@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { accountProfileKey } from './profile-presentation'
 import {
   getProfile,
   getPreferences,
@@ -9,7 +10,7 @@ import {
 
 export function useAccountProfile(id: string) {
   return useQuery({
-    queryKey: ['account', id, 'profile'],
+    queryKey: accountProfileKey(id),
     queryFn: ({ signal }) => getProfile(signal),
     retry: false,
   })

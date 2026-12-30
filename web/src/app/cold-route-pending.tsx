@@ -4,8 +4,9 @@ import { PortalSessionPending } from '@/components/shared/portal-session-pending
 import { permitsSessionPath } from '@/features/auth/api/session-state'
 import { useDocumentLanguage } from './document-language'
 
-/** First lazy document only. Existing committed routes keep the normal progress
- * lifecycle without a new page skeleton or minimum loading duration. */
+/** The router invokes pending UI only for an actually unresolved lazy route.
+ * Keep the already-mounted chrome and paint a neutral content shell rather than
+ * a blank outlet; fast navigation never reaches this fallback. */
 export function ColdRoutePending() {
   const { pathname, hasCommitted } = useRouterState({
     select: (state) => ({
@@ -14,8 +15,9 @@ export function ColdRoutePending() {
     }),
   })
   const language = useDocumentLanguage()
-  if (hasCommitted) return null
   const label = language === 'id' ? 'Memuat halaman' : 'Loading page'
+  if (hasCommitted)
+    return <RouteContentPending pathname={pathname} label={label} />
   if (
     pathname !== '/invitation' &&
     permitsSessionPath('authenticated', pathname)
@@ -44,5 +46,57 @@ export function ColdRoutePending() {
         <Skeleton className="h-11 w-full" />
       </div>
     </main>
+  )
+}
+
+function RouteContentPending({
+  pathname,
+  label,
+}: {
+  pathname: string
+  label: string
+}) {
+  const portal =
+    pathname !== '/invitation' && permitsSessionPath('authenticated', pathname)
+  const directory =
+    ['/roles', '/teams', '/users', '/logs', '/modules'].includes(pathname) ||
+    pathname.startsWith('/teams/')
+  return (
+    <div
+      data-route-content-pending
+      role="status"
+      aria-busy="true"
+      aria-label={label}
+      className="min-w-0 space-y-4"
+    >
+      <div
+        aria-hidden="true"
+        className={
+          portal ? 'min-w-0 space-y-5' : 'mx-auto w-full max-w-md space-y-4 p-4'
+        }
+      >
+        <div className="space-y-2">
+          <Skeleton className="h-7 w-36 max-w-full" />
+          <Skeleton className="h-4 w-64 max-w-full" />
+        </div>
+        {directory && (
+          <div className="flex min-w-0 flex-wrap gap-2">
+            <Skeleton className="h-11 min-w-0 flex-[1_1_12rem] sm:max-w-64" />
+            <Skeleton className="h-11 w-28 max-w-full" />
+          </div>
+        )}
+        <div className="divide-y rounded-xl border bg-card">
+          {Array.from({ length: directory ? 5 : 3 }, (_, index) => (
+            <div key={index} className="flex min-w-0 items-center gap-3 p-4">
+              <div className="flex min-w-0 flex-1 flex-col gap-2">
+                <Skeleton className="h-4 w-32 max-w-full" />
+                <Skeleton className="h-3 w-48 max-w-full" />
+              </div>
+              {directory && <Skeleton className="h-6 w-20 max-w-[35%]" />}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
   )
 }

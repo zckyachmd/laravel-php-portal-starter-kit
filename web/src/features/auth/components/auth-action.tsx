@@ -25,16 +25,38 @@ export function AuthError({
 }
 export function WorkingButton({
   busy,
+  busyLabel,
   children,
   ...props
 }: React.ComponentProps<typeof Button> & {
   busy: boolean
+  busyLabel?: string
   children: ReactNode
 }) {
   const { t } = useAuthLanguage()
   return (
     <Button {...props} disabled={busy || props.disabled} aria-busy={busy}>
-      {busy ? t('Please wait…', 'Mohon tunggu…') : children}
+      {/* Both labels occupy the same grid cell, so adjacent actions cannot jump
+          when the submit label is replaced by the pending label. */}
+      <span className="inline-grid min-w-0 gap-[inherit]">
+        <span
+          className={
+            'col-start-1 row-start-1 inline-flex min-w-0 items-center justify-center gap-[inherit]' +
+            (busy ? ' invisible' : '')
+          }
+          aria-hidden={busy}
+        >
+          {children}
+        </span>
+        <span
+          className={
+            'col-start-1 row-start-1 self-center' + (!busy ? ' invisible' : '')
+          }
+          aria-hidden={!busy}
+        >
+          {busyLabel ?? t('Please wait…', 'Mohon tunggu…')}
+        </span>
+      </span>
     </Button>
   )
 }

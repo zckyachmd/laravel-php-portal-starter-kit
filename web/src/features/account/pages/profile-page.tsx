@@ -15,6 +15,7 @@ import {
   type AccountProofMethod,
 } from '../components/account-factor-proof-state'
 import { useState, useRef, useEffect, type FormEvent } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import './account-presentation.css'
 import {
   profileUsernameLabel,
@@ -70,6 +71,12 @@ import {
   useAccountPasskeys,
   useAccountPreferences,
 } from '../api/account-queries'
+import { commitOwnProfilePresentation } from '../api/profile-presentation'
+import {
+  authBoundaryIdentity,
+  sessionKey,
+  type Session,
+} from '../../auth/api/session-state'
 import {
   updateProfile,
   resendPendingEmail,
@@ -533,6 +540,8 @@ function ProfileEditor({
   const { t } = useAuthLanguage()
   const navigate = useNavigate()
   const refresh = useSessionRefresh()
+  const client = useQueryClient()
+  const session = useSessionIdentity()
   const action = useAuthAction()
   const [name, setName] = useState(profile.name)
   const [username, setUsername] = useState(profile.username)
@@ -558,12 +567,14 @@ function ProfileEditor({
     (draftImage !== null ||
       profile.cover.custom ||
       template !== profile.cover.template)
+  const completed = useRef(false)
   const [submittedConflict, setCoverConflict] = useState(false)
   const coverConflict =
-    submittedConflict ||
-    (avatarDirty &&
-      initialAvatarRevision.current !== profile.avatar.revision) ||
-    (coverDirty && initialCoverRevision.current !== profile.cover.revision)
+    !completed.current &&
+    (submittedConflict ||
+      (avatarDirty &&
+        initialAvatarRevision.current !== profile.avatar.revision) ||
+      (coverDirty && initialCoverRevision.current !== profile.cover.revision))
 
   const coverRejected =
     action.error instanceof ApiHttpError &&
@@ -606,7 +617,6 @@ function ProfileEditor({
     proof &&
     proofMethod === 'password' &&
     isAccountPasswordProofError(action.error)
-  const completed = useRef(false)
   const dirty =
     name !== profile.name ||
     username !== profile.username ||
@@ -664,6 +674,51 @@ function ProfileEditor({
             : {}),
         })
         completed.current = true
+        setPassword('')
+        let retained = await commitOwnProfilePresentation(client, session, next)
+        // If an authoritative session check is already active, let it finish.
+        // An own-profile receipt must not replace or cancel that check.
+        const checking = client.getQueryCache().find({
+          queryKey: sessionKey,
+          exact: true,
+        })
+        if (!retained && checking?.state.fetchStatus === 'fetching') {
+          try {
+            await checking.promise
+            retained = await commitOwnProfilePresentation(client, session, next)
+          } catch {
+            completed.current = false
+            return
+          }
+        }
+        if (!retained) {
+          // A concurrent session/account change is not a presentation update.
+          // Retain the existing strong reconciliation for that exceptional case.
+          if (
+            authBoundaryIdentity(client.getQueryData<Session>(sessionKey)) !==
+            authBoundaryIdentity(session)
+          ) {
+            completed.current = false
+            return
+          }
+          try {
+            const verified = await refresh()
+            if (
+              verified.user?.id !== next.id ||
+              (verified.state !== 'authenticated' &&
+                verified.state !== 'team_workspace')
+            ) {
+              completed.current = false
+              return
+            }
+          } catch {
+            // The mutation is already committed; the session boundary owns
+            // recovery and we must not report a false 'save failed'.
+            completed.current = false
+            return
+          }
+        }
+        await navigate({ to: '/account/profile', ignoreBlocker: true })
         notifyPortal({
           operationId: 'account.profile.save',
           title:
@@ -683,9 +738,6 @@ function ProfileEditor({
           variant: 'success',
           dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
         })
-        setPassword('')
-        await refresh()
-        await navigate({ to: '/account/profile', ignoreBlocker: true })
       },
       (error) => {
         if (error instanceof ApiHttpError && error.status === 409) {

@@ -9,7 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { AuthError, useAuthLanguage } from '@/features/auth'
+import { AuthError, useAuthLanguage, WorkingButton } from '@/features/auth'
 
 export function AccessActionDialog({
   title,
@@ -86,14 +86,16 @@ export function AccessActionDialog({
             >
               {t('Cancel', 'Batal')}
             </Button>
-            <Button
+            <WorkingButton
               variant={destructive ? 'destructive' : 'default'}
               className="h-auto min-h-11 w-full flex-none whitespace-normal sm:w-auto"
               type="submit"
-              disabled={busy || disabled}
+              busy={busy}
+              busyLabel={t('Saving…', 'Menyimpan…')}
+              disabled={disabled}
             >
-              {busy ? t('Saving…', 'Menyimpan…') : submitLabel}
-            </Button>
+              {submitLabel}
+            </WorkingButton>
           </DialogFooter>
         </form>
       </DialogContent>
