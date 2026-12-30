@@ -45,7 +45,7 @@ export type ChatAccess =
   | { state: 'unavailable' }
   | {
       state: 'ready'
-      /** Changes whenever admitted account, workspace, or permission revision changes. */
+      /** Future adapter changes this on identity, scope, security/access/policy revision or selected participant epoch change. */
       authorityKey: string
       workspace: 'application' | 'team'
       scopeLabel?: string
