@@ -148,8 +148,10 @@ function TeamPicker({
     retry: false,
     staleTime: 0,
   })
-  const options =
-    query.isSuccess && !query.isFetching
+  const allTeams = compact && !activeOnly
+  const options = [
+    ...(allTeams ? [{ value: 'all', label: t('All teams', 'Semua tim') }] : []),
+    ...(query.isSuccess && !query.isFetching
       ? query.data.items
           .filter((item) => !activeOnly || item.active)
           .map((item) => ({
@@ -158,7 +160,8 @@ function TeamPicker({
               item.name +
               (item.active ? '' : ' · ' + t('Archived', 'Diarsipkan')),
           }))
-      : []
+      : []),
+  ]
   return (
     <div
       className={
@@ -171,12 +174,12 @@ function TeamPicker({
         label={t('Team', 'Tim')}
         hideLabel={compact}
         compact={compact}
-        value={teamId}
+        value={allTeams && !teamId ? 'all' : teamId}
         options={options}
         disabled={disabled}
         searchable
         responsiveSheet
-        allowClear={!activeOnly}
+        allowClear={!activeOnly && (!allTeams || !!teamId)}
         remoteSearch={{
           onQueryChange: (value) => setSearch(value.slice(0, 100)),
           pending: query.isFetching || query.isPending,
@@ -207,12 +210,14 @@ function TeamPicker({
             'No eligible teams found. Refine your search.',
             'Tidak ada tim yang memenuhi syarat. Persempit pencarian.',
           ),
-          count: (count) => count + ' ' + t('teams', 'tim'),
+          count: (count) =>
+            Math.max(0, count - (allTeams ? 1 : 0)) + ' ' + t('teams', 'tim'),
           close: t('Close', 'Tutup'),
           expand: t('Expand options', 'Perluas opsi'),
           collapse: t('Collapse options', 'Perkecil opsi'),
         }}
         onChange={(value) => {
+          if (allTeams && value === 'all') return onChange('')
           const option = options.find((item) => item.value === value)
           if (!value || option) onChange(value, option?.label)
         }}
