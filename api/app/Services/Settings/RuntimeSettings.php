@@ -2,9 +2,9 @@
 
 namespace App\Services\Settings;
 
-use App\Models\User;
 use App\Installation\InstallationProfile;
 use App\Installation\TeamsMode;
+use App\Models\User;
 use App\Settings\ApplicationSettings;
 use App\Settings\AuthenticationSettings;
 use App\Settings\BrandingSettings;
@@ -112,8 +112,9 @@ final class RuntimeSettings
             abort_unless($settings->username_allowed_separators === UsernamePolicy::separators($settings->username_pattern, $settings->username_allowed_separators), 503, 'Runtime settings are unavailable.');
         }
         if ($settings instanceof ChatSettings) {
-            // This foundation deliberately has no active routes or content storage.
+            // This foundation has no active routes, content writer, key service or delivery.
             abort_unless(! $settings->enabled && ! $settings->oversight_enabled
+                && ! $settings->push_allowed && ! $settings->email_allowed
                 && $settings->recipient_policy === 'all_eligible'
                 && in_array($settings->notification_category, ['dm_mentions', 'all_messages'], true)
                 && (! $settings->team_channels_enabled || app(InstallationProfile::class)->verifyMarker() === TeamsMode::TeamWorkspace), 503, 'Chat settings are unavailable.');

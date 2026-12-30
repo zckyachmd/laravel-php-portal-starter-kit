@@ -1,0 +1,166 @@
+<?php
+
+use App\Installation\InstallationProfile;
+use App\Installation\TeamsMode;
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Spatie\LaravelSettings\Factories\SettingsRepositoryFactory;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        DB::transaction(function (): void {
+            $teams = app(InstallationProfile::class)->verify() === TeamsMode::TeamWorkspace;
+            $this->createCoreSchema($teams);
+            $defaults = [
+                'enabled' => false,
+                'dm_enabled' => true,
+                'team_channels_enabled' => $teams,
+                'recipient_policy' => 'all_eligible',
+                'message_max_characters' => 4000,
+                'account_messages_per_minute' => 30,
+                'conversation_messages_per_minute' => 20,
+                'channel_max_participants' => 100,
+                'team_max_channels' => 50,
+                'message_max_mentions' => 10,
+                'edit_window_minutes' => 15,
+                'author_delete_enabled' => true,
+                'markdown_enabled' => true,
+                'links_enabled' => false,
+                'retention_days' => 90,
+                'push_allowed' => false,
+                'email_allowed' => false,
+                'notification_category' => 'dm_mentions',
+                'oversight_enabled' => false,
+            ];
+            $repository = SettingsRepositoryFactory::create();
+            foreach ($defaults as $name => $value) {
+                $repository->createProperty('chat', $name, $value);
+            }
+            DB::table('portal_settings_revisions')->insert([
+                'domain' => 'chat',
+                'version' => 1,
+                'recovery_epoch' => 1,
+                'invitation_epoch' => 1,
+                'updated_at' => now(),
+            ]);
+        });
+    }
+
+    /**
+     * Inert core schema only. No routes, content writer, key material, delivery
+     * intents or oversight grants exist in this release candidate.
+     */
+    private function createCoreSchema(bool $teams): void
+    {
+        Schema::create('chat_conversations', function (Blueprint $table) use ($teams): void {
+            $table->uuid('id')->primary();
+            $table->enum('kind', $teams ? ['direct', 'channel'] : ['direct']);
+            if ($teams) {
+                $table->foreignUuid('team_id')->constrained('teams')->restrictOnDelete();
+                $table->unique(['team_id', 'id'], 'chat_conversation_scope_unique');
+                $table->uuid('created_by_membership_id');
+                $table->foreign(['team_id', 'created_by_membership_id'], 'chat_conversation_creator_scope_fk')
+                    ->references(['team_id', 'id'])->on('team_memberships')->restrictOnDelete();
+                $table->uuid('direct_first_membership_id')->nullable();
+                $table->uuid('direct_second_membership_id')->nullable();
+                $table->foreign(['team_id', 'direct_first_membership_id'], 'chat_direct_first_membership_fk')
+                    ->references(['team_id', 'id'])->on('team_memberships')->restrictOnDelete();
+                $table->foreign(['team_id', 'direct_second_membership_id'], 'chat_direct_second_membership_fk')
+                    ->references(['team_id', 'id'])->on('team_memberships')->restrictOnDelete();
+                $table->unique(['team_id', 'direct_first_membership_id', 'direct_second_membership_id'], 'chat_direct_team_pair_unique');
+                // Optional channel metadata may only be encrypted by a reviewed Chat key service.
+                $table->text('encrypted_name')->nullable();
+                $table->string('name_key_version', 64)->nullable();
+                // Reserved opaque keyed index, never a plaintext name or unkeyed digest.
+                $table->char('channel_name_index', 64)->nullable();
+                $table->unique(['team_id', 'channel_name_index'], 'chat_channel_name_unique');
+                $table->index(['team_id', 'kind', 'archived_at'], 'chat_team_conversation_lookup');
+            } else {
+                $table->foreignId('created_by_user_id')->constrained('users')->restrictOnDelete();
+                $table->foreignId('direct_first_user_id')->constrained('users')->restrictOnDelete();
+                $table->foreignId('direct_second_user_id')->constrained('users')->restrictOnDelete();
+                $table->unique(['direct_first_user_id', 'direct_second_user_id'], 'chat_direct_app_pair_unique');
+            }
+            $table->unsignedBigInteger('version')->default(1);
+            $table->unsignedBigInteger('last_sequence')->default(0);
+            $table->timestamp('archived_at')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('chat_participants', function (Blueprint $table) use ($teams): void {
+            $table->uuid('id')->primary();
+            $table->uuid('conversation_id');
+            if ($teams) {
+                // Identity is derived from the exact existing membership; do not duplicate
+                // a mutable user ID beside a membership belonging to another user.
+                $table->uuid('team_id');
+                $table->uuid('membership_id');
+                $table->foreign(['team_id', 'conversation_id'], 'chat_participant_conversation_scope_fk')
+                    ->references(['team_id', 'id'])->on('chat_conversations')->restrictOnDelete();
+                $table->foreign(['team_id', 'membership_id'], 'chat_participant_membership_scope_fk')
+                    ->references(['team_id', 'id'])->on('team_memberships')->restrictOnDelete();
+                $table->unique(['conversation_id', 'membership_id'], 'chat_participant_membership_unique');
+                $table->index(['team_id', 'membership_id', 'left_at'], 'chat_participant_membership_lookup');
+            } else {
+                $table->foreign('conversation_id')->references('id')->on('chat_conversations')->restrictOnDelete();
+                $table->foreignId('user_id')->constrained('users')->restrictOnDelete();
+                $table->unique(['conversation_id', 'user_id'], 'chat_participant_account_unique');
+                $table->index(['user_id', 'left_at'], 'chat_participant_account_lookup');
+            }
+            $table->unique(['conversation_id', 'id'], 'chat_participant_conversation_unique');
+            $table->unsignedBigInteger('epoch')->default(1);
+            $table->unsignedBigInteger('joined_after_sequence')->default(0);
+            $table->unsignedBigInteger('last_read_sequence')->default(0);
+            $table->timestamp('joined_at');
+            $table->timestamp('left_at')->nullable();
+            $table->boolean('muted')->default(false);
+            $table->timestamps();
+        });
+
+        Schema::create('chat_messages', function (Blueprint $table): void {
+            $table->uuid('id')->primary();
+            $table->uuid('conversation_id');
+            $table->uuid('author_participant_id');
+            $table->unsignedBigInteger('author_epoch');
+            $table->foreign(['conversation_id', 'author_participant_id'], 'chat_message_author_scope_fk')
+                ->references(['conversation_id', 'id'])->on('chat_participants')->restrictOnDelete();
+            $table->uuid('client_operation_id');
+            $table->unique(['conversation_id', 'author_participant_id', 'client_operation_id'], 'chat_message_operation_unique');
+            $table->unsignedBigInteger('sequence');
+            $table->unique(['conversation_id', 'sequence'], 'chat_message_sequence_unique');
+            $table->unique(['conversation_id', 'id'], 'chat_message_conversation_unique');
+            $table->unsignedBigInteger('version')->default(1);
+            $table->enum('state', ['active', 'deleted']);
+            // Current encrypted envelope only; no plaintext or historical version column.
+            $table->text('encrypted_body')->nullable();
+            $table->string('body_key_version', 64)->nullable();
+            $table->timestamp('edited_at')->nullable();
+            $table->timestamp('deleted_at')->nullable();
+            $table->timestamp('expires_at')->index();
+            $table->timestamps();
+            $table->index(['conversation_id', 'expires_at'], 'chat_message_expiry_lookup');
+        });
+
+        Schema::create('chat_mentions', function (Blueprint $table): void {
+            $table->uuid('conversation_id');
+            $table->uuid('message_id');
+            $table->uuid('participant_id');
+            $table->unsignedBigInteger('participant_epoch');
+            $table->foreign(['conversation_id', 'message_id'], 'chat_mention_message_scope_fk')
+                ->references(['conversation_id', 'id'])->on('chat_messages')->restrictOnDelete();
+            $table->foreign(['conversation_id', 'participant_id'], 'chat_mention_participant_scope_fk')
+                ->references(['conversation_id', 'id'])->on('chat_participants')->restrictOnDelete();
+            $table->primary(['message_id', 'participant_id'], 'chat_mention_unique');
+            $table->index(['participant_id', 'conversation_id'], 'chat_mention_participant_lookup');
+        });
+    }
+
+    public function down(): void
+    {
+        throw new RuntimeException('Chat policy and content history require a reviewed forward-compatible recovery.');
+    }
+};
