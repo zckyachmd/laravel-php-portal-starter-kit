@@ -147,7 +147,25 @@ export function PageActionLayout({
     if (!scrollport || !enabled) return
     const onScroll = () => observeScroll()
     scrollport.addEventListener('scroll', onScroll, { passive: true })
-    return () => scrollport.removeEventListener('scroll', onScroll)
+    // A route or sibling can settle after the initial layout effect. Refresh the
+    // geometry before the next deliberate scroll, not on each scroll event.
+    const resize = new ResizeObserver(() => {
+      const sample = dockScrollSample(scrollport)
+      const before = tracker.current?.sample
+      if (
+        !before ||
+        before.viewport !== sample.viewport ||
+        before.content !== sample.content
+      )
+        tracker.current = { sample, travel: 0 }
+    })
+    resize.observe(scrollport)
+    if (scrollport.firstElementChild)
+      resize.observe(scrollport.firstElementChild)
+    return () => {
+      scrollport.removeEventListener('scroll', onScroll)
+      resize.disconnect()
+    }
   }, [scrollport, enabled])
   useLayoutEffect(() => {
     if (!scrollport || !enabled) {
@@ -213,6 +231,8 @@ export function PageActionLayout({
   }, [enabled, portal?.host])
   const toggleMode = () => {
     const next = mode === 'auto' ? 'pinned' : 'auto'
+    if (scrollport)
+      tracker.current = { sample: dockScrollSample(scrollport), travel: 0 }
     if (controlledMode === undefined) setLocalMode(next)
     setAutoCollapsed(false)
     onModeChange?.(next)
