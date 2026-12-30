@@ -12,6 +12,7 @@ use App\Models\Team;
 use App\Models\TeamMembership;
 use App\Models\User;
 use App\Notifications\PortalInvitation;
+use App\Queries\Admissions\InvitationRegistryQuery;
 use App\Teams\TeamAccess;
 use App\Teams\TeamWorkspaceAccess;
 use Carbon\CarbonImmutable;
@@ -43,7 +44,7 @@ final class InvitationService
 
     private const INTENT = 'portal.invitation_intent';
 
-    public function __construct(private readonly AdmissionAccess $access, private readonly AccessSettings $settings, private readonly AccessRequestService $requests, private readonly JoinCodeService $joinCodes) {}
+    public function __construct(private readonly AdmissionAccess $access, private readonly AccessSettings $settings, private readonly AccessRequestService $requests, private readonly JoinCodeService $joinCodes, private readonly InvitationRegistryQuery $registry) {}
 
     public function available(): bool
     {
@@ -92,7 +93,7 @@ final class InvitationService
     {
         [$actor, $team, $workspace] = $this->manager($request, $teamId);
         $policy = $this->settings->current();
-        $query = $this->filteredListing($teamId, $filters, $policy);
+        $query = $this->registry->filtered($this->scope($teamId), $filters, $policy);
         $total = $query->getCountForPagination();
         $page = $query->paginate(30, page: min((int) ($filters['page'] ?? 1), max(1, (int) ceil($total / 30))), total: $total);
 
@@ -105,31 +106,7 @@ final class InvitationService
     {
         $this->manager($request, null);
 
-        return $this->filteredListing(null, ['state' => 'pending'], $this->settings->current())->getCountForPagination();
-    }
-
-    private function filteredListing(?string $teamId, array $filters, array $policy): Builder
-    {
-        $query = $this->scope($teamId)->leftJoin('users as recipient', 'recipient.id', '=', 'portal_invitations.recipient_user_id')->select('portal_invitations.*');
-        $expression = "CASE WHEN portal_invitations.state = 'pending' AND portal_invitations.expires_at <= ? THEN 'expired' WHEN portal_invitations.state = 'pending' AND (portal_invitations.invitation_epoch <> ? OR ? = 0) THEN 'invalidated' ELSE portal_invitations.state END";
-        $stateArgs = [now(), $policy['invitation_epoch'], (int) $policy['invitation_enabled']];
-        if (($filters['state'] ?? 'all') !== 'all') {
-            $query->whereRaw('('.$expression.') = ?', [...$stateArgs, $filters['state']]);
-        }
-        $search = trim($filters['search'] ?? '');
-        if ($search !== '') {
-            $pattern = $this->pattern($search);
-            $query->where(fn (Builder $q) => $q->whereRaw("LOWER(recipient.name) LIKE ? ESCAPE '!'", [$pattern])->orWhereRaw("LOWER(portal_invitations.recipient_email) LIKE ? ESCAPE '!'", [$pattern]));
-        }
-        $direction = ($filters['direction'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
-        if (($filters['sort'] ?? 'expires') === 'recipient') {
-            $query->orderByRaw('LOWER(COALESCE(recipient.name, portal_invitations.recipient_email)) '.$direction)->orderBy('portal_invitations.recipient_email', $direction);
-        } else {
-            $query->orderBy('portal_invitations.expires_at', $direction);
-        }
-        $query->orderBy('portal_invitations.id');
-
-        return $query;
+        return $this->registry->filtered($this->scope(null), ['state' => 'pending'], $this->settings->current())->getCountForPagination();
     }
 
     /** Export only the selected Users console scope; Team workspace grants do not confer export authority. */
@@ -144,7 +121,7 @@ final class InvitationService
                 $this->manager($request, $teamId);
             }
             $policy = $this->settings->current();
-            $query = $this->filteredListing($teamId, $filters, $policy);
+            $query = $this->registry->filtered($this->scope($teamId), $filters, $policy);
             if ($teamId === null) {
                 $query->leftJoin('roles as offered_role', 'offered_role.id', '=', 'portal_invitations.app_role_id');
             } else {
