@@ -193,9 +193,10 @@ export function isEditableShortcutTarget(target: EventTarget | null) {
   )
 }
 
-// Radix/Vaul own Escape and focus for their mounted layers. Observe before
-// dispatch so a primitive that closes synchronously cannot cascade to the shell.
-const ownedLayers = [
+// Radix/Vaul and Base UI own Escape and focus for their mounted layers.
+// Include tooltip's real Radix states and the open attributes of each shared
+// primitive; don't match every aria-expanded control or closed exit animation.
+const radixLayers = [
   'dialog',
   'alert-dialog',
   'sheet',
@@ -207,9 +208,43 @@ const ownedLayers = [
   'context-menu',
   'context-menu-sub',
   'hover-card',
-]
-  .map((slot) => '[data-slot="' + slot + '-content"][data-state="open"]')
-  .join(',')
+  'menubar',
+  'menubar-sub',
+  'navigation-menu',
+].map((slot) => '[data-slot="' + slot + '-content"][data-state="open"]')
+const ownedLayers = [
+  ...radixLayers,
+  '[data-slot="navigation-menu-viewport"][data-state="open"]',
+  '[data-slot="tooltip-content"][data-state="delayed-open"]',
+  '[data-slot="tooltip-content"][data-state="instant-open"]',
+  '[data-slot="tooltip-content"][data-state="open"]',
+  '[data-slot="combobox-content"][data-open]:not([data-closed])',
+  '[data-slot="combobox-content"][data-state="open"]',
+  '[data-vaul-drawer][data-state="open"]',
+  'dialog[open]',
+].join(',')
 export function hasOwnedLayer(doc: Document) {
-  return !!doc.querySelector(ownedLayers)
+  if (doc.querySelector(ownedLayers)) return true
+  // Native popover support differs by browser. Let the browser handle it
+  // instead of guessing from aria-expanded or blocking an ordinary disclosure.
+  try {
+    return !!doc.querySelector(':popover-open')
+  } catch {
+    return false
+  }
+}
+
+// A fullscreen change can precede delivery of the same physical Escape.
+// Compare event timestamps, not a blanket cooldown, so a new Esc works normally.
+export function escapeMatchesNativeFullscreenExit(
+  escapeAt: number,
+  exitAt: number | null,
+) {
+  return (
+    exitAt !== null &&
+    Number.isFinite(escapeAt) &&
+    escapeAt > 0 &&
+    escapeAt <= exitAt &&
+    exitAt - escapeAt <= 250
+  )
 }

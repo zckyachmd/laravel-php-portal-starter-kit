@@ -38,6 +38,7 @@ import { PortalCommand } from './portal-command'
 import {
   bareShortcut,
   contextSearchTarget,
+  escapeMatchesNativeFullscreenExit,
   globalShortcutId,
   hasOwnedLayer,
   isEditableShortcutTarget,
@@ -1099,6 +1100,8 @@ export function PortalShell(props: PortalShellProps) {
   const [searchOpen, setSearchOpen] = useState(false)
   const [focusMode, setFocusMode] = useState(false)
   const appFullscreen = useRef(false)
+  const fullscreenExitRequested = useRef(false)
+  const lastNativeFullscreenExit = useRef<number | null>(null)
   const [fullscreen, setFullscreen] = useState(
     () => !!document.fullscreenElement,
   )
@@ -1170,9 +1173,17 @@ export function PortalShell(props: PortalShellProps) {
     )
   }
   useEffect(() => {
-    const sync = () => {
-      setFullscreen(!!document.fullscreenElement)
-      if (!document.fullscreenElement) appFullscreen.current = false
+    let wasFullscreen = !!document.fullscreenElement
+    const sync = (event: Event) => {
+      const active = !!document.fullscreenElement
+      if (wasFullscreen && !active) {
+        if (!fullscreenExitRequested.current)
+          lastNativeFullscreenExit.current = event.timeStamp
+        fullscreenExitRequested.current = false
+        appFullscreen.current = false
+      }
+      wasFullscreen = active
+      setFullscreen(active)
     }
     document.addEventListener('fullscreenchange', sync)
     return () => {
@@ -1184,13 +1195,20 @@ export function PortalShell(props: PortalShellProps) {
         void document.exitFullscreen().catch(() => {})
     }
   }, [])
+  const exitAppFullscreen = useCallback(() => {
+    fullscreenExitRequested.current = true
+    return document.exitFullscreen().catch((error) => {
+      fullscreenExitRequested.current = false
+      throw error
+    })
+  }, [])
   function toggleFullscreen() {
     const entering = !document.fullscreenElement
-    const request = document.fullscreenElement
-      ? document.exitFullscreen?.()
-      : document.fullscreenEnabled
+    const request = entering
+      ? document.fullscreenEnabled
         ? document.documentElement.requestFullscreen?.()
         : undefined
+      : exitAppFullscreen()
     if (request && entering) appFullscreen.current = true
     if (request)
       void request.catch(() => {
@@ -1309,14 +1327,26 @@ export function PortalShell(props: PortalShellProps) {
   useEffect(() => {
     const blocked = new WeakSet<KeyboardEvent>()
     function capture(event: KeyboardEvent) {
-      if (hasOwnedLayer(document) || isEditableShortcutTarget(event.target))
-        blocked.add(event)
+      const layer = hasOwnedLayer(document)
+      const editable = isEditableShortcutTarget(event.target)
+      if (layer || editable) blocked.add(event)
       if (
         event.key === 'Escape' &&
-        event.repeat &&
-        hasOwnedLayer(document) &&
-        !isEditableShortcutTarget(event.target)
+        escapeMatchesNativeFullscreenExit(
+          event.timeStamp,
+          lastNativeFullscreenExit.current,
+        )
       ) {
+        blocked.add(event)
+        // Native fullscreen already exited; don't let that same Escape also
+        // dismiss an application layer. A later distinct event is not blocked.
+        if (layer && !editable && !event.isComposing) {
+          event.preventDefault()
+          event.stopPropagation()
+        }
+        return
+      }
+      if (event.key === 'Escape' && event.repeat && layer && !editable) {
         event.preventDefault()
         event.stopPropagation()
       }
@@ -1357,7 +1387,7 @@ export function PortalShell(props: PortalShellProps) {
         if (document.fullscreenElement && appFullscreen.current) {
           event.preventDefault()
           event.stopPropagation()
-          void document.exitFullscreen().catch(() => {})
+          void exitAppFullscreen().catch(() => {})
           return
         }
         if (document.fullscreenElement) return
@@ -1381,6 +1411,7 @@ export function PortalShell(props: PortalShellProps) {
     fullscreen,
     openCommand,
     exitFocusMode,
+    exitAppFullscreen,
   ])
   function navigate(id: string) {
     setMobileOpen(false)

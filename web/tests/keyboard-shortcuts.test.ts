@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   bareShortcut,
+  hasOwnedLayer,
+  escapeMatchesNativeFullscreenExit,
   globalShortcutId,
   globalShortcutLabel,
   isPaletteShortcut,
@@ -147,4 +149,42 @@ test('global modifier combinations are exact, platform-aware and avoid reserved 
     ),
     'Ctrl + Shift + 7',
   )
+})
+
+test('overlay ownership recognizes the actual tooltip, combobox, menu and native open states', () => {
+  const selectors: string[] = []
+  const doc = {
+    querySelector: (selector: string) => {
+      selectors.push(selector)
+      return null
+    },
+  } as unknown as Document
+  assert.equal(hasOwnedLayer(doc), false)
+  const layers = selectors[0]
+  for (const marker of [
+    '[data-slot="tooltip-content"][data-state="delayed-open"]',
+    '[data-slot="tooltip-content"][data-state="instant-open"]',
+    '[data-slot="combobox-content"][data-open]:not([data-closed])',
+    '[data-slot="menubar-content"][data-state="open"]',
+    '[data-slot="dropdown-menu-content"][data-state="open"]',
+    '[data-slot="drawer-content"][data-state="open"]',
+    'dialog[open]',
+  ])
+    assert.ok(layers.includes(marker))
+  assert.equal(selectors[1], ':popover-open')
+  assert.equal(
+    hasOwnedLayer({
+      querySelector: (selector: string) => {
+        if (selector === ':popover-open') throw new Error('unsupported')
+        return null
+      },
+    } as unknown as Document),
+    false,
+  )
+})
+test('a delayed native fullscreen Escape cannot cascade but a new Escape can', () => {
+  assert.equal(escapeMatchesNativeFullscreenExit(1000, 1030), true)
+  assert.equal(escapeMatchesNativeFullscreenExit(1031, 1030), false)
+  assert.equal(escapeMatchesNativeFullscreenExit(700, 1030), false)
+  assert.equal(escapeMatchesNativeFullscreenExit(1000, null), false)
 })
