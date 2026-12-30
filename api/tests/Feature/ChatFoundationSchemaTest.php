@@ -85,8 +85,35 @@ it('rejects a cross-team participant with schema foreign keys in team mode', fun
         'created_at' => now(), 'updated_at' => now(),
     ])))->toThrow(QueryException::class);
     expect(DB::table('chat_participants')->count())->toBe(0);
+    $pair = [(string) $member->id, (string) $other->id];
+    sort($pair, SORT_STRING);
+    expect(fn () => DB::transaction(fn () => DB::table('chat_conversations')->insert([
+        'id' => (string) Str::uuid7(), 'kind' => 'direct', 'team_id' => $first->id,
+        'created_by_membership_id' => $member->id, 'direct_first_membership_id' => $pair[0], 'direct_second_membership_id' => $pair[1],
+        'created_at' => now(), 'updated_at' => now(),
+    ])))->toThrow(QueryException::class);
+    $localParticipant = (string) Str::uuid7();
+    $remoteParticipant = (string) Str::uuid7();
+    $remoteConversation = (string) Str::uuid7();
+    DB::table('chat_conversations')->insert([
+        'id' => $remoteConversation, 'kind' => 'channel', 'team_id' => $second->id,
+        'created_by_membership_id' => $other->id, 'encrypted_name' => 'synthetic-ciphertext', 'name_key_version' => 'fixture',
+        'channel_name_index' => str_repeat('a', 64), 'created_at' => now(), 'updated_at' => now(),
+    ]);
+    DB::table('chat_participants')->insert([
+        ['id' => $localParticipant, 'conversation_id' => $conversation, 'team_id' => $first->id, 'membership_id' => $member->id, 'joined_at' => now()],
+        ['id' => $remoteParticipant, 'conversation_id' => $remoteConversation, 'team_id' => $second->id, 'membership_id' => $other->id, 'joined_at' => now()],
+    ]);
+    $message = ['id' => (string) Str::uuid7(), 'conversation_id' => $conversation, 'author_participant_id' => $remoteParticipant,
+        'author_epoch' => 1, 'client_operation_id' => (string) Str::uuid7(), 'sequence' => 1, 'state' => 'active',
+        'encrypted_body' => 'synthetic-ciphertext', 'body_key_version' => 'fixture', 'created_at' => now(), 'expires_at' => now()->addDays(7)];
+    expect(fn () => DB::transaction(fn () => DB::table('chat_messages')->insert($message)))->toThrow(QueryException::class);
+    DB::table('chat_messages')->insert([...$message, 'author_participant_id' => $localParticipant]);
+    expect(fn () => DB::transaction(fn () => DB::table('chat_mentions')->insert([
+        'conversation_id' => $conversation, 'message_id' => $message['id'], 'participant_id' => $remoteParticipant, 'participant_epoch' => 1,
+    ])))->toThrow(QueryException::class);
+    expect(fn () => DB::transaction(fn () => DB::table('team_memberships')->where('id', $member->id)->delete()))->toThrow(QueryException::class);
 });
-
 
 it('enforces conversation shape, canonical pair and participant/message row bounds', function (): void {
     $teams = app(InstallationProfile::class)->verify() === TeamsMode::TeamWorkspace;
@@ -145,6 +172,8 @@ it('enforces conversation shape, canonical pair and participant/message row boun
         'state' => 'deleted', 'encrypted_body' => null, 'body_key_version' => null, 'deleted_at' => now(),
     ]);
     expect(DB::table('chat_messages')->where('id', $message['id'])->value('state'))->toBe('deleted');
+    expect(fn () => DB::transaction(fn () => DB::table('chat_participants')->where('id', $participant['id'])->delete()))->toThrow(QueryException::class);
+    expect(fn () => DB::transaction(fn () => DB::table('chat_conversations')->where('id', $base['id'])->delete()))->toThrow(QueryException::class);
     $reject('chat_mentions', ['conversation_id' => $base['id'], 'message_id' => $message['id'], 'participant_id' => $participant['id'], 'participant_epoch' => 0]);
 
     if ($teams) {
