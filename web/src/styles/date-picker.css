@@ -7,7 +7,7 @@
 .portal-time-editor,
 .portal-date-editor {
   display: grid;
-  gap: 10px;
+  gap: 8px;
   align-content: start;
 }
 .portal-datetime-columns {
@@ -65,13 +65,19 @@
   color: var(--muted-foreground);
   font-weight: 500;
 }
-.portal-datetime-stage {
-  /* Stable stage for six calendar weeks or five-wheel rows. Do not reserve
-     needless height on short viewports when a virtual keyboard is visible. */
-  min-block-size: min(348px, max(0px, calc(100dvh - 240px)));
+.portal-datetime-stage,
+.portal-datetime-range-stage {
+  min-width: 0;
 }
-.portal-datetime-panel[data-time-precision='optional'] .portal-datetime-stage {
-  min-block-size: min(398px, max(0px, calc(100dvh - 240px)));
+.portal-picker-body {
+  block-size: var(--portal-picker-body-size, auto);
+  overscroll-behavior: contain;
+  transition: block-size 140ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .portal-picker-body {
+    transition: none;
+  }
 }
 .portal-datetime-tabs .portal-date-editor > .portal-time-header,
 .portal-datetime-tabs
@@ -344,13 +350,6 @@
   align-items: center;
   gap: 12px;
 }
-.portal-datetime-range-stage {
-  min-block-size: min(414px, max(0px, calc(100dvh - 270px)));
-}
-.portal-datetime-range-panel[data-time-precision='optional']
-  .portal-datetime-range-stage {
-  min-block-size: min(446px, max(0px, calc(100dvh - 270px)));
-}
 .portal-picker-sheet .portal-datetime-range-panel {
   max-width: 340px;
   margin-inline: auto;
@@ -601,11 +600,7 @@
 }
 @media (max-width: 767px) {
   .portal-multiple-date-panel {
-    width: 324px;
-  }
-  .portal-multiple-date-panel
-    .portal-multiple-date-calendar[data-slot='calendar'] {
-    --cell-size: min(44px, calc((100vw - 36px) / 7));
+    width: 308px;
   }
 }
 
@@ -782,15 +777,32 @@
   inset-block: 3px;
 }
 @media (max-width: 767px) {
-  .portal-range-sheet-body {
+  .portal-calendar-sheet-body {
     padding-inline: max(6px, calc((100vw - 308px) / 2));
   }
   .portal-date-range-panel,
   .portal-datetime-range-panel .portal-range-date-editor {
     width: 308px;
   }
-  .portal-range-panel .portal-range-calendar[data-slot='calendar'] {
+  .portal-picker-sheet
+    :is(
+      .portal-datetime-calendar,
+      .portal-multiple-date-calendar,
+      .portal-range-calendar
+    )[data-slot='calendar'] {
     --cell-size: 44px;
+    width: 308px;
+    max-width: 100%;
+    padding: 0;
+  }
+  .portal-picker-sheet .portal-multiple-date-entry > :is(input, button) {
+    min-height: 44px;
+  }
+  .portal-picker-sheet > [data-slot='sheet-close'] {
+    min-width: 44px;
+    min-height: 44px;
+    top: 0;
+    right: 6px;
   }
   .portal-range-panel .portal-range-calendar .rdp-month_caption {
     padding-inline: 52px;

@@ -8,6 +8,8 @@ import {
   type ReactElement,
   type ReactNode,
   type KeyboardEvent,
+  type MouseEvent,
+  type ChangeEvent,
 } from 'react'
 import { CalendarDays, ChevronDown, Clock, X } from 'lucide-react'
 import { Calendar } from '@/components/ui/calendar'
@@ -74,6 +76,60 @@ function useDesktopCalendar() {
   )
 }
 
+/** Follow real picker content rather than reserving a phantom calendar row or
+ * inactive pane. Keep month navigation and pane changes a smooth sheet resize;
+ * the existing max-height and scrollport remain a constrained-viewport fallback. */
+function PickerBody({
+  children,
+  calendarSurface,
+}: {
+  children: ReactNode
+  calendarSurface: boolean
+}) {
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const body = bodyRef.current
+    const content = contentRef.current
+    if (!body || !content) return
+    let previous = 0
+    const measure = () => {
+      const style = getComputedStyle(body)
+      const height = Math.ceil(
+        content.getBoundingClientRect().height +
+          parseFloat(style.paddingTop) +
+          parseFloat(style.paddingBottom),
+      )
+      if (height === previous) return
+      previous = height
+      body.style.setProperty('--portal-picker-body-size', `${height}px`)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(content)
+    window.addEventListener('resize', measure)
+    window.visualViewport?.addEventListener('resize', measure)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', measure)
+      window.visualViewport?.removeEventListener('resize', measure)
+    }
+  }, [])
+  return (
+    <div
+      ref={bodyRef}
+      className={cn(
+        'portal-picker-body min-h-0 overflow-y-auto p-4 pb-[max(16px,env(safe-area-inset-bottom))]',
+        calendarSurface && 'portal-calendar-sheet-body',
+      )}
+    >
+      <div ref={contentRef} className="flow-root">
+        {children}
+      </div>
+    </div>
+  )
+}
+
 function PickerSurface({
   label,
   description,
@@ -83,7 +139,7 @@ function PickerSurface({
   anchor,
   children,
   desktop,
-  rangeSurface = false,
+  calendarSurface = false,
 }: {
   label: string
   description?: string
@@ -93,13 +149,48 @@ function PickerSurface({
   anchor: (trigger: ReactNode) => ReactElement
   children: ReactNode
   desktop: boolean
-  rangeSurface?: boolean
+  calendarSurface?: boolean
 }) {
   const surface = useRef<HTMLDivElement>(null)
   const descriptionId = useId()
   const focusSurface = (event: Event) => {
     event.preventDefault()
     surface.current?.focus({ preventScroll: true })
+  }
+  // DayPicker keys its visible month, replacing its caption controls on every
+  // month change. Restore only explicitly focused navigation controls, never
+  // move pointer focus to a date or open a mobile keyboard.
+  const restoreCalendarControl = (control: HTMLElement, selector: string) => {
+    if (document.activeElement !== control) return
+    requestAnimationFrame(() => {
+      const active = document.activeElement
+      if (
+        control.isConnected ||
+        (active !== document.body && active !== surface.current)
+      )
+        return
+      const replacement = surface.current?.querySelector<HTMLElement>(selector)
+      if (replacement && !replacement.matches(':disabled'))
+        replacement.focus({ preventScroll: true })
+      else surface.current?.focus({ preventScroll: true })
+    })
+  }
+  const onCalendarNavClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.detail !== 0 || !(event.target instanceof HTMLButtonElement))
+      return
+    const control = event.target
+    if (control.matches('.rdp-button_previous'))
+      restoreCalendarControl(control, '.rdp-button_previous')
+    else if (control.matches('.rdp-button_next'))
+      restoreCalendarControl(control, '.rdp-button_next')
+  }
+  const onCalendarDropdown = (event: ChangeEvent<HTMLDivElement>) => {
+    if (!(event.target instanceof HTMLSelectElement)) return
+    const control = event.target
+    if (control.matches('.rdp-months_dropdown'))
+      restoreCalendarControl(control, '.rdp-months_dropdown')
+    else if (control.matches('.rdp-years_dropdown'))
+      restoreCalendarControl(control, '.rdp-years_dropdown')
   }
   return desktop ? (
     <Popover open={open} onOpenChange={onOpenChange}>
@@ -112,6 +203,8 @@ function PickerSurface({
         aria-label={label}
         aria-describedby={description ? descriptionId : undefined}
         onOpenAutoFocus={focusSurface}
+        onClickCapture={onCalendarNavClick}
+        onChangeCapture={onCalendarDropdown}
         align="start"
         sideOffset={7}
         collisionPadding={12}
@@ -132,6 +225,8 @@ function PickerSurface({
         ref={surface}
         tabIndex={-1}
         onOpenAutoFocus={focusSurface}
+        onClickCapture={onCalendarNavClick}
+        onChangeCapture={onCalendarDropdown}
         side="bottom"
         className="portal-picker-sheet max-h-[calc(100dvh-12px)] gap-0 p-0"
       >
@@ -141,14 +236,7 @@ function PickerSurface({
             {description || 'Choose a value below.'}
           </SheetDescription>
         </SheetHeader>
-        <div
-          className={cn(
-            'min-h-0 overflow-y-auto p-4 pb-[max(16px,env(safe-area-inset-bottom))]',
-            rangeSurface && 'portal-range-sheet-body',
-          )}
-        >
-          {children}
-        </div>
+        <PickerBody calendarSurface={calendarSurface}>{children}</PickerBody>
       </SheetContent>
     </Sheet>
   )
@@ -538,7 +626,6 @@ function DatePickerPanel({
       captionLayout="dropdown"
       navLayout="around"
       {...calendarNavigationBounds(calendarMonth, minDate, maxDate)}
-      fixedWeeks={kind === 'datetime-local'}
       weekStartsOn={1}
       showOutsideDays={false}
       disabled={[
@@ -666,6 +753,7 @@ function DatePickerPanel({
         <p
           className={cn(
             'portal-time-status text-xs text-muted-foreground',
+            valid && !invalidPart && 'sr-only',
             (invalidPart ||
               (!!normalized && !valid && (kind === 'time' || hasDate))) &&
               'text-destructive',
@@ -755,6 +843,7 @@ export function DateField({
       </div>
       <PickerSurface
         desktop={desktop}
+        calendarSurface={kind !== 'time'}
         label={label}
         description={kind !== 'date' ? timezone : undefined}
         open={open}
@@ -929,7 +1018,6 @@ function RangeDateEditor({
   onChange,
   month,
   onMonthChange,
-  fixedWeeks,
   min,
   max,
   messages = defaultDateRangeMessages,
@@ -941,7 +1029,6 @@ function RangeDateEditor({
   onChange: (range: { start: string; end: string }) => void
   month: Date
   onMonthChange: (month: Date) => void
-  fixedWeeks: boolean
   min?: string
   max?: string
   messages?: DateRangeMessages
@@ -988,7 +1075,6 @@ function RangeDateEditor({
         }
         month={month}
         onMonthChange={onMonthChange}
-        fixedWeeks={fixedWeeks}
         onSelect={(selection) =>
           onChange({
             start: selection?.from ? formatDateOnly(selection.from) : '',
@@ -1059,7 +1145,6 @@ function DateRangePanel({
         min={min}
         max={max}
         messages={messages}
-        fixedWeeks
       />
       <div className="portal-picker-actions portal-range-footer flex flex-wrap justify-between items-center gap-2 border-t pt-2">
         <span
@@ -1267,7 +1352,6 @@ function DateTimeRangePanel({
       onChange={setDates}
       month={month}
       onMonthChange={setMonth}
-      fixedWeeks
       showSummary={desktop}
     />
   )
@@ -1400,6 +1484,7 @@ function DateTimeRangePanel({
         <p
           className={cn(
             'portal-time-status text-xs text-muted-foreground',
+            valid && !invalidClock && 'sr-only',
             (status === 'reversed' ||
               dateRange === 'invalid' ||
               !!invalidClock) &&
@@ -1473,12 +1558,12 @@ function MultipleDatePanel({
     setEntry('')
   }
   return (
-    <div className="portal-multiple-date-panel space-y-3">
+    <div className="portal-multiple-date-panel space-y-2">
       <p className="text-xs text-muted-foreground">
         Choose individual dates, in any order.
       </p>
       <div className="space-y-1.5">
-        <div className="flex gap-2">
+        <div className="portal-multiple-date-entry flex gap-2">
           <Input
             aria-label={label + ' manual date'}
             value={entry}
@@ -1522,7 +1607,6 @@ function MultipleDatePanel({
         {...calendarNavigationBounds(month)}
         className="portal-multiple-date-calendar"
         weekStartsOn={1}
-        fixedWeeks
         showOutsideDays={false}
         month={month}
         onMonthChange={setMonth}
@@ -1632,6 +1716,7 @@ export function MultipleDateField({
       <legend className="text-sm leading-5 font-medium">{label}</legend>
       <PickerSurface
         desktop={desktop}
+        calendarSurface
         label={label}
         open={open && !disabled}
         onOpenChange={(next) => {
@@ -1768,7 +1853,7 @@ export function DateRange({
       {kind !== 'time' ? (
         <PickerSurface
           desktop={desktop}
-          rangeSurface
+          calendarSurface
           label={label}
           description={kind === 'date' ? help : timezone}
           open={open}
