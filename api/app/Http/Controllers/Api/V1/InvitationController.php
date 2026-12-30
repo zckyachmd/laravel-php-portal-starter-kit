@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Access\InvitationService;
+use App\Actions\Admissions\MutateInvitation;
 use App\Services\Exports\ExportFormat;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -12,7 +13,7 @@ use Illuminate\Validation\ValidationException;
 
 final class InvitationController
 {
-    public function __construct(private readonly InvitationService $invitations) {}
+    public function __construct(private readonly InvitationService $invitations, private readonly MutateInvitation $mutations) {}
 
     public function index(Request $request, ?string $team = null): JsonResponse
     {
@@ -58,7 +59,7 @@ final class InvitationController
         $this->fields($request, ['recipient_id', 'recipient_kind', 'recipient_email', 'role_id', 'role_definition_version', 'delivery_method', 'expires_in_hours']);
         $input = $request->validate([...$this->recipientRules($request), 'role_id' => ['required', 'string', 'max:40'], 'role_definition_version' => $this->version(), 'delivery_method' => ['required', 'in:email_link,manual_code'], 'expires_in_hours' => $this->hours()]);
 
-        return response()->json($this->invitations->issue($request, $team, $input), 201);
+        return response()->json($this->mutations->issue($request, $team, $input), 201);
     }
 
     public function appRotate(Request $request, string $id): JsonResponse
@@ -76,7 +77,7 @@ final class InvitationController
         $this->fields($request, ['version', 'expires_in_hours']);
         $input = $request->validate(['version' => $this->version(), 'expires_in_hours' => $this->hours()]);
 
-        return response()->json($this->invitations->rotate($request, $team, $id, $input['version'], $input['expires_in_hours']));
+        return response()->json($this->mutations->rotate($request, $team, $id, $input['version'], $input['expires_in_hours']));
     }
 
     public function appRevoke(Request $request, string $id): JsonResponse
@@ -94,7 +95,7 @@ final class InvitationController
         $this->fields($request, ['version', 'reason']);
         $input = $request->validate(['version' => $this->version(), 'reason' => ['required', 'string', 'max:500']]);
 
-        return response()->json($this->invitations->revoke($request, $team, $id, $input['version'], trim($input['reason'])));
+        return response()->json($this->mutations->revoke($request, $team, $id, $input['version'], trim($input['reason'])));
     }
 
     public function prepare(Request $request): Response
