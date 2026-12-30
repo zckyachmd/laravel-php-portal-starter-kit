@@ -426,4 +426,13 @@ it('retains fresh proof after a denied or stale join-code operation and consumes
     $this->postJson($base.'/'.$id.'/rotate', ['version' => 1])->assertOk()->assertJsonPath('join_code.version', 2);
     $this->postJson($base.'/'.$id.'/rotate', ['version' => 2])->assertStatus(423);
     $this->assertDatabaseHas('portal_team_join_codes', ['id' => $id, 'team_id' => $team->id, 'version' => 2, 'generation' => 2, 'used_count' => 0]);
+    $this->postJson($base.'/'.$id.'/revoke', ['version' => 2, 'reason' => 'Synthetic closure'])->assertStatus(423);
+    $this->withSession(joinSession($issuer));
+    $this->postJson($otherBase.'/'.$id.'/revoke', ['version' => 2, 'reason' => 'Synthetic closure'])->assertNotFound();
+    $this->postJson($base.'/'.$id.'/revoke', ['version' => 1, 'reason' => 'Synthetic closure'])->assertConflict();
+    $this->assertDatabaseHas('portal_team_join_codes', ['id' => $id, 'team_id' => $team->id, 'version' => 2, 'generation' => 2, 'revoked_at' => null]);
+    $revoked = $this->postJson($base.'/'.$id.'/revoke', ['version' => 2, 'reason' => 'Synthetic closure'])->assertOk()->assertJsonPath('join_code.state', 'revoked')->assertJsonPath('join_code.version', 3)->json();
+    expect($revoked)->not->toHaveKey('manual_code');
+    $this->postJson($base.'/'.$id.'/revoke', ['version' => 3, 'reason' => 'Synthetic repeat'])->assertStatus(423);
+    $this->assertDatabaseHas('portal_team_join_codes', ['id' => $id, 'team_id' => $team->id, 'version' => 3, 'generation' => 2, 'used_count' => 0, 'revocation_reason' => 'Synthetic closure']);
 });
