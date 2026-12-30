@@ -216,6 +216,7 @@ export function TeamContextShell({
         }
   return (
     <PortalShell
+      key={accountId}
       shortcutAccountId={accountId}
       brand={{
         title: descriptor.data?.name ?? 'Portal',

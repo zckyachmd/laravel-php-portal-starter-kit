@@ -2,6 +2,8 @@ import { TeamGlyph } from './team-icon'
 import type { ReactNode, Ref } from 'react'
 import {
   Fragment,
+  useCallback,
+  useImperativeHandle,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -636,14 +638,14 @@ function NotificationMenu({
   controls,
   onSettings,
   translate,
-  requestedOpen = 0,
+  controlRef,
 }: {
   notices?: readonly PortalNotice[]
   inbox?: PortalInbox
   controls?: ReactNode
   onSettings?: () => void
   translate?: PortalShellProps['translate']
-  requestedOpen?: number
+  controlRef?: Ref<{ open: () => void }>
 }) {
   const t = translate ?? ((en: string) => en)
   const [previewUnreadOnly, setPreviewUnreadOnly] = useState(false)
@@ -716,17 +718,11 @@ function NotificationMenu({
       inbox?.onOpen()
     }
   }
-  const lastRequest = useRef(requestedOpen)
-  useEffect(() => {
-    if (lastRequest.current === requestedOpen) return
-    lastRequest.current = requestedOpen
-    if (!open) {
-      setOpen(true)
-      setControlsReadyOnOpen(Boolean(controls))
-      setExpanded(false)
-      inbox?.onOpen()
-    }
-  }, [requestedOpen, open, controls, inbox])
+  useImperativeHandle(controlRef, () => ({
+    open: () => {
+      if (!open) changeOpen(true)
+    },
+  }))
   const trigger = (
     <Button
       variant="ghost"
@@ -1091,7 +1087,8 @@ export function PortalShell(props: PortalShellProps) {
   const [fullscreen, setFullscreen] = useState(
     () => !!document.fullscreenElement,
   )
-  const [notificationRequest, setNotificationRequest] = useState(0)
+  const notificationControl = useRef<{ open: () => void }>(null)
+  const [tableSearchAvailable, setTableSearchAvailable] = useState(false)
   const shellRef = useRef<HTMLDivElement>(null)
   const searchTrigger = useRef<HTMLButtonElement>(null)
   const focusTrigger = useRef<HTMLButtonElement>(null)
@@ -1111,10 +1108,6 @@ export function PortalShell(props: PortalShellProps) {
     }
   }
   const [shortcutsEnabled, setShortcutsEnabled] = useState(readShortcuts)
-  useEffect(() => {
-    setShortcutsEnabled(readShortcuts())
-    setFocusMode(false)
-  }, [preferenceKey])
   function updateShortcuts(enabled: boolean) {
     setShortcutsEnabled(enabled)
     try {
@@ -1124,11 +1117,22 @@ export function PortalShell(props: PortalShellProps) {
       /* Device storage may be unavailable. */
     }
   }
-  function openCommand(mode = false) {
-    setShortcutMode(mode)
-    setSearchOpen(true)
-  }
-  function exitFocusMode() {
+  const searchFields = useCallback(() => {
+    return [
+      ...(shellRef.current?.querySelectorAll<HTMLInputElement>(
+        '.portal-main [data-portal-shortcut-search]',
+      ) ?? []),
+    ].filter((el) => !el.disabled && !!el.getClientRects().length)
+  }, [])
+  const openCommand = useCallback(
+    (mode = false) => {
+      setTableSearchAvailable(searchFields().length === 1)
+      setShortcutMode(mode)
+      setSearchOpen(true)
+    },
+    [searchFields],
+  )
+  const exitFocusMode = useCallback(() => {
     setFocusMode(false)
     requestAnimationFrame(() => {
       const origin = focusOrigin.current
@@ -1138,7 +1142,7 @@ export function PortalShell(props: PortalShellProps) {
         searchTrigger.current.focus({ preventScroll: true })
       else shellRef.current?.focus({ preventScroll: true })
     })
-  }
+  }, [])
   function toggleFocusMode() {
     if (focusMode) {
       exitFocusMode()
@@ -1170,12 +1174,13 @@ export function PortalShell(props: PortalShellProps) {
     }
   }, [])
   function toggleFullscreen() {
+    const entering = !document.fullscreenElement
     const request = document.fullscreenElement
       ? document.exitFullscreen?.()
       : document.fullscreenEnabled
         ? document.documentElement.requestFullscreen?.()
         : undefined
-    if (request && !document.fullscreenElement) appFullscreen.current = true
+    if (request && entering) appFullscreen.current = true
     if (request)
       void request.catch(() => {
         if (!document.fullscreenElement) appFullscreen.current = false
@@ -1192,13 +1197,6 @@ export function PortalShell(props: PortalShellProps) {
     const next = resolvedTheme === 'dark' ? 'light' : 'dark'
     if (props.onAppearanceChange) props.onAppearanceChange(next, origin)
     else revealAppearance(origin, () => setTheme(next))
-  }
-  function searchFields() {
-    return [
-      ...(shellRef.current?.querySelectorAll<HTMLInputElement>(
-        '.portal-main [data-portal-shortcut-search]',
-      ) ?? []),
-    ].filter((el) => !el.disabled && !!el.getClientRects().length)
   }
   function toggleNavigation() {
     if (focusMode) {
@@ -1222,6 +1220,10 @@ export function PortalShell(props: PortalShellProps) {
     (props.guide?.active
       ? props.guide.label
       : (current?.label ?? t('Workspace', 'Ruang kerja')))
+  const focusTableSearch = useCallback(() => {
+    const targets = searchFields()
+    if (targets.length === 1) targets[0].focus({ preventScroll: false })
+  }, [searchFields])
   const commands: ShellCommand[] = [
     {
       id: 'sidebar',
@@ -1265,7 +1267,7 @@ export function PortalShell(props: PortalShellProps) {
           {
             id: 'notifications' as const,
             label: t('Open notifications', 'Buka notifikasi'),
-            run: () => setNotificationRequest((n) => n + 1),
+            run: () => notificationControl.current?.open(),
             afterClose: true,
           },
         ]
@@ -1280,19 +1282,17 @@ export function PortalShell(props: PortalShellProps) {
           },
         ]
       : []),
+    ...(searchOpen && tableSearchAvailable
+      ? [
+          {
+            id: 'search-table' as const,
+            label: t('Search this table', 'Cari pada tabel ini'),
+            run: focusTableSearch,
+            afterClose: true,
+          },
+        ]
+      : []),
   ]
-  // Read actual targets only when opening/re-rendering the palette, never create
-  // a global table action when there is more than one possible search.
-  if (searchOpen && searchFields().length === 1)
-    commands.push({
-      id: 'search-table',
-      label: t('Search this table', 'Cari pada tabel ini'),
-      run: () => {
-        const targets = searchFields()
-        if (targets.length === 1) targets[0].focus({ preventScroll: false })
-      },
-      afterClose: true,
-    })
   useEffect(() => {
     const blocked = new WeakSet<KeyboardEvent>()
     function capture(event: KeyboardEvent) {
@@ -1321,8 +1321,7 @@ export function PortalShell(props: PortalShellProps) {
         return
       if (shortcutsEnabled && isPaletteShortcut(event, modifier)) {
         event.preventDefault()
-        setShortcutMode(false)
-        setSearchOpen(true)
+        openCommand()
       } else if (
         event.key === 'Escape' &&
         bareShortcut(event) &&
@@ -1349,7 +1348,14 @@ export function PortalShell(props: PortalShellProps) {
       window.removeEventListener('keydown', capture, true)
       window.removeEventListener('keydown', shortcut)
     }
-  }, [shortcutsEnabled, modifier, focusMode, fullscreen])
+  }, [
+    shortcutsEnabled,
+    modifier,
+    focusMode,
+    fullscreen,
+    openCommand,
+    exitFocusMode,
+  ])
   function navigate(id: string) {
     setMobileOpen(false)
     setSearchOpen(false)
@@ -1525,7 +1531,7 @@ export function PortalShell(props: PortalShellProps) {
                 controls={props.notificationControls}
                 onSettings={props.onNotificationSettings}
                 translate={t}
-                requestedOpen={notificationRequest}
+                controlRef={notificationControl}
               />
             )}
             <DropdownMenu>
@@ -1613,7 +1619,8 @@ export function PortalShell(props: PortalShellProps) {
         modifier={modifier}
         shortcutsEnabled={shortcutsEnabled}
         onShortcutsEnabled={updateShortcuts}
-        initialMode={shortcutMode}
+        mode={shortcutMode}
+        onModeChange={setShortcutMode}
       />
     </div>
   )

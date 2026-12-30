@@ -79,7 +79,8 @@ export function PortalCommand({
   modifier,
   shortcutsEnabled,
   onShortcutsEnabled,
-  initialMode,
+  mode,
+  onModeChange: setMode,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -92,17 +93,14 @@ export function PortalCommand({
   modifier: string
   shortcutsEnabled: boolean
   onShortcutsEnabled: (enabled: boolean) => void
-  initialMode: boolean
+  mode: boolean
+  onModeChange: (mode: boolean) => void
 }) {
   const t = translate ?? ((en: string) => en)
   const [query, setQuery] = useState('')
   const typed = useRef(false)
-  const [mode, setMode] = useState(initialMode)
   const shortcutPanel = useRef<HTMLDivElement>(null)
   const deferred = useRef<(() => void) | null>(null)
-  useEffect(() => {
-    if (open) setMode(initialMode)
-  }, [open, initialMode])
   useEffect(() => {
     if (open && mode) shortcutPanel.current?.focus({ preventScroll: true })
   }, [open, mode])
