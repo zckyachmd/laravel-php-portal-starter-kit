@@ -75,7 +75,9 @@ it('rejects a cross-team participant with schema foreign keys in team mode', fun
     $conversation = (string) Str::uuid7();
     DB::table('chat_conversations')->insert([
         'id' => $conversation, 'kind' => 'channel', 'team_id' => $first->id,
-        'created_by_membership_id' => $member->id, 'created_at' => now(), 'updated_at' => now(),
+        'created_by_membership_id' => $member->id, 'encrypted_name' => 'synthetic-ciphertext',
+        'name_key_version' => 'fixture', 'channel_name_index' => str_repeat('a', 64),
+        'created_at' => now(), 'updated_at' => now(),
     ]);
     expect(fn () => DB::transaction(fn () => DB::table('chat_participants')->insert([
         'id' => (string) Str::uuid7(), 'conversation_id' => $conversation,
@@ -83,4 +85,74 @@ it('rejects a cross-team participant with schema foreign keys in team mode', fun
         'created_at' => now(), 'updated_at' => now(),
     ])))->toThrow(QueryException::class);
     expect(DB::table('chat_participants')->count())->toBe(0);
+});
+
+
+it('enforces conversation shape, canonical pair and participant/message row bounds', function (): void {
+    $teams = app(InstallationProfile::class)->verify() === TeamsMode::TeamWorkspace;
+    $first = User::factory()->create();
+    $second = User::factory()->create();
+    $scope = [];
+    if ($teams) {
+        $team = Team::create(['name' => 'Synthetic chat constraints']);
+        $members = collect([$first, $second])->map(fn (User $user) => TeamMembership::create([
+            'team_id' => $team->id, 'user_id' => $user->id, 'active' => true, 'team_admin' => false,
+        ]));
+        $scope = ['team_id' => $team->id];
+        $ids = $members->pluck('id')->all();
+        $suffix = 'membership_id';
+    } else {
+        $ids = [(string) $first->id, (string) $second->id];
+        $suffix = 'user_id';
+    }
+    sort($ids, SORT_STRING);
+    [$a, $b] = $ids;
+    $base = [
+        ...$scope, 'id' => (string) Str::uuid7(), 'kind' => 'direct',
+        "created_by_{$suffix}" => $a, "direct_first_{$suffix}" => $a, "direct_second_{$suffix}" => $b,
+        'created_at' => now(), 'updated_at' => now(),
+    ];
+    $reject = static function (string $table, array $data): void {
+        expect(fn () => DB::transaction(fn () => DB::table($table)->insert($data)))->toThrow(QueryException::class);
+    };
+    $reject('chat_conversations', [...$base, "direct_first_{$suffix}" => $b, "direct_second_{$suffix}" => $a]);
+    $reject('chat_conversations', [...$base, "direct_second_{$suffix}" => $a]);
+    $reject('chat_conversations', [...$base, 'kind' => 'channel']);
+    $reject('chat_conversations', [...$base, 'version' => 0]);
+    DB::table('chat_conversations')->insert($base);
+    $participant = [
+        ...$scope, 'id' => (string) Str::uuid7(), 'conversation_id' => $base['id'], $suffix => $a,
+        'joined_at' => now(), 'created_at' => now(), 'updated_at' => now(),
+    ];
+    $reject('chat_participants', [...$participant, 'epoch' => 0]);
+    $reject('chat_participants', [...$participant, 'joined_after_sequence' => 4, 'last_read_sequence' => 3]);
+    DB::table('chat_participants')->insert($participant);
+    $message = [
+        'id' => (string) Str::uuid7(), 'conversation_id' => $base['id'],
+        'author_participant_id' => $participant['id'], 'author_epoch' => 1,
+        'client_operation_id' => (string) Str::uuid7(), 'sequence' => 1, 'state' => 'active',
+        'encrypted_body' => 'synthetic-ciphertext', 'body_key_version' => 'fixture',
+        'created_at' => now(), 'updated_at' => now(), 'expires_at' => now()->addDays(7),
+    ];
+    $reject('chat_messages', [...$message, 'author_epoch' => 0]);
+    $reject('chat_messages', [...$message, 'sequence' => 0]);
+    $reject('chat_messages', [...$message, 'state' => 'deleted']);
+    $reject('chat_messages', [...$message, 'encrypted_body' => null]);
+    $reject('chat_messages', [...$message, 'body_key_version' => null]);
+    DB::table('chat_messages')->insert($message);
+    expect(fn () => DB::transaction(fn () => DB::table('chat_messages')->where('id', $message['id'])->update(['state' => 'deleted'])))->toThrow(QueryException::class);
+    DB::table('chat_messages')->where('id', $message['id'])->update([
+        'state' => 'deleted', 'encrypted_body' => null, 'body_key_version' => null, 'deleted_at' => now(),
+    ]);
+    expect(DB::table('chat_messages')->where('id', $message['id'])->value('state'))->toBe('deleted');
+    $reject('chat_mentions', ['conversation_id' => $base['id'], 'message_id' => $message['id'], 'participant_id' => $participant['id'], 'participant_epoch' => 0]);
+
+    if ($teams) {
+        $channel = [...$base, 'id' => (string) Str::uuid7(), 'kind' => 'channel',
+            "direct_first_{$suffix}" => null, "direct_second_{$suffix}" => null,
+            'encrypted_name' => 'synthetic-ciphertext', 'name_key_version' => 'fixture', 'channel_name_index' => str_repeat('b', 64), 'archived_at' => now()];
+        $reject('chat_conversations', [...$channel, 'encrypted_name' => null]);
+        DB::table('chat_conversations')->insert($channel);
+        $reject('chat_conversations', [...$channel, 'id' => (string) Str::uuid7(), 'archived_at' => null]);
+    }
 });

@@ -72,7 +72,7 @@ return new class extends Migration
                 $table->foreign(['team_id', 'direct_second_membership_id'], 'chat_direct_second_membership_fk')
                     ->references(['team_id', 'id'])->on('team_memberships')->restrictOnDelete();
                 $table->unique(['team_id', 'direct_first_membership_id', 'direct_second_membership_id'], 'chat_direct_team_pair_unique');
-                // Optional channel metadata may only be encrypted by a reviewed Chat key service.
+                // Channel metadata may only be encrypted by a reviewed Chat key service.
                 $table->text('encrypted_name')->nullable();
                 $table->string('name_key_version', 64)->nullable();
                 // Reserved opaque keyed index, never a plaintext name or unkeyed digest.
@@ -157,6 +157,56 @@ return new class extends Migration
             $table->primary(['message_id', 'participant_id'], 'chat_mention_unique');
             $table->index(['participant_id', 'conversation_id'], 'chat_mention_participant_lookup');
         });
+        $this->constrainCoreSchema($teams);
+    }
+
+    private function constrainCoreSchema(bool $teams): void
+    {
+        $max = 9007199254740990;
+        $pair = $teams ? 'membership_id' : 'user_id';
+        $first = "{row}direct_first_{$pair}";
+        $second = "{row}direct_second_{$pair}";
+        $creator = $teams ? '{row}created_by_membership_id' : '{row}created_by_user_id';
+        $direct = "{$first} IS NOT NULL AND {$second} IS NOT NULL"
+            ." AND CAST({$first} AS TEXT) < CAST({$second} AS TEXT)"
+            ." AND ({$creator} = {$first} OR {$creator} = {$second})";
+        if ($teams) {
+            $direct .= ' AND {row}encrypted_name IS NULL AND {row}name_key_version IS NULL AND {row}channel_name_index IS NULL';
+            $channel = "{$first} IS NULL AND {$second} IS NULL"
+                .' AND {row}encrypted_name IS NOT NULL AND length({row}encrypted_name) > 0'
+                .' AND {row}name_key_version IS NOT NULL AND length({row}name_key_version) BETWEEN 1 AND 64'
+                .' AND {row}channel_name_index IS NOT NULL AND length({row}channel_name_index) = 64';
+        }
+        $shape = "({row}kind = 'direct' AND {$direct})";
+        if ($teams) {
+            $shape .= " OR ({row}kind = 'channel' AND {$channel})";
+        }
+        $this->check('chat_conversations', 'chat_conversation_shape', "({$shape}) AND {row}version BETWEEN 1 AND {$max} AND {row}last_sequence BETWEEN 0 AND {$max}");
+        $this->check('chat_participants', 'chat_participant_window', "{row}epoch BETWEEN 1 AND {$max} AND {row}joined_after_sequence BETWEEN 0 AND {$max} AND {row}last_read_sequence BETWEEN {row}joined_after_sequence AND {$max} AND ({row}left_at IS NULL OR {row}left_at >= {row}joined_at)");
+        $this->check('chat_messages', 'chat_message_shape', "{row}author_epoch BETWEEN 1 AND {$max} AND {row}sequence BETWEEN 1 AND {$max} AND {row}version BETWEEN 1 AND {$max} AND {row}expires_at > {row}created_at AND ({row}edited_at IS NULL OR {row}edited_at >= {row}created_at) AND (({row}state = 'active' AND {row}encrypted_body IS NOT NULL AND length({row}encrypted_body) > 0 AND {row}body_key_version IS NOT NULL AND length({row}body_key_version) BETWEEN 1 AND 64 AND {row}deleted_at IS NULL) OR ({row}state = 'deleted' AND {row}encrypted_body IS NULL AND {row}body_key_version IS NULL AND {row}deleted_at IS NOT NULL AND {row}deleted_at >= {row}created_at))");
+        $this->check('chat_mentions', 'chat_mention_epoch', "{row}participant_epoch BETWEEN 1 AND {$max}");
+    }
+
+    /**
+     * Laravel's Blueprint has no portable table-check API. PostgreSQL accepts
+     * ALTER TABLE CHECK; SQLite requires equivalent row checks at write time.
+     * These identifiers and predicates are migration-owned constants only.
+     */
+    private function check(string $table, string $name, string $predicate): void
+    {
+        $driver = DB::connection()->getDriverName();
+        if ($driver === 'pgsql') {
+            $expression = str_replace('{row}', '', $predicate);
+            DB::statement("ALTER TABLE {$table} ADD CONSTRAINT {$name} CHECK (({$expression}) IS TRUE)");
+        } elseif ($driver === 'sqlite') {
+            $expression = str_replace('{row}', 'NEW.', $predicate);
+            foreach (['INSERT', 'UPDATE'] as $operation) {
+                $trigger = $name.'_'.strtolower($operation);
+                DB::unprepared("CREATE TRIGGER {$trigger} BEFORE {$operation} ON {$table} FOR EACH ROW WHEN NOT COALESCE(({$expression}), 0) BEGIN SELECT RAISE(ABORT, '{$name}'); END");
+            }
+        } else {
+            throw new RuntimeException('Chat foundation requires a verified database constraint implementation.');
+        }
     }
 
     public function down(): void
