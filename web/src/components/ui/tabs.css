@@ -12,3 +12,9 @@
     outline-color: Highlight;
   }
 }
+
+/* End the indicator at the trigger’s outer edge, flush with the list divider. */
+[data-slot='tabs-list'][data-variant='line'][data-orientation='horizontal']
+  > [data-slot='tabs-trigger']::after {
+  bottom: -1px;
+}
