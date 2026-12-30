@@ -102,6 +102,11 @@ export function decodeAuthorizationRevision(value: unknown): number | null {
 }
 
 /** Neutral private-channel invalidation; no content, team or account identifiers. */
+export function decodeChatInvalidation(value: unknown): boolean {
+  const v = record(value)
+  return !!v && exact(v, ['topic']) && v.topic === 'chat'
+}
+
 export function decodeNewsInvalidation(value: unknown): number | null {
   const v = record(value)
   return v &&

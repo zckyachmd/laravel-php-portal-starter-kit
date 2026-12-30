@@ -8,6 +8,7 @@ use App\Chat\Admission\ChatCurrentAuthority;
 use App\Chat\Admission\ChatParticipantWindows;
 use App\Chat\ChatConversationKind;
 use App\Chat\ChatDirectConversationQuery;
+use App\Chat\ChatRealtime;
 use App\Chat\ChatScope;
 use App\Services\Settings\RuntimeSettings;
 use App\Settings\ChatSettings;
@@ -39,7 +40,12 @@ final class ChatDirectMessageWriter
                 $peer = $this->recipients->requireLocked($conversation);
                 $limits = ChatMessageLimits::fromPolicy($this->settings->read(ChatSettings::class));
 
-                return $this->store->createLocked($author, $conversation->id, $expectedAuthorEpoch, $peer->window->epoch, $operationId, $body, $limits);
+                $receipt = $this->store->createLocked($author, $conversation->id, $expectedAuthorEpoch, $peer->window->epoch, $operationId, $body, $limits);
+                if (! $receipt->replayed) {
+                    app(ChatRealtime::class)->afterCommit($author, $conversation->id, $receipt->messageId, $expectedAuthorEpoch, $peer->window->epoch, 1, 'active');
+                }
+
+                return $receipt;
             });
         } catch (ChatAdmissionDenied|ChatMessageWriteDenied $denied) {
             throw $denied;

@@ -8,7 +8,9 @@ use App\Chat\Admission\ChatCurrentAuthority;
 use App\Chat\Admission\ChatParticipantWindows;
 use App\Chat\ChatConversationKind;
 use App\Chat\ChatDirectConversationQuery;
+use App\Chat\ChatRealtime;
 use App\Chat\ChatScope;
+use App\Realtime\Invalidation;
 use App\Services\Settings\RuntimeSettings;
 use App\Settings\ChatSettings;
 use Illuminate\Http\Request;
@@ -50,12 +52,28 @@ final class ChatDirectMessageMutator
                 if ($body !== null) {
                     $peer = $this->recipients->requireLocked($conversation);
 
-                    return $this->store->editLocked($actor, $conversation->id, $messageId, $epoch, $peer->window->epoch, $version, $operationId, $body, $policy);
+                    $receipt = $this->store->editLocked($actor, $conversation->id, $messageId, $epoch, $peer->window->epoch, $version, $operationId, $body, $policy);
+                    if (! $receipt->replayed) {
+                        app(ChatRealtime::class)->afterCommit($actor, $conversation->id, $messageId, $epoch, $peer->window->epoch, $receipt->resultVersion, $receipt->resultState);
+                    }
+
+                    return $receipt;
                 }
 
                 // Deletion removes content, not recipient authority. Allow eligible author even
                 // after peer loses admission, with exact own active epoch and configured flag.
-                return $this->store->deleteLocked($actor, $conversation->id, $messageId, $epoch, $version, $operationId, $policy);
+                $receipt = $this->store->deleteLocked($actor, $conversation->id, $messageId, $epoch, $version, $operationId, $policy);
+                if (! $receipt->replayed && Invalidation::enabled()) {
+                    try {
+                        // Optional invalidation cannot block an authorized deletion after recipient loss.
+                        $peer = DB::transaction(fn () => $this->recipients->requireLocked($conversation));
+                        app(ChatRealtime::class)->afterCommit($actor, $conversation->id, $messageId, $epoch, $peer->window->epoch, $receipt->resultVersion, $receipt->resultState);
+                    } catch (Throwable) {
+                        // Polling is authoritative if the optional signal is unavailable.
+                    }
+                }
+
+                return $receipt;
             });
         } catch (ChatAdmissionDenied|ChatMessageWriteDenied $denied) {
             throw $denied;

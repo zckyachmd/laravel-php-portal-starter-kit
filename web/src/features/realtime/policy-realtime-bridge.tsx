@@ -20,6 +20,7 @@ import {
   decodePolicyEvent,
   decodeAuthorizationRevision,
   decodeNewsInvalidation,
+  decodeChatInvalidation,
   nextRetryDelay,
   POLICY_PERMISSION,
   policyQueryKey,
@@ -27,6 +28,7 @@ import {
   type RealtimeDiscovery,
 } from './policy-realtime-state'
 
+import { emitChatInvalidation } from './chat-invalidation'
 import { createPresenceHeartbeat } from './presence-heartbeat'
 import {
   decodePresenceEvent,
@@ -42,7 +44,20 @@ const CHANNEL_CHECK_MS = 60_000
 
 function sessionIdentity(s: Session | undefined) {
   return s
-    ? [s.state, s.user?.id ?? '', ...[...s.capabilities].sort()].join(':')
+    ? [
+        s.state,
+        s.user?.id ?? '',
+        ...[...s.capabilities].sort(),
+        JSON.stringify(
+          s.chat_access
+            ? [
+                s.chat_access.application,
+                s.chat_access.settings,
+                [...s.chat_access.teams].sort(),
+              ]
+            : null,
+        ),
+      ].join(':')
     : ''
 }
 
@@ -97,6 +112,7 @@ export function PolicyRealtimeBridge({
     let reconciling = false
     let endpointOff = false
     let presenceBurst: ReturnType<typeof setTimeout> | undefined
+    let chatBurst: ReturnType<typeof setTimeout> | undefined
     let presenceVersion = 0
     let newsVersion = 0
     let heartbeat: ReturnType<typeof createPresenceHeartbeat> | undefined
@@ -272,6 +288,16 @@ export function PolicyRealtimeBridge({
       const authorization = decodeAuthorizationRevision(value)
       if (authorization !== null) {
         onAuthorizationRevision(id, authorization)
+        return
+      }
+      if (decodeChatInvalidation(value)) {
+        if (!chatBurst && privateReadsVisible()) {
+          chatBurst = setTimeout(() => {
+            chatBurst = undefined
+            if (current() && connected && privateReadsVisible())
+              emitChatInvalidation()
+          }, 150)
+        }
         return
       }
       const news = decodeNewsInvalidation(value)
@@ -522,6 +548,7 @@ export function PolicyRealtimeBridge({
       if (retry) clearTimeout(retry)
       if (burst) clearTimeout(burst)
       if (presenceBurst) clearTimeout(presenceBurst)
+      if (chatBurst) clearTimeout(chatBurst)
       clearInterval(presenceTimer)
       clearInterval(refreshTimer)
       clearInterval(channelTimer)

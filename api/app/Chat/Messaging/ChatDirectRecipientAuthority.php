@@ -24,26 +24,34 @@ final class ChatDirectRecipientAuthority
     /** Exact canonically scoped durable eligibility; does not grant a participant admission. */
     public function requireEligibleLocked(ChatParticipantIdentity $peer): void
     {
+        $this->requireEligibleAccountLocked($peer);
+    }
+
+    /** Current exact eligible account for neutral delivery; no session or content projection. */
+    public function requireEligibleAccountLocked(ChatParticipantIdentity $peer, bool $send = false): User
+    {
         if (DB::transactionLevel() < 1) {
             throw new LogicException('Chat messaging requires a transaction.');
         }
         $scope = $peer->scope;
         if ($scope->mode === TeamsMode::SingleWorkspace) {
             $user = User::query()->useWritePdo()->lockForUpdate()->find($peer->id);
-            if ($user === null || ! $this->permissions->application($user, ['chat.view'])) {
+            if ($user === null || ! $this->permissions->application($user, $send ? ['chat.view', 'chat.send'] : ['chat.view'])) {
                 throw new ChatAdmissionDenied(ChatAdmissionDenial::ScopeDenied);
             }
 
-            return;
+            return $user;
         }
         if ($scope->teamId === null) {
             throw new ChatAdmissionDenied(ChatAdmissionDenial::ScopeDenied);
         }
         $membership = TeamWorkspaceAccess::activeMemberships()->where('membership.id', $peer->id)->where('membership.team_id', $scope->teamId)->first(['membership.user_id']);
         $user = $membership === null ? null : User::query()->useWritePdo()->lockForUpdate()->find($membership->user_id);
-        if ($user === null || $this->permissions->membership($user, $scope->teamId, ['team.chat.view']) !== $peer->id) {
+        if ($user === null || $this->permissions->membership($user, $scope->teamId, $send ? ['team.chat.view', 'team.chat.send'] : ['team.chat.view']) !== $peer->id) {
             throw new ChatAdmissionDenied(ChatAdmissionDenial::ScopeDenied);
         }
+
+        return $user;
     }
 
     public function requireLocked(ChatDirectConversationRow $conversation): ChatParticipantWindowRecord

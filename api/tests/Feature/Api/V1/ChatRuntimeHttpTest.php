@@ -7,16 +7,22 @@ use App\Chat\Crypto\ChatKeyRing;
 use App\Chat\Crypto\ChatKeySource;
 use App\Installation\InstallationProfile;
 use App\Installation\TeamsMode;
+use App\Jobs\SendChatInvalidation;
 use App\Models\Team;
 use App\Models\TeamMembership;
 use App\Models\TeamRole;
 use App\Models\User;
 use App\Modules\Addons\AddonKey;
 use App\Modules\Addons\AddonPermissions;
+use App\Realtime\Invalidation;
+use Illuminate\Contracts\Broadcasting\Broadcaster;
 use Illuminate\Encryption\Encrypter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
@@ -219,4 +225,81 @@ it('accepts only a protected external synthetic key file and fails closed on exp
     } finally {
         unlink($path);
     }
+});
+
+it('sends only committed neutral Chat invalidations to exact current peer sessions and suppresses stale delivery', function (): void {
+    $source = new class(chatHttpFixtureRing()) implements ChatKeySource
+    {
+        public function __construct(private readonly ChatKeyRing $key) {}
+
+        public function ring(): ?ChatKeyRing
+        {
+            return $this->key;
+        }
+    };
+    $this->app->instance(ChatKeySource::class, $source);
+    $this->artisan('app:chat:register-permissions', ['--confirm' => true])->assertSuccessful();
+    setRuntimeFixture('chat', ['enabled' => true]);
+    config([
+        'session.driver' => 'database', 'session.encrypt' => false, 'realtime.enabled' => true,
+        'broadcasting.default' => 'reverb', 'broadcasting.connections.reverb.app_id' => 'fixture-app',
+        'broadcasting.connections.reverb.key' => 'fixture-key', 'broadcasting.connections.reverb.secret' => 'fixture-secret',
+    ]);
+    app('session')->forgetDrivers();
+    Queue::fake();
+    $team = app(InstallationProfile::class)->verifyMarker() === TeamsMode::TeamWorkspace ? Team::create(['name' => 'Realtime synthetic team', 'active' => true]) : null;
+    $base = $team === null ? '/api/v1/chat' : '/api/v1/workspace/'.$team->id.'/chat';
+    $actor = User::factory()->create();
+    $peer = User::factory()->create();
+    $outsider = User::factory()->create();
+    chatHttpParticipant($actor, $team, true);
+    $peerIdentity = chatHttpParticipant($peer, $team, false);
+    chatHttpParticipant($outsider, $team, true);
+    $peerSession = str_repeat('a', 40);
+    foreach ([[$peer, $peerSession, true, now()->timestamp], [$peer, str_repeat('b', 40), false, now()->timestamp], [$peer, str_repeat('c', 40), true, now()->subDays(2)->timestamp], [$outsider, str_repeat('d', 40), true, now()->timestamp]] as [$user, $id, $valid, $activity]) {
+        DB::table('sessions')->insert([
+            'id' => $id, 'user_id' => $user->id, 'last_activity' => $activity,
+            'payload' => base64_encode(json_encode([Auth::guard('web')->getName() => $user->id, 'portal.credential_proof' => $valid ? app(PortalSession::class)->credentialFingerprint($user) : 'stale'], JSON_THROW_ON_ERROR)),
+        ]);
+    }
+    $this->actingAs($actor->refresh(), 'web')->withSession(chatHttpSession($actor));
+    $conversation = $this->postJson($base.'/direct-conversations', ['peer_identity' => $peerIdentity])->assertCreated()->json('conversation_id');
+    $path = $base.'/direct-conversations/'.$conversation.'/messages';
+    $operation = ['epoch' => 1, 'operation_id' => (string) Str::uuid7(now()), 'body' => 'Fictional message body, must never be dispatched'];
+    DB::beginTransaction();
+    $this->postJson($path, $operation)->assertCreated();
+    Queue::assertNotPushed(SendChatInvalidation::class);
+    DB::rollBack();
+    Queue::assertNotPushed(SendChatInvalidation::class);
+    $receipt = $this->postJson($path, $operation)->assertCreated()->json();
+    Queue::assertPushed(SendChatInvalidation::class, 1);
+    $job = Queue::pushed(SendChatInvalidation::class)->first();
+    expect(serialize($job))->not->toContain($operation['body']);
+    $this->postJson($path, $operation)->assertOk()->assertJsonPath('replayed', true);
+    Queue::assertPushed(SendChatInvalidation::class, 1);
+    $broadcaster = Mockery::mock(Broadcaster::class);
+    $broadcaster->shouldReceive('broadcast')->twice()->with([Invalidation::channel($peer, $peerSession)], 'portal.invalidate', ['topic' => 'chat']);
+    Broadcast::shouldReceive('connection')->twice()->with('reverb')->andReturn($broadcaster);
+    app()->call([$job, 'handle']);
+    $message = $path.'/'.$receipt['message_id'];
+    $edit = ['epoch' => 1, 'version' => 1, 'operation_id' => (string) Str::uuid7(now()), 'body' => 'Edited fictional body'];
+    $this->patchJson($message, $edit)->assertOk();
+    $this->patchJson($message, $edit)->assertOk()->assertJsonPath('replayed', true);
+    Queue::assertPushed(SendChatInvalidation::class, 2);
+    app()->call([$job, 'handle']); // superseded message version
+    $latest = Queue::pushed(SendChatInvalidation::class)->last();
+    expect(serialize($latest))->not->toContain($edit['body']);
+    app()->call([$latest, 'handle']);
+    $delete = ['epoch' => 1, 'version' => 2, 'operation_id' => (string) Str::uuid7(now())];
+    $this->deleteJson($message, $delete)->assertOk();
+    $this->deleteJson($message, $delete)->assertOk()->assertJsonPath('replayed', true);
+    Queue::assertPushed(SendChatInvalidation::class, 3);
+    $deletion = Queue::pushed(SendChatInvalidation::class)->last();
+    DB::table('users')->where('id', $peer->id)->increment('access_revision');
+    app()->call([$deletion, 'handle']); // old peer generation suppressed
+    setRuntimeFixture('chat', ['enabled' => false]);
+    app()->call([$deletion, 'handle']);
+    $this->travel(61)->seconds();
+    app()->call([$deletion, 'handle']);
+    $this->travelBack();
 });

@@ -12,6 +12,7 @@ import {
 import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
 import { notifyPortal } from '@/components/shared/notify-portal'
 import { ApiHttpError } from '@/services/api/client'
+import { subscribeChatInvalidation } from '@/features/realtime/chat-invalidation'
 import { ChatWorkspace } from './chat-workspace'
 import {
   chatOperationId,
@@ -138,6 +139,18 @@ function CurrentDirectChat({
     clearThread()
     setDirectory(null)
   }
+  useEffect(
+    () =>
+      subscribeChatInvalidation(() => {
+        if (
+          active.current &&
+          navigator.onLine &&
+          document.visibilityState === 'visible'
+        )
+          setRefresh((value) => value + 1)
+      }),
+    [],
+  )
   useEffect(() => {
     active.current = true
     return () => {
