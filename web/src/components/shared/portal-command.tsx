@@ -197,7 +197,14 @@ export function PortalCommand({
             origin.getClientRects().length
           )
             origin.focus({ preventScroll: true })
-          else triggerRef.current?.focus({ preventScroll: true })
+          else if (triggerRef.current?.getClientRects().length)
+            triggerRef.current.focus({ preventScroll: true })
+          else
+            document
+              .querySelector<HTMLElement>(
+                '.portal-shell:not(.portal-session-pending)',
+              )
+              ?.focus({ preventScroll: true })
           setQuery('')
           const action = deferred.current
           deferred.current = null
@@ -218,6 +225,12 @@ export function PortalCommand({
             ref={shortcutPanel}
             tabIndex={-1}
             className="min-w-0 outline-none"
+            role="group"
+            aria-label={t(
+              'Direct keyboard controls',
+              'Kontrol keyboard langsung',
+            )}
+            data-keyboard-shortcut-mode
             onKeyDown={(event) => {
               if (
                 !bareShortcut(event.nativeEvent) ||
@@ -229,7 +242,7 @@ export function PortalCommand({
                 (item) => item.key === event.key.toUpperCase(),
               )
               const command = commands.find((item) => item.id === entry?.id)
-              if (!command || command.id === 'help') return
+              if (!command) return
               event.preventDefault()
               event.stopPropagation()
               invoke(command)
@@ -269,6 +282,9 @@ export function PortalCommand({
                       variant="ghost"
                       className="min-h-11 w-full justify-between gap-2"
                       onClick={() => invoke(command)}
+                      aria-keyshortcuts={
+                        shortcutsEnabled ? item.key : undefined
+                      }
                     >
                       <span className="min-w-0 whitespace-normal text-left">
                         {command.label}
@@ -358,34 +374,6 @@ export function PortalCommand({
                   )}
                 </p>
               </CommandEmpty>
-              <CommandGroup heading={t('App controls', 'Kontrol aplikasi')}>
-                {commands.map((command) => (
-                  <CommandItem
-                    key={command.id}
-                    value={command.id + ' ' + command.label}
-                    keywords={
-                      shellShortcuts
-                        .find((item) => item.id === command.id)
-                        ?.label.slice() ?? []
-                    }
-                    onSelect={() => invoke(command)}
-                  >
-                    <Keyboard
-                      aria-hidden
-                      className="size-4 text-muted-foreground"
-                    />
-                    <span className="min-w-0 flex-1">{command.label}</span>
-                    {shortcutsEnabled && (
-                      <kbd>
-                        {
-                          shellShortcuts.find((item) => item.id === command.id)
-                            ?.key
-                        }
-                      </kbd>
-                    )}
-                  </CommandItem>
-                ))}
-              </CommandGroup>
               {sections.map((section) => (
                 <CommandGroup key={section.heading} heading={section.heading}>
                   {section.items.map((entry) => (
@@ -416,6 +404,34 @@ export function PortalCommand({
                   ))}
                 </CommandGroup>
               ))}
+              <CommandGroup heading={t('App controls', 'Kontrol aplikasi')}>
+                {commands.map((command) => (
+                  <CommandItem
+                    key={command.id}
+                    value={command.id + ' ' + command.label}
+                    keywords={
+                      shellShortcuts
+                        .find((item) => item.id === command.id)
+                        ?.label.slice() ?? []
+                    }
+                    onSelect={() => invoke(command)}
+                  >
+                    <Keyboard
+                      aria-hidden
+                      className="size-4 text-muted-foreground"
+                    />
+                    <span className="min-w-0 flex-1">{command.label}</span>
+                    {shortcutsEnabled && (
+                      <kbd>
+                        {
+                          shellShortcuts.find((item) => item.id === command.id)
+                            ?.key
+                        }
+                      </kbd>
+                    )}
+                  </CommandItem>
+                ))}
+              </CommandGroup>
             </CommandList>
             <footer className="portal-command-footer" aria-hidden="true">
               <span className="flex items-center gap-2">

@@ -557,6 +557,13 @@ function Sidebar({
         ref={searchRef}
         onClick={onSearch}
         aria-label={t('Search commands', 'Cari perintah')}
+        aria-keyshortcuts={
+          shortcutHint
+            ? shortcutHint === '⌘'
+              ? 'Meta+K'
+              : 'Control+K'
+            : undefined
+        }
         title={compact ? t('Search commands', 'Cari perintah') : undefined}
       >
         <Search aria-hidden="true" />
@@ -1165,13 +1172,14 @@ export function PortalShell(props: PortalShellProps) {
         : undefined
     if (request && !document.fullscreenElement) appFullscreen.current = true
     if (request)
-      void request.catch(() =>
+      void request.catch(() => {
+        if (!document.fullscreenElement) appFullscreen.current = false
         notifyPortal({
           title: t('Fullscreen is unavailable', 'Layar penuh tidak tersedia'),
           variant: 'info',
           operationId: 'shell.fullscreen',
-        }),
-      )
+        })
+      })
   }
   function toggleAppearance() {
     const origin = appearanceTrigger.current

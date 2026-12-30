@@ -185,10 +185,7 @@ export function guideTopics(
               item.key + ' — ' + item.label[0],
               item.key + ' — ' + item.label[1],
             ],
-            [
-              'Shown only when the control is available.',
-              'Ditampilkan hanya jika kontrol tersedia.',
-            ],
+            item.detail,
           ]),
         ),
         section(
