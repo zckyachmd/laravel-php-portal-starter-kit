@@ -2,8 +2,6 @@
 
 use App\Http\Controllers\Api\V1\AddonActivationController;
 use App\Http\Controllers\Api\V1\ModulesController;
-use App\Http\Controllers\Api\V1\AddonActivationController;
-use App\Modules\Addons\AddonKey;
 use App\Http\Middleware\PortalAuthBoundary;
 use App\Http\Middleware\RequirePortalAccess;
 use App\Modules\Addons\AddonKey;

@@ -5,7 +5,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { AccessProofDialog } from '@/features/access-management/components/access-proof-dialog'
 import { useAuthLanguage, useSessionIdentity } from '@/features/auth'
-import { authBoundaryIdentity } from '@/features/auth/api/session-state'
+import { authBoundaryIdentity, sessionKey } from '@/features/auth/api/session-state'
 import { authorizedNavigationKey } from '@/features/account/api/authorized-navigation'
 import { ApiHttpError } from '@/services/api/client'
 import {
@@ -144,6 +144,8 @@ function ModuleAddonsContent({ authorityReady }: { authorityReady: boolean }) {
       enabled && authorityReady && query.isSuccess && !query.isFetching,
     refresh: () =>
       Promise.all([
+        qc.invalidateQueries({ queryKey: sessionKey, exact: true }),
+        qc.invalidateQueries({ queryKey: ['news', accountId] }),
         qc.invalidateQueries({ queryKey: ['modules', accountId, 'addons'] }),
         qc.invalidateQueries({
           queryKey: ['modules', accountId, 'registry'],
