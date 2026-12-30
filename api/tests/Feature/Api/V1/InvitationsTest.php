@@ -818,3 +818,47 @@ it('keeps exact team invitation exports confined to Users Console global authori
     $this->postJson('/api/v1/users/invitations/export', [...$input, 'team_id' => $team->id])->assertForbidden();
     $this->assertDatabaseCount('user_directory_export_events', 2);
 });
+
+it('keeps invitation registry filters and exports aligned across expiry, policy epoch and literal search', function (): void {
+    $issuer = invitationActor(['users.view', 'users.invitations.manage', 'users.export']);
+    $role = invitationRole('Registry fixture entry', [PortalSession::ENTRY_PERMISSION]);
+    $base = '/api/v1/users/invitations';
+    $names = ['Registry 100% Expired', 'Registry 100% Invalidated', 'Registry 100X Pending'];
+    $receipts = [];
+    $this->actingAs($issuer, 'web');
+    foreach ($names as $name) {
+        $target = User::factory()->create(['name' => $name]);
+        $receipts[] = $this->withSession(invitationSession($issuer))->postJson($base, issueBody($target, $role))->assertCreated()->json();
+    }
+    $expired = $receipts[0]['invitation']['id'];
+    $invalidated = $receipts[1]['invitation']['id'];
+    $pending = $receipts[2]['invitation']['id'];
+    DB::table('portal_invitations')->whereIn('id', [$expired, $invalidated])->increment('invitation_epoch');
+    DB::table('portal_invitations')->where('id', $expired)->update(['expires_at' => now()->subMinute()]);
+    $events = DB::table('portal_admission_events')->count();
+
+    $literal = ['search' => '100%', 'sort' => 'recipient', 'direction' => 'asc'];
+    $list = $this->getJson($base.'?'.http_build_query([...$literal, 'page' => 999]))->assertOk()
+        ->assertHeader('Cache-Control', 'no-store, private')->assertJsonPath('current_page', 1)->assertJsonPath('total', 2)
+        ->assertJsonPath('data.0.id', $expired)->assertJsonPath('data.0.state', 'expired')
+        ->assertJsonPath('data.1.id', $invalidated)->assertJsonPath('data.1.state', 'invalidated')->json('data');
+    expect(json_encode($list))->not->toContain($receipts[0]['manual_code'], $receipts[1]['manual_code'], 'token_digest');
+    $this->getJson($base.'?'.http_build_query([...$literal, 'state' => 'pending']))->assertOk()->assertJsonPath('total', 0);
+    $this->getJson($base.'?state=pending')->assertOk()->assertJsonPath('total', 1)->assertJsonPath('data.0.id', $pending);
+    foreach (['expired' => $names[0], 'invalidated' => $names[1]] as $state => $name) {
+        $filters = [...$literal, 'state' => $state];
+        $this->getJson($base.'?'.http_build_query($filters))->assertOk()->assertJsonPath('total', 1)
+            ->assertJsonPath('data.0.recipient_name', $name)->assertJsonPath('data.0.state', $state);
+        $csv = $this->postJson($base.'/export', ['filters' => $filters, 'columns' => ['recipient_name', 'state']])->assertOk()->getContent();
+        expect($csv)->toContain($name, $state)->not->toContain($names[2], 'token_digest');
+    }
+    $this->assertDatabaseCount('portal_admission_events', $events);
+    $this->assertDatabaseCount('user_directory_export_events', 2);
+    foreach ([$expired, $invalidated, $pending] as $id) {
+        $this->assertDatabaseHas('portal_invitations', ['id' => $id, 'state' => 'pending', 'version' => 1]);
+    }
+    $reader = invitationActor(['users.view']);
+    $this->actingAs($reader, 'web')->withSession(invitationSession($reader));
+    $this->getJson($base.'?state=unknown')->assertUnprocessable()->assertJsonValidationErrors('state');
+    $this->getJson($base)->assertForbidden();
+});

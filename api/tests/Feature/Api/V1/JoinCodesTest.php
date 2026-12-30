@@ -355,3 +355,49 @@ it('keeps filtered status aligned with current credential and permission eligibi
     $this->postJson('/api/v1/invitations/accept', ['version' => 1])->assertNotFound();
     $this->assertDatabaseCount('portal_team_join_redemptions', 0);
 });
+
+it('preserves join-code registry state precedence, literal filters and exact team scope without mutation', function (): void {
+    joinMode();
+    $team = Team::create(['name' => 'Registry team', 'active' => true]);
+    $other = Team::create(['name' => 'Other registry team', 'active' => true]);
+    $role = joinTeamRole($team);
+    $otherRole = joinTeamRole($other);
+    $issuer = joinIssuer();
+    $path = '/api/v1/teams/'.$team->id.'/join-codes';
+    $this->actingAs($issuer, 'web');
+    $names = ['Registry 100% Expired', 'Registry 100% Invalidated', 'Registry 100X Active'];
+    $receipts = [];
+    foreach ($names as $name) {
+        $receipts[] = $this->withSession(joinSession($issuer))->postJson($path, joinInput($role, extra: ['name' => $name]))->assertCreated()->json();
+    }
+    $otherReceipt = $this->withSession(joinSession($issuer))->postJson('/api/v1/teams/'.$other->id.'/join-codes',
+        joinInput($otherRole, extra: ['name' => 'Registry 100% Other']))->assertCreated()->json();
+    $expired = $receipts[0]['join_code']['id'];
+    $invalidated = $receipts[1]['join_code']['id'];
+    $active = $receipts[2]['join_code']['id'];
+    DB::table('portal_team_join_codes')->whereIn('id', [$expired, $invalidated])->increment('invitation_epoch');
+    DB::table('portal_team_join_codes')->where('id', $expired)->update(['expires_at' => now()->subMinute()]);
+    $events = DB::table('team_events')->count();
+
+    $literal = ['search' => '100%', 'sort' => 'name', 'direction' => 'asc'];
+    $list = $this->getJson($path.'?'.http_build_query([...$literal, 'page' => 999]))->assertOk()
+        ->assertHeader('Cache-Control', 'no-store, private')->assertJsonPath('current_page', 1)->assertJsonPath('total', 2)
+        ->assertJsonPath('data.0.id', $expired)->assertJsonPath('data.0.state', 'expired')
+        ->assertJsonPath('data.1.id', $invalidated)->assertJsonPath('data.1.state', 'invalidated')->json('data');
+    expect(json_encode($list))->not->toContain($otherReceipt['join_code']['id'], $receipts[0]['manual_code'], 'token_digest', 'issuer_user_id');
+    foreach (['expired' => $expired, 'invalidated' => $invalidated] as $state => $id) {
+        $this->getJson($path.'?'.http_build_query([...$literal, 'state' => $state]))->assertOk()
+            ->assertJsonPath('total', 1)->assertJsonPath('data.0.id', $id)->assertJsonPath('data.0.state', $state);
+    }
+    $this->getJson($path.'?'.http_build_query([...$literal, 'state' => 'active']))->assertOk()->assertJsonPath('total', 0);
+    $this->getJson($path.'?state=active')->assertOk()->assertJsonPath('total', 1)->assertJsonPath('data.0.id', $active);
+    $this->assertDatabaseCount('team_events', $events);
+    $this->assertDatabaseCount('portal_team_join_redemptions', 0);
+    foreach ([$expired, $invalidated, $active] as $id) {
+        $this->assertDatabaseHas('portal_team_join_codes', ['id' => $id, 'used_count' => 0, 'version' => 1]);
+    }
+    $reader = joinUser([PortalSession::ENTRY_PERMISSION, 'teams.view', 'teams.invitations.manage']);
+    $this->actingAs($reader, 'web')->withSession(joinSession($reader));
+    $this->getJson($path.'?state=unknown')->assertUnprocessable()->assertJsonValidationErrors('state');
+    $this->getJson($path)->assertForbidden();
+});
