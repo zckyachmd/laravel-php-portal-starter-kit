@@ -40,7 +40,7 @@ export function chatTextIssue(
   if (
     hasControl ||
     /\p{Cs}/u.test(text) ||
-    /<\s*[\/?!]?\p{L}/u.test(text) ||
+    /<\s*[/?!]?\p{L}/u.test(text) ||
     text.includes('![')
   )
     return 'unsupported'
