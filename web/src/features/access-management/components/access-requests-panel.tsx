@@ -100,18 +100,21 @@ export function AccessRequestsPanel({
   const columns: DataColumn<AccessRequest>[] = [
     {
       id: 'recipient',
+      skeleton: 'person',
       label: t('Requester', 'Pemohon'),
       required: true,
       cell: (r) => <AccessIdentity name={label(r)} secondary={r.user_email} />,
     },
     {
       id: 'state',
+      skeleton: 'badge',
       label: t('Status', 'Status'),
       cell: (r) => <Badge variant="outline">{status(r)}</Badge>,
     },
     { id: 'role', label: t('Role', 'Peran'), cell: (r) => r.role_name ?? '—' },
     {
       id: 'date',
+      skeleton: 'date',
       label: t('Requested', 'Diajukan'),
       cell: (r) => <time dateTime={r.created_at}>{format(r.created_at)}</time>,
     },

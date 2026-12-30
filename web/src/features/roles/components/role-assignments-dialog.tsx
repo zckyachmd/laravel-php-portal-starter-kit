@@ -1,3 +1,4 @@
+import { DataCellSkeleton } from '@/components/shared/data-cell-skeleton'
 import { Search, ChevronLeft, ChevronRight, X } from 'lucide-react'
 import {
   Dialog,
@@ -120,10 +121,25 @@ export function RoleAssignmentsDialog({
             <div
               role="status"
               aria-label={t('Loading assignments', 'Memuat penetapan')}
+              aria-busy="true"
               className="space-y-2"
             >
-              <Skeleton className="h-16" />
-              <Skeleton className="h-16" />
+              <div aria-hidden="true" className="space-y-2">
+                <Skeleton className="h-3 w-28" />
+                <div className="divide-y rounded-lg border">
+                  {[0, 1, 2].map((i) => (
+                    <div
+                      key={i}
+                      className="flex min-w-0 items-center gap-3 p-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <DataCellSkeleton shape="person" />
+                      </div>
+                      <DataCellSkeleton shape="badge" />
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           ) : data ? (
             <>

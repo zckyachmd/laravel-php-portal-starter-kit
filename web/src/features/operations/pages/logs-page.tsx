@@ -1,4 +1,5 @@
 import { useFilteredQuery } from '@/hooks/use-filtered-query'
+import { useSearch } from '@tanstack/react-router'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { usePageRouteState } from '@/hooks/use-page-route-state'
 import { validateTeamTabSearch } from '@/features/teams/team-tab-state'
@@ -72,6 +73,7 @@ type GlobalRoute = {
 export function LogsPage() {
   const { t } = useAuthLanguage(),
     session = useSessionIdentity()
+  const requested = validateLogsSearch(useSearch({ strict: false })).tab
   const activityGrant = session.capabilities.includes('activity.view')
   const auditGrant = session.capabilities.includes('audit.view')
   const access = useQuery({
@@ -108,8 +110,14 @@ export function LogsPage() {
       ) : access.isPending ? (
         <DirectoryLoadingSkeleton
           label={t('Checking access', 'Memeriksa akses')}
-          tabs={2}
+          tabs={Number(activityGrant) + Number(auditGrant)}
           filters={3}
+          variant={
+            (requested === 'audit' && auditGrant) || !activityGrant
+              ? 'logs-audit'
+              : 'logs-activity'
+          }
+          overview
         />
       ) : access.data ? (
         <LogsTabs
@@ -240,7 +248,10 @@ export function LogsPanel({
     return (
       <DirectoryLoadingSkeleton
         label={t('Loading preferences', 'Memuat preferensi')}
-        filters={3}
+        filters={scope ? 2 : 3}
+        variant={kind === 'audit' ? 'logs-audit' : 'logs-activity'}
+        overview={!!globalRoute}
+        scoped={!!scope}
       />
     )
   if (!scope && !session.capabilities.includes(kind + '.view'))
@@ -479,6 +490,7 @@ function LogsTable({
   const columns: DataColumn<LogRow>[] = [
     {
       id: 'time',
+      skeleton: 'date' as const,
       label: t('Time', 'Waktu'),
       sortable: true,
       required: true,
@@ -503,6 +515,7 @@ function LogsTable({
       : []),
     {
       id: 'action',
+      skeleton: kind === 'activity' ? 'title' : 'text',
       label:
         kind === 'audit' ? t('Action', 'Tindakan') : t('Event', 'Peristiwa'),
       required: true,
@@ -537,12 +550,20 @@ function LogsTable({
         ]
       : []),
     ...(kind === 'activity'
-      ? [{ id: 'outcome', label: t('Outcome', 'Hasil'), cell: outcome }]
+      ? [
+          {
+            id: 'outcome',
+            skeleton: 'badge' as const,
+            label: t('Outcome', 'Hasil'),
+            cell: outcome,
+          },
+        ]
       : []),
     ...(detailAllowed
       ? [
           {
             id: 'inspect',
+            skeleton: 'action' as const,
             label: t('Details', 'Detail'),
             required: true,
             cell: (r) =>
@@ -826,6 +847,13 @@ function LogsTable({
           hiddenColumns={hidden}
           locale={language}
           compactMobile={{
+            skeletonIdentity: 'context',
+            skeletonTrailing: [
+              ...(kind === 'activity' && !hidden.includes('outcome')
+                ? ['badge' as const]
+                : []),
+              ...(detailAllowed ? ['action' as const] : []),
+            ],
             orderInToolbar: true,
             summaryColumnIds: columns.map((c) => c.id),
             identity: (r) => (

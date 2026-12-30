@@ -48,6 +48,7 @@ export function TeamHistoryPanel({
   const columns: DataColumn<TeamEvent>[] = [
     {
       id: 'action',
+      skeleton: 'title',
       label: t('Action', 'Tindakan'),
       required: true,
       cell: (row) =>
@@ -55,6 +56,7 @@ export function TeamHistoryPanel({
     },
     {
       id: 'created',
+      skeleton: 'date',
       label: t('Time', 'Waktu'),
       cell: (row) => (
         <time dateTime={row.created_at ?? undefined}>
@@ -64,6 +66,7 @@ export function TeamHistoryPanel({
     },
     {
       id: 'version',
+      skeleton: 'count',
       label: t('Revision', 'Revisi'),
       cell: (row) => row.version,
     },

@@ -1,4 +1,5 @@
 import { useFilteredQuery } from '@/hooks/use-filtered-query'
+import { DirectoryLoadingSkeleton } from '@/components/shared/page-loading-skeleton'
 import { validateRolesSearch } from '@/features/access-management/route-state'
 import { usePageRouteState } from '@/hooks/use-page-route-state'
 import { useEffect, useMemo, useState } from 'react'
@@ -712,6 +713,7 @@ export function TeamRolesWorkspace({
   const columns: DataColumn<DirectoryTeamRole>[] = [
     {
       id: 'name',
+      skeleton: 'title',
       label: t('Role', 'Peran'),
       required: true,
       sortable: true,
@@ -719,6 +721,7 @@ export function TeamRolesWorkspace({
     },
     {
       id: 'team',
+      skeleton: 'title',
       label: t('Team', 'Tim'),
       required: true,
       cell: (role) => (
@@ -736,6 +739,7 @@ export function TeamRolesWorkspace({
     },
     {
       id: 'members',
+      skeleton: 'count',
       label: t('Members', 'Anggota'),
       cell: (role) =>
         directoryFresh ? (
@@ -758,11 +762,13 @@ export function TeamRolesWorkspace({
     },
     {
       id: 'permissions',
+      skeleton: 'count',
       label: t('Permissions', 'Izin'),
       cell: (role) => role.permissions.length,
     },
     {
       id: 'status',
+      skeleton: 'badge',
       label: t('Status', 'Status'),
       cell: (role) => <TeamStatus active={role.active} />,
     },
@@ -921,6 +927,12 @@ export function TeamRolesWorkspace({
           ) : (
             <AccessLoadState
               loading={!!teamId && teamQuery.isPending}
+              fallback={
+                <DirectoryLoadingSkeleton
+                  label={t('Loading roles', 'Memuat peran')}
+                  variant="team-roles"
+                />
+              }
               error={teamId ? teamQuery.error : null}
               onRetry={() => void teamQuery.refetch()}
             >
@@ -940,6 +952,7 @@ export function TeamRolesWorkspace({
                     getRowAction={() => actions[0]}
                     locale={language}
                     compactMobile={{
+                      skeletonSummary: ['text', 'badge'],
                       identity: roleIdentity,
                       summary: (role) => (
                         <div className="grid w-full min-w-0 gap-1">
@@ -1036,7 +1049,7 @@ export function TeamRolesWorkspace({
             />
           </>
         ) : !displayEditor ? (
-          <RoleEditorSkeleton mode={route.editor} />
+          <RoleEditorSkeleton mode={route.editor} teamRole />
         ) : (
           <RoleEditorPage
             editor={displayEditor}

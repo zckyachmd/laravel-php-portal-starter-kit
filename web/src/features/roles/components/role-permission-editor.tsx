@@ -16,8 +16,8 @@ import {
   togglePermissionGroup,
   type PermissionGroup,
 } from '../permission-draft'
-export const rolePermissionListHeight =
-  'h-[clamp(19rem,43dvh,28rem)] xl:h-[clamp(20rem,calc(100dvh-35rem),36rem)]'
+import { rolePermissionListHeight } from '@/components/shared/role-editor-loading-anatomy'
+export { rolePermissionListHeight }
 
 export function RolePermissionEditor({
   groups,

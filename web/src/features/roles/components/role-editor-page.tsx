@@ -18,10 +18,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Label } from '@/components/ui/label'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { useAuthLanguage, AuthError } from '@/features/auth'
-import {
-  RolePermissionEditor,
-  rolePermissionListHeight,
-} from './role-permission-editor'
+import { RolePermissionEditor } from './role-permission-editor'
+import { RoleEditorLoadingAnatomy } from '@/components/shared/role-editor-loading-anatomy'
 import { roleDraftSame, type PermissionGroup } from '../permission-draft'
 export type RoleDraft = {
   name: string
@@ -411,8 +409,10 @@ export function RoleEditorPage({
 
 export function RoleEditorSkeleton({
   mode,
+  teamRole = false,
 }: {
   mode?: RoleEditorState['mode']
+  teamRole?: boolean
 }) {
   const { t } = useAuthLanguage()
   const title =
@@ -442,77 +442,30 @@ export function RoleEditorSkeleton({
       }
     >
       <section
-        className="min-w-0 space-y-4"
+        className="min-w-0 space-y-3 sm:space-y-4"
         data-slot="role-editor-skeleton"
         role="status"
         aria-label={t('Loading role editor', 'Memuat editor peran')}
         aria-busy="true"
       >
-        <header className="space-y-1.5 border-b pb-4">
+        <Skeleton className="h-11 w-28" aria-hidden />
+        <header className="space-y-1.5 border-b pb-3 sm:pb-4">
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
             {title}
           </h1>
           <p className="text-sm text-muted-foreground">
-            {t(
-              'Define the application permissions this role can grant.',
-              'Tentukan izin aplikasi yang dapat diberikan peran ini.',
-            )}
+            {teamRole
+              ? t(
+                  'Define permissions for the selected team.',
+                  'Tentukan izin untuk tim terpilih.',
+                )
+              : t(
+                  'Define the application permissions this role can grant.',
+                  'Tentukan izin aplikasi yang dapat diberikan peran ini.',
+                )}
           </p>
         </header>
-        <div
-          className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(16rem,0.85fr)_minmax(0,2fr)] xl:items-stretch"
-          aria-hidden="true"
-        >
-          <section className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs">
-            <header className="space-y-2 border-b bg-muted/40 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <Skeleton className="h-5 w-28" />
-                <Skeleton className="h-6 w-28" />
-              </div>
-              <Skeleton className="h-4 w-full max-w-56" />
-            </header>
-            <div className="space-y-4 p-4">
-              <div className="space-y-1.5">
-                <Skeleton className="h-4 w-16" />
-                <Skeleton className="h-11 w-full" />
-              </div>
-              <div className="space-y-1.5">
-                <Skeleton className="h-4 w-32" />
-                <Skeleton className="h-20 w-full" />
-              </div>
-              <div className="space-y-2 border-t pt-3">
-                <Skeleton className="h-3 w-full" />
-                <Skeleton className="h-3 w-3/4" />
-              </div>
-            </div>
-          </section>
-          <section className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs">
-            <header className="space-y-2 border-b bg-muted/40 p-4">
-              <Skeleton className="h-5 w-40" />
-              <Skeleton className="h-4 w-full max-w-sm" />
-            </header>
-            <div className="space-y-3 p-3 sm:p-4">
-              <Skeleton className="h-11 w-full" />
-              <div
-                className={`space-y-2 overflow-hidden ${rolePermissionListHeight}`}
-              >
-                {Array.from({ length: 5 }, (_, index) => (
-                  <div
-                    key={index}
-                    className="flex min-h-14 items-center gap-3 rounded-lg border px-3"
-                  >
-                    <Skeleton className="size-4 shrink-0" />
-                    <div className="min-w-0 flex-1 space-y-2">
-                      <Skeleton className="h-4 w-2/5" />
-                      <Skeleton className="h-3 w-3/5" />
-                    </div>
-                    <Skeleton className="size-4 shrink-0" />
-                  </div>
-                ))}
-              </div>
-            </div>
-          </section>
-        </div>
+        <RoleEditorLoadingAnatomy mode={mode} teamRole={teamRole} />
       </section>
     </PageActionLayout>
   )

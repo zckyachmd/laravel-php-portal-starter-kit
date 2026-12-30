@@ -639,6 +639,7 @@ function RolesWorkspace({
   const columns: DataColumn<AppRole>[] = [
     {
       id: 'name',
+      skeleton: 'title',
       label: t('Role', 'Peran'),
       sortable: true,
       required: true,
@@ -646,6 +647,7 @@ function RolesWorkspace({
     },
     {
       id: 'assigned_users',
+      skeleton: 'count',
       label: t('Assigned users', 'Pengguna ditetapkan'),
       sortable: true,
       cell: (r) =>
@@ -664,7 +666,12 @@ function RolesWorkspace({
           <span className="tabular-nums">{r.assigned_users}</span>
         ),
     },
-    { id: 'status', label: t('Status', 'Status'), cell: badge },
+    {
+      id: 'status',
+      skeleton: 'badge',
+      label: t('Status', 'Status'),
+      cell: badge,
+    },
   ]
   const actions: DataRowAction<AppRole>[] = [
     {
@@ -790,6 +797,7 @@ function RolesWorkspace({
             actions={actions}
             getRowAction={() => actions[0]}
             compactMobile={{
+              skeletonSummary: ['badge'],
               identity: (role) => (
                 <span className="block min-w-0 whitespace-normal">
                   <span className="block break-words font-semibold">

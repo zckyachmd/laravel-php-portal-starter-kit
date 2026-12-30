@@ -291,6 +291,7 @@ export function UsersPage({
   const columns: DataColumn<UserSummary>[] = [
     {
       id: 'name',
+      skeleton: 'person' as const,
       label: t('User', 'Pengguna'),
       sortable: true,
       required: true,
@@ -305,6 +306,7 @@ export function UsersPage({
     },
     {
       id: 'roles',
+      skeleton: 'badge' as const,
       label: t('App roles', 'Peran aplikasi'),
       cell: (row) => (
         <div className="flex max-w-56 flex-wrap gap-1">
@@ -321,6 +323,7 @@ export function UsersPage({
       ? [
           {
             id: 'teams',
+            skeleton: 'count' as const,
             label: t('Teams', 'Tim'),
             cell: (row: UserSummary) => row.team_count ?? '—',
           },
@@ -328,6 +331,7 @@ export function UsersPage({
       : []),
     {
       id: 'last_sign_in',
+      skeleton: 'date' as const,
       label: t('Last sign-in', 'Terakhir masuk'),
       sortable: true,
       cell: (row) => (
@@ -338,6 +342,7 @@ export function UsersPage({
     },
     {
       id: 'status',
+      skeleton: 'badge' as const,
       label: t('Status', 'Status'),
       cell: (row) => <AccountState active={row.status === 'active'} />,
     },

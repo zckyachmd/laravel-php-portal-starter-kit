@@ -31,7 +31,7 @@ import {
   useRouterState,
 } from '@tanstack/react-router'
 import { hasInvitationContinuation } from '@/features/invitations/api/invitation-link'
-import { Skeleton } from '@/components/ui/skeleton'
+import { AuthScreenLoading } from '@/components/shared/auth-screen-loading'
 import { useTheme } from '@/lib/theme-context'
 import { useApplicationDescriptor } from '@/features/settings/api/application-settings-client'
 import { AuthLayout, GuestAuthFrame } from './auth-layout'
@@ -478,17 +478,21 @@ function AuthFlowPage() {
   const loading = permitsSessionPath('authenticated', pathname) ? (
     workspaceLoading
   ) : (
-    <AuthLayout>
-      <div
-        role="status"
-        aria-label={t('Checking session', 'Memeriksa sesi')}
-        className="space-y-4"
-      >
-        <Skeleton className="h-8 w-2/3" />
-        <Skeleton className="h-4 w-full" />
-        <Skeleton className="h-12 w-full" />
-        <Skeleton className="h-12 w-full" />
-      </div>
+    <AuthLayout
+      split={pathname === '/login' || pathname === '/register'}
+      intent={pathname === '/register' ? 'register' : undefined}
+      gate={[
+        '/required-password',
+        '/mfa-enrollment',
+        '/mfa-recovery',
+        '/access-required',
+      ].includes(pathname)}
+      wide={pathname === '/two-factor-challenge' ? 'compact' : undefined}
+    >
+      <AuthScreenLoading
+        pathname={pathname}
+        label={t('Checking session', 'Memeriksa sesi')}
+      />
     </AuthLayout>
   )
   if (!session || !boundaryReady || descriptor.isPending) return loading

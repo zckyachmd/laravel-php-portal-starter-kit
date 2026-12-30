@@ -1,4 +1,8 @@
 import {
+  InspectorIdentityLoading,
+  InspectorLoadingSkeleton,
+} from '@/components/shared/page-loading-skeleton'
+import {
   canAssignUserAccess,
   canRunUserShortcut,
   type UserShortcutAction,
@@ -65,15 +69,19 @@ export function UserDetailDrawer({
         t('Account information and access', 'Informasi dan akses akun')
       }
       identity={
-        query.data && (
-          <AccessIdentity
-            name={query.data.user.name}
-            secondary={query.data.user.email}
-            verified={query.data.user.email_verified}
-            presence={{ state: query.data.user.presence }}
-            wrap
-            tertiary={'@' + query.data.user.username}
-          />
+        query.isPending ? (
+          <InspectorIdentityLoading />
+        ) : (
+          query.data && (
+            <AccessIdentity
+              name={query.data.user.name}
+              secondary={query.data.user.email}
+              verified={query.data.user.email_verified}
+              presence={{ state: query.data.user.presence }}
+              wrap
+              tertiary={'@' + query.data.user.username}
+            />
+          )
         )
       }
       onClose={onClose}
@@ -81,6 +89,11 @@ export function UserDetailDrawer({
     >
       <AccessLoadState
         loading={query.isPending}
+        fallback={
+          <InspectorLoadingSkeleton
+            label={t('Loading account details', 'Memuat detail akun')}
+          />
+        }
         error={query.error}
         onRetry={() => void query.refetch()}
       >

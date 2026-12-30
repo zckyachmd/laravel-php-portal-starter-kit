@@ -1,4 +1,5 @@
 import { useFilteredQuery } from '@/hooks/use-filtered-query'
+import { DirectoryLoadingSkeleton } from '@/components/shared/page-loading-skeleton'
 import { validateTeamTabSearch } from '@/features/teams/team-tab-state'
 import { usePageRouteState } from '@/hooks/use-page-route-state'
 import { Ban, Eye, RefreshCw } from 'lucide-react'
@@ -365,6 +366,13 @@ function UsersScopeInvitations(
         ) : (
           <AccessLoadState
             loading
+            fallback={
+              <DirectoryLoadingSkeleton
+                label={t('Loading invitations', 'Memuat undangan')}
+                variant="invitations"
+                filters={2}
+              />
+            }
             error={null}
             onRetry={() => void team.refetch()}
           >
@@ -640,6 +648,7 @@ function ScopedInvitationsPanel({
   const columns: DataColumn<InvitationRecord>[] = [
     {
       id: 'recipient',
+      skeleton: 'person',
       label: t('Recipient', 'Penerima'),
       sortable: true,
       required: true,
@@ -659,6 +668,7 @@ function ScopedInvitationsPanel({
     },
     {
       id: 'delivery',
+      skeleton: 'title',
       label: t('Delivery', 'Pengiriman'),
       cell: (r) => (
         <div className="space-y-1 text-sm">
@@ -675,6 +685,7 @@ function ScopedInvitationsPanel({
     },
     {
       id: 'state',
+      skeleton: 'badge',
       label: t('Status', 'Status'),
       cell: (r) => (
         <Badge variant="outline">{t(...stateLabels[r.state])}</Badge>
@@ -682,6 +693,7 @@ function ScopedInvitationsPanel({
     },
     {
       id: 'expires',
+      skeleton: 'date',
       label: t('Expires', 'Kedaluwarsa'),
       sortable: true,
       cell: (r) => <time dateTime={r.expires_at}>{format(r.expires_at)}</time>,
@@ -944,6 +956,7 @@ function ScopedInvitationsPanel({
                   )
             }
             compactMobile={{
+              skeletonSummary: ['badge'],
               identity: (r) => (
                 <AccessIdentity
                   name={r.recipient_name ?? t('New account', 'Akun baru')}

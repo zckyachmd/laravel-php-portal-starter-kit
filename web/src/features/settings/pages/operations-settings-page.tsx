@@ -46,6 +46,7 @@ import type { OperationsSettings } from '@/services/api/generated/operationsSett
 
 export function OperationsSettingsPage() {
   const { t } = useAuthLanguage()
+  const { value: routeFilters } = usePageFilters(operationsSettingsFilters)
   const session = useSessionIdentity()
   const canView = session.capabilities.includes('settings.operations.view')
   const canManage =
@@ -103,6 +104,7 @@ export function OperationsSettingsPage() {
         <SettingsLoadingSkeleton
           label={t('Loading operations settings', 'Memuat pengaturan operasi')}
           variant="operations"
+          operationsTab={routeFilters.tab}
           canManage={canManage}
         />
       )}

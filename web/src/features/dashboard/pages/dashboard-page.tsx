@@ -110,12 +110,16 @@ export function DashboardPage() {
         access.isPending || access.isFetching ? (
           <div
             role="status"
+            aria-busy="true"
             aria-label={t(
               'Checking workspace access',
               'Memeriksa akses ruang kerja',
             )}
           >
-            <Skeleton className="h-16 w-full max-w-2xl rounded-xl" />
+            <Skeleton
+              aria-hidden="true"
+              className="h-16 w-full max-w-2xl rounded-xl"
+            />
           </div>
         ) : (
           <Alert className="max-w-2xl" variant="destructive">

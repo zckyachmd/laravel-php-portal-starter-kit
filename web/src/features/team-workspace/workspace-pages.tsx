@@ -523,7 +523,9 @@ function WorkspaceContent({
                 fallback={
                   <DirectoryLoadingSkeleton
                     label={t('Loading activity', 'Memuat aktivitas')}
-                    filters={3}
+                    variant="logs-activity"
+                    scoped
+                    filters={2}
                   />
                 }
               >
@@ -553,7 +555,9 @@ function WorkspaceContent({
                 fallback={
                   <DirectoryLoadingSkeleton
                     label={t('Loading audit', 'Memuat audit')}
-                    filters={3}
+                    variant="logs-audit"
+                    scoped
+                    filters={2}
                   />
                 }
               >
@@ -584,6 +588,7 @@ function WorkspaceContent({
                   <AnalyticsLoadingSkeleton
                     label={t('Loading analytics', 'Memuat analitik')}
                     chrome
+                    teamScoped
                   />
                 }
               >
@@ -632,10 +637,20 @@ function WorkspaceContent({
           </div>
         </header>
         {waitingForOperations ? (
-          <DirectoryLoadingSkeleton
-            label={t('Loading team workspace', 'Memuat ruang kerja tim')}
-            filters={1}
-          />
+          tab === 'analytics' ? (
+            <AnalyticsLoadingSkeleton
+              label={t('Loading analytics', 'Memuat analitik')}
+              chrome
+              teamScoped
+            />
+          ) : (
+            <DirectoryLoadingSkeleton
+              label={t('Loading team workspace', 'Memuat ruang kerja tim')}
+              variant={tab === 'audit' ? 'logs-audit' : 'logs-activity'}
+              filters={2}
+              scoped
+            />
+          )
         ) : (
           <Tabs value={selected} onValueChange={setTab}>
             <div className="min-w-0 overflow-x-auto border-b">

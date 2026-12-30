@@ -123,6 +123,7 @@ export function ModulesPage() {
         <DirectoryLoadingSkeleton
           label={t('Loading modules', 'Memuat modul')}
           filters={2}
+          variant="modules"
         />
       ) : (
         <RegistryEditor

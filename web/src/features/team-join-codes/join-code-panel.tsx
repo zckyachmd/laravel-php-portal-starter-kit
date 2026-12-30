@@ -588,6 +588,7 @@ export function JoinCodesPanel({
   const columns: DataColumn<JoinCodeRecord>[] = [
     {
       id: 'name',
+      skeleton: 'title',
       label: t('Code name', 'Nama kode'),
       required: true,
       sortable: true,
@@ -607,6 +608,7 @@ export function JoinCodesPanel({
     },
     {
       id: 'joins',
+      skeleton: 'title',
       label: t('Joins', 'Bergabung'),
       cell: (r) => (
         <div>
@@ -621,12 +623,14 @@ export function JoinCodesPanel({
     },
     {
       id: 'expires',
+      skeleton: 'date',
       label: t('Expires', 'Kedaluwarsa'),
       sortable: true,
       cell: (r) => <time dateTime={r.expires_at}>{format(r.expires_at)}</time>,
     },
     {
       id: 'state',
+      skeleton: 'badge',
       label: t('Status', 'Status'),
       cell: (r) => <CodeStatus state={r.state} />,
     },
@@ -766,6 +770,7 @@ export function JoinCodesPanel({
             'Kode bergabung yang dibuat akan muncul di sini.',
           )}
           compactMobile={{
+            skeletonSummary: ['badge'],
             identity: (r) => (
               <div className="min-w-0 text-left">
                 <p className="break-words font-medium">{r.name}</p>

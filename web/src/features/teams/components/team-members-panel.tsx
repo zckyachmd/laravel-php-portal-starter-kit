@@ -229,12 +229,14 @@ export function TeamMembersPanel({
   const columns: DataColumn<TeamMember>[] = [
     {
       id: 'name',
+      skeleton: 'person',
       label: t('Member', 'Anggota'),
       required: true,
       cell: (row) => <TeamMemberIdentity member={row} wrap />,
     },
     {
       id: 'roles',
+      skeleton: 'badge',
       label: t('Roles', 'Peran'),
       cell: (row) => (
         <div className="flex max-w-56 flex-wrap gap-1">
@@ -251,6 +253,7 @@ export function TeamMembersPanel({
     },
     {
       id: 'status',
+      skeleton: 'badge',
       label: t('Membership', 'Keanggotaan'),
       cell: (row) => <AccountState active={row.active} />,
     },

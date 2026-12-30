@@ -77,7 +77,11 @@ export function TeamDetailPage({
     <AccessLoadState
       loading={query.isPending}
       fallback={
-        <TeamDetailLoadingSkeleton label={t('Loading team', 'Memuat tim')} />
+        <TeamDetailLoadingSkeleton
+          label={t('Loading team', 'Memuat tim')}
+          tab={activeTab}
+          hasBack={!!onBack}
+        />
       }
       error={query.error}
       onRetry={() => void query.refetch()}
@@ -206,7 +210,9 @@ function TeamDetailContent({
                 fallback={
                   <DirectoryLoadingSkeleton
                     label={t('Loading history', 'Memuat riwayat')}
-                    filters={3}
+                    variant="logs-activity"
+                    scoped
+                    filters={2}
                   />
                 }
               >
@@ -234,7 +240,9 @@ function TeamDetailContent({
                 fallback={
                   <DirectoryLoadingSkeleton
                     label={t('Loading history', 'Memuat riwayat')}
-                    filters={3}
+                    variant="logs-audit"
+                    scoped
+                    filters={2}
                   />
                 }
               >

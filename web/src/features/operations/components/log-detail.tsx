@@ -218,11 +218,32 @@ export function LogDetail({
             <div
               role="status"
               aria-label={t('Loading event', 'Memuat peristiwa')}
+              aria-busy="true"
               className="space-y-3"
             >
-              <Skeleton className="h-20 w-full" />
-              <Skeleton className="h-11 w-full" />
-              <Skeleton className="h-11 w-full" />
+              <div className="space-y-6" aria-hidden="true">
+                <div className="space-y-3 rounded-lg border bg-muted/25 p-3 sm:p-4">
+                  <div className="flex min-w-0 items-center justify-between gap-2">
+                    <Skeleton className="h-4 w-36 max-w-full" />
+                    {kind === 'activity' && (
+                      <Skeleton className="h-5 w-20 shrink-0 rounded-full" />
+                    )}
+                  </div>
+                  <Skeleton className="h-4 w-full" />
+                  <Skeleton className="h-4 w-3/4" />
+                </div>
+                <div className="space-y-3">
+                  <Skeleton className="h-4 w-32" />
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+                    {Array.from({ length: 6 }, (_, i) => (
+                      <div key={i} className="min-w-0 space-y-1">
+                        <Skeleton className="h-3 w-20 max-w-full" />
+                        <Skeleton className="h-4 w-28 max-w-full" />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
             </div>
           ) : (
             <>

@@ -1,3 +1,7 @@
+import {
+  InspectorIdentityLoading,
+  InspectorLoadingSkeleton,
+} from '@/components/shared/page-loading-skeleton'
 import { useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Badge } from '@/components/ui/badge'
@@ -92,12 +96,24 @@ export function TeamMemberDrawer({
     <AccountInspector
       title={member?.name ?? t('Member details', 'Detail anggota')}
       description={t('Membership in ', 'Keanggotaan di ') + team.name}
-      identity={member && <TeamMemberIdentity member={member} wrap />}
+      identity={
+        query.isPending ? (
+          <InspectorIdentityLoading />
+        ) : (
+          member && <TeamMemberIdentity member={member} wrap />
+        )
+      }
       onClose={onClose}
       onRestoreFocus={onRestoreFocus}
     >
       <AccessLoadState
         loading={query.isPending}
+        fallback={
+          <InspectorLoadingSkeleton
+            label={t('Loading member details', 'Memuat detail anggota')}
+            member
+          />
+        }
         error={query.error}
         onRetry={() => void query.refetch()}
       >

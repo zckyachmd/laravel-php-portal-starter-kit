@@ -541,6 +541,7 @@ export function RecoveryCodesPage() {
       {checkingProof ? (
         <div
           role="status"
+          aria-busy="true"
           aria-label={t(
             'Checking password confirmation',
             'Memeriksa konfirmasi kata sandi',
@@ -549,7 +550,9 @@ export function RecoveryCodesPage() {
         >
           <Skeleton className="h-8 w-2/3" />
           <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-4 w-24" />
+          <Skeleton className="h-11 w-full" />
+          <Skeleton className="h-11 w-full" />
         </div>
       ) : !codes ? (
         <PasswordProof

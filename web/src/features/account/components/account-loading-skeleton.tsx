@@ -8,6 +8,7 @@ export type AccountLoadingVariant =
   | 'profile'
   | 'profile-edit'
   | 'preferences'
+  | 'security-overview'
   | 'security-methods'
   | 'security-sessions'
   | 'security-status'
@@ -50,7 +51,7 @@ function FormField({ help = false }: { help?: boolean }) {
   return (
     <div className="space-y-2">
       <Bar className="h-3.5 w-24" />
-      <Bar className="h-10 w-full" />
+      <Bar className="h-(--portal-control-height) w-full" />
       {help && <Bar className="h-3 w-3/4" />}
     </div>
   )
@@ -161,9 +162,6 @@ function Preferences() {
           ))}
         </div>
       </Panel>
-      <div className="border-t pt-4 flex justify-end">
-        <Bar className="h-11 w-full sm:w-32" />
-      </div>
     </div>
   )
 }
@@ -246,23 +244,35 @@ function Authenticator() {
 
 export function AccountLoadingSkeleton({
   variant,
+  showDock = true,
 }: {
   variant: AccountLoadingVariant
+  showDock?: boolean
 }) {
   switch (variant) {
     case 'profile':
       return <Profile />
     case 'profile-edit':
       return (
-        <PageActionLoadingLayout>
+        <PageActionLoadingLayout enabled={showDock}>
           <ProfileEdit />
         </PageActionLoadingLayout>
       )
     case 'preferences':
       return (
-        <PageActionLoadingLayout>
+        <PageActionLoadingLayout enabled={showDock}>
           <Preferences />
         </PageActionLoadingLayout>
+      )
+    case 'security-overview':
+      return (
+        <div className="min-w-0 space-y-4">
+          <AccountLoadingSkeleton variant="security-status" />
+          <div className="grid lg:grid-cols-[minmax(0,1.45fr)_minmax(300px,1fr)] items-start gap-4 sm:gap-5">
+            <SecurityMethods />
+            <SecuritySessions />
+          </div>
+        </div>
       )
     case 'security-methods':
       return <SecurityMethods />

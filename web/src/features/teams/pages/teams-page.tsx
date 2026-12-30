@@ -123,6 +123,7 @@ export function TeamsPage({
   const columns: DataColumn<TeamSummary>[] = [
     {
       id: 'name',
+      skeleton: 'mark',
       label: t('Team', 'Tim'),
       required: true,
       sortable: true,
@@ -132,12 +133,14 @@ export function TeamsPage({
     },
     {
       id: 'members',
+      skeleton: 'count',
       label: t('Members', 'Anggota'),
       sortable: true,
       cell: (row) => <span className="tabular-nums">{row.members ?? '—'}</span>,
     },
     {
       id: 'effective_admins',
+      skeleton: 'count',
       label: t('Effective admins', 'Admin efektif'),
       sortable: true,
       cell: (row) => (
@@ -146,11 +149,13 @@ export function TeamsPage({
     },
     {
       id: 'status',
+      skeleton: 'badge',
       label: t('Status', 'Status'),
       cell: (row) => <TeamStatus active={row.active} />,
     },
     {
       id: 'created',
+      skeleton: 'date',
       label: t('Created', 'Dibuat'),
       sortable: true,
       cell: (row) => (
@@ -329,6 +334,7 @@ export function TeamsPage({
               getRowAction={() => actions[0]}
               locale={language}
               compactMobile={{
+                skeletonSummary: ['badge'],
                 identity: (row) => (
                   <TeamIdentity
                     name={row.name}

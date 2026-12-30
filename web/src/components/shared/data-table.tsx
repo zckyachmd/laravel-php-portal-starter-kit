@@ -1,3 +1,7 @@
+import {
+  DataCellSkeleton,
+  type DataCellSkeletonShape,
+} from './data-cell-skeleton'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ChevronDown,
@@ -83,6 +87,7 @@ export interface DataColumn<T> {
   cell: (row: T) => ReactNode
   required?: boolean
   sortable?: boolean
+  skeleton?: DataCellSkeletonShape
 }
 export interface DataRowAction<T> {
   label: string
@@ -282,6 +287,9 @@ interface DataTableProps<T> {
   getRowAction?: (row: T) => DataRowAction<T> | undefined
   compactMobile?: {
     identity?: (row: T) => ReactNode
+    skeletonIdentity?: DataCellSkeletonShape
+    skeletonTrailing?: readonly DataCellSkeletonShape[]
+    skeletonSummary?: readonly DataCellSkeletonShape[]
     summary?: (row: T) => ReactNode
     summaryColumnIds?: readonly string[]
     sortLabel: string
@@ -562,16 +570,9 @@ export function DataTable<T>({
                       <Skeleton className="size-4" />
                     </TableCell>
                   )}
-                  {visible.map((col, index) => (
+                  {visible.map((col) => (
                     <TableCell key={col.id} className="h-[56px]">
-                      {index === 0 ? (
-                        <div className="flex items-center gap-3">
-                          <Skeleton className="size-9 rounded-full" />
-                          <Skeleton className="h-4 w-28" />
-                        </div>
-                      ) : (
-                        <Skeleton className="h-4 w-16" />
-                      )}
+                      <DataCellSkeleton shape={col.skeleton} />
                     </TableCell>
                   ))}
                   {actions.length > 0 && (
@@ -774,12 +775,41 @@ export function DataTable<T>({
           Array.from({ length: skeletonCount }, (_, i) => (
             <div
               key={'skeleton-' + i}
-              className="flex min-h-[68px] items-center gap-3 p-3"
+              className="min-w-0 p-3"
               aria-hidden="true"
             >
-              <Skeleton className="size-9 rounded-full" />
-              <Skeleton className="h-4 min-w-0 flex-1" />
-              <Skeleton className="size-10" />
+              <div className="flex min-h-11 min-w-0 items-center gap-2">
+                {selection && <Skeleton className="size-4 shrink-0" />}
+                <div className="min-w-0 flex-1">
+                  <DataCellSkeleton
+                    shape={
+                      compactMobile?.skeletonIdentity ?? identity?.skeleton
+                    }
+                    mobile
+                  />
+                </div>
+                {compactMobile?.skeletonTrailing?.map((shape, index) => (
+                  <div key={index} className="shrink-0">
+                    <DataCellSkeleton shape={shape} />
+                  </div>
+                ))}
+                {visible
+                  .slice(1)
+                  .some(
+                    (column) =>
+                      !compactMobile?.summaryColumnIds?.includes(column.id),
+                  ) && <Skeleton className="size-9 shrink-0" />}
+                {actions.length > 0 && <Skeleton className="size-9 shrink-0" />}
+              </div>
+              {compactMobile?.summary && (
+                <div className="mt-1 flex min-w-0 items-center gap-1.5">
+                  {(compactMobile.skeletonSummary ?? ['text']).map(
+                    (shape, index) => (
+                      <DataCellSkeleton key={index} shape={shape} />
+                    ),
+                  )}
+                </div>
+              )}
             </div>
           ))}
         {!loading &&
