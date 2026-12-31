@@ -1,4 +1,13 @@
-https://localhost {
+https://{$DEV_HOST} {
     tls internal
-    reverse_proxy {$VITE_UPSTREAM}
+    @laravel path /api /api/* /sanctum/csrf-cookie /up
+    handle @laravel {
+        reverse_proxy {$API_UPSTREAM}
+    }
+    handle /app/* {
+        reverse_proxy reverb:8080
+    }
+    handle {
+        reverse_proxy {$VITE_UPSTREAM}
+    }
 }

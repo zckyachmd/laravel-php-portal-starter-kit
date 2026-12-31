@@ -43,6 +43,8 @@ jobs:
       PROJECT: ${{ vars.PROJECT_NAME || 'portal' }}
     steps:
       - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
       - name: Build and publish both images
         env:
           TOKEN: ${{ secrets.REGISTRY_TOKEN || github.token }}
@@ -51,16 +53,11 @@ jobs:
           set -euo pipefail
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           base="$REGISTRY/${GITHUB_REPOSITORY_OWNER,,}/$PROJECT"
-          api="$base-api:$GITHUB_REF_NAME"
-          web="$base-web:$GITHUB_REF_NAME"
-          docker build -f docker/production/api/Dockerfile -t "$api" .
-          docker build -f docker/production/web/Dockerfile --build-arg PORTAL_URL_PREFIX="$PREFIX" -t "$web" .
           printf '%s' "$TOKEN" | docker login "$REGISTRY" -u "$USERNAME" --password-stdin
-          docker push "$api"
-          docker push "$web"
-          docker image inspect --format '{{index .RepoDigests 0}}' "$api" "$web" > release-digests.txt
-          cat release-digests.txt >> "$GITHUB_STEP_SUMMARY"
+          IMAGE_BASE="$base" VERSION="$GITHUB_REF_NAME" PORTAL_URL_PREFIX="$PREFIX" sh docker/production/release/build.sh
+          cat portal-release/images.env >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: release-digests
-          path: release-digests.txt
+          name: portal-release
+          path: portal-release/
+          include-hidden-files: true

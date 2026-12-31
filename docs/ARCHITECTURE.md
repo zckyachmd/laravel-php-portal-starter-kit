@@ -1,5 +1,9 @@
 # Architecture
 
+## Container layout
+
+The two Docker image definitions in `docker/images/` use separate development and production targets. Each environment owns one Compose file and its Caddy routing. Development has one optional overlay for loopback tool ports. The production release ships only runtime configuration, database initialization, operator scripts and immutable image references. PostgreSQL is isolated on its own bridge. The API, scheduler, worker and optional Reverb share an image and reach PostgreSQL over that network. Caddy only joins the application bridge. See [Development](DEVELOPMENT.md#local-compose) and [Deployment](DEPLOYMENT.md#production-docker).
+
 ## Current baseline
 
 | Boundary | Stack and responsibility |

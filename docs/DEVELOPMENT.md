@@ -126,18 +126,22 @@ After an intentional Lucide upgrade, run `npm run icons:sync` and `npm run icons
 
 ## Local Compose
 
-Run from the repository root with Docker Compose. `make dev` (also `make dev-up`) creates `docker/dev/.env` from its example and starts PostgreSQL, Laravel, Vite and Caddy. Open https://localhost. Set `HTTPS_PORT` and `DB_HOST_PORT` in that file to change the loopback ports (443 and 5432). Use `make dev-rebuild` after Dockerfile changes and `make dev-down` to stop without deleting volumes.
+Run from the repository root with Docker Compose. `make dev` (also `make dev-up`) creates `docker/dev/.env` with random PostgreSQL and RustFS credentials and starts PostgreSQL, Laravel, Vite and Caddy. Open https://localhost. Set `DEV_HOST`, `DEV_BIND_IP` and `HTTPS_PORT` for the HTTPS origin. Loopback is the default. Use a resolvable hostname and a restricted interface for device tests. Use `DEV_TOOLS=true` to publish local database and optional tool ports on loopback only. Use `make dev-rebuild` after Dockerfile changes and `make dev-down` to stop without deleting volumes.
 
 ```sh
-dev() { docker compose --env-file docker/dev/.env -f docker/dev/compose.yaml --profile dev "$@"; }
+dev() { docker compose --env-file docker/dev/.env -f docker/dev/compose.yaml --profile database "$@"; }
 dev logs -f
 dev exec api sh /usr/local/bin/docker-dev.sh php artisan migrate:status
 dev exec api sh /usr/local/bin/docker-dev.sh php artisan migrate
 ```
 
-The first API startup migrates a fresh PostgreSQL volume. If it fails, fix the reported error and retry `make dev`. After success, run migrations explicitly. The database and dependencies use named volumes. Keep the application key in `.local/docker/keys/app.key` with your backups. Use a distinct project name and key per checkout.
+Keep existing credentials when upgrading. For an existing RustFS volume, explicitly set its previous access and secret keys in the dev file. The first API startup migrates a fresh PostgreSQL volume. If it fails, fix the reported error and retry `make dev`. After success, run migrations explicitly. PostgreSQL, the CA and package directories use named volumes. Mailpit and RustFS keep data under `.local/docker/`. Keep the application key in `.local/docker/keys/app.key` with your backups. Use a distinct project name and key per checkout.
 
-Use `make dev PROFILES="mail storage queue scheduler"` for optional services. Set `MAIL_MAILER=smtp` for Mailpit. Find ports with `dev ps`. RustFS requires an S3 adapter for Laravel.
+Use `make dev PROFILES="mail storage queue scheduler"` for optional services. Set `MAIL_MAILER=smtp` for Mailpit. Find ports with `dev ps`. Use `FILESYSTEM_DISK=s3` and create the configured bucket before testing uploads. For external PostgreSQL use `DEV_DATABASE=external` and set the database endpoint and credentials. Run migrations explicitly on a dedicated development database. Development containers map host.docker.internal to the host gateway. Use the same options for shutdown. For multiple checkouts use separate project names, keys and ports.
+
+### PWA and Web Push
+
+Vite development intentionally skips Service Worker registration. Use `make dev DEV_PWA=true PROFILES=queue` to build and preview the production SPA behind the same HTTPS Caddy endpoint. Set the VAPID values and verify the effective push setting before testing. Check the worker's scope, subscribe an authenticated device and confirm delivery with the tab closed. Use a separate hostname for PWA tests to avoid stale workers intercepting HMR. Use `make dev-down DEV_PWA=true PROFILES=queue` before switching back.
 
 ### Local HTTPS
 
@@ -155,10 +159,23 @@ On macOS, import the root into the login keychain using Keychain Access and trus
 Run `make dev-down` first. For a new checkout, initialize the database and key with `make dev` before switching modes. Start only the proxy and database.
 
 ```sh
-dev -f docker/dev/host.yaml up -d postgres caddy
+API_UPSTREAM=host.docker.internal:8000 VITE_UPSTREAM=host.docker.internal:5173 \
+  dev -f docker/dev/tools/compose.yaml up -d postgres caddy
 ```
 
-Install the locked dependencies in each application. In `api/.env` set `DB_CONNECTION=pgsql`, `DB_HOST=127.0.0.1`, `DB_PORT=5432`, and the database name, username and password from the dev settings. Use the same app key as Docker, `APP_URL=https://localhost`, `SESSION_SECURE_COOKIE=true` and `SANCTUM_STATEFUL_DOMAINS=localhost`. Include the port in the origin and stateful domain for a custom HTTPS port. Run `composer dev` in api and `npm run dev -- --host 0.0.0.0 --port 5173 --strictPort` in web. Vite must be reachable from Docker through host.docker.internal. Restrict port 5173 to trusted interfaces with the host firewall. Stop both processes before switching back.
+Install the locked dependencies in each application. In `api/.env` set `DB_CONNECTION=pgsql`, `DB_HOST=127.0.0.1`, `DB_PORT=5432`, and the database name, username and password from the dev settings. Use the same app key as Docker, `APP_URL=https://localhost`, `SESSION_SECURE_COOKIE=true` and `SANCTUM_STATEFUL_DOMAINS=localhost`. Include the port in the origin and stateful domain for a custom HTTPS port. Run `php artisan serve --host=0.0.0.0 --port=8000` in api and `npm run dev -- --host 0.0.0.0 --port 5173 --strictPort` in web. Vite must be reachable from Docker through host.docker.internal. Restrict ports 8000 and 5173 to trusted interfaces with the host firewall. Stop both processes before switching back.
+
+### Standalone Zot on Mac
+
+Run a local OCI registry independently of the application. Use a dedicated volume and loopback port.
+
+```sh
+docker run -d --name portal-zot -p "127.0.0.1:${ZOT_PORT:?}:5000" \
+  -v portal-zot:/var/lib/registry ghcr.io/project-zot/zot:v2.1.24-nonroot
+curl -fsS "http://localhost:$ZOT_PORT/v2/"
+```
+
+Check that the selected Buildx builder can reach the registry. A container builder has its own loopback. For multi-platform builds use a builder with both platforms and a registry endpoint accessible to it. Keep insecure HTTP confined to isolated local testing. Use the production build script with IMAGE_BASE pointing to Zot. Install the package in a separate QA directory, pull by digest, upgrade, then restore the previous pair. Verify database records and stored files after each step.
 
 ### Moving from .docker
 

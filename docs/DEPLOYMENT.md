@@ -16,68 +16,65 @@
 3. Check `/api/v1/health`, sign-in, session cookies, authorized and denied access, queues and scheduled tasks. Verify enabled integrations separately.
 4. Confirm recovery with a matching database and configuration backup. After new writes, review forward recovery before changing the schema.
 
-## Single-server Docker template
+## Production Docker
 
-Use Linux with Docker Compose 2.24.4 or newer, Make and Python 3. Adapt DNS, firewall, storage, mail and database access to the server. The release process allows a maintenance window. Blue-green deployment is a later option once schema compatibility and traffic switching have been tested.
+Use Docker Compose 2.24.4 or newer and Python 3 on Linux. The release package runs without a checkout. The external reverse proxy terminates TLS on a separate server. Caddy serves the SPA, sends API, CSRF and health requests directly to PHP-FPM and proxies WebSocket upgrades to Reverb. Only Caddy publishes a port. Services use a project-scoped bridge with automatic address allocation.
 
-### Configuration
+### Network and trust
 
-Copy `docker/production/.env.example` to a private file outside the checkout, for example `/etc/portal/production.env`, with mode 0600. Set `DOMAIN` to the public hostname and `APP_URL` to its HTTPS origin. Generate a new key once with `php artisan key:generate --show` from an isolated API setup. Keep it across upgrades. Compose environment values are accessible to Docker administrators. Use a clean shell because exported variables override the file.
+Set APP_BIND_IP to the Docker host's private LAN IPv4 address and APP_PORT to a free application port other than 80 or 443. Use a distinct PROJECT_NAME, port, origin, database, credentials and storage per installation. Configure the firewall **before activation** to allow only the external proxy to the published TCP port. Enforce this on the network firewall or in the Docker forwarding path. Verify from an unrelated LAN host that the connection fails. A host INPUT rule alone may miss Docker-published traffic.
 
-Choose the database and proxy independently.
+At the edge, redirect HTTP to HTTPS, allow only DOMAIN, preserve Host, support WebSocket upgrades and set an appropriate idle timeout. Send HTTP to APP_BIND_IP:APP_PORT. Strip all client-supplied Forwarded, X-Forwarded-* and X-Real-IP headers. Set X-Forwarded-Proto to https and X-Forwarded-For to one verified client IP. Set TRUSTED_PROXY_IP to the single IPv4 peer Caddy actually sees. If NAT collapses distinct sources into that address, fix the network path first. Caddy rejects unexpected peers, hostnames and missing or malformed forwarding metadata. It passes normalized HTTPS and client address parameters to FastCGI. Laravel needs no wildcard proxy trust.
 
-| Database | HTTPS | Make options | Compose additions |
-| --- | --- | --- | --- |
-| External | Existing proxy | Default | None |
-| External | Caddy | `PROXY=caddy` | `caddy.yaml` |
-| Local | Existing proxy | `DATABASE=local` | `postgres.yaml` |
-| Local | Caddy | `DATABASE=local PROXY=caddy` | Both |
+For encrypted upstream traffic, terminate HTTPS at a private TLS listener on the Docker host, verify its certificate and hostname at the external proxy, and forward locally to Caddy. Restrict the listener to the external proxy and the Caddy port to that listener. Configure TRUSTED_PROXY_IP for the final peer and repeat the negative tests. Keep Caddy HTTP-only. See [Docker firewall guidance](https://docs.docker.com/engine/network/packet-filtering-firewalls/) and [Caddy reverse proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy).
 
-For external PostgreSQL, use TLS and the server's connection settings. For local PostgreSQL use `DB_HOST=postgres`, `DB_SSLMODE=disable` on the private Compose network and a unique password. The database has no published port. With an existing proxy, forward the entire origin to `http://127.0.0.1:8080` and preserve the Host header. With Caddy, point DNS at the server, allow ports 80 and 443 and reserve them for Caddy. It handles certificate issuance and renewal. Nginx forwards API traffic to PHP-FPM and serves the SPA.
+### Build and promotion
 
-### Publishing
-
-On a clean checkout of the latest `origin/main`, run `make release VERSION=v1.2.3`. This pushes an annotated tag and triggers GitHub Actions. The workflow checks both applications before publishing. If publication fails, inspect the run and retry the same workflow. Use only a completed pair and retain its digest artifact. Set `IMAGE_REGISTRY=ghcr.io/owner/` in the server file, replacing owner with the lowercase repository owner. Authenticate for private packages. To use another registry, configure Actions variables `IMAGE_REGISTRY` (hostname), `REGISTRY_USERNAME` and secret `REGISTRY_TOKEN`. Match `PROJECT_NAME` on both sides.
-
-The web image defaults to the root path. For a subpath, set `PORTAL_URL_PREFIX=/portal` in Actions variables before tagging or in the server file before a local build. Match it in Laravel. Use a new version for a different build.
-
-### Preparing and activating a release
-
-This example uses both optional services. Adjust the exports and Compose files together for other combinations.
+The tag workflow builds Linux amd64 and arm64 images and uploads portal-release. For a separate registry use a Buildx builder supporting both platforms, authenticate first and run from the checkout root.
 
 ```sh
-export ENV_FILE=/etc/portal/production.env DATABASE=local PROXY=caddy
-prod() {
-  docker compose --env-file "$ENV_FILE" --profile production \
-    -f docker/production/compose.yaml -f docker/production/postgres.yaml \
-    -f docker/production/caddy.yaml "$@"
-}
-make prod
+IMAGE_BASE="$REGISTRY/$NAMESPACE/portal" VERSION="$VERSION" sh docker/production/release/build.sh
 ```
 
-Set `RELEASE_VERSION` in the file before preparing images. For registry releases copy the SHA-256 values from the artifact into `API_DIGEST` and `WEB_DIGEST` including the `sha256:` prefix. For a local build, check out the intended release, leave both digest fields empty and run `make prod-build` instead. Keep the previous configuration and image pair. A failed pull stops preparation.
+Use a new output directory for each build. Test the two index digests in images.env on both platforms. Promote the same manifest and blobs to production, checking both digests after copying. Keep the previous package. PORTAL_URL_PREFIX is fixed for the release because it affects SPA asset paths, the manifest and Service Worker scope. Keep it identical in Laravel. Other site settings are injected at runtime.
 
-1. For a new local database run `prod up -d --wait postgres`. For upgrades block public traffic, stop Caddy if used, then run `prod stop web worker scheduler api`. Stop any other writers.
-2. Back up the database, storage volume and private configuration. Verify the backup before proceeding. For the local database use the commands below.
-3. Run `prod run --rm --no-deps --pull never api php artisan migrate --force` once. If it fails, keep traffic blocked and inspect migration status.
-4. Run `make deploy`. It checks local image availability, configured digests and the web prefix, then starts the application with pulling and building disabled. Check `prod ps`, logs and the health endpoint. With Caddy stopped, use `prod exec web wget -qO- http://127.0.0.1:8080/api/v1/health`. With an external proxy use the loopback port.
-5. Start Caddy with `prod up -d caddy` or reopen the existing proxy. Confirm HTTPS, portal assets, sign-in, queue and scheduler behavior.
+### Installation
+
+Unpack portal-release. Copy .env.example to a private file outside this directory with mode 0600. Fill in API_IMAGE, WEB_IMAGE and PORTAL_URL_PREFIX from images.env. Set DOMAIN and APP_URL to the matching public HTTPS hostname and origin. Generate a Laravel key once and preserve it. Supply credentials from the operator's secret store at runtime. Docker administrators can inspect container environment values. Avoid shell overrides and never publish rendered Compose output.
+
+PostgreSQL 17 always runs on the internal database bridge. The database has no published port and Caddy has no route to it. Laravel uses the same database for sessions, cache and queues. Set DB_DATABASE, DB_USERNAME and DB_PASSWORD for the application. Set POSTGRES_PASSWORD to a separate administrator password. On first startup the bundled SQL creates the application role and database. Only the PostgreSQL container receives the administrator password.
+
+Keep the project name and existing volume for upgrades. Initialization runs only on an empty volume. For a previous local installation, check the existing role and database owner before switching. If the application role is a superuser, provision a separate administrator and remove excess privileges in a tested maintenance window. For a previous external database, restore a verified backup into the new internal database before activation. Never point a live instance at a fresh empty database.
+
+Set FILESYSTEM_DISK=s3 with AWS_BUCKET, AWS_DEFAULT_REGION and credentials. For compatible storage configure AWS_ENDPOINT and AWS_USE_PATH_STYLE_ENDPOINT. For SMTP set MAIL_MAILER=smtp, MAIL_HOST, MAIL_PORT, MAIL_SCHEME and credentials. For Reverb set REALTIME=true, BROADCAST_CONNECTION=reverb, PORTAL_REALTIME_ENABLED=true and the three REVERB_APP_* values. The public endpoint uses the HTTPS origin and /app/*, while publishing stays internal. For push provide PORTAL_WEB_PUSH_SUBJECT and the public and private key pair. Verify effective database-backed settings after upgrades.
+
+```sh
+export ENV_FILE=/absolute/path/to/production.env
+prod() { sh manage.sh compose "$@"; }
+sh manage.sh prod
+sh manage.sh migrate
+sh manage.sh deploy
+prod ps
+```
+
+Keep the same options for each invocation. For upgrades, block traffic, stop all writers including Reverb when enabled, back up data and configuration, then migrate once. Reopen traffic only after verifying the public health endpoint, SPA assets, sign-in, secure cookies, generated URLs, WebAuthn and enabled integrations. Test forwarded-header spoofing and WebSocket delivery through the external HTTPS origin. Verify persistence across restart and rehearse recovery on a separate instance.
 
 ### Backup and recovery
 
-Use a private backup directory and unique filenames. Run from the repository root using absolute backup destinations.
+Use a private backup directory and unique filenames. Run from the release directory using absolute backup destinations.
 
 ```sh
 umask 077
-prod exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > /secure/backup/portal.dump
+prod exec -T postgres sh -c 'pg_dump -U "$DB_USERNAME" -Fc "$DB_DATABASE"' > /secure/backup/portal.dump
 prod exec -T postgres pg_restore -l < /secure/backup/portal.dump
 prod run --rm --no-deps --pull never api tar -C storage/app -cf - . > /secure/backup/storage.tar
 ```
 
-Test restores in an isolated database. Create a fresh empty database named `restore_check` first, then run the following command. Restore matching application storage and configuration before testing recovery.
+Test restores on an isolated instance with a fresh database. Restore matching application storage and configuration before testing recovery.
 
 ```sh
-prod exec -T postgres sh -c 'pg_restore --exit-on-error -U "$POSTGRES_USER" -d restore_check' < /secure/backup/portal.dump
+prod exec -T postgres sh -c 'createdb -U postgres -O "$DB_USERNAME" restore_check'
+prod exec -T postgres sh -c 'pg_restore --exit-on-error -U "$DB_USERNAME" -d restore_check' < /secure/backup/portal.dump
 ```
 
-For a compatible schema, block traffic and stop the application as above. Restore the previous release settings, prepare the matching images if missing and repeat activation from step 4. For incompatible changes, assess writes since the backup before choosing a forward fix or restoring the matching database and storage snapshot. Preserve the failed release's data for reconciliation.
+For a compatible schema, block traffic and stop the application as above. Restore the previous release settings, prepare the matching images if missing and run sh manage.sh deploy without rerunning migrations. For incompatible changes, assess writes since the backup before choosing a forward fix or restoring the matching database and storage snapshot. Preserve the failed release's data for reconciliation.

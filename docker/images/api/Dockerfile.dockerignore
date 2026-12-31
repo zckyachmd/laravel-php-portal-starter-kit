@@ -1,8 +1,10 @@
 *
 !api/
 !api/**
-!docker/shared/php-extensions.sh
-!docker/production/api/entrypoint.sh
+!docker/images/api/php-extensions.sh
+!docker/images/api/production.sh
+!docker/images/api/dev.sh
+!docker/images/api/initialize.php
 api/.env*
 api/vendor
 api/node_modules

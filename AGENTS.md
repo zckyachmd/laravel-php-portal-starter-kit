@@ -13,6 +13,8 @@ If the user is adopting a fresh install or clone for a new product and [PRODUCT.
 
 ## Boundaries
 
+- Store architecture decision records in [docs/adr/](docs/adr/). Keep operational procedures in the development and deployment guides.
+
 - The Laravel API is the authority for authentication, permissions, and validation. Frontend visibility is not an authorization boundary.
 - Put new product API routes under `/api/v1` when wiring the API. Use [the v1 OpenAPI contract](contracts/openapi/v1.yaml) as the source of truth. Change the contract and implementation together, regenerate frontend types, and verify both consumers.
 - Do not introduce Inertia, SSR, or Laravel-rendered portal pages. Existing Laravel scaffolding is not an instruction to move the portal into Blade.

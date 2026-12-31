@@ -1,5 +1,10 @@
 ARG NODE_IMAGE=node:24.24.0-bookworm-slim
-ARG NGINX_IMAGE=nginx:1.31.11-alpine
+ARG CADDY_IMAGE=caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+FROM ${NODE_IMAGE} AS development
+WORKDIR /project/web
+COPY docker/images/web/dev.sh /usr/local/bin/portal-dev
+CMD ["sh", "/usr/local/bin/portal-dev"]
+
 FROM ${NODE_IMAGE} AS build
 WORKDIR /project/web
 COPY web/package.json web/package-lock.json ./
@@ -13,8 +18,10 @@ RUN npm run build \
         && cp dist/index.html site/index.html && rm -rf dist && mv site dist; \
     fi
 
-FROM ${NGINX_IMAGE} AS production
+FROM ${CADDY_IMAGE} AS production
 ARG PORTAL_URL_PREFIX=""
 LABEL portal.url-prefix=${PORTAL_URL_PREFIX}
-COPY docker/production/web/nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /project/web/dist /usr/share/nginx/html
+COPY docker/production/Caddyfile /etc/caddy/Caddyfile
+COPY --from=build /project/web/dist /srv
+RUN chown -R 10001:10001 /data /config
+USER 10001:10001

@@ -1,14 +1,45 @@
-name: ${PROJECT_NAME}-production
+name: ${PROJECT_NAME:?required}-production
 
 x-laravel: &laravel
-    image: ${IMAGE_REGISTRY:-}${PROJECT_NAME}-api:${RELEASE_VERSION:?release required}
-    profiles: [production]
-    extends:
-        file: ../shared/compose.yaml
-        service: api
+    image: ${API_IMAGE:?digest reference required}
     environment:
-        API_DIGEST: ${API_DIGEST:-}
-        WEB_DIGEST: ${WEB_DIGEST:-}
+        APP_NAME: ${APP_NAME}
+        PORTAL_URL_PREFIX: ${PORTAL_URL_PREFIX}
+        SESSION_DRIVER: database
+        CACHE_STORE: database
+        FILESYSTEM_DISK: ${FILESYSTEM_DISK}
+        MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS}
+        AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION}
+        DB_CONNECTION: pgsql
+        DB_PORT: 5432
+        MAIL_MAILER: ${MAIL_MAILER:-log}
+        MAIL_SCHEME: ${MAIL_SCHEME:-smtp}
+        MAIL_USERNAME: ${MAIL_USERNAME}
+        MAIL_PASSWORD: ${MAIL_PASSWORD}
+        QUEUE_CONNECTION: database
+        BROADCAST_CONNECTION: ${BROADCAST_CONNECTION:-null}
+        REVERB_APP_ID: ${REVERB_APP_ID:-}
+        REVERB_APP_KEY: ${REVERB_APP_KEY:-}
+        REVERB_APP_SECRET: ${REVERB_APP_SECRET:-}
+        REVERB_HOST: reverb
+        REVERB_PORT: 8080
+        REVERB_SCHEME: http
+        REVERB_PUBLIC_HOST: ${DOMAIN:?required}
+        REVERB_PUBLIC_PORT: 443
+        REVERB_PUBLIC_SCHEME: https
+        PORTAL_REGISTRATION_ENABLED: ${PORTAL_REGISTRATION_ENABLED}
+        PORTAL_FORGOT_PASSWORD_ENABLED: ${PORTAL_FORGOT_PASSWORD_ENABLED}
+        PORTAL_RESET_EMAIL_ENABLED: ${PORTAL_RESET_EMAIL_ENABLED}
+        PORTAL_INVITATION_ENABLED: ${PORTAL_INVITATION_ENABLED}
+        PORTAL_PASSKEYS_ENABLED: ${PORTAL_PASSKEYS_ENABLED}
+        PORTAL_PASSKEYS_CAPABLE: ${PORTAL_PASSKEYS_CAPABLE}
+        PORTAL_REALTIME_ENABLED: ${PORTAL_REALTIME_ENABLED}
+        PORTAL_PRESENCE_ENABLED: ${PORTAL_PRESENCE_ENABLED}
+        PORTAL_WEB_PUSH_ENABLED: ${PORTAL_WEB_PUSH_ENABLED}
+        PORTAL_WEB_PUSH_SUBJECT: ${PORTAL_WEB_PUSH_SUBJECT:-}
+        PORTAL_WEB_PUSH_PUBLIC_KEY: ${PORTAL_WEB_PUSH_PUBLIC_KEY:-}
+        PORTAL_WEB_PUSH_PRIVATE_KEY: ${PORTAL_WEB_PUSH_PRIVATE_KEY:-}
+        PASSKEYS_USER_HANDLE_SECRET: ${PASSKEYS_USER_HANDLE_SECRET:-${APP_KEY:?required}}
         APP_ENV: production
         APP_DEBUG: "false"
         SESSION_SECURE_COOKIE: "true"
@@ -18,11 +49,11 @@ x-laravel: &laravel
         APP_KEY: ${APP_KEY:?required}
         APP_URL: ${APP_URL:?HTTPS origin required}
         SANCTUM_STATEFUL_DOMAINS: ${DOMAIN:?domain required}
-        DB_HOST: ${DB_HOST:?required}
+        DB_HOST: postgres
         DB_DATABASE: ${DB_DATABASE:?required}
         DB_USERNAME: ${DB_USERNAME:?required}
         DB_PASSWORD: ${DB_PASSWORD:?required}
-        DB_SSLMODE: ${DB_SSLMODE:-require}
+        DB_SSLMODE: disable
         MAIL_HOST: ${MAIL_HOST:-}
         MAIL_PORT: ${MAIL_PORT:-587}
         AWS_ENDPOINT: ${AWS_ENDPOINT:-}
@@ -30,6 +61,7 @@ x-laravel: &laravel
         AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
         AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
         AWS_USE_PATH_STYLE_ENDPOINT: ${AWS_USE_PATH_STYLE_ENDPOINT:-false}
+    networks: [default, database]
     volumes:
         - production-storage:/project/api/storage/app
         - production-logs:/project/api/storage/logs
@@ -42,12 +74,29 @@ x-laravel: &laravel
     restart: unless-stopped
 
 services:
+    postgres:
+        image: postgres@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        restart: unless-stopped
+        networks: [database]
+        environment:
+            POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+            DB_DATABASE: ${DB_DATABASE:?required}
+            DB_USERNAME: ${DB_USERNAME:?required}
+            DB_PASSWORD: ${DB_PASSWORD:?required}
+        volumes:
+            - database:/var/lib/postgresql/data
+            - ./database/init.sql:/docker-entrypoint-initdb.d/10-portal.sql:ro
+        healthcheck:
+            test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$$DB_USERNAME" -d "$$DB_DATABASE"']
+            interval: 3s
+            timeout: 3s
+            retries: 20
+
     api:
         <<: *laravel
-        container_name: ${PROJECT_NAME}-production-api
-        build:
-            context: ../..
-            dockerfile: docker/production/api/Dockerfile
+        depends_on:
+            postgres:
+                condition: service_healthy
         healthcheck:
             test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', 9000) ? 0 : 1);"]
             interval: 10s
@@ -56,41 +105,54 @@ services:
 
     worker:
         <<: *laravel
-        container_name: ${PROJECT_NAME}-production-worker
         depends_on:
             api:
                 condition: service_healthy
-        command: ["php", "artisan", "queue:work", "database", "--queue=default", "--sleep=1", "--timeout=30", "--max-time=3600"]
+        command: ["php", "artisan", "queue:work", "--queue=default", "--sleep=1", "--timeout=30", "--max-time=3600"]
 
     scheduler:
         <<: *laravel
-        container_name: ${PROJECT_NAME}-production-scheduler
         depends_on:
             api:
                 condition: service_healthy
         command: ["php", "artisan", "schedule:work"]
 
+    reverb:
+        <<: *laravel
+        profiles: [realtime]
+        command: ["php", "artisan", "reverb:start", "--host=0.0.0.0", "--port=8080"]
+        depends_on:
+            api:
+                condition: service_healthy
+
     web:
-        container_name: ${PROJECT_NAME}-production-web
-        image: ${IMAGE_REGISTRY:-}${PROJECT_NAME}-web:${RELEASE_VERSION:?release required}
-        profiles: [production]
-        build:
-            context: ../..
-            dockerfile: docker/production/web/Dockerfile
-            args:
-                PORTAL_URL_PREFIX: ${PORTAL_URL_PREFIX:-}
+        image: ${WEB_IMAGE:?digest reference required}
+        environment:
+            DOMAIN: ${DOMAIN:?required}
+            TRUSTED_PROXY_IP: ${TRUSTED_PROXY_IP:?required}
         ports:
-            - "127.0.0.1:${WEB_PORT:-8080}:8080"
+            - "${APP_BIND_IP:?private LAN IP required}:${APP_PORT:?required}:8080"
         depends_on:
             api:
                 condition: service_healthy
         healthcheck:
-            test: ["CMD", "nginx", "-t"]
+            test: ["CMD", "nc", "-z", "127.0.0.1", "8080"]
             interval: 10s
             timeout: 5s
             retries: 3
+        cap_drop: [ALL]
+        security_opt:
+            - no-new-privileges:true
         restart: unless-stopped
 
 volumes:
+    database:
     production-storage:
     production-logs:
+
+networks:
+    default:
+        driver: bridge
+    database:
+        driver: bridge
+        internal: true

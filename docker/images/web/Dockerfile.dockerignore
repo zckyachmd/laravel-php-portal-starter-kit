@@ -1,0 +1,8 @@
+*
+!web/
+!web/**
+!docker/production/Caddyfile
+!docker/images/web/dev.sh
+web/node_modules
+web/dist
+web/.env*

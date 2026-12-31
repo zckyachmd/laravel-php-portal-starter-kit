@@ -1,7 +1,0 @@
-*
-!web/
-!web/**
-!docker/production/web/nginx.conf
-web/node_modules
-web/dist
-web/.env*
