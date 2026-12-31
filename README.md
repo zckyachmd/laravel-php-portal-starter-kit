@@ -12,25 +12,15 @@ An internal portal with a Laravel JSON API in `api/` and a React + TypeScript SP
 
 ## Run locally
 
-With Docker Compose, start a fresh local installation from the repository root.
+Start the local API, Vite and PostgreSQL from the repository root.
 
 ```sh
-docker compose --profile dev up --build
+make dev
 ```
 
-The stack starts PostgreSQL, Laravel, Vite, a queue worker, the scheduler, Mailpit and RustFS. The API runs pending migrations on startup. Local data persists under `.docker/`.
+Open https://localhost. Use `make dev-down` to stop the stack. See [Local Compose](docs/DEVELOPMENT.md#local-compose) for certificate trust, host development and database migration. See [Deployment](docs/DEPLOYMENT.md) for release and server setup.
 
-Compose assigns local ports. Find the portal address and open it in your browser.
-
-```sh
-docker compose --profile dev port web 5173
-```
-
-Check `/api/v1/health` on the same origin. For Mailpit and RustFS, see [local services](docs/DEVELOPMENT.md#local-compose).
-
-Before creating accounts, follow the [optional add-on setup](docs/DEVELOPMENT.md#fresh-installation-news-and-chat-defaults). Registration alone gives no administrator access. Follow the [administrator setup](docs/DEVELOPMENT.md#trusted-initial-administrator-role-provisioning) for the first protected role.
-
-Stop the stack with `docker compose --profile dev down`. For separate PHP and Node processes, see the [development guide](docs/DEVELOPMENT.md).
+Registration alone gives no administrator access. Follow the [administrator setup](docs/DEVELOPMENT.md#trusted-initial-administrator-role-provisioning) for the first protected role.
 
 ## Documentation
 

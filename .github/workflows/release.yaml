@@ -1,0 +1,66 @@
+name: Quality and release
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: pdo_sqlite, pdo_pgsql, intl, gd, zip, pcntl, bcmath
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - working-directory: api
+        run: |
+          composer install --no-interaction --prefer-dist
+          cp .env.example .env
+          php artisan key:generate
+          composer quality
+      - working-directory: web
+        run: |
+          npm ci
+          npm run quality
+          npm run build
+  publish:
+    needs: quality
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      REGISTRY: ${{ vars.IMAGE_REGISTRY || 'ghcr.io' }}
+      PREFIX: ${{ vars.PORTAL_URL_PREFIX }}
+      PROJECT: ${{ vars.PROJECT_NAME || 'portal' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and publish both images
+        env:
+          TOKEN: ${{ secrets.REGISTRY_TOKEN || github.token }}
+          USERNAME: ${{ vars.REGISTRY_USERNAME || github.actor }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          base="$REGISTRY/${GITHUB_REPOSITORY_OWNER,,}/$PROJECT"
+          api="$base-api:$GITHUB_REF_NAME"
+          web="$base-web:$GITHUB_REF_NAME"
+          docker build -f docker/production/api/Dockerfile -t "$api" .
+          docker build -f docker/production/web/Dockerfile --build-arg PORTAL_URL_PREFIX="$PREFIX" -t "$web" .
+          printf '%s' "$TOKEN" | docker login "$REGISTRY" -u "$USERNAME" --password-stdin
+          docker push "$api"
+          docker push "$web"
+          docker image inspect --format '{{index .RepoDigests 0}}' "$api" "$web" > release-digests.txt
+          cat release-digests.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-digests
+          path: release-digests.txt

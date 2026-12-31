@@ -1,0 +1,5 @@
+*
+!docker/shared/php-extensions.sh
+!docker/dev/api/entrypoint.sh
+
+!docker/dev/api/initialize.php

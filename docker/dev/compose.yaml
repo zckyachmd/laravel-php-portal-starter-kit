@@ -1,0 +1,156 @@
+name: ${PROJECT_NAME}-dev
+
+x-laravel: &laravel
+    profiles: [dev]
+    build:
+        context: ../..
+        dockerfile: docker/dev/api/Dockerfile
+    volumes:
+        - ../../api:/project/api
+        - vendor:/project/api/vendor
+        - ../../.local/docker/keys:/run/portal
+    extends:
+        file: ../shared/compose.yaml
+        service: api
+    environment:
+        COMPOSER_ALLOW_SUPERUSER: "1"
+        APP_ENV: local
+        APP_URL: ${APP_URL:-https://localhost:${HTTPS_PORT:-443}}
+        SESSION_SECURE_COOKIE: "true"
+        SANCTUM_STATEFUL_DOMAINS: localhost,localhost:${HTTPS_PORT:-443}
+        APP_DEBUG: "true"
+        DB_URL: ""
+        APP_KEY: ${APP_KEY:-}
+        DB_SSLMODE: ${DB_SSLMODE:-prefer}
+        DB_HOST: ${DB_HOST:-postgres}
+        DB_DATABASE: ${DB_DATABASE:-portal}
+        DB_USERNAME: ${DB_USERNAME:-portal}
+        DB_PASSWORD: ${DB_PASSWORD:-portal}
+        MAIL_HOST: ${MAIL_HOST:-mailpit}
+        MAIL_PORT: ${MAIL_PORT:-1025}
+        AWS_ENDPOINT: ${AWS_ENDPOINT:-http://rustfs:9000}
+        AWS_BUCKET: ${AWS_BUCKET:-portal}
+        AWS_USE_PATH_STYLE_ENDPOINT: ${AWS_USE_PATH_STYLE_ENDPOINT:-true}
+        AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-rustfsadmin}
+        AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-rustfsadmin}
+    depends_on:
+        api:
+            condition: service_healthy
+
+services:
+    caddy:
+        image: caddy:2-alpine
+        ports:
+            - "127.0.0.1:${HTTPS_PORT:-443}:443"
+        volumes:
+            - ./Caddyfile:/etc/caddy/Caddyfile:ro
+            - caddy:/data
+        environment:
+            VITE_UPSTREAM: web:5173
+
+    postgres:
+        container_name: ${PROJECT_NAME}-dev-postgres
+        profiles: [dev]
+        image: postgres:17-alpine
+        environment:
+            POSTGRES_DB: ${DB_DATABASE:-portal}
+            POSTGRES_USER: ${DB_USERNAME:-portal}
+            POSTGRES_PASSWORD: ${DB_PASSWORD:-portal}
+        volumes:
+            - postgres:/var/lib/postgresql/data
+            - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+        ports:
+            - "127.0.0.1:${DB_HOST_PORT:-5432}:5432"
+        healthcheck:
+            test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "${DB_USERNAME:-portal}", "-d", "${DB_DATABASE:-portal}"]
+            interval: 3s
+            timeout: 3s
+            retries: 20
+
+    mailpit:
+        container_name: ${PROJECT_NAME}-dev-mailpit
+        profiles: [mail]
+        image: axllent/mailpit:latest
+        environment:
+            MP_DATABASE: /data/mailpit.db
+        volumes:
+            - ../../.local/docker/mailpit:/data
+        ports:
+            - "127.0.0.1::8025"
+
+    rustfs:
+        container_name: ${PROJECT_NAME}-dev-rustfs
+        profiles: [storage]
+        image: rustfs/rustfs:latest
+        user: root
+        entrypoint:
+            - /bin/sh
+            - -ec
+            - |
+                chown rustfs:rustfs /data /logs
+                exec su -s /bin/sh rustfs -c 'exec /etc/rustfs/entrypoint.sh rustfs'
+        environment:
+            RUSTFS_ACCESS_KEY: ${AWS_ACCESS_KEY_ID:-rustfsadmin}
+            RUSTFS_SECRET_KEY: ${AWS_SECRET_ACCESS_KEY:-rustfsadmin}
+            RUSTFS_CONSOLE_ENABLE: "true"
+        volumes:
+            - ../../.local/docker/rustfs/data:/data
+            - ../../.local/docker/rustfs/logs:/logs
+        ports:
+            - "127.0.0.1::9000"
+            - "127.0.0.1::9001"
+
+    api:
+        container_name: ${PROJECT_NAME}-dev-api
+        <<: *laravel
+        depends_on:
+            postgres:
+                condition: service_healthy
+        healthcheck:
+            test: ["CMD", "curl", "-fsS", "http://api:8000/api/v1/auth/session"]
+            interval: 5s
+            timeout: 4s
+            retries: 60
+
+    worker:
+        container_name: ${PROJECT_NAME}-dev-worker
+        <<: *laravel
+        profiles: [queue]
+        restart: on-failure
+        command: ["sh", "/usr/local/bin/docker-dev.sh", "php", "artisan", "queue:work", "database", "--queue=default", "--sleep=1", "--timeout=30"]
+
+    scheduler:
+        container_name: ${PROJECT_NAME}-dev-scheduler
+        <<: *laravel
+        profiles: [scheduler]
+        restart: on-failure
+        command: ["sh", "/usr/local/bin/docker-dev.sh", "php", "artisan", "schedule:work"]
+
+    web:
+        container_name: ${PROJECT_NAME}-dev-web
+        profiles: [dev]
+        build:
+            context: ../..
+            dockerfile: docker/dev/web/Dockerfile
+        depends_on:
+            api:
+                condition: service_healthy
+                restart: true
+        volumes:
+            - ../../web:/project/web
+            - ../../contracts:/project/contracts:ro
+            - node_modules:/project/web/node_modules
+        environment:
+            PORTAL_URL_PREFIX: ${PORTAL_URL_PREFIX}
+            API_PROXY_TARGET: http://api:8000
+        healthcheck:
+            test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5173/api/v1/health').then(r => process.exit(r.ok ? 0 : 1))"]
+            interval: 5s
+            timeout: 4s
+            retries: 60
+
+volumes:
+    postgres:
+    vendor:
+    node_modules:
+    caddy:

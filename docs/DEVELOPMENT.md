@@ -126,25 +126,61 @@ After an intentional Lucide upgrade, run `npm run icons:sync` and `npm run icons
 
 ## Local Compose
 
-From the repository root, use a local checkout with a local `api/.env` or let Compose copy the example. The API service installs dependencies, generates a missing key and runs migrations automatically against the Compose PostgreSQL database. Check the environment before starting. Data persists under `.docker/`.
+Run from the repository root with Docker Compose. `make dev` (also `make dev-up`) creates `docker/dev/.env` from its example and starts PostgreSQL, Laravel, Vite and Caddy. Open https://localhost. Set `HTTPS_PORT` and `DB_HOST_PORT` in that file to change the loopback ports (443 and 5432). Use `make dev-rebuild` after Dockerfile changes and `make dev-down` to stop without deleting volumes.
 
 ```sh
-docker compose --profile dev up --build
+dev() { docker compose --env-file docker/dev/.env -f docker/dev/compose.yaml --profile dev "$@"; }
+dev logs -f
+dev exec api sh /usr/local/bin/docker-dev.sh php artisan migrate:status
+dev exec api sh /usr/local/bin/docker-dev.sh php artisan migrate
 ```
 
-Find the assigned host ports from another terminal.
+The first API startup migrates a fresh PostgreSQL volume. If it fails, fix the reported error and retry `make dev`. After success, run migrations explicitly. The database and dependencies use named volumes. Keep the application key in `.local/docker/keys/app.key` with your backups. Use a distinct project name and key per checkout.
+
+Use `make dev PROFILES="mail storage queue scheduler"` for optional services. Set `MAIL_MAILER=smtp` for Mailpit. Find ports with `dev ps`. RustFS requires an S3 adapter for Laravel.
+
+### Local HTTPS
+
+Caddy stores its local CA in a named volume. Export the public root only and inspect its fingerprint before trusting it.
 
 ```sh
-docker compose --profile dev port web 5173
-docker compose --profile dev port mailpit 8025
-docker compose --profile dev port rustfs 9001
+dev cp caddy:/data/caddy/pki/authorities/local/root.crt .local/docker/root.crt
+openssl x509 -in .local/docker/root.crt -noout -fingerprint -sha256
 ```
 
-Use the web address for the portal and API. Set `APP_URL` to the browser origin and include its host and port in `SANCTUM_STATEFUL_DOMAINS` in `api/.env` for session authentication. Restart the API and workers after changes.
+On macOS, import the root into the login keychain using Keychain Access and trust it for SSL. Remove that certificate from the keychain to revoke trust. On Debian or Ubuntu copy it to `/usr/local/share/ca-certificates/portal-dev.crt` and run `sudo update-ca-certificates`. Remove that file and repeat the command to revoke trust. For browsers with their own trust store, import and remove the root under certificate authorities. Keep the CA private key inside the volume.
 
-For a fresh installation, follow the [add-on defaults](#fresh-installation-news-and-chat-defaults) before creating accounts. Run the Artisan command inside the API container with `docker compose --profile dev exec api php artisan app:addons:initialize-fresh-defaults --confirm`.
+### Host PHP and Node
 
-Stop the stack with `docker compose --profile dev down`.
+Run `make dev-down` first. For a new checkout, initialize the database and key with `make dev` before switching modes. Start only the proxy and database.
+
+```sh
+dev -f docker/dev/host.yaml up -d postgres caddy
+```
+
+Install the locked dependencies in each application. In `api/.env` set `DB_CONNECTION=pgsql`, `DB_HOST=127.0.0.1`, `DB_PORT=5432`, and the database name, username and password from the dev settings. Use the same app key as Docker, `APP_URL=https://localhost`, `SESSION_SECURE_COOKIE=true` and `SANCTUM_STATEFUL_DOMAINS=localhost`. Include the port in the origin and stateful domain for a custom HTTPS port. Run `composer dev` in api and `npm run dev -- --host 0.0.0.0 --port 5173 --strictPort` in web. Vite must be reachable from Docker through host.docker.internal. Restrict port 5173 to trusted interfaces with the host firewall. Stop both processes before switching back.
+
+### Moving from .docker
+
+Before starting the new stack, stop writers and take a logical dump using the old running PostgreSQL container. Substitute the old project, user and database names. Keep the old directory until you verify the restore.
+
+```sh
+umask 077
+mkdir -p .local/docker/keys
+docker exec portal-dev-postgres pg_dump -U portal -Fc portal > .local/docker/old.dump
+docker stop portal-dev-postgres
+cp -n .docker/keys/app.key .local/docker/keys/app.key
+```
+
+Stop and remove the remaining old containers after checking their names. Copy optional Mailpit and RustFS data into the corresponding directories under `.local/docker/`. Transfer relevant settings from `docker/.env` to the new dev file. Start **only** PostgreSQL in a fresh volume using `dev up -d --wait postgres`. Restore into the empty database and mark initialization complete.
+
+```sh
+dev exec -T postgres pg_restore --exit-on-error -U portal -d portal < .local/docker/old.dump
+dev exec postgres psql -U portal -d portal -c 'UPDATE portal_dev_initialization SET pending = false'
+make dev
+```
+
+Check migration status and verify the restored data before applying pending migrations. For production see [Deployment](DEPLOYMENT.md).
 
 ## QA and troubleshooting
 
@@ -229,7 +265,7 @@ For production, use a same-origin TLS WebSocket proxy, loopback publish endpoint
 
 ### Operations telemetry and export development
 
-Fresh installations using the reviewed bootstrap enable local aggregate analytics by default; upgrades preserve the prior effective policy. The authorized Settings > Operations toggle controls collection. For isolated synthetic fixtures, explicitly seed the desired analytics policy at installation/cutover or use the authorized settings API and exercise ordinary allowlisted API routes. Aggregates are hourly, p95 uses upper duration-bucket bounds, and adoption is an exact scoped 14-day cohort with suppression below five. No raw request or account identifiers are exposed. Health snapshots require the existing Laravel scheduler (e.g. a dedicated development `php artisan schedule:work` process in the isolated fixture) and queue worker. The queue heartbeat uses one outstanding database-queue probe; local-only TCP reachability cannot certify SMTP delivery or WebSocket authentication. Unknown/stale/non-local status remains unavailable.
+Fresh installations start with local aggregate analytics disabled; upgrades preserve the prior effective policy. The authorized Settings > Operations toggle controls collection. For isolated synthetic fixtures, explicitly seed the desired analytics policy at installation/cutover or use the authorized settings API and exercise ordinary allowlisted API routes. Aggregates are hourly, p95 uses upper duration-bucket bounds, and adoption is an exact scoped 14-day cohort with suppression below five. No raw request or account identifiers are exposed. Health snapshots require the existing Laravel scheduler (e.g. a dedicated development `php artisan schedule:work` process in the isolated fixture) and queue worker. The queue heartbeat uses one outstanding database-queue probe; local-only TCP reachability cannot certify SMTP delivery or WebSocket authentication. Unknown/stale/non-local status remains unavailable.
 
 Keep the Laravel scheduler operational for expiry of encrypted private exports (24h), aggregate retention (90d) and internal scoped cohort keys (14d). New operation history is visible within 90d Activity / 365d Audit projection windows; do not prune canonical historical event tables. Logs export uses the normal worker queue; restart long-lived workers in a coordinated deployment window after deployment. Review existing grants before assigning new permissions.
 
@@ -237,7 +273,7 @@ Keep the Laravel scheduler operational for expiry of encrypted private exports (
 
 Spatie Laravel Settings stores typed policies in the primary database with caching disabled. Application, authentication and operations have separate revisions. Use authorized settings actions with fresh proof, revision checks and audit. Keep deployment secrets, RP/origin, infrastructure limits and the installation profile in deployment configuration or source. See [runtime authority](PRODUCT.md#runtime-product-settings-authority).
 
-- **Fresh install:** Set `PORTAL_INSTALLATION_BOOTSTRAP_VERSION=settings-v1` and `PORTAL_BOOTSTRAP_APPLICATION_NAME` before the first migration. Analytics defaults to ON for this bootstrap. Explicit OFF takes precedence.
+- **Fresh install:** The initial application name comes from `APP_NAME`. Analytics starts disabled. Manage uploads, analytics and exports in Settings.
 - **Upgrade:** Preserve the existing environment and effective policy. For legacy settings, omitted analytics meant OFF. Confirm existing passkey capability, RP, origin and secret before migration. Stop writers, back up the database and configuration together, verify the migration ledger and install locked dependencies. Run pending migrations once, check the installation profile and restart all processes on matching code.
 - **Recovery:** Preserve legacy snapshots and audit history. Restore the matching backup before new writes or repair forward after writes. Check external migration checksums where applicable. Never replay applied migrations or restart older writers against the upgraded schema.
 

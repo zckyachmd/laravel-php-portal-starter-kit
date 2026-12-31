@@ -1,0 +1,96 @@
+name: ${PROJECT_NAME}-production
+
+x-laravel: &laravel
+    image: ${IMAGE_REGISTRY:-}${PROJECT_NAME}-api:${RELEASE_VERSION:?release required}
+    profiles: [production]
+    extends:
+        file: ../shared/compose.yaml
+        service: api
+    environment:
+        API_DIGEST: ${API_DIGEST:-}
+        WEB_DIGEST: ${WEB_DIGEST:-}
+        APP_ENV: production
+        APP_DEBUG: "false"
+        SESSION_SECURE_COOKIE: "true"
+        LOG_CHANNEL: daily
+        LOG_LEVEL: ${LOG_LEVEL:-warning}
+        LOG_DAILY_DAYS: ${LOG_DAILY_DAYS:-14}
+        APP_KEY: ${APP_KEY:?required}
+        APP_URL: ${APP_URL:?HTTPS origin required}
+        SANCTUM_STATEFUL_DOMAINS: ${DOMAIN:?domain required}
+        DB_HOST: ${DB_HOST:?required}
+        DB_DATABASE: ${DB_DATABASE:?required}
+        DB_USERNAME: ${DB_USERNAME:?required}
+        DB_PASSWORD: ${DB_PASSWORD:?required}
+        DB_SSLMODE: ${DB_SSLMODE:-require}
+        MAIL_HOST: ${MAIL_HOST:-}
+        MAIL_PORT: ${MAIL_PORT:-587}
+        AWS_ENDPOINT: ${AWS_ENDPOINT:-}
+        AWS_BUCKET: ${AWS_BUCKET:-}
+        AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+        AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+        AWS_USE_PATH_STYLE_ENDPOINT: ${AWS_USE_PATH_STYLE_ENDPOINT:-false}
+    volumes:
+        - production-storage:/project/api/storage/app
+        - production-logs:/project/api/storage/logs
+    user: "33:33"
+    cap_drop: [ALL]
+    security_opt:
+        - no-new-privileges:true
+    init: true
+    stop_grace_period: 90s
+    restart: unless-stopped
+
+services:
+    api:
+        <<: *laravel
+        container_name: ${PROJECT_NAME}-production-api
+        build:
+            context: ../..
+            dockerfile: docker/production/api/Dockerfile
+        healthcheck:
+            test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', 9000) ? 0 : 1);"]
+            interval: 10s
+            timeout: 5s
+            retries: 3
+
+    worker:
+        <<: *laravel
+        container_name: ${PROJECT_NAME}-production-worker
+        depends_on:
+            api:
+                condition: service_healthy
+        command: ["php", "artisan", "queue:work", "database", "--queue=default", "--sleep=1", "--timeout=30", "--max-time=3600"]
+
+    scheduler:
+        <<: *laravel
+        container_name: ${PROJECT_NAME}-production-scheduler
+        depends_on:
+            api:
+                condition: service_healthy
+        command: ["php", "artisan", "schedule:work"]
+
+    web:
+        container_name: ${PROJECT_NAME}-production-web
+        image: ${IMAGE_REGISTRY:-}${PROJECT_NAME}-web:${RELEASE_VERSION:?release required}
+        profiles: [production]
+        build:
+            context: ../..
+            dockerfile: docker/production/web/Dockerfile
+            args:
+                PORTAL_URL_PREFIX: ${PORTAL_URL_PREFIX:-}
+        ports:
+            - "127.0.0.1:${WEB_PORT:-8080}:8080"
+        depends_on:
+            api:
+                condition: service_healthy
+        healthcheck:
+            test: ["CMD", "nginx", "-t"]
+            interval: 10s
+            timeout: 5s
+            retries: 3
+        restart: unless-stopped
+
+volumes:
+    production-storage:
+    production-logs:

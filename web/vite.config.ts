@@ -6,6 +6,8 @@ import { portalBase } from './src/lib/portal-prefix.ts'
 import { portalPwa } from './scripts/pwa-build.ts'
 
 function getApiProxyTarget(value: string) {
+  if (value === 'http://api:8000') return value
+
   const url = new URL(value)
   if (
     !['http:', 'https:'].includes(url.protocol) ||
@@ -16,7 +18,9 @@ function getApiProxyTarget(value: string) {
     url.search ||
     url.hash
   ) {
-    throw new Error('API_PROXY_TARGET must be a loopback HTTP(S) origin')
+    throw new Error(
+      'API_PROXY_TARGET must be a loopback HTTP(S) origin or http://api:8000',
+    )
   }
   return url.origin
 }
