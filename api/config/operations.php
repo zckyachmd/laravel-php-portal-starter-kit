@@ -1,9 +1,8 @@
 <?php
 
 return [
-    // A null bootstrap value allows the reviewed fresh-install marker to choose
-    // the default. Upgrades retain the old effective policy; runtime is DB only.
+    // Legacy cutover inputs only. Runtime policy lives in the settings repository.
     // No raw URLs, request bodies, IPs, session or account IDs enter metrics.
-    'analytics_enabled' => env('PORTAL_ANALYTICS_ENABLED'),
+    'analytics_enabled' => env('PORTAL_ANALYTICS_ENABLED', false),
     'exports_enabled' => env('PORTAL_OPERATIONS_EXPORTS_ENABLED', true) === true,
 ];

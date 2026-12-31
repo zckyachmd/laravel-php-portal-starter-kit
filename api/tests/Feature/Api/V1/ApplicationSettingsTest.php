@@ -32,7 +32,7 @@ function applicationSettingsActor(bool $view = true, bool $manage = true): User
 it('defaults safely, exposes only application presentation and rejects unauthorized settings writes', function (): void {
     $defaults = app(ApplicationSettings::class)->current();
     expect(Arr::only($defaults, ['name', 'tagline', 'support_email', 'support_phone', 'default_locale', 'default_timezone', 'default_appearance', 'locale_locked', 'timezone_locked', 'version', 'brand']))->toBe([
-        'name' => 'Portal', 'tagline' => 'Member workspace', 'support_email' => null, 'support_phone' => null,
+        'name' => trim(config('app.name')), 'tagline' => 'Member workspace', 'support_email' => null, 'support_phone' => null,
         'default_locale' => 'en', 'default_timezone' => 'Asia/Jakarta', 'default_appearance' => 'system',
         'locale_locked' => false, 'timezone_locked' => false, 'version' => 1,
         'brand' => ['logo' => null, 'artwork' => null, 'upload_available' => app(ApplicationBranding::class)->canUpload()],

@@ -18,7 +18,6 @@ return [
     */
 
     'url_prefix' => env('PORTAL_URL_PREFIX', ''),
-    'installation_bootstrap_version' => env('PORTAL_INSTALLATION_BOOTSTRAP_VERSION'),
 
     /*
     |--------------------------------------------------------------------------

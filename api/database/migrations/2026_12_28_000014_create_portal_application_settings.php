@@ -10,6 +10,11 @@ return new class extends Migration
 {
     public function up(): void
     {
+        $name = config('app.name');
+        if (! is_string($name) || trim($name) === '' || mb_strlen(trim($name)) > 100) {
+            throw new RuntimeException('The application name must contain 1–100 characters.');
+        }
+
         Schema::create('portal_application_settings', function (Blueprint $table): void {
             $table->unsignedTinyInteger('id')->primary();
             $table->string('name', 100);
@@ -39,7 +44,7 @@ return new class extends Migration
         });
         DB::table('portal_application_settings')->insert([
             'id' => 1,
-            'name' => 'Portal',
+            'name' => trim($name),
             'tagline' => 'Member workspace',
             'support_email' => null,
             'default_locale' => 'en',
