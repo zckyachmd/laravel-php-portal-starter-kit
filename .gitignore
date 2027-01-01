@@ -1,0 +1,4 @@
+/.docker/
+/docker/.env
+/docker/*/.env
+/docker/tls/

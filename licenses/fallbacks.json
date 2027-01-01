@@ -1,0 +1,287 @@
+{
+  "fallbacks": [
+    {
+      "ecosystem": "composer",
+      "names": [
+        "pusher/pusher-php-server"
+      ],
+      "version": "7.3.0",
+      "license": "MIT",
+      "documents": [
+        {
+          "path": "upstream/pusher-7.3.0-attribution.md",
+          "source": "https://github.com/pusher/pusher-http-php/blob/058d8464246118110a341fc2e6e70c7c8b6a7f2c/README.md#license",
+          "sha256": "febe66121169c64c74f0fb574d7f52bd48e160422b7a6d2400fd95e124fbe86d"
+        },
+        {
+          "path": "upstream/mit-standard-spdx-3.27.0.txt",
+          "source": "https://github.com/spdx/license-list-data/blob/v3.27.0/text/MIT.txt",
+          "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+        }
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "names": [
+        "embla-carousel",
+        "embla-carousel-react",
+        "embla-carousel-reactive-utils"
+      ],
+      "version": "8.6.0",
+      "license": "MIT",
+      "documents": [
+        {
+          "path": "upstream/embla-8.6.0.txt",
+          "source": "https://github.com/davidjerleke/embla-carousel/blob/0fe65834136f1aa35e4c1a4a477e5ccb4bb5ee54/LICENSE",
+          "sha256": "992490064b90ec94c302fe5f29dcc14cb44145857064e46f9ffe6c8f511c1093"
+        }
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "names": [
+        "@orval/angular",
+        "@orval/axios",
+        "@orval/core",
+        "@orval/effect",
+        "@orval/fetch",
+        "@orval/hono",
+        "@orval/mcp",
+        "@orval/mock",
+        "@orval/pinia-colada",
+        "@orval/query",
+        "@orval/solid-start",
+        "@orval/swr",
+        "@orval/valibot",
+        "@orval/zod",
+        "orval"
+      ],
+      "version": "8.54.0",
+      "license": "MIT",
+      "documents": [
+        {
+          "path": "upstream/orval-8.54.0.txt",
+          "source": "https://github.com/orval-labs/orval/blob/v8.54.0/LICENSE",
+          "sha256": "a8e153aafa1d73e70356ffaed4b1699a324c022b4ac4be9c3bdc385c96d52a20"
+        }
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "names": [
+        "@esbuild/aix-ppc64",
+        "@esbuild/android-arm",
+        "@esbuild/android-arm64",
+        "@esbuild/android-x64",
+        "@esbuild/darwin-arm64",
+        "@esbuild/darwin-x64",
+        "@esbuild/freebsd-arm64",
+        "@esbuild/freebsd-x64",
+        "@esbuild/linux-arm",
+        "@esbuild/linux-arm64",
+        "@esbuild/linux-ia32",
+        "@esbuild/linux-loong64",
+        "@esbuild/linux-mips64el",
+        "@esbuild/linux-ppc64",
+        "@esbuild/linux-riscv64",
+        "@esbuild/linux-s390x",
+        "@esbuild/linux-x64",
+        "@esbuild/netbsd-arm64",
+        "@esbuild/netbsd-x64",
+        "@esbuild/openbsd-arm64",
+        "@esbuild/openbsd-x64",
+        "@esbuild/openharmony-arm64",
+        "@esbuild/sunos-x64",
+        "@esbuild/win32-arm64",
+        "@esbuild/win32-ia32",
+        "@esbuild/win32-x64"
+      ],
+      "version": "0.28.2",
+      "license": "MIT",
+      "documents": [
+        {
+          "path": "upstream/esbuild-0.28.2.txt",
+          "source": "https://github.com/evanw/esbuild/blob/v0.28.2/LICENSE.md",
+          "sha256": "b40ec5baec7bb34fa5b1c09521fa3cd52d5fad7adafed74932a2010d3612a681"
+        }
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "names": [
+        "@oxc-parser/binding-android-arm-eabi",
+        "@oxc-parser/binding-android-arm64",
+        "@oxc-parser/binding-darwin-arm64",
+        "@oxc-parser/binding-darwin-x64",
+        "@oxc-parser/binding-freebsd-x64",
+        "@oxc-parser/binding-linux-arm-gnueabihf",
+        "@oxc-parser/binding-linux-arm-musleabihf",
+        "@oxc-parser/binding-linux-arm64-gnu",
+        "@oxc-parser/binding-linux-arm64-musl",
+        "@oxc-parser/binding-linux-ppc64-gnu",
+        "@oxc-parser/binding-linux-riscv64-gnu",
+        "@oxc-parser/binding-linux-riscv64-musl",
+        "@oxc-parser/binding-linux-s390x-gnu",
+        "@oxc-parser/binding-linux-x64-gnu",
+        "@oxc-parser/binding-linux-x64-musl",
+        "@oxc-parser/binding-openharmony-arm64",
+        "@oxc-parser/binding-win32-arm64-msvc",
+        "@oxc-parser/binding-win32-ia32-msvc",
+        "@oxc-parser/binding-win32-x64-msvc"
+      ],
+      "version": "0.159.0",
+      "license": "MIT",
+      "documents": [
+        {
+          "path": "upstream/oxc-crates-0.159.0.txt",
+          "source": "https://github.com/oxc-project/oxc/blob/d9483516f84068f867e0a3949ac0ec53ef82aa63/LICENSE",
+          "sha256": "95ced5ecf1133fbf41d409b5555c86c344f83f3b019926057ddbc07cfdcc27b3"
+        }
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "names": [
+        "@oxlint/binding-android-arm-eabi",
+        "@oxlint/binding-android-arm64",
+        "@oxlint/binding-darwin-arm64",
+        "@oxlint/binding-darwin-x64",
+        "@oxlint/binding-freebsd-x64",
+        "@oxlint/binding-linux-arm-gnueabihf",
+        "@oxlint/binding-linux-arm-musleabihf",
+        "@oxlint/binding-linux-arm64-gnu",
+        "@oxlint/binding-linux-arm64-musl",
+        "@oxlint/binding-linux-ppc64-gnu",
+        "@oxlint/binding-linux-riscv64-gnu",
+        "@oxlint/binding-linux-riscv64-musl",
+        "@oxlint/binding-linux-s390x-gnu",
+        "@oxlint/binding-linux-x64-gnu",
+        "@oxlint/binding-linux-x64-musl",
+        "@oxlint/binding-openharmony-arm64",
+        "@oxlint/binding-win32-arm64-msvc",
+        "@oxlint/binding-win32-ia32-msvc",
+        "@oxlint/binding-win32-x64-msvc"
+      ],
+      "version": "1.98.0",
+      "license": "MIT",
+      "documents": [
+        {
+          "path": "upstream/oxlint-1.98.0.txt",
+          "source": "https://github.com/oxc-project/oxc/blob/0c45df6e8cde88bdeaef432ace6b00620420135a/LICENSE",
+          "sha256": "95ced5ecf1133fbf41d409b5555c86c344f83f3b019926057ddbc07cfdcc27b3"
+        }
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "names": [
+        "@rolldown/binding-android-arm-eabi",
+        "@rolldown/binding-android-arm64",
+        "@rolldown/binding-darwin-arm64",
+        "@rolldown/binding-darwin-x64",
+        "@rolldown/binding-freebsd-x64",
+        "@rolldown/binding-linux-arm-gnueabihf",
+        "@rolldown/binding-linux-arm64-gnu",
+        "@rolldown/binding-linux-arm64-musl",
+        "@rolldown/binding-linux-ppc64-gnu",
+        "@rolldown/binding-linux-s390x-gnu",
+        "@rolldown/binding-linux-x64-gnu",
+        "@rolldown/binding-linux-x64-musl",
+        "@rolldown/binding-openharmony-arm64",
+        "@rolldown/binding-wasm32-wasi",
+        "@rolldown/binding-win32-arm64-msvc",
+        "@rolldown/binding-win32-x64-msvc"
+      ],
+      "version": "1.5.1",
+      "license": "MIT",
+      "documents": [
+        {
+          "path": "upstream/rolldown-1.5.1.txt",
+          "source": "https://github.com/rolldown/rolldown/blob/v1.5.1/LICENSE",
+          "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734"
+        }
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "names": [
+        "@tailwindcss/oxide-android-arm64",
+        "@tailwindcss/oxide-darwin-arm64",
+        "@tailwindcss/oxide-darwin-x64",
+        "@tailwindcss/oxide-freebsd-x64",
+        "@tailwindcss/oxide-linux-arm-gnueabihf",
+        "@tailwindcss/oxide-linux-arm64-gnu",
+        "@tailwindcss/oxide-linux-arm64-musl",
+        "@tailwindcss/oxide-linux-x64-gnu",
+        "@tailwindcss/oxide-linux-x64-musl",
+        "@tailwindcss/oxide-wasm32-wasi",
+        "@tailwindcss/oxide-win32-arm64-msvc",
+        "@tailwindcss/oxide-win32-x64-msvc"
+      ],
+      "version": "4.3.5",
+      "license": "MIT",
+      "documents": [
+        {
+          "path": "upstream/tailwindcss-4.3.5.txt",
+          "source": "https://github.com/tailwindlabs/tailwindcss/blob/v4.3.5/LICENSE",
+          "sha256": "60e0b68c0f35c078eef3a5d29419d0b03ff84ec1df9c3f9d6e39a519a5ae7985"
+        }
+      ]
+    },
+    {
+      "ecosystem": "npm",
+      "names": [
+        "@napi-rs/wasm-runtime"
+      ],
+      "version": "1.2.2",
+      "license": "MIT",
+      "documents": [
+        {
+          "path": "upstream/napi-rs-wasm-runtime-1.2.2.txt",
+          "source": "https://github.com/napi-rs/napi-rs/blob/5b344c367eeed81d1917f7c4d8e65b1adc16de12/LICENSE",
+          "sha256": "3f1ce66533302df3a32edbfdfc0b78f0dd34659e4c1f5817162e5ea3c2297215"
+        }
+      ]
+    }
+  ],
+  "buildOnlyMetadata": [
+    {
+      "name": "@scalar/openapi-types",
+      "version": "0.9.8",
+      "license": "MIT",
+      "source": "https://registry.npmjs.org/@scalar/openapi-types/0.9.8",
+      "reason": "Orval/OpenAPI build-time schema tooling; standalone exact release licence text absent."
+    },
+    {
+      "name": "@scalar/openapi-types",
+      "version": "0.9.10",
+      "license": "MIT",
+      "source": "https://registry.npmjs.org/@scalar/openapi-types/0.9.10",
+      "reason": "Orval/OpenAPI build-time schema tooling; standalone exact release licence text absent."
+    },
+    {
+      "name": "@tybys/wasm-util",
+      "version": "0.10.3",
+      "license": "MIT",
+      "source": "https://github.com/toyobayashi/wasm-util/tree/efb17cc128a30fb16b58127738f09c8871a3f7d1",
+      "reason": "Optional compiler WASM runtime helper; exact source repository declares MIT but no standalone text."
+    }
+  ],
+  "copiedSource": [
+    {
+      "path": "upstream/laravel-skeleton-attribution.md",
+      "source": "Initial scaffold commit d7ef5e06:api/README.md; upstream https://github.com/laravel/laravel/blob/dbc48fee6fa52e2fd9bf612db2a4e0861ac25b18/README.md#license",
+      "sha256": "eb82b87b295276da9ceb484a2458c3aedcb871c9a7573d131634e8a2f5db9ef3"
+    },
+    {
+      "path": "upstream/mit-standard-spdx-3.27.0.txt",
+      "source": "https://github.com/spdx/license-list-data/blob/v3.27.0/text/MIT.txt",
+      "sha256": "b05785f9f18e6716bab63424b11454513b9943a222595b70411009202fc592b5"
+    },
+    {
+      "path": "upstream/shadcn-ui.txt",
+      "source": "https://github.com/shadcn-ui/ui/blob/a3ba5d44947e53034ac124f728e20b3b5b20e53f/LICENSE.md",
+      "sha256": "1564074e13439397221ffd522e2e504d56561994a23d371aa5e3ad43e4f5423f"
+    }
+  ]
+}

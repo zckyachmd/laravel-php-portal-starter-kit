@@ -1,0 +1,24 @@
+.portal-route-enter {
+  animation: portal-route-enter var(--portal-motion-enter, 160ms)
+    var(--portal-ease, ease-out) both;
+}
+
+@keyframes portal-route-enter {
+  from {
+    opacity: 0.94;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .portal-route-enter {
+    animation: none;
+  }
+}
+html[data-portal-motion='reduce'] .portal-route-enter {
+  animation: none;
+}

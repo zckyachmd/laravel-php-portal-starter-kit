@@ -1,0 +1,10 @@
+services:
+    postgres:
+        ports:
+            - "127.0.0.1:${DB_HOST_PORT:-5432}:5432"
+    mailpit:
+        ports:
+            - "127.0.0.1:18025:8025"
+    rustfs:
+        ports:
+            - "127.0.0.1:19001:9001"

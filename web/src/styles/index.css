@@ -1,0 +1,176 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
+@import '@fontsource-variable/geist';
+@import './theme.css';
+@import './shell.css';
+@import './motion.css';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  /* Typography and shape */
+  --font-sans: var(--portal-font-sans);
+  --font-heading: var(--font-sans);
+  --font-mono: var(--portal-font-mono);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+
+  --radius-workspace: var(--portal-radius-panel);
+  --radius-workspace-mobile: var(--portal-radius-panel-mobile);
+  --radius-inspector: var(--portal-radius-overlay);
+  --radius-popover: var(--portal-radius-popover);
+  --radius-command: var(--portal-radius-command);
+  --shadow-workspace: var(--portal-shadow-panel);
+  --shadow-inspector: var(--portal-shadow-overlay);
+
+  /* Surfaces and text */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-section: color-mix(in srgb, var(--card) 76%, var(--muted));
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+
+  /* Actions and focus */
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Status colors */
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-scrim: var(--portal-scrim);
+  --color-success-surface: var(--portal-status-success-surface);
+  --color-warning-surface: var(--portal-status-warning-surface);
+  --color-status-disabled: var(--portal-status-disabled);
+  --color-status-disabled-surface: var(--portal-status-disabled-surface);
+  --color-success: var(--portal-status-success);
+  --color-warning: var(--portal-status-warning);
+
+  /* Sidebar */
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Charts */
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+  }
+}
+
+/* Blend fine-pointer scrollbars with the current surface. Preserve native
+   touch/forced-color behavior and explicit scrollbar utility overrides. */
+@layer base {
+  @media (pointer: fine) and (forced-colors: none) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: color-mix(
+          in srgb,
+          var(--muted-foreground) 48%,
+          transparent
+        )
+        transparent;
+    }
+
+    @supports selector(::-webkit-scrollbar) {
+      * {
+        /* Chromium applies non-auto standard scrollbar styles before pseudos. */
+        scrollbar-width: auto;
+        scrollbar-color: auto;
+      }
+      *::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+      }
+      *::-webkit-scrollbar-track,
+      *::-webkit-scrollbar-corner {
+        background: transparent;
+      }
+      *::-webkit-scrollbar-thumb {
+        border: 2px solid transparent;
+        border-radius: 999px;
+        background-color: color-mix(
+          in srgb,
+          var(--muted-foreground) 48%,
+          transparent
+        );
+        background-clip: padding-box;
+      }
+      *::-webkit-scrollbar-thumb:hover {
+        background-color: color-mix(
+          in srgb,
+          var(--muted-foreground) 72%,
+          transparent
+        );
+      }
+      *::-webkit-scrollbar-thumb:active {
+        background-color: color-mix(
+          in srgb,
+          var(--muted-foreground) 85%,
+          transparent
+        );
+      }
+    }
+  }
+}
+
+/* Portalled overlays must follow the same protected revalidation boundary. */
+:root[data-portal-checking-session='true']
+  :is(
+    [data-slot='dialog-content'],
+    [data-slot='dialog-overlay'],
+    [data-slot='alert-dialog-content'],
+    [data-slot='alert-dialog-overlay'],
+    [data-slot='sheet-content'],
+    [data-slot='sheet-overlay'],
+    [data-slot='drawer-content'],
+    [data-slot='drawer-overlay'],
+    [data-slot='popover-content'],
+    [data-slot='dropdown-menu-content'],
+    [data-slot='dropdown-menu-sub-content'],
+    [data-slot='select-content'],
+    [data-slot='combobox-content'],
+    [data-slot='context-menu-content'],
+    [data-slot='context-menu-sub-content'],
+    [data-slot='menubar-content'],
+    [data-slot='menubar-sub-content'],
+    [data-slot='tooltip-content'],
+    [data-slot='hover-card-content']
+  ) {
+  visibility: hidden;
+  pointer-events: none;
+}

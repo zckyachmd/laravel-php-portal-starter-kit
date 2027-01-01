@@ -1,0 +1,105 @@
+name: Quality and release
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+permissions:
+  contents: read
+
+jobs:
+  product-profile:
+    name: Product profile
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.profile.outputs.matrix }}
+      publish: ${{ steps.profile.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: profile
+        run: sh scripts/ci-product-profile.sh
+  quality:
+    name: Quality (${{ matrix.profile }})
+    needs: product-profile
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix: ${{ fromJSON(needs.product-profile.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: pdo_sqlite, pdo_pgsql, intl, gd, zip, pcntl, bcmath
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Backend and manifest quality
+        working-directory: api
+        run: |
+          composer install --no-interaction --prefer-dist
+          if [ "${{ matrix.profile }}" != configured ]; then
+            printf 'yes\n' | php artisan product:configure --derive --teams-mode='${{ matrix.profile }}' --product-id='${{ matrix.product_id }}'
+          fi
+          php -r 'require "vendor/autoload.php"; App\Support\Installation\ProductProfile::readConfigured("product.json");'
+          python3 ../scripts/test-ci-product-profile.py
+          python3 ../scripts/test-verify-main-quality.py
+          cp .env.example .env
+          php artisan key:generate
+          composer quality
+          node ../scripts/third-party-notices.mjs api
+      - name: Frontend quality
+        if: matrix.frontend
+        working-directory: web
+        run: |
+          npm ci
+          npm run quality
+          npm run build
+  verified-main:
+    name: Verify exact main quality
+    needs: product-profile
+    if: github.ref_type == 'tag' && needs.product-profile.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify successful quality at the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/verify-main-quality.py
+  publish:
+    needs: [product-profile, verified-main]
+    if: github.ref_type == 'tag' && needs.verified-main.result == 'success' && needs.product-profile.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      REGISTRY: ${{ vars.IMAGE_REGISTRY || 'ghcr.io' }}
+      PREFIX: ${{ vars.PORTAL_URL_PREFIX }}
+      PROJECT: ${{ vars.PROJECT_NAME || 'portal' }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Require committed derivative identity
+        run: git ls-files --error-unmatch api/product.json && test -s api/product.json && test ! -L api/product.json
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Build and publish both images
+        env:
+          TOKEN: ${{ secrets.REGISTRY_TOKEN || github.token }}
+          USERNAME: ${{ vars.REGISTRY_USERNAME || github.actor }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          base="$REGISTRY/${GITHUB_REPOSITORY_OWNER,,}/$PROJECT"
+          printf '%s' "$TOKEN" | docker login "$REGISTRY" -u "$USERNAME" --password-stdin
+          IMAGE_BASE="$base" VERSION="$GITHUB_REF_NAME" PORTAL_URL_PREFIX="$PREFIX" sh docker/production/release/build.sh
+          cat portal-release/images.env >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portal-release
+          path: portal-release/
+          include-hidden-files: true

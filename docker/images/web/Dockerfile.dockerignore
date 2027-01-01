@@ -1,0 +1,15 @@
+*
+!web/
+!web/**
+!docker/production/Caddyfile
+!docker/images/web/dev.sh
+web/node_modules
+web/dist
+web/.env*
+
+!LICENSE.md
+!THIRD_PARTY_NOTICES.md
+!licenses/
+!licenses/**
+!scripts/
+!scripts/third-party-notices.mjs

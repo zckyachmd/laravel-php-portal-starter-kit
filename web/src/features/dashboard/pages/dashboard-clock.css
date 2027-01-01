@@ -1,0 +1,17 @@
+.portal-dashboard-clock-colon {
+  animation: portal-clock-colon 1s steps(1, end) infinite;
+}
+@keyframes portal-clock-colon {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.65;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .portal-dashboard-clock-colon {
+    animation: none;
+  }
+}

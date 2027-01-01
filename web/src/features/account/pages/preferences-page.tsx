@@ -1,0 +1,415 @@
+import { PreferenceCardHeader } from '../components/preference-card-header'
+import { PageActionStatus } from '@/components/shared/page-action-dock'
+import { StickyActionLayout } from '@/components/shared/sticky-action-dock'
+import {
+  pageActionState,
+  pageActionDetail,
+} from '@/components/shared/page-action-dock-state'
+import { useState, type FormEvent } from 'react'
+import './account-presentation.css'
+import { useQueryClient } from '@tanstack/react-query'
+import { useBlocker } from '@tanstack/react-router'
+import {
+  useAuthAction,
+  WorkingButton,
+  useAuthLanguage,
+  useSessionIdentity,
+} from '@/features/auth'
+import { Card, CardContent } from '@/components/ui/card'
+import { Label } from '@/components/ui/label'
+import { LanguageFlag } from '@/components/shared/language-selector'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { RadioGroup as RadioGroupPrimitive } from 'radix-ui'
+import { Lock } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { blocksAccountDraftNavigation } from '../components/account-draft-navigation'
+import { notifyPortal } from '@/components/shared/notify-portal'
+import { SearchableOptionSelect } from '@/components/shared/option-select'
+import { AccountLayout, AccountPending } from '../components/account-layout'
+import { PortalPushPreferences } from '../components/portal-push-preferences'
+import { useAccountPreferences } from '../api/account-queries'
+import { updatePreferences } from '../api/account-client'
+import type { AccountPreferences } from '@/services/api/generated/accountPreferences'
+
+export function PreferencesPage() {
+  const { t } = useAuthLanguage()
+  const session = useSessionIdentity()
+  const id = session.user?.id ?? ''
+  const preferences = useAccountPreferences(id)
+  return (
+    <AccountLayout
+      title={t('Preferences', 'Preferensi')}
+      description={t(
+        'Personal appearance, language, timezone, and notification delivery.',
+        'Tampilan, bahasa, zona waktu, dan pengiriman notifikasi.',
+      )}
+    >
+      {!preferences.data || preferences.isError ? (
+        <AccountPending
+          variant="preferences"
+          error={preferences.error}
+          retry={() => void preferences.refetch()}
+        />
+      ) : (
+        <PreferenceForm key={id} current={preferences.data} id={id} />
+      )}
+    </AccountLayout>
+  )
+}
+const timezoneChoices = ['UTC', ...Intl.supportedValuesOf('timeZone')]
+function PreferenceForm({
+  current,
+  id,
+}: {
+  current: AccountPreferences
+  id: string
+}) {
+  const { t } = useAuthLanguage()
+  const client = useQueryClient()
+  const [draft, setDraft] = useState(current)
+  const [baseline, setBaseline] = useState(current)
+  if (JSON.stringify(baseline) !== JSON.stringify(current)) {
+    setDraft({
+      ...current,
+      locale:
+        current.locale_locked || draft.locale === baseline.locale
+          ? current.locale
+          : draft.locale,
+      timezone:
+        current.timezone_locked || draft.timezone === baseline.timezone
+          ? current.timezone
+          : draft.timezone,
+      appearance:
+        draft.appearance === baseline.appearance
+          ? current.appearance
+          : draft.appearance,
+    })
+    setBaseline(current)
+  }
+  const action = useAuthAction()
+  const dirty = JSON.stringify(draft) !== JSON.stringify(current)
+  const blocker = useBlocker({
+    shouldBlockFn: ({ current, next }) =>
+      blocksAccountDraftNavigation(dirty, current.fullPath, next.fullPath),
+    enableBeforeUnload: () => dirty,
+    withResolver: true,
+  })
+
+  const notify = (success: boolean) =>
+    notifyPortal({
+      operationId: 'account.preferences.save',
+      variant: success ? 'success' : 'error',
+      title: success
+        ? t('Preferences saved', 'Preferensi tersimpan')
+        : t('Could not save preferences', 'Gagal menyimpan preferensi'),
+      description: success
+        ? undefined
+        : t(
+            'Your draft is retained. Try again.',
+            'Draf tetap tersimpan. Silakan coba lagi.',
+          ),
+      dismissLabel: t('Dismiss notification', 'Tutup notifikasi'),
+    })
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    if (!dirty) return
+    const changedOtherPreferences =
+      draft.locale !== current.locale || draft.timezone !== current.timezone
+    void action.run(
+      async () => {
+        const next = await updatePreferences(draft)
+        setDraft(next)
+        client.setQueryData(['account', id, 'preferences'], next)
+        if (changedOtherPreferences) notify(true)
+      },
+      () => notify(false),
+    )
+  }
+  const options = Array.from(
+    new Set([current.timezone, ...timezoneChoices]),
+  ).map((value) => ({ value, label: value.replaceAll('_', ' ') }))
+  const dockState = pageActionState({ dirty, busy: action.busy })
+  return (
+    <StickyActionLayout
+      label={t('Page actions', 'Tindakan halaman')}
+      contentClassName="space-y-4 min-w-0"
+      reserveAccessorySpace
+      leading={
+        <PageActionStatus
+          title={t('Preferences', 'Preferensi')}
+          state={dockState}
+          detail={pageActionDetail(t, dockState)}
+        />
+      }
+      trailing={
+        <>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!dirty || action.busy}
+            onClick={() => {
+              setDraft(current)
+              action.clear()
+            }}
+          >
+            {t('Discard', 'Batalkan')}
+          </Button>
+          <WorkingButton
+            type="submit"
+            form="account-preferences-form"
+            busy={action.busy}
+            disabled={!dirty}
+            className="w-full sm:w-auto"
+          >
+            {t('Save preferences', 'Simpan preferensi')}
+          </WorkingButton>
+        </>
+      }
+    >
+      <form
+        id="account-preferences-form"
+        className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] items-stretch"
+        onSubmit={submit}
+      >
+        <Card className="account-form-panel account-preferences-pair min-w-0 h-full">
+          <PreferenceCardHeader kind="appearance" />
+          <CardContent>
+            <RadioGroup
+              aria-labelledby="preference-theme-label"
+              value={draft.appearance}
+              onValueChange={(value) =>
+                setDraft({
+                  ...draft,
+                  appearance: value as AccountPreferences['appearance'],
+                })
+              }
+              className="grid grid-cols-1 min-[360px]:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3 gap-2 sm:gap-3"
+              disabled={action.busy}
+            >
+              {[
+                { value: 'light', label: t('Light', 'Terang') },
+                { value: 'dark', label: t('Dark', 'Gelap') },
+                {
+                  value: 'system',
+                  label: t('System', 'Sistem'),
+                },
+              ].map(({ value, label }) => (
+                <Label
+                  key={value}
+                  htmlFor={'theme-' + value}
+                  className={
+                    'relative grid grid-cols-[minmax(0,5.5rem)_minmax(0,1fr)] min-[360px]:grid-cols-1 lg:grid-cols-[minmax(0,5.5rem)_minmax(0,1fr)] xl:grid-cols-1 items-center min-w-0 gap-2 cursor-pointer rounded-lg border p-2 sm:p-3 focus-within:ring-2 focus-within:ring-ring transition-colors ' +
+                    (draft.appearance === value
+                      ? 'border-sidebar-primary bg-accent text-accent-foreground ring-1 ring-sidebar-primary/20'
+                      : 'hover:bg-muted/40')
+                  }
+                >
+                  <AppearancePreview value={value} />
+                  <span className="col-start-2 row-start-1 flex min-w-0 items-center justify-between gap-1 text-xs sm:text-sm min-[360px]:col-start-1 min-[360px]:row-start-2 lg:col-start-2 lg:row-start-1 xl:col-start-1 xl:row-start-2">
+                    <span className="font-medium">{label}</span>
+                    <RadioGroupItem id={'theme-' + value} value={value} />
+                  </span>
+                </Label>
+              ))}
+            </RadioGroup>
+            <p className="mt-3 text-xs text-muted-foreground">
+              {t(
+                'System follows your device appearance automatically.',
+                'Sistem mengikuti tampilan perangkat secara otomatis.',
+              )}
+            </p>
+          </CardContent>
+        </Card>
+        <Card className="account-form-panel account-preferences-pair min-w-0 h-full">
+          <PreferenceCardHeader kind="locale" />
+          <CardContent className="grid min-w-0 gap-4">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                <Label id="preference-language-label">
+                  {t('Language', 'Bahasa')}
+                </Label>
+                {current.locale_locked && (
+                  <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                    <Lock className="size-3.5" aria-hidden="true" />
+                    {t('Managed by application', 'Dikelola aplikasi')}
+                  </span>
+                )}
+              </div>
+              <RadioGroup
+                aria-labelledby="preference-language-label"
+                orientation="horizontal"
+                value={draft.locale}
+                onValueChange={(value) =>
+                  setDraft({ ...draft, locale: value === 'id' ? 'id' : 'en' })
+                }
+                disabled={action.busy || current.locale_locked}
+                className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2"
+              >
+                <TooltipProvider delayDuration={150}>
+                  {(
+                    [
+                      { value: 'en', title: 'English (EN)' },
+                      { value: 'id', title: 'Bahasa Indonesia (ID)' },
+                    ] as const
+                  ).map((option) => (
+                    <Tooltip key={option.value}>
+                      <TooltipTrigger asChild>
+                        <RadioGroupPrimitive.Item
+                          id={'preference-language-' + option.value}
+                          value={option.value}
+                          aria-label={option.title}
+                          className={
+                            'relative flex min-w-0 min-h-11 justify-start gap-2 items-center rounded-lg border px-3 py-2 focus-visible:ring-2 focus-visible:ring-ring transition-colors [&>svg]:h-[18px] [&>svg]:w-[27px] [&>svg]:shrink-0 ' +
+                            (draft.locale === option.value
+                              ? 'border-sidebar-primary bg-accent text-accent-foreground ring-1 ring-sidebar-primary/20 '
+                              : 'hover:bg-muted/40 ') +
+                            (action.busy || current.locale_locked
+                              ? 'cursor-default ' +
+                                (draft.locale === option.value
+                                  ? ''
+                                  : 'opacity-65')
+                              : 'cursor-pointer')
+                          }
+                        >
+                          <LanguageFlag locale={option.value} />
+                          <span
+                            className="min-w-0 text-xs sm:text-sm font-medium text-left"
+                            aria-hidden="true"
+                          >
+                            {option.title}
+                          </span>
+                        </RadioGroupPrimitive.Item>
+                      </TooltipTrigger>
+                      <TooltipContent>{option.title}</TooltipContent>
+                    </Tooltip>
+                  ))}
+                </TooltipProvider>
+              </RadioGroup>
+            </div>
+            <div className="min-w-0 space-y-2">
+              <SearchableOptionSelect
+                label={t('Timezone', 'Zona waktu')}
+                responsiveSheet
+                allowClear={false}
+                messages={{
+                  select: t('Select timezone', 'Pilih zona waktu'),
+                  search: t('Search timezones…', 'Cari zona waktu…'),
+                  clear: t('Clear', 'Hapus'),
+                  clearSearch: t('Clear search', 'Hapus pencarian'),
+                  current: t('Current selection', 'Pilihan saat ini'),
+                  empty: t(
+                    'No matching timezones.',
+                    'Zona waktu tidak ditemukan.',
+                  ),
+                  count: (count) =>
+                    t(
+                      count + (count === 1 ? ' timezone' : ' timezones'),
+                      count + ' zona waktu',
+                    ),
+                }}
+                value={draft.timezone}
+                options={options}
+                disabled={action.busy || current.timezone_locked}
+                onChange={(timezone) => setDraft({ ...draft, timezone })}
+              />
+              {current.timezone_locked && (
+                <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <Lock className="size-3.5" aria-hidden="true" />
+                  {t('Managed by application', 'Dikelola aplikasi')}
+                </p>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      </form>
+      <PortalPushPreferences />
+      <AlertDialog
+        open={blocker.status === 'blocked'}
+        onOpenChange={(open) => {
+          if (!open && blocker.status === 'blocked') blocker.reset()
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t(
+                'Discard unsaved changes?',
+                'Buang perubahan yang belum disimpan?',
+              )}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t(
+                'Your preference changes have not been saved.',
+                'Perubahan preferensi belum disimpan.',
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="account-action-row">
+            <AlertDialogCancel
+              onClick={() => blocker.status === 'blocked' && blocker.reset()}
+            >
+              {t('Keep editing', 'Lanjutkan edit')}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => blocker.status === 'blocked' && blocker.proceed()}
+            >
+              {t('Discard changes', 'Buang perubahan')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </StickyActionLayout>
+  )
+}
+
+function AppearancePreview({ value }: { value: string }) {
+  const panel = (dark: boolean) => (
+    <div
+      className={
+        'flex h-full items-stretch gap-1 sm:gap-1.5 p-1 sm:p-2 ' +
+        (dark ? 'bg-zinc-900 text-zinc-600' : 'bg-zinc-100 text-zinc-300')
+      }
+    >
+      <div className="w-1/4 rounded bg-current opacity-65"></div>
+      <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+        <div className="h-1.5 rounded bg-current opacity-80 sm:h-2"></div>
+        <div className="flex-1 rounded border border-current"></div>
+        <div className="h-1.5 w-3/5 rounded bg-current opacity-70 sm:h-2"></div>
+      </div>
+    </div>
+  )
+  return (
+    <div
+      aria-hidden="true"
+      className="relative col-start-1 row-start-1 aspect-video w-full min-w-0 overflow-hidden rounded-md border sm:aspect-[16/7]"
+    >
+      {value === 'system' ? (
+        <>
+          {panel(false)}
+          <div className="absolute inset-0 [clip-path:inset(0_0_0_50%)]">
+            {panel(true)}
+          </div>
+        </>
+      ) : (
+        panel(value === 'dark')
+      )}
+    </div>
+  )
+}

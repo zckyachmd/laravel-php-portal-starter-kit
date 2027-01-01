@@ -1,0 +1,276 @@
+/* The fixed Radix select and searchable option field share the same visual contract. */
+.portal-select-trigger,
+.portal-select-field {
+  --select-height: var(--portal-control-height);
+  --select-radius: var(--radius-lg);
+  min-width: 0;
+  height: var(--select-height);
+  min-height: var(--select-height);
+  border-radius: var(--select-radius);
+  font-weight: 400;
+}
+.portal-select-trigger[data-size='sm'],
+.portal-select-field[data-size='sm'] {
+  --select-height: var(--portal-control-height-sm);
+  --select-radius: var(--radius-md);
+}
+.portal-select-trigger[data-size='lg'],
+.portal-select-field[data-size='lg'] {
+  --select-height: var(--portal-control-height-lg);
+}
+.portal-select-field {
+  display: flex;
+  align-items: center;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--input);
+  transition:
+    box-shadow 120ms,
+    background-color 120ms;
+}
+@media (hover: hover) and (pointer: fine) {
+  .portal-select-field:has(
+    > .portal-select-integrated-trigger:not(:disabled):hover
+  ) {
+    background: color-mix(in srgb, var(--muted) 30%, var(--card));
+    box-shadow: inset 0 0 0 1px
+      color-mix(in srgb, var(--ring) 55%, var(--input));
+  }
+}
+.portal-select-field:has([data-state='open']),
+.portal-select-field:has([aria-expanded='true']) {
+  background: color-mix(in srgb, var(--muted) 30%, var(--card));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ring) 55%, var(--input));
+}
+.portal-select-field:has(:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+.portal-select-field:has([data-portal-select-trigger]:disabled) {
+  background: color-mix(in srgb, var(--input) 25%, var(--card));
+}
+.portal-select-field > .portal-select-integrated-trigger {
+  height: 100%;
+  min-height: 0;
+  flex: 1 1 0;
+  min-width: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  font-weight: 400;
+}
+.portal-select-field > .portal-select-integrated-trigger:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.portal-select-field > .portal-select-clear {
+  flex: none;
+  width: var(--portal-control-height-sm);
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  border-radius: var(--select-radius);
+}
+.portal-select-menu,
+.portal-option-menu {
+  border: 1px solid var(--border);
+  border-radius: var(--portal-radius-popover);
+  background: var(--popover);
+  box-shadow: var(--portal-shadow-overlay);
+  max-width: calc(100vw - 24px);
+}
+.portal-select-menu[data-align-trigger='false'] {
+  /* Intrinsic label width + the reserved indicator, rather than the trigger alone. */
+  width: max-content;
+  min-width: min(
+    max(var(--radix-select-trigger-width), 8rem),
+    var(--radix-select-content-available-width),
+    calc(100vw - 24px)
+  );
+  max-width: min(
+    max(var(--radix-select-trigger-width), 24rem),
+    var(--radix-select-content-available-width),
+    calc(100vw - 24px)
+  );
+}
+.portal-select-menu [data-slot='select-item'],
+.portal-option-menu [data-slot='command-item'],
+.portal-option-picker-drawer [data-slot='command-item'] {
+  min-height: var(--portal-control-height-sm);
+  border-radius: var(--radius-md);
+  padding-block: 6px;
+  line-height: 1.35;
+  font-size: 14px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.portal-select-menu [data-slot='select-item'] {
+  padding-inline: 10px 32px;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.portal-select-menu [data-slot='select-item-text'] {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.portal-select-menu [data-slot='select-item'][data-state='checked'],
+.portal-option-menu [data-current='true'],
+.portal-option-picker-drawer [data-current='true'] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+  font-weight: 500;
+}
+.portal-select-menu [data-slot='select-item'][data-highlighted],
+.portal-option-menu [data-slot='command-item'][data-selected='true'],
+.portal-option-picker-drawer [data-slot='command-item'][data-selected='true'] {
+  outline: 1px solid color-mix(in srgb, var(--ring) 40%, transparent);
+  outline-offset: -1px;
+  background: var(--muted);
+}
+.portal-select-menu
+  [data-slot='select-item'][data-state='checked'][data-highlighted],
+.portal-option-menu
+  [data-slot='command-item'][data-current='true'][data-selected='true'],
+.portal-option-picker-drawer
+  [data-slot='command-item'][data-current='true'][data-selected='true'] {
+  background: var(--accent);
+}
+.portal-option-menu {
+  width: min(
+    max(var(--radix-popover-trigger-width), 14rem),
+    calc(100vw - 24px)
+  );
+  min-width: 0;
+  max-height: var(--radix-popover-content-available-height);
+  padding: 5px;
+  gap: 4px;
+  overflow: hidden;
+}
+.portal-option-menu .portal-option-command,
+.portal-option-picker-drawer .portal-option-command {
+  min-height: 0;
+  background: transparent;
+  gap: 4px;
+}
+.portal-option-menu .portal-option-command {
+  flex: 0 1 auto;
+}
+.portal-option-search-box {
+  min-height: var(--portal-control-height-sm);
+  flex-shrink: 0;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--input);
+  gap: 6px;
+  padding-inline: 9px;
+}
+.portal-option-search-box:focus-within {
+  border-color: var(--ring);
+}
+.portal-option-search-box [data-slot='command-input-wrapper'] {
+  gap: 7px;
+}
+.portal-option-search-box [data-slot='command-input-wrapper'] > svg {
+  width: 16px;
+  height: 16px;
+}
+.portal-option-search-box [data-slot='command-input'] {
+  min-height: calc(var(--portal-control-height-sm) - 2px);
+  padding-block: 0;
+  font-size: 14px;
+}
+.portal-option-search-box .portal-option-search-clear {
+  margin: 0 -5px 0 0;
+  width: 28px;
+  height: 28px;
+  flex: none;
+}
+.portal-option-menu .portal-option-list {
+  flex: 0 1 auto;
+  height: auto;
+  min-height: 0;
+  max-height: min(
+    16rem,
+    calc(var(--radix-popover-content-available-height) - 54px)
+  );
+  padding: 0;
+  scroll-padding-block: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.portal-option-picker-drawer .portal-option-command {
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+.portal-option-picker-drawer .portal-option-list {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.portal-option-menu .portal-option-list [data-slot='command-item'],
+.portal-option-picker-drawer .portal-option-list [data-slot='command-item'] {
+  padding-inline: 9px;
+}
+.portal-option-menu .portal-option-empty,
+.portal-option-picker-drawer .portal-option-empty {
+  padding: 12px 8px;
+  font-size: 13px;
+  text-align: center;
+  color: var(--muted-foreground);
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .portal-select-trigger,
+  .portal-select-field,
+  .portal-select-trigger[data-size='sm'],
+  .portal-select-field[data-size='sm'] {
+    --select-height: 44px;
+  }
+  .portal-select-trigger[data-size='lg'],
+  .portal-select-field[data-size='lg'] {
+    --select-height: 48px;
+  }
+  .portal-select-field > .portal-select-clear {
+    width: 44px;
+  }
+  .portal-select-menu [data-slot='select-item'],
+  .portal-option-menu [data-slot='command-item'],
+  .portal-option-picker-drawer [data-slot='command-item'] {
+    min-height: 44px;
+  }
+  .portal-option-search-box {
+    min-height: 44px;
+  }
+  .portal-option-search-box [data-slot='command-input'] {
+    min-height: 42px;
+    font-size: 16px;
+  }
+  .portal-option-search-box .portal-option-search-clear {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+.portal-select-integrated-trigger[aria-expanded='true'] > svg:last-child {
+  transform: rotate(180deg);
+}
+.portal-select-integrated-trigger > svg:last-child {
+  transition: transform 120ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .portal-select-integrated-trigger > svg:last-child {
+    transition: none;
+  }
+}
+
+.portal-select-menu [data-slot='select-scroll-up-button'],
+.portal-select-menu [data-slot='select-scroll-down-button'] {
+  min-height: 28px;
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .portal-select-menu [data-slot='select-scroll-up-button'],
+  .portal-select-menu [data-slot='select-scroll-down-button'] {
+    min-height: 44px;
+  }
+}

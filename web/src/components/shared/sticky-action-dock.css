@@ -1,0 +1,132 @@
+.sticky-action-layout {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100%;
+  min-inline-size: 0;
+  gap: 16px;
+}
+.sticky-action-layout-content {
+  flex: 1 0 auto;
+  min-inline-size: 0;
+}
+.sticky-action-layout-content
+  :is(button, input, textarea, select, [tabindex], [role='combobox']) {
+  scroll-margin-block-end: 160px;
+}
+.sticky-action-dock {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 10;
+  min-inline-size: 0;
+  container: portal-sticky-dock / inline-size;
+  padding-block-end: max(8px, env(safe-area-inset-bottom, 0px));
+  padding-inline-start: env(safe-area-inset-left, 0px);
+  padding-inline-end: env(safe-area-inset-right, 0px);
+  background: var(--muted);
+}
+.dark .sticky-action-dock {
+  background: color-mix(in srgb, var(--card) 80%, var(--muted));
+}
+.sticky-action-dock-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-inline-size: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--card-foreground);
+}
+.sticky-action-dock-leading,
+.sticky-action-dock-trailing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.sticky-action-dock-center {
+  flex: 1 1 10rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.sticky-action-dock-trailing {
+  margin-inline-start: auto;
+  justify-content: flex-end;
+}
+.sticky-action-dock
+  :is(.sticky-action-dock-leading, .sticky-action-dock-trailing)
+  > :is(button, a[data-slot='button'], [role='button']) {
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  max-inline-size: 100%;
+  block-size: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.sticky-action-dock
+  :is(.sticky-action-dock-leading, .sticky-action-dock-trailing)
+  > :is(button, a[data-slot='button'], [role='button'])
+  svg {
+  flex-shrink: 0;
+}
+@container portal-sticky-dock (max-width: 560px) {
+  .sticky-action-dock-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+    padding: 10px;
+  }
+  .sticky-action-dock-leading,
+  .sticky-action-dock-trailing {
+    margin-inline-start: 0;
+    justify-content: stretch;
+  }
+  .sticky-action-dock-inner:not(:has(.sticky-action-dock-leading))
+    .sticky-action-dock-center,
+  .sticky-action-dock-inner:not(:has(.sticky-action-dock-center))
+    .sticky-action-dock-leading,
+  .sticky-action-dock-trailing {
+    grid-column: 1 / -1;
+  }
+  .sticky-action-dock-leading {
+    justify-content: flex-start;
+  }
+  .sticky-action-dock-trailing {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  }
+  .sticky-action-dock-trailing > * {
+    inline-size: 100%;
+    min-inline-size: 0;
+  }
+}
+/* A zoomed or short viewport must still allow all content and actions to scroll. */
+@media (max-height: 600px) {
+  .sticky-action-dock {
+    position: static;
+  }
+  .sticky-action-layout-content
+    :is(button, input, textarea, select, [tabindex], [role='combobox']) {
+    scroll-margin-block-end: 0;
+  }
+}
+.sticky-action-layout[data-sticky-flow] .sticky-action-dock {
+  position: static;
+}
+.sticky-action-layout[data-sticky-flow]
+  .sticky-action-layout-content
+  :is(button, input, textarea, select, [tabindex], [role='combobox']) {
+  scroll-margin-block-end: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sticky-action-dock,
+  .sticky-action-dock-inner {
+    animation: none;
+    transition: none;
+  }
+}

@@ -1,0 +1,80 @@
+{
+  "light": {
+    "tokens": {
+      "background": "#f3f2ee",
+      "foreground": "#18181b",
+      "card": "#ffffff",
+      "card-foreground": "#18181b",
+      "popover": "#ffffff",
+      "popover-foreground": "#18181b",
+      "primary": "#18181b",
+      "primary-foreground": "#ffffff",
+      "secondary": "#f4f4f5",
+      "secondary-foreground": "#3f3f46",
+      "muted": "#f8f8fa",
+      "muted-foreground": "#52525b",
+      "accent": "#edf2f8",
+      "accent-foreground": "#243b5e",
+      "border": "#e4e4e7",
+      "input": "#88888f",
+      "ring": "#35507a",
+      "sidebar": "#f3f2ee",
+      "sidebar-foreground": "#18181b",
+      "sidebar-primary": "#35507a",
+      "sidebar-primary-foreground": "#fff",
+      "sidebar-accent": "#e8e9e9",
+      "sidebar-accent-foreground": "#35507a",
+      "sidebar-border": "#e4e4e7",
+      "sidebar-ring": "#35507a",
+      "portal-highlight-surface": "#35507a",
+      "portal-highlight-fg": "#ffffff"
+    },
+    "hex": {
+      "background": "#F3F2EE",
+      "foreground": "#18181B",
+      "primary": "#18181B",
+      "primary-foreground": "#FFFFFF",
+      "card": "#FFFFFF",
+      "ring": "#35507A"
+    }
+  },
+  "dark": {
+    "tokens": {
+      "background": "#0b0c0e",
+      "foreground": "#fafafa",
+      "card": "#141518",
+      "card-foreground": "#fafafa",
+      "popover": "#181a1f",
+      "popover-foreground": "#fafafa",
+      "primary": "#fafafa",
+      "primary-foreground": "#18181b",
+      "secondary": "#27272a",
+      "secondary-foreground": "#e4e4e7",
+      "muted": "#22252b",
+      "muted-foreground": "#a1a1aa",
+      "accent": "#1e293b",
+      "accent-foreground": "#cbd5e1",
+      "border": "#35353d",
+      "input": "#71717a",
+      "ring": "#93b4f0",
+      "sidebar": "#0b0c0e",
+      "sidebar-foreground": "#fafafa",
+      "sidebar-primary": "#93b4f0",
+      "sidebar-primary-foreground": "#18181b",
+      "sidebar-accent": "#22252b",
+      "sidebar-accent-foreground": "#93b4f0",
+      "sidebar-border": "#35353d",
+      "sidebar-ring": "#93b4f0",
+      "portal-highlight-surface": "#35507a",
+      "portal-highlight-fg": "#ffffff"
+    },
+    "hex": {
+      "background": "#0B0C0E",
+      "foreground": "#FAFAFA",
+      "primary": "#FAFAFA",
+      "primary-foreground": "#18181B",
+      "card": "#141518",
+      "ring": "#93B4F0"
+    }
+  }
+}

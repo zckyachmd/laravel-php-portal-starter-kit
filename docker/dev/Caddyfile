@@ -1,0 +1,27 @@
+https://{$DEV_HOST} {
+    tls internal
+    @laravel path /api /api/* /sanctum/csrf-cookie /up
+    handle @laravel {
+        reverse_proxy {$API_UPSTREAM}
+    }
+    handle /app/* {
+        reverse_proxy reverb:8080
+    }
+    handle {
+        reverse_proxy {$VITE_UPSTREAM}
+    }
+
+    handle_errors 502 503 504 {
+        header Cache-Control "no-store, private"
+        header Retry-After "15"
+        @maintenanceApi path /api /api/* /sanctum/csrf-cookie /up
+        handle @maintenanceApi {
+            header Content-Type application/json
+            respond `{"message":"Portal is temporarily unavailable. Please try again shortly."}` 503
+        }
+        handle {
+            header Content-Type "text/plain; charset=utf-8"
+            respond "Portal is temporarily unavailable. Please try again shortly." 503
+        }
+    }
+}

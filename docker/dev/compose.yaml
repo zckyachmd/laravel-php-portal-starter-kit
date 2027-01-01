@@ -1,0 +1,232 @@
+name: ${PROJECT_NAME}-dev
+
+x-laravel: &laravel
+    build:
+        context: ../..
+        dockerfile: docker/images/api/Dockerfile
+        target: development
+    volumes:
+        - ../../api:/project/api
+        - vendor:/project/api/vendor
+        - ../../.docker/dev/chat:/run/portal-chat:ro
+        - ../../.docker/dev/keys:/run/portal:ro
+    env_file: ${DEV_ENV_FILE:-.env}
+    networks: [default, redis]
+    extra_hosts:
+        - "host.docker.internal:host-gateway"
+    environment: &laravel-env
+        # The host env file is shared, but the bootstrap identity is supplied only during the transient installer exec.
+        PORTAL_BOOTSTRAP_NAME: ""
+        PORTAL_BOOTSTRAP_USERNAME: ""
+        PORTAL_BOOTSTRAP_EMAIL: ""
+        PORTAL_BOOTSTRAP_PASSWORD: ""
+        PORTAL_BOOTSTRAP_TEAM_NAME: ""
+        PORTAL_BOOTSTRAP_TEAM_DESCRIPTION: ""
+        PORTAL_BOOTSTRAP_CHAT_ENABLED: ""
+        PORTAL_BOOTSTRAP_ANNOUNCEMENTS_ENABLED: ""
+        DB_CONNECTION: pgsql
+        PORTAL_DEV_DATABASE: ${DEV_DATABASE:-local}
+        REDIS_CLIENT: predis
+        PORTAL_PRESENCE_STORE: ${PORTAL_PRESENCE_STORE:-file}
+        REDIS_HOST: ${REDIS_HOST:-redis}
+        REDIS_SCHEME: ${REDIS_SCHEME:-tcp}
+        REDIS_PORT: ${REDIS_PORT:-6379}
+        REDIS_USERNAME: ${REDIS_USERNAME:-}
+        REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+        REDIS_DB: ${REDIS_DB:-0}
+        REDIS_CACHE_DB: ${REDIS_CACHE_DB:-1}
+        REDIS_EPHEMERAL_DB: ${REDIS_EPHEMERAL_DB:-2}
+        REDIS_LOCK_DB: ${REDIS_LOCK_DB:-3}
+        REDIS_CONNECT_TIMEOUT: ${REDIS_CONNECT_TIMEOUT:-0.5}
+        REDIS_READ_TIMEOUT: ${REDIS_READ_TIMEOUT:-1}
+        REVERB_HOST: reverb
+        REVERB_PORT: 8080
+        REVERB_SCHEME: http
+        COMPOSER_ALLOW_SUPERUSER: "1"
+        APP_ENV: local
+        APP_URL: https://${DEV_HOST:-localhost}:${HTTPS_PORT:-443}
+        SESSION_SECURE_COOKIE: "true"
+        SANCTUM_STATEFUL_DOMAINS: ${DEV_HOST:-localhost},${DEV_HOST:-localhost}:${HTTPS_PORT:-443}
+        REVERB_PUBLIC_HOST: ${DEV_HOST:-localhost}
+        REVERB_PUBLIC_PORT: ${HTTPS_PORT:-443}
+        REVERB_PUBLIC_SCHEME: https
+        APP_DEBUG: "true"
+        DB_URL: ""
+        APP_KEY: ${APP_KEY:-}
+        PASSKEYS_USER_HANDLE_SECRET: ${PASSKEYS_USER_HANDLE_SECRET:-}
+        DB_SSLMODE: ${DB_SSLMODE:-prefer}
+        DB_HOST: ${DB_HOST:-postgres}
+        DB_PORT: ${DB_PORT:-5432}
+        DB_DATABASE: ${DB_DATABASE:-portal}
+        DB_USERNAME: ${DB_USERNAME:-portal}
+        DB_PASSWORD: ${DB_PASSWORD:?generate development credentials with make dev}
+        MAIL_HOST: ${MAIL_HOST:-mailpit}
+        MAIL_PORT: ${MAIL_PORT:-1025}
+        AWS_ENDPOINT: ${AWS_ENDPOINT:-http://rustfs:9000}
+        AWS_BUCKET: ${AWS_BUCKET:-portal}
+        AWS_USE_PATH_STYLE_ENDPOINT: ${AWS_USE_PATH_STYLE_ENDPOINT:-true}
+        AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+        AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+
+services:
+    caddy:
+        container_name: ${PROJECT_NAME}-dev-caddy
+        image: caddy:2.11.9-alpine
+        ports:
+            - "${DEV_BIND_IP:-127.0.0.1}:${HTTPS_PORT:-443}:443"
+        volumes:
+            - ./Caddyfile:/etc/caddy/Caddyfile:ro
+            - caddy:/data
+        extra_hosts:
+            - "host.docker.internal:host-gateway"
+        environment:
+            DEV_HOST: ${DEV_HOST:-localhost}
+            API_UPSTREAM: ${API_UPSTREAM:-api:8000}
+            VITE_UPSTREAM: ${VITE_UPSTREAM:-web:5173}
+
+    postgres:
+        container_name: ${PROJECT_NAME}-dev-postgres
+        profiles: [database]
+        image: postgres:17-alpine
+        environment:
+            POSTGRES_DB: ${DB_DATABASE:-portal}
+            POSTGRES_USER: ${DB_USERNAME:-portal}
+            POSTGRES_PASSWORD: ${DB_PASSWORD:?generate development credentials with make dev}
+        volumes:
+            - postgres:/var/lib/postgresql/data
+        healthcheck:
+            test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "${DB_USERNAME:-portal}", "-d", "${DB_DATABASE:-portal}"]
+            interval: 3s
+            timeout: 3s
+            retries: 20
+
+    redis:
+        container_name: ${PROJECT_NAME}-dev-redis
+        profiles: [redis]
+        image: redis:8.4.10-alpine
+        networks: [redis]
+        command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction", "--requirepass", "${REDIS_PASSWORD:-}"]
+        environment:
+            REDISCLI_AUTH: ${REDIS_PASSWORD:-}
+        tmpfs:
+            - /data
+        healthcheck:
+            test: ["CMD-SHELL", 'test -n "$$REDISCLI_AUTH" && redis-cli ping | grep -qx PONG']
+            interval: 5s
+            timeout: 3s
+            retries: 12
+
+    mailpit:
+        container_name: ${PROJECT_NAME}-dev-mailpit
+        profiles: [mail]
+        image: ghcr.io/axllent/mailpit:v1.33.1
+        environment:
+            MP_DATABASE: /data/mailpit.db
+        volumes:
+            - ../../.docker/dev/mailpit:/data
+
+    rustfs:
+        container_name: ${PROJECT_NAME}-dev-rustfs
+        profiles: [storage]
+        image: rustfs/rustfs:latest
+        user: root
+        entrypoint:
+            - /bin/sh
+            - -ec
+            - |
+                chown rustfs:rustfs /data /logs
+                exec su -s /bin/sh rustfs -c 'exec /etc/rustfs/entrypoint.sh rustfs'
+        environment:
+            RUSTFS_ACCESS_KEY: ${AWS_ACCESS_KEY_ID:-}
+            RUSTFS_SECRET_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+            RUSTFS_CONSOLE_ENABLE: "true"
+        volumes:
+            - ../../.docker/dev/rustfs/data:/data
+            - ../../.docker/dev/rustfs/logs:/logs
+
+    api:
+        container_name: ${PROJECT_NAME}-dev-api
+        <<: *laravel
+        volumes:
+            - ../../api:/project/api
+            - vendor:/project/api/vendor
+            - ../../.docker/dev/chat:/run/portal-chat:ro
+            - ../../.docker/dev/keys:/run/portal
+        depends_on:
+            postgres:
+                condition: service_healthy
+                required: false
+        healthcheck:
+            test: ["CMD", "curl", "-fsS", "http://api:8000/api/v1/auth/session"]
+            interval: 5s
+            timeout: 4s
+            retries: 60
+
+    worker:
+        container_name: ${PROJECT_NAME}-dev-worker
+        <<: *laravel
+        depends_on:
+            api:
+                condition: service_healthy
+        profiles: [queue]
+        restart: on-failure
+        command: ["sh", "/usr/local/bin/docker-dev.sh", "php", "artisan", "queue:work", "database", "--queue=${PORTAL_WORKER_QUEUES:-default,realtime}", "--sleep=1", "--timeout=30"]
+
+    scheduler:
+        container_name: ${PROJECT_NAME}-dev-scheduler
+        <<: *laravel
+        depends_on:
+            api:
+                condition: service_healthy
+        profiles: [scheduler]
+        restart: on-failure
+        command: ["sh", "/usr/local/bin/docker-dev.sh", "php", "artisan", "schedule:work"]
+
+    reverb:
+        container_name: ${PROJECT_NAME}-dev-reverb
+        <<: *laravel
+        depends_on:
+            api:
+                condition: service_healthy
+        profiles: [realtime]
+        command: ["sh", "/usr/local/bin/docker-dev.sh", "php", "artisan", "reverb:start", "--host=0.0.0.0", "--port=8080"]
+
+    web:
+        container_name: ${PROJECT_NAME}-dev-web
+        build:
+            context: ../..
+            dockerfile: docker/images/web/Dockerfile
+            target: development
+        depends_on:
+            api:
+                condition: service_healthy
+                restart: true
+        volumes:
+            - ../../web:/project/web
+            - ../../api/contracts:/project/api/contracts:ro
+            - node_modules:/project/web/node_modules
+        environment:
+            DEV_WEB_MODE: ${DEV_WEB_MODE:-hmr}
+            PORTAL_DEV_HTTPS_PORT: ${HTTPS_PORT:-443}
+            PORTAL_DEV_WATCH_POLLING: ${DEV_WATCH_POLLING:-false}
+            PORTAL_URL_PREFIX: ${PORTAL_URL_PREFIX:-}
+            __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS: ${DEV_HOST:-localhost}
+            API_PROXY_TARGET: http://api:8000
+        healthcheck:
+            test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5173/api/v1/health').then(r => process.exit(r.ok ? 0 : 1))"]
+            interval: 5s
+            timeout: 4s
+            retries: 60
+
+volumes:
+    postgres:
+    vendor:
+    node_modules:
+    caddy:
+
+networks:
+    default:
+        driver: bridge
+    redis:
+        driver: bridge
+        internal: true

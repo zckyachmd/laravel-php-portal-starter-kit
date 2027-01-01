@@ -1,0 +1,72 @@
+{
+    auto_https off
+    admin off
+    servers {
+        trusted_proxies static {$TRUSTED_PROXY_IP}
+        trusted_proxies_strict
+    }
+}
+
+http://:8080 {
+    @trusted {
+        remote_ip {$TRUSTED_PROXY_IP}
+        host {$DOMAIN}
+        header X-Forwarded-Proto https
+        header_regexp X-Forwarded-For ^[0-9a-fA-F:.]+$
+    }
+    handle @trusted {
+        request_header -Forwarded
+        request_header -X-Forwarded-*
+        request_header -X-Real-IP
+        request_header -X-Original-URL
+        request_header -X-Rewrite-URL
+        request_header -Proxy
+
+        handle /app/* {
+            reverse_proxy {$REVERB_UPSTREAM:reverb:8080}
+        }
+
+        @laravel path /api /api/* /sanctum/csrf-cookie /up
+        handle @laravel {
+            reverse_proxy api:9000 {
+                transport fastcgi {
+                    root /project/api/public
+                    env SCRIPT_FILENAME /project/api/public/index.php
+                    env SCRIPT_NAME /index.php
+                    env DOCUMENT_ROOT /project/api/public
+                    env HTTPS on
+                    env REQUEST_SCHEME https
+                    env SERVER_PORT 443
+                    env REMOTE_ADDR {http.vars.client_ip}
+                }
+            }
+        }
+
+        handle {
+            root * /srv
+            route {
+                try_files {path} /index.html
+                @spaShell path / /index.html /*/ /*/index.html
+                header @spaShell Cache-Control "no-store, private"
+                @serviceWorker path /service-worker.js /*/service-worker.js
+                header @serviceWorker Cache-Control "no-cache"
+                file_server
+            }
+        }
+    }
+    respond 403
+
+    handle_errors 502 503 504 {
+        header Cache-Control "no-store, private"
+        header Retry-After "15"
+        @maintenanceApi path /api /api/* /sanctum/csrf-cookie /up
+        handle @maintenanceApi {
+            header Content-Type application/json
+            respond `{"message":"Portal is temporarily unavailable. Please try again shortly."}` 503
+        }
+        handle {
+            header Content-Type "text/plain; charset=utf-8"
+            respond "Portal is temporarily unavailable. Please try again shortly." 503
+        }
+    }
+}

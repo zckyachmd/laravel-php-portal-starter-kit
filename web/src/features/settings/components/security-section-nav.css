@@ -1,0 +1,50 @@
+/* Keep the section rail aligned with the cards, apart from shell chrome. */
+.security-section-nav {
+  --security-rail-background: var(--muted);
+  --security-rail-inset: var(--portal-panel-inset);
+  position: sticky;
+  top: var(--security-sticky-top, 12px);
+  z-index: 10;
+  min-width: 0;
+  isolation: isolate;
+}
+
+.dark .security-section-nav {
+  --security-rail-background: color-mix(in srgb, var(--card) 80%, var(--muted));
+}
+
+.security-section-nav-surface {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--security-rail-background);
+}
+
+/* Mask the scrolling card edges behind the floating rail; no geometry changes. */
+.security-section-nav[data-stuck]::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: calc(-1 * var(--security-sticky-gap, 12px))
+    calc(-1 * var(--security-rail-inset)) -12px;
+  background: linear-gradient(
+    to bottom,
+    var(--security-rail-background) 0,
+    var(--security-rail-background) calc(100% - 12px),
+    transparent 100%
+  );
+}
+
+.security-section-nav[data-stuck] .security-section-nav-surface {
+  box-shadow: 0 4px 8px -6px rgb(24 24 27 / 20%);
+}
+
+.dark .security-section-nav[data-stuck] .security-section-nav-surface {
+  box-shadow: 0 4px 8px -6px rgb(0 0 0 / 35%);
+}
+
+@media (max-width: 1023px) {
+  .security-section-nav {
+    --security-rail-inset: var(--portal-panel-inset-mobile);
+  }
+}
