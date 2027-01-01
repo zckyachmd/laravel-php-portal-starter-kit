@@ -35,7 +35,7 @@ function CodeEntry() {
     setCode('')
     void action.run(async () => {
       await prepareInvitation(value)
-      await navigate({ to: '/invitation' })
+      await navigate({ to: '/invitation', search: { invitation: 'continue' } })
     })
   }
   return (

@@ -1,4 +1,9 @@
-export { AuthLayout, AuthHeader, AuthHeading } from './components/auth-layout'
+export {
+  AuthLayout,
+  AuthHeader,
+  AuthHeading,
+  BackAction,
+} from './components/auth-layout'
 export {
   AuthError,
   AuthOperationFeedback,

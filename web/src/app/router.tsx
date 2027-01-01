@@ -100,6 +100,7 @@ const loginRoute = createRoute({
 const invitationRoute = createRoute({
   getParentRoute: () => authFlowRoute,
   path: '/invitation',
+  validateSearch: validateInvitationContinuation,
   component: lazyRouteComponent(
     () => import('@/features/invitations/pages/invitation-page'),
     'InvitationPage',

@@ -535,7 +535,11 @@ function AuthFlowPage() {
     )
       return (
         <>
-          <Navigate to="/invitation" replace />
+          <Navigate
+            to="/invitation"
+            search={{ invitation: 'continue' }}
+            replace
+          />
           {loading}
         </>
       )

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import {
   readInvitationLink,
   validInvitationCode,
+  shouldRedirectBareInvitation,
   validateInvitationContinuation,
   hasInvitationContinuation,
 } from '../src/features/invitations/api/invitation-link.ts'
@@ -135,5 +136,66 @@ test('invitation review rendering and cancellation are scoped to the current req
   assert.match(
     page,
     /return \(\) => controller.abort\(\)\s+\}, \[reviewRequestKey\]\)/,
+  )
+})
+
+test('guest invitation entry uses one shared back action and avoids a decorative header icon', () => {
+  const page = readFileSync(
+    new URL(
+      '../src/features/invitations/pages/invitation-page.tsx',
+      import.meta.url,
+    ),
+    'utf8',
+  )
+  assert.match(
+    page,
+    /<BackAction disabled=\{busy\} onClick=\{cancel\}>[\s\S]*?Back to sign in[\s\S]*?Enter invitation code/,
+  )
+  assert.doesNotMatch(page, /Already have an account\?|<MailCheck/)
+})
+
+test('shared invitation back action is exported by the auth feature boundary', () => {
+  const barrel = readFileSync(
+    new URL('../src/features/auth/index.ts', import.meta.url),
+    'utf8',
+  )
+  assert.match(
+    barrel,
+    /export\s*\{[^}]*BackAction[^}]*\}\s*from '\.\/components\/auth-layout'/,
+  )
+})
+
+test('bare authenticated invitation entry returns to home but explicit and gate flows survive', () => {
+  for (const state of ['authenticated', 'team_workspace']) {
+    assert.equal(shouldRedirectBareInvitation(state, true, false), true)
+    assert.equal(shouldRedirectBareInvitation(state, false, false), false)
+    assert.equal(shouldRedirectBareInvitation(state, true, true), false)
+  }
+  for (const state of [
+    'guest',
+    'access_required',
+    'two_factor_challenge',
+    'verification_required',
+    'password_change_required',
+    'mfa_enrollment_required',
+    'passkey_challenge_required',
+    'mfa_recovery_required',
+  ])
+    assert.equal(shouldRedirectBareInvitation(state, true, false), false)
+  assert.equal(
+    readInvitationLink(`${origin}/invitation?invitation=continue`, ''),
+    undefined,
+  )
+  const page = readFileSync(
+    new URL(
+      '../src/features/invitations/pages/invitation-page.tsx',
+      import.meta.url,
+    ),
+    'utf8',
+  )
+  assert.match(page, /setExplicitLink\(true\)[\s\S]*?setIncoming\(fragment\)/)
+  assert.match(
+    page,
+    /shouldRedirectBareInvitation\([\s\S]*?explicitLink \|\| continuation[\s\S]*?<Navigate to=\{sessionRoutes\[session.state\]\} replace/,
   )
 })

@@ -8,8 +8,13 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
-import { Link, useNavigate } from '@tanstack/react-router'
-import { CircleAlert, MailCheck, ShieldCheck, X } from 'lucide-react'
+import {
+  Link,
+  Navigate,
+  useLocation,
+  useNavigate,
+} from '@tanstack/react-router'
+import { CircleAlert, ShieldCheck, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -39,6 +44,7 @@ import {
   AuthError,
   AuthHeading,
   AuthLayout,
+  BackAction,
   useAuthAction,
   useAuthLanguage,
   useAuthOptions,
@@ -62,6 +68,8 @@ import {
   invitationLinkEvent,
   takeInvitationFragment,
   validInvitationCode,
+  shouldRedirectBareInvitation,
+  validateInvitationContinuation,
   type InvitationFragment,
 } from '../api/invitation-link'
 
@@ -125,11 +133,18 @@ export function InvitationPage() {
   const navigate = useNavigate()
   const [incoming, setIncoming] = useState<InvitationFragment>()
   const [fragmentRead, setFragmentRead] = useState(false)
+  const [explicitLink, setExplicitLink] = useState(false)
+  const { search } = useLocation()
+  const continuation =
+    validateInvitationContinuation(search).invitation === 'continue'
 
   useEffect(() => {
     function receive() {
       const fragment = takeInvitationFragment()
-      if (fragment) setIncoming(fragment)
+      if (fragment) {
+        setExplicitLink(true)
+        setIncoming(fragment)
+      }
       setFragmentRead(true)
     }
     receive()
@@ -141,9 +156,20 @@ export function InvitationPage() {
   if (!options.isPending && !options.isError && !available && incoming)
     setIncoming(undefined)
 
+  const redirectBare = shouldRedirectBareInvitation(
+    session.state,
+    fragmentRead,
+    explicitLink || continuation,
+  )
+
   return (
     <AuthLayout gate>
-      {!fragmentRead || options.isPending ? (
+      {redirectBare ? (
+        <>
+          <Navigate to={sessionRoutes[session.state]} replace />
+          <InvitationLoading />
+        </>
+      ) : !fragmentRead || options.isPending ? (
         <InvitationLoading />
       ) : options.isError ? (
         <>
@@ -270,7 +296,11 @@ function InvitationFlow({
 
   async function continueAfterPrepare(next: Session) {
     if (account && next.state === 'access_required') {
-      await navigate({ to: '/invitation', replace: true })
+      await navigate({
+        to: '/invitation',
+        search: { invitation: 'continue' },
+        replace: true,
+      })
       return
     }
     if (next.state === 'guest') {
@@ -278,6 +308,12 @@ function InvitationFlow({
       return
     }
     if (readyForReview(next)) {
+      if (!account)
+        await navigate({
+          to: '/invitation',
+          search: { invitation: 'continue' },
+          replace: true,
+        })
       setReview({ state: 'loading' })
       setReviewAttempt((value) => value + 1)
       setMode('review')
@@ -1077,9 +1113,11 @@ function InvitationFlow({
 
   return (
     <>
-      <div className="flex size-11 items-center justify-center rounded-lg border bg-muted">
-        <MailCheck className="size-5" aria-hidden="true" />
-      </div>
+      {session.state === 'guest' && (
+        <BackAction disabled={busy} onClick={cancel}>
+          {t('Back to sign in', 'Kembali masuk')}
+        </BackAction>
+      )}
       <AuthHeading
         title={t('Enter invitation code', 'Masukkan kode undangan')}
         description={t(
@@ -1164,22 +1202,7 @@ function InvitationFlow({
           </WorkingButton>
         )}
       </form>
-      {session.state === 'guest' ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm text-muted-foreground">
-          <span>{t('Already have an account?', 'Sudah punya akun?')}</span>
-          <WorkingButton
-            variant="text"
-            className="min-h-11 shrink-0 text-foreground hover:text-primary"
-            busy={cancelAction.busy}
-            disabled={busy}
-            onClick={cancel}
-          >
-            {t('Sign in', 'Masuk')}
-          </WorkingButton>
-        </div>
-      ) : (
-        cancelButton
-      )}
+      {session.state !== 'guest' && cancelButton}
     </>
   )
 }

@@ -88,3 +88,17 @@ export function hasInvitationContinuation(
     search.invitation === 'continue'
   )
 }
+
+/** A signed-in account opens invitations only from explicit in-memory links
+ * or the fixed continuation marker. The server still validates the claim. */
+export function shouldRedirectBareInvitation(
+  state: string,
+  fragmentRead: boolean,
+  hasIntent: boolean,
+): boolean {
+  return (
+    fragmentRead &&
+    !hasIntent &&
+    (state === 'authenticated' || state === 'team_workspace')
+  )
+}
