@@ -15,13 +15,15 @@ final class TeamRoleService
     public function __construct(private readonly TeamMembershipService $memberships) {}
 
     /** @param array{name:string,description:?string,permissions:list<string>} $input */
-    public function createLocked(Team $record, User $actor, array $input): void
+    public function createLocked(Team $record, User $actor, array $input, bool $installer = false): TeamRole
     {
         PermissionCatalog::assertTeamRolePermissions($actor, $input['permissions']);
         $this->ensureRoleName($record, $input['name']);
         $role = TeamRole::create(['team_id' => $record->getKey(), 'name' => trim($input['name']), 'description' => trim($input['description'] ?? ''), 'active' => true]);
         $this->replacePermissions($record, $role, $input['permissions']);
-        $this->memberships->recordChangeLocked($record, $actor, 'role.created', (string) $role->getKey(), ['permissions' => $input['permissions']]);
+        $this->memberships->recordChangeLocked($record, $actor, 'role.created', (string) $role->getKey(), ['permissions' => $input['permissions'], ...($installer ? ['actor_kind' => 'installer'] : [])]);
+
+        return $role;
     }
 
     /** @param array{name:string,description:?string,permissions:list<string>} $input */

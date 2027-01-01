@@ -6,7 +6,12 @@ use App\Enums\Installation\TeamsMode;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Access\AppAdminInvariant;
+use App\Services\Access\RuntimePermissionCatalog;
+use App\Services\Chat\ChatPermissionCatalog;
+use App\Services\Settings\RuntimeSettings;
 use App\Services\Teams\TeamMembershipService;
+use App\Services\Teams\TeamRoleService;
+use App\Settings\ChatSettings;
 use App\Support\Installation\ProductProfile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -57,6 +62,25 @@ final class BootstrapTeam
             'actor_kind' => 'installer', 'initial_admin_membership_id' => $membership->getKey(),
             'team_admin' => true, 'access_requests_open' => false, 'icon' => null,
         ]);
+        if (app(RuntimeSettings::class)->read(ChatSettings::class)->enabled) {
+            // Global Chat delegates and Team Admin membership do not themselves authorize chat.
+            // Scope the explicitly enabled fresh add-on to this one initial membership.
+            $permissions = array_keys(array_intersect_key(
+                RuntimePermissionCatalog::team(),
+                ChatPermissionCatalog::team(TeamsMode::TeamWorkspace),
+            ));
+            throw_if($permissions === [], RuntimeException::class, 'Enabled bootstrap Chat has no registered team permissions.');
+            $role = app(TeamRoleService::class)->createLocked($team, $administrator, [
+                'name' => 'Chat Access',
+                'description' => 'Initial team Chat access.',
+                'permissions' => $permissions,
+            ], installer: true);
+            $roleIds = [(string) $role->getKey()];
+            $memberships->updateLocked($team, $membership, $roleIds, true);
+            $memberships->recordChangeLocked($team, $administrator, 'member.updated', (string) $membership->getKey(), [
+                'actor_kind' => 'installer', 'previous_role_ids' => [], 'role_ids' => $roleIds, 'team_admin' => true,
+            ]);
+        }
 
         return $team;
     }
