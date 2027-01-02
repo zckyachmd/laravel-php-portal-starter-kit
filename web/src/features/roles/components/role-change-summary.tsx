@@ -102,7 +102,9 @@ export function RoleChangeSummary({
         </div>
       </div>
       <div
-        className="max-h-64 space-y-3 overflow-y-auto overscroll-contain rounded-lg border p-3"
+        className="max-h-64 space-y-3 overflow-y-auto overscroll-y-auto rounded-lg border p-3 focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2"
+        role="region"
+        tabIndex={0}
         aria-label={t('Permission changes', 'Perubahan izin')}
       >
         {groups.map((group) => {

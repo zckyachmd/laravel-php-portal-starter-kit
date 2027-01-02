@@ -10,6 +10,12 @@ Follow [Design](../web/DESIGN.md) for visual tokens and shared components. Use t
 4. Implement by family, align shadcn variants with portal tokens and semantic names, preserve framework behavior. Form field and input groups must compose existing primitives and keep target sizes. Use example/gallery with synthetic data only; do not make fixture product routes or pretend API permissions.
 5. Browser QA at actual entry points plus risk-based tests, all quality/build gates, proof of no overflow, focus return, keyboard and actual actions. Keep file picker native approval separate. Record verification evidence and do not mark complete when only installed.
 
+## Scroll boundaries
+
+- Nested content regions in page cards, tables and inside a scrollable dialog body use native vertical scroll chaining (`overflow-y-auto overscroll-y-auto`). At the top or bottom, wheel and touch scrolling continues in the nearest scrollable parent; avoid wheel interception or synthetic scroll forwarding.
+- Keep the shell viewport and outer dialog, sheet and drawer boundaries contained, so modal backdrop and document scrolling remain locked. Retain intentional containment for independent message panes, popup option lists, date/time wheels and horizontal attachment carousels. A nested content region must not lock its own parent merely because it has a bounded height.
+- Keep bounded regions keyboard-operable with a labeled region and focus indicator where needed. Verify both scroll directions at the inner boundaries and that overlays do not scroll the background.
+
 ## Table selection policy
 
 Visible-row select-all is explicitly scoped and mixed when some visible rows are selected. Selection count and scope appear in the conditional toolbar, Clear hidden when none, action menu is accessible. Preserve selection across pagination/sorting only in the same filter scope; clear on filter/search dataset changes, disabled during debounce/stale data. Fixture Mark ready/pending actually changes local synthetic rows then clears selection; production endpoint must independently enforce permissions, version/scope and expected row IDs, return partial failure details, and avoid claiming uncommitted/stale success. Destructive actions require a separate confirmation and audit.

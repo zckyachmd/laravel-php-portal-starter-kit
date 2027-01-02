@@ -568,6 +568,46 @@ export function ChatSettingsPage() {
                   </div>
                 </CardContent>
               </Card>
+              {spacesPolicy && (
+                <Card className="gap-0 py-0">
+                  <CardSectionHeader>
+                    <CardTitle>{t('Team channels', 'Channel tim')}</CardTitle>
+                    <CardDescription>
+                      {t(
+                        'Shared conversations within an active team. General is managed by the system.',
+                        'Percakapan bersama dalam tim aktif. General dikelola oleh sistem.',
+                      )}
+                    </CardDescription>
+                  </CardSectionHeader>
+                  <CardContent className="px-3 py-0 sm:px-4">
+                    {spaceSwitchField(
+                      'team_channels_enabled',
+                      t(
+                        'Eligible members can access General and channels they are authorized to join. No cross-team joining.',
+                        'Anggota berizin dapat mengakses General dan channel yang boleh diikuti. Tidak ada keanggotaan lintas tim.',
+                      ),
+                    )}
+                    <div className="grid gap-4 border-t py-4 sm:grid-cols-2">
+                      {spaceNumberField(
+                        'channel_max_participants',
+                        t(
+                          'Range 2–200. Applies to channels and private groups; lowering the limit does not remove existing members.',
+                          'Rentang 2–200. Berlaku untuk channel dan grup privat; menurunkan batas tidak menghapus anggota lama.',
+                        ),
+                        t('people', 'orang'),
+                      )}
+                      {spaceNumberField(
+                        'team_max_channels',
+                        t(
+                          'Range 1–100 active custom channels per team. General is not counted.',
+                          'Rentang 1–100 channel tambahan aktif per tim. General tidak dihitung.',
+                        ),
+                        t('channels', 'channel'),
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
             </div>
             <div className="min-w-0 space-y-4">
               <Card className="gap-0 py-0">
@@ -632,88 +672,48 @@ export function ChatSettingsPage() {
                   </Link>
                 </p>
               </aside>
+              {spacesPolicy && (
+                <Card className="gap-0 py-0">
+                  <CardSectionHeader>
+                    <CardTitle>{t('Private groups', 'Grup privat')}</CardTitle>
+                    <CardDescription>
+                      {t(
+                        'Invite-only conversations within the same active team.',
+                        'Percakapan dengan undangan dalam tim aktif yang sama.',
+                      )}
+                    </CardDescription>
+                  </CardSectionHeader>
+                  <CardContent className="px-3 py-0 sm:px-4">
+                    {spaceSwitchField(
+                      'private_groups_enabled',
+                      t(
+                        'Authorized members can create groups. Invitees join only after accepting an invitation.',
+                        'Anggota berizin dapat membuat grup. Penerima undangan bergabung hanya setelah menerimanya.',
+                      ),
+                    )}
+                    <div className="grid gap-4 border-t py-4 sm:grid-cols-2">
+                      {spaceNumberField(
+                        'max_private_groups',
+                        t(
+                          'Range 1–50 active groups per creator within each team.',
+                          'Rentang 1–50 grup aktif per pembuat dalam setiap tim.',
+                        ),
+                        t('groups', 'grup'),
+                      )}
+                      {spaceNumberField(
+                        'invitation_expiry_days',
+                        t(
+                          'Range 1–30 days. Applies to new invitations.',
+                          'Rentang 1–30 hari. Berlaku untuk undangan baru.',
+                        ),
+                        t('days', 'hari'),
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
             </div>
           </div>
-          {spacesPolicy && (
-            <div className="grid min-w-0 gap-4 lg:grid-cols-2 lg:items-stretch">
-              <Card className="gap-0 py-0">
-                <CardSectionHeader>
-                  <CardTitle>{t('Team channels', 'Channel tim')}</CardTitle>
-                  <CardDescription>
-                    {t(
-                      'Shared conversations within an active team. General is managed by the system.',
-                      'Percakapan bersama dalam tim aktif. General dikelola oleh sistem.',
-                    )}
-                  </CardDescription>
-                </CardSectionHeader>
-                <CardContent className="px-3 py-0 sm:px-4">
-                  {spaceSwitchField(
-                    'team_channels_enabled',
-                    t(
-                      'Eligible members can access General and channels they are authorized to join. No cross-team joining.',
-                      'Anggota berizin dapat mengakses General dan channel yang boleh diikuti. Tidak ada keanggotaan lintas tim.',
-                    ),
-                  )}
-                  <div className="grid gap-4 border-t py-4 sm:grid-cols-2">
-                    {spaceNumberField(
-                      'channel_max_participants',
-                      t(
-                        'Range 2–200. Applies to channels and private groups; lowering the limit does not remove existing members.',
-                        'Rentang 2–200. Berlaku untuk channel dan grup privat; menurunkan batas tidak menghapus anggota lama.',
-                      ),
-                      t('people', 'orang'),
-                    )}
-                    {spaceNumberField(
-                      'team_max_channels',
-                      t(
-                        'Range 1–100 active custom channels per team. General is not counted.',
-                        'Rentang 1–100 channel tambahan aktif per tim. General tidak dihitung.',
-                      ),
-                      t('channels', 'channel'),
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-              <Card className="gap-0 py-0">
-                <CardSectionHeader>
-                  <CardTitle>{t('Private groups', 'Grup privat')}</CardTitle>
-                  <CardDescription>
-                    {t(
-                      'Invite-only conversations within the same active team.',
-                      'Percakapan dengan undangan dalam tim aktif yang sama.',
-                    )}
-                  </CardDescription>
-                </CardSectionHeader>
-                <CardContent className="px-3 py-0 sm:px-4">
-                  {spaceSwitchField(
-                    'private_groups_enabled',
-                    t(
-                      'Authorized members can create groups. Invitees join only after accepting an invitation.',
-                      'Anggota berizin dapat membuat grup. Penerima undangan bergabung hanya setelah menerimanya.',
-                    ),
-                  )}
-                  <div className="grid gap-4 border-t py-4 sm:grid-cols-2">
-                    {spaceNumberField(
-                      'max_private_groups',
-                      t(
-                        'Range 1–50 active groups per creator within each team.',
-                        'Rentang 1–50 grup aktif per pembuat dalam setiap tim.',
-                      ),
-                      t('groups', 'grup'),
-                    )}
-                    {spaceNumberField(
-                      'invitation_expiry_days',
-                      t(
-                        'Range 1–30 days. Applies to new invitations.',
-                        'Rentang 1–30 hari. Berlaku untuk undangan baru.',
-                      ),
-                      t('days', 'hari'),
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
-          )}
           {conflict && (
             <p role="alert" className="text-sm text-destructive">
               {t(

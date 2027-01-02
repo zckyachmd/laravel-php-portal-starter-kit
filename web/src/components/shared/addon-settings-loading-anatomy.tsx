@@ -5,16 +5,34 @@ import { Skeleton } from '@/components/ui/skeleton'
 function LoadingCard({
   children,
   fields = false,
+  headerHelp,
 }: {
   children: ReactNode
   fields?: boolean
+  headerHelp?: 'icon' | 'label'
 }) {
   return (
     <Card className="min-w-0 gap-0 py-0">
-      <CardSectionHeader className="gap-1.5">
-        <Skeleton className="h-5 w-36 max-w-full" />
-        <Skeleton className="h-3 w-3/4" />
-      </CardSectionHeader>
+      {headerHelp ? (
+        <CardSectionHeader className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <Skeleton className="h-5 w-36 max-w-full" />
+            <Skeleton className="h-3 w-3/4" />
+          </div>
+          <Skeleton
+            className={
+              headerHelp === 'label'
+                ? 'size-11 shrink-0 rounded-md sm:w-28'
+                : 'size-11 shrink-0 rounded-md'
+            }
+          />
+        </CardSectionHeader>
+      ) : (
+        <CardSectionHeader className="gap-1.5">
+          <Skeleton className="h-5 w-36 max-w-full" />
+          <Skeleton className="h-3 w-3/4" />
+        </CardSectionHeader>
+      )}
       <CardContent
         className={
           fields ? 'space-y-3 p-3 sm:p-4' : 'divide-y px-3 py-0 sm:px-4'
@@ -54,15 +72,6 @@ function PolicyRows({ count }: { count: number }) {
     </>
   )
 }
-function Note() {
-  return (
-    <div className="space-y-2 rounded-lg border bg-muted/20 p-3">
-      <Skeleton className="h-3 w-full" />
-      <Skeleton className="h-3 w-3/4" />
-    </div>
-  )
-}
-
 /** Stable base policy layout; optional team or delivery capabilities remain
  * unknown until the authorised settings response arrives. */
 export function AddonSettingsLoadingAnatomy({
@@ -87,18 +96,16 @@ export function AddonSettingsLoadingAnatomy({
           }
         >
           <div className="order-1 min-w-0">
-            <LoadingCard fields>
+            <LoadingCard fields headerHelp={chat ? undefined : 'icon'}>
               <FieldRows count={chat ? 4 : 2} />
-              {!chat && <Note />}
             </LoadingCard>
           </div>
           <div className="order-3 min-w-0">
-            <LoadingCard fields={chat}>
+            <LoadingCard fields={chat} headerHelp={chat ? 'label' : undefined}>
               {chat ? (
                 <>
                   <FieldRows count={1} />
                   <PolicyRows count={1} />
-                  <Note />
                 </>
               ) : (
                 <PolicyRows count={2} />

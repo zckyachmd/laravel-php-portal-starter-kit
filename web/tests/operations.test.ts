@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import {
   decodeLogs,
   decodeLogDetail,
@@ -16,6 +17,9 @@ import {
   initialDateWindow,
   operationDateTime,
   operationHealthPresentation,
+  orderedServiceHealth,
+  operationHealthServiceLabel,
+  serviceHealthSummary,
   operationEventSummary,
   operationModuleLabel,
 } from '../src/features/operations/operations-format.ts'
@@ -831,6 +835,185 @@ test('service status separates absent, expired, configured and positive verifica
       { service: 'Database', status: 'available', checked_at },
       t,
     ).detail,
-    'Verified check succeeded.',
+    'Database connection check succeeded.',
   )
+})
+
+test('six health services are ordered without inventing rows and distinguish actual scheduler, database and transport evidence', () => {
+  const checked_at = '2027-01-01T12:30:00Z'
+  const t = (en: string) => en
+  const id = (_en: string, id: string) => id
+  const health = [
+    'WebSocket',
+    'Scheduler',
+    'Queue',
+    'Mail',
+    'Database',
+    'API',
+  ].map((service) => ({ service, status: 'available' as const, checked_at }))
+  assert.deepEqual(
+    orderedServiceHealth(health).map((row) => row.service),
+    ['API', 'Database', 'Queue', 'Scheduler', 'Mail', 'WebSocket'],
+  )
+  assert.equal(orderedServiceHealth(health.slice(0, 2)).length, 2)
+  assert.equal(operationHealthServiceLabel('Scheduler', id), 'Penjadwal')
+  assert.equal(
+    operationHealthPresentation(
+      { service: 'Scheduler', status: 'healthy', checked_at },
+      t,
+    ).checkedLabel,
+    'Last run',
+  )
+  assert.equal(
+    operationHealthPresentation(
+      { service: 'Scheduler', status: 'degraded', checked_at },
+      t,
+    ).detail,
+    'Scheduled run is delayed.',
+  )
+  assert.equal(
+    operationHealthPresentation(
+      { service: 'Scheduler', status: 'unavailable', checked_at },
+      t,
+    ).tone,
+    'neutral',
+  )
+  assert.equal(
+    operationHealthPresentation(
+      { service: 'Scheduler', status: 'healthy', checked_at: null },
+      t,
+    ).label,
+    'Not verified',
+  )
+  assert.equal(
+    operationHealthPresentation(
+      { service: 'Database', status: 'degraded', checked_at },
+      t,
+    ).detail,
+    'Database connection check failed.',
+  )
+  assert.equal(
+    operationHealthPresentation(
+      { service: 'Mail', status: 'available', checked_at },
+      t,
+    ).label,
+    'Reachable',
+  )
+  assert.equal(
+    operationHealthPresentation(
+      { service: 'WebSocket', status: 'not_configured', checked_at: null },
+      t,
+    ).tone,
+    'neutral',
+  )
+})
+
+test('health timestamps belong only to accessible status tooltip, and service list has bounded internal scroll', () => {
+  const card = readFileSync(
+    new URL(
+      '../src/features/operations/components/service-health-card.tsx',
+      import.meta.url,
+    ),
+    'utf8',
+  )
+  const skeleton = readFileSync(
+    new URL(
+      '../src/components/shared/page-loading-skeleton.tsx',
+      import.meta.url,
+    ),
+    'utf8',
+  )
+  assert.match(
+    card,
+    /if \(!entry\.checked_at \|\| entry\.status === 'not_configured'\) return badge/,
+  )
+  assert.match(
+    card,
+    /<TooltipTrigger asChild>[\s\S]*?<TooltipContent[\s\S]*?\{timestamp\}/,
+  )
+  assert.match(
+    card,
+    /<PopoverTrigger asChild>[\s\S]*?<PopoverContent[\s\S]*?\{timestamp\}/,
+  )
+  assert.match(
+    card,
+    /data-service-health-scroll[\s\S]*?overflow-y-auto[\s\S]*?tabIndex=\{0\}/,
+  )
+  assert.match(
+    skeleton,
+    /max-h-\[min\(20rem,50dvh\)\][\s\S]*?Array\.from\(\{ length: 6 \}/,
+  )
+  assert.doesNotMatch(
+    card.slice(card.indexOf('export function ServiceHealthCard')),
+    /operationDateTime\(/,
+  )
+})
+
+test('health header counts only confirmed matching checks and never fabricates a denominator', () => {
+  const checked_at = '2027-01-01T12:30:00Z'
+  const all = [
+    { service: 'API', status: 'available' as const, checked_at },
+    { service: 'Database', status: 'available' as const, checked_at },
+    { service: 'Queue', status: 'healthy' as const, checked_at },
+    { service: 'Scheduler', status: 'healthy' as const, checked_at },
+    { service: 'Mail', status: 'available' as const, checked_at },
+    { service: 'WebSocket', status: 'available' as const, checked_at },
+  ]
+  assert.deepEqual(serviceHealthSummary(all), { passed: 6, total: 6 })
+  assert.deepEqual(
+    serviceHealthSummary(
+      all.map((entry, index) =>
+        index < 2 ? { ...entry, checked_at: null } : entry,
+      ),
+    ),
+    { passed: 4, total: 6 },
+  )
+  assert.deepEqual(
+    serviceHealthSummary(all.map((entry) => ({ ...entry, checked_at: null }))),
+    { passed: 0, total: 6 },
+  )
+  assert.deepEqual(
+    serviceHealthSummary([
+      { ...all[0], status: 'unavailable' },
+      { ...all[1], status: 'degraded' },
+      { ...all[2], status: 'not_configured' },
+      { ...all[3], status: 'available' },
+      { ...all[4], status: 'healthy' },
+      { service: 'other', status: 'available', checked_at },
+    ]),
+    { passed: 0, total: 6 },
+  )
+  assert.deepEqual(serviceHealthSummary(all.slice(0, 2)), {
+    passed: 2,
+    total: 2,
+  })
+  assert.deepEqual(serviceHealthSummary([]), { passed: 0, total: 0 })
+})
+
+test('service health header surfaces actual pass count only when rows exist', () => {
+  const card = readFileSync(
+    new URL(
+      '../src/features/operations/components/service-health-card.tsx',
+      import.meta.url,
+    ),
+    'utf8',
+  )
+  assert.match(
+    card,
+    /const \{ passed, total \} = serviceHealthSummary\(health\)/,
+  )
+  assert.match(
+    card,
+    /\{total > 0 && \(\s*<CardAction[\s\S]*?data-service-health-summary[\s\S]*?className="text-muted-foreground tabular-nums"[\s\S]*?title=\{countLabel\}/,
+  )
+  assert.match(
+    card,
+    /<span aria-hidden="true">[\s\S]*?\{passed\}\/\{total\}[\s\S]*?<span className="sr-only">\{countLabel\}/,
+  )
+  assert.match(
+    card,
+    /const countLabel = t\([\s\S]*?checks passed[\s\S]*?pemeriksaan berhasil/,
+  )
+  assert.match(card, /<CardAction className="self-center">/)
+  assert.match(card, /<CardDescription className="col-start-1">/)
 })

@@ -97,3 +97,47 @@ test('Chat policy impact stays compact in the card and explicit at the identity 
     /description=\{`\$\{t\('Verify your identity\.'[\s\S]*?\$\{policyImpact\}`\}/,
   )
 })
+
+test('Announcement lifecycle advice is a compact accessible header affordance', () => {
+  const announcement = source(
+    'features/announcements/components/announcement-policy.tsx',
+  )
+  const help = announcement.slice(
+    announcement.indexOf('function LifecycleHelp('),
+    announcement.indexOf('export function AnnouncementPolicyPanel('),
+  )
+  assert.match(help, /<TooltipTrigger asChild>\{trigger\}/)
+  assert.match(help, /<PopoverTrigger asChild>\{trigger\}/)
+  assert.match(help, /min-h-11 min-w-11/)
+  assert.match(help, /aria-label=\{label\}/)
+  assert.match(help, /automated purge is not available yet/)
+  assert.match(help, /pembersihan otomatis belum tersedia/)
+  const lifecycle = announcement.slice(
+    announcement.indexOf('<Card className="order-1'),
+    announcement.indexOf('<Card className="order-3'),
+  )
+  assert.match(
+    lifecycle,
+    /<CardSectionHeader[\s\S]*?<LifecycleHelp \/>[\s\S]*?<\/CardSectionHeader>/,
+  )
+  assert.doesNotMatch(lifecycle, /role="note"|automated purge/)
+  const loading = source('components/shared/addon-settings-loading-anatomy.tsx')
+  assert.match(loading, /headerHelp=\{chat \? undefined : 'icon'\}/)
+  assert.doesNotMatch(loading, /<Note\s*\/>/)
+})
+
+test('Chat optional spaces continue each independent settings column without a separate row', () => {
+  const chat = source('features/chat/pages/chat-settings-page.tsx')
+  const layout = chat.slice(
+    chat.indexOf('grid min-w-0 gap-4 lg:grid-cols-2 lg:items-start'),
+    chat.indexOf(
+      '{conflict && (',
+      chat.indexOf('grid min-w-0 gap-4 lg:grid-cols-2 lg:items-start'),
+    ),
+  )
+  assert.match(
+    layout,
+    /<div className="min-w-0 space-y-4">[\s\S]*?Message limits & rate control[\s\S]*?Retention & deletion[\s\S]*?spacesPolicy && \([\s\S]*?Team channels[\s\S]*?<div className="min-w-0 space-y-4">[\s\S]*?Formatting & delivery[\s\S]*?Security & privacy[\s\S]*?spacesPolicy && \([\s\S]*?Private groups/,
+  )
+  assert.doesNotMatch(layout, /lg:items-stretch/)
+})

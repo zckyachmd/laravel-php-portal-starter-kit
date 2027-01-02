@@ -6,7 +6,7 @@ import {
 import { cn } from '@/lib/utils'
 import { PageHeaderLoading } from './page-header'
 import { PolicyColumns } from './policy-columns'
-import { Card, CardContent, CardHeader } from '@/components/ui/card'
+import { Card, CardAction, CardContent, CardHeader } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { StickyActionLoadingLayout } from '@/components/shared/sticky-action-dock'
 
@@ -773,22 +773,24 @@ export function AnalyticsLoadingSkeleton({
           {!teamScoped && (
             <div className="order-3 lg:order-2">
               <Card className="min-w-0 gap-0 py-0">
-                <CardHeader className="gap-2 p-4">
+                <CardHeader className="p-4">
                   <Line className="h-5 w-32 max-w-full" />
-                  <Line className="h-3 w-40 max-w-full" />
+                  <CardAction className="self-center">
+                    <Line className="h-5 w-10" />
+                  </CardAction>
+                  <Line className="col-start-1 h-3 w-40 max-w-full" />
                 </CardHeader>
-                <CardContent className="p-0">
-                  {[0, 1, 2, 3].map((i) => (
+                <CardContent className="max-h-[min(20rem,50dvh)] overflow-hidden p-0 lg:max-h-[min(16rem,48dvh)]">
+                  {Array.from({ length: 6 }, (_, i) => (
                     <div
-                      className="flex min-h-14 min-w-0 flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5"
+                      className="grid min-h-16 min-w-0 grid-cols-[minmax(0,1fr)_auto] content-center items-center gap-x-2 gap-y-0.5 border-t px-4 py-1.5 sm:min-h-14"
                       key={i}
                     >
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <Line className="h-4 w-20 max-w-full" />
-                        <Line className="h-3 w-32 max-w-full" />
-                        <Line className="h-3 w-24 max-w-full" />
+                      <Line className="h-4 w-20 max-w-full" />
+                      <div className="flex h-11 items-center sm:h-7">
+                        <Line className="h-5 w-16 shrink-0" />
                       </div>
-                      <Line className="h-5 w-16 shrink-0" />
+                      <Line className="col-span-2 h-3 w-32 max-w-full" />
                     </div>
                   ))}
                 </CardContent>

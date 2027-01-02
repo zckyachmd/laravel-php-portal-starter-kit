@@ -13,6 +13,7 @@ use App\Services\Operations\OperationsExports;
 use App\Services\Telemetry\OperationsHealth;
 use App\Services\Telemetry\OperationsTelemetry;
 use App\Support\Installation\ProductProfile;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -296,14 +297,28 @@ it('probes only opt-in local transport reachability and an actual queue heartbea
         $health->probe();
         Queue::assertPushed(OperationsQueueHeartbeat::class, 1);
         $report = array_column($health->report(), null, 'service');
+        expect(array_keys($report))->toBe(['API', 'Database', 'Queue', 'Scheduler', 'Mail', 'WebSocket']);
+        expect($report['Database']['status'])->toBe('available')
+            ->and($report['Scheduler']['status'])->toBe('unavailable')
+            ->and($report['Scheduler']['checked_at'])->toBeNull();
         expect($report['Queue']['status'])->toBe('unavailable');
         expect($report['Mail']['status'])->toBe('available');
         expect($report['WebSocket']['status'])->toBe('not_configured');
         $job = Queue::pushed(OperationsQueueHeartbeat::class)->first();
         $job->handle($health);
         expect(array_column($health->report(), null, 'service')['Queue']['status'])->toBe('healthy');
-        $this->travel(6)->minutes();
+        $event = collect(app(Schedule::class)->events())->firstWhere('description', 'probe-operations-health');
+        // Native scheduler finish callback stamps only successful actual executions.
+        $event->finish($this->app, 1);
+        expect(array_column($health->report(), null, 'service')['Scheduler']['checked_at'])->toBeNull();
+        $event->finish($this->app, 0);
+        expect(array_column($health->report(), null, 'service')['Scheduler']['status'])->toBe('healthy');
+        $this->travel(3)->minutes();
+        expect(array_column($health->report(), null, 'service')['Scheduler']['status'])->toBe('degraded');
+        $this->travel(3)->minutes();
         $report = array_column($health->report(), null, 'service');
+        expect($report['Scheduler']['status'])->toBe('unavailable')
+            ->and($report['Database']['status'])->toBe('unavailable');
         expect($report['Queue']['status'])->toBe('unavailable');
         expect($report['Mail']['status'])->toBe('unavailable');
         setRuntimeFixture('operations', ['analytics_enabled' => false]);
@@ -313,6 +328,43 @@ it('probes only opt-in local transport reachability and an actual queue heartbea
     } finally {
         fclose($socket);
     }
+});
+
+it('recovers a lost database queue heartbeat without stacking a paused or reserved heartbeat', function (): void {
+    config(['queue.default' => 'database', 'queue.connections.database.connection' => config('database.default'), 'queue.connections.database.table' => 'jobs', 'queue.connections.database.queue' => 'default', 'mail.default' => 'array', 'broadcasting.default' => 'null']);
+    setRuntimeFixture('operations', ['analytics_enabled' => true]);
+    $health = app(OperationsHealth::class);
+    $health->probe();
+    Queue::connection('database')->pop('default')->fire();
+    expect(array_column($health->report(), null, 'service')['Queue']['status'])->toBe('healthy');
+    $this->travel(1)->minute();
+    $health->probe();
+    $original = DB::table('operation_health')->where('service', 'Queue')->value('probe_id');
+    expect($original)->not->toBeNull();
+    $this->assertDatabaseCount('jobs', 1);
+    $this->travel(6)->minutes();
+    $health->probe();
+    $this->assertDatabaseCount('jobs', 1);
+    expect(DB::table('operation_health')->where('service', 'Queue')->value('probe_id'))->toBe($original);
+    expect(array_column($health->report(), null, 'service')['Queue']['status'])->toBe('unavailable');
+    $reserved = Queue::connection('database')->pop('default');
+    expect($reserved)->not->toBeNull();
+    $health->probe();
+    $this->assertDatabaseCount('jobs', 1);
+    // A lost/failed job is absent from the pending and reserved database queue.
+    $reserved->delete();
+    $health->probe();
+    $replacement = DB::table('operation_health')->where('service', 'Queue')->value('probe_id');
+    expect($replacement)->not->toBe($original);
+    $this->assertDatabaseCount('jobs', 1);
+    $health->completeHeartbeat($original);
+    expect(DB::table('operation_health')->where('service', 'Queue')->value('probe_id'))->toBe($replacement);
+    $next = Queue::connection('database')->pop('default');
+    expect($next)->not->toBeNull();
+    $next->fire();
+    $this->assertDatabaseCount('jobs', 0);
+    expect(array_column($health->report(), null, 'service')['Queue']['status'])->toBe('healthy');
+    expect(DB::table('operation_health')->where('service', 'Queue')->value('probe_id'))->toBeNull();
 });
 
 it('separates exact Team list and detail permissions across Console, Workspace, global Operations and legacy summaries', function (): void {
@@ -632,4 +684,56 @@ it('projects only canonical bundled team icon changes to authorized audit detail
     $this->actingAs($actor, 'web')->withSession(operationsSession($actor));
     $result = $this->getJson($url)->assertOk()->assertJsonPath('changes.0.field', 'Team icon')->assertJsonPath('changes.0.before', null)->assertJsonPath('changes.0.after', 'lucide:book')->json();
     expect(json_encode($result))->not->toContain('PRIVATE_FIXTURE');
+});
+
+it('restricts managed transport probes to exact private service identities and never probes other destinations', function (): void {
+    config(['operations.health_compose_topology' => null]);
+    expect(OperationsHealth::transportAllowed('Mail', '127.0.0.1', 2525))->toBeTrue()
+        ->and(OperationsHealth::transportAllowed('WebSocket', 'reverb', 8080))->toBeFalse();
+    config(['operations.health_compose_topology' => 'dev']);
+    expect(OperationsHealth::transportAllowed('Mail', 'mailpit', 1025))->toBeTrue()
+        ->and(OperationsHealth::transportAllowed('WebSocket', 'reverb', 8080))->toBeTrue()
+        ->and(OperationsHealth::transportAllowed('Mail', 'reverb', 8080))->toBeFalse()
+        ->and(OperationsHealth::transportAllowed('WebSocket', 'reverb', 443))->toBeFalse()
+        ->and(OperationsHealth::transportAllowed('Mail', 'smtp.example.test', 587))->toBeFalse()
+        ->and(OperationsHealth::transportAllowed('WebSocket', '10.0.0.5', 8080))->toBeFalse();
+    config(['operations.health_compose_topology' => 'production']);
+    expect(OperationsHealth::transportAllowed('WebSocket', 'reverb', 8080))->toBeTrue()
+        ->and(OperationsHealth::transportAllowed('Mail', 'mailpit', 1025))->toBeFalse();
+    foreach (['10.0.1.8', '172.16.0.2', '172.31.255.254', '192.168.1.1'] as $address) {
+        expect(OperationsHealth::privateBridgeAddress($address))->toBeTrue();
+    }
+    foreach (['127.0.0.1', '172.32.1.1', '8.8.8.8', '169.254.169.254', '::1', 'reverb'] as $address) {
+        expect(OperationsHealth::privateBridgeAddress($address))->toBeFalse();
+    }
+    setRuntimeFixture('operations', ['analytics_enabled' => true]);
+    config(['queue.default' => 'sync', 'mail.default' => 'smtp', 'mail.mailers.smtp.host' => 'smtp.example.test', 'mail.mailers.smtp.port' => 587, 'mail.mailers.smtp.url' => null,
+        'broadcasting.default' => 'reverb', 'broadcasting.connections.reverb.options.host' => 'external.example.test', 'broadcasting.connections.reverb.options.port' => 443]);
+    $health = app(OperationsHealth::class);
+    $health->probe();
+    $report = array_column($health->report(), null, 'service');
+    expect($report['Mail']['checked_at'])->toBeNull()
+        ->and($report['WebSocket']['checked_at'])->toBeNull()
+        ->and(DB::table('operation_health')->whereIn('service', ['Mail', 'WebSocket'])->exists())->toBeFalse();
+});
+
+it('records a failed database query as degraded only when evidence remains persistable', function (): void {
+    setRuntimeFixture('operations', ['analytics_enabled' => true]);
+    config(['queue.default' => 'sync', 'mail.default' => 'array', 'broadcasting.default' => 'null']);
+    DB::connection()->beforeExecuting(function (string $query): void {
+        if ($query === 'SELECT 1 AS probe') {
+            throw new RuntimeException('synthetic probe failed');
+        }
+    });
+    $health = app(OperationsHealth::class);
+    $health->probe();
+    $report = array_column($health->report(), null, 'service');
+    expect($report['Database']['status'])->toBe('degraded')
+        ->and($report['Database']['checked_at'])->not->toBeNull()
+        ->and(json_encode($report))->not->toContain('synthetic probe failed');
+    config(['operations.health_scheduler_expected' => false]);
+    $health->recordSchedulerRun();
+    $report = array_column($health->report(), null, 'service');
+    expect($report['Scheduler']['status'])->toBe('not_configured')
+        ->and($report['Scheduler']['checked_at'])->toBeNull();
 });

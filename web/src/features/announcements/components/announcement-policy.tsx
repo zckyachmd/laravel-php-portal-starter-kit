@@ -1,3 +1,5 @@
+import { Info } from 'lucide-react'
+import { useSyncExternalStore } from 'react'
 import { PageHeader } from '@/components/shared/page-header'
 import {
   PageActionLayout,
@@ -18,6 +20,17 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover'
 import { AddonSettingsLoadingAnatomy } from '@/components/shared/addon-settings-loading-anatomy'
 import {
   AddonNumberField,
@@ -33,6 +46,69 @@ import {
   type AnnouncementDeliveryPolicy,
   type AnnouncementView,
 } from '../announcement-state'
+
+const lifecycleTouchQuery =
+  '(max-width: 767px), (hover: none), (pointer: coarse)'
+const subscribeLifecycleTouch = (notify: () => void) => {
+  const media = window.matchMedia(lifecycleTouchQuery)
+  media.addEventListener('change', notify)
+  return () => media.removeEventListener('change', notify)
+}
+const lifecycleTouchSnapshot = () =>
+  window.matchMedia(lifecycleTouchQuery).matches
+
+function LifecycleHelp() {
+  const { t } = useAuthLanguage()
+  const touch = useSyncExternalStore(
+    subscribeLifecycleTouch,
+    lifecycleTouchSnapshot,
+    () => false,
+  )
+  const label = t('Lifecycle details', 'Detail siklus hidup')
+  const description = t(
+    'Expiry sets the default for new drafts; existing expiry dates stay unchanged. Archive retention is stored policy; automated purge is not available yet.',
+    'Kedaluwarsa menetapkan bawaan untuk draft baru; tanggal kedaluwarsa lama tidak berubah. Retensi arsip adalah kebijakan tersimpan; pembersihan otomatis belum tersedia.',
+  )
+  const trigger = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      aria-label={label}
+      className="min-h-11 min-w-11 shrink-0 text-muted-foreground"
+    >
+      <Info className="size-4" aria-hidden="true" />
+    </Button>
+  )
+  return touch ? (
+    <Popover>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <PopoverContent
+        align="end"
+        side="bottom"
+        collisionPadding={12}
+        aria-label={label}
+        className="w-[min(20rem,calc(100vw-2rem))] p-3 text-sm leading-relaxed"
+      >
+        {description}
+      </PopoverContent>
+    </Popover>
+  ) : (
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger asChild>{trigger}</TooltipTrigger>
+        <TooltipContent
+          side="bottom"
+          align="end"
+          collisionPadding={12}
+          className="max-w-[min(20rem,calc(100vw-2rem))] leading-relaxed"
+        >
+          {description}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  )
+}
 
 export function AnnouncementPolicyPanel({
   view,
@@ -243,16 +319,19 @@ export function AnnouncementPolicyPanel({
       <div className="grid min-w-0 gap-4 lg:grid-cols-2 lg:items-start">
         <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-4">
           <Card className="order-1 gap-0 py-0">
-            <CardSectionHeader>
-              <CardTitle>
-                {t('Lifecycle & retention', 'Siklus hidup & retensi')}
-              </CardTitle>
-              <CardDescription>
-                {t(
-                  'Default expiry and stored archive policy.',
-                  'Kedaluwarsa bawaan dan kebijakan retensi arsip.',
-                )}
-              </CardDescription>
+            <CardSectionHeader className="flex items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <CardTitle>
+                  {t('Lifecycle & retention', 'Siklus hidup & retensi')}
+                </CardTitle>
+                <CardDescription>
+                  {t(
+                    'Default expiry and stored archive policy.',
+                    'Kedaluwarsa bawaan dan kebijakan retensi arsip.',
+                  )}
+                </CardDescription>
+              </div>
+              <LifecycleHelp />
             </CardSectionHeader>
             <CardContent className="space-y-4 p-3 sm:p-4">
               <div className="grid gap-3 sm:grid-cols-2">
@@ -267,18 +346,6 @@ export function AnnouncementPolicyPanel({
                   t('Archive retention', 'Retensi arsip'),
                   30,
                   365,
-                )}
-              </div>
-              <div
-                role="note"
-                className="rounded-lg border bg-muted/40 p-3 text-xs leading-relaxed text-muted-foreground"
-              >
-                <span className="font-medium text-foreground">
-                  {t('Lifecycle: ', 'Siklus hidup: ')}
-                </span>
-                {t(
-                  'Expiry sets the default for new drafts; existing expiry dates stay unchanged. Archive retention is stored policy; automated purge is not available yet.',
-                  'Kedaluwarsa menetapkan bawaan untuk draft baru; tanggal kedaluwarsa lama tidak berubah. Retensi arsip adalah kebijakan tersimpan; pembersihan otomatis belum tersedia.',
                 )}
               </div>
             </CardContent>

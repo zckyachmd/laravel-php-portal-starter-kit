@@ -92,13 +92,86 @@ export function dailyTrend(
   return daily
 }
 
-// A missing probe timestamp is not evidence of an outage (or of health).
+export const SERVICE_HEALTH_ORDER = [
+  'API',
+  'Database',
+  'Queue',
+  'Scheduler',
+  'Mail',
+  'WebSocket',
+] as const
+
+/** Preserve actual reported checks only, ordered for consistent scanning. */
+export function orderedServiceHealth(
+  health: Analytics['health'],
+): Analytics['health'] {
+  return [...health].sort((a, b) => {
+    const index = (service: string) =>
+      SERVICE_HEALTH_ORDER.findIndex((known) => known === service)
+    const aIndex = index(a.service)
+    const bIndex = index(b.service)
+    return (
+      (aIndex < 0 ? SERVICE_HEALTH_ORDER.length : aIndex) -
+      (bIndex < 0 ? SERVICE_HEALTH_ORDER.length : bIndex)
+    )
+  })
+}
+
+/** Count only server-confirmed, current check outcomes with matching semantics. */
+export function serviceHealthSummary(health: Analytics['health']) {
+  const passed = health.filter((entry) => {
+    if (!entry.checked_at) return false
+    switch (entry.service) {
+      case 'API':
+      case 'Database':
+      case 'Mail':
+      case 'WebSocket':
+        return entry.status === 'available'
+      case 'Queue':
+      case 'Scheduler':
+        return entry.status === 'healthy'
+      default:
+        return false
+    }
+  }).length
+  return { passed, total: health.length }
+}
+
+export function operationHealthServiceLabel(
+  service: string,
+  t: (en: string, id: string) => string,
+) {
+  switch (service) {
+    case 'API':
+      return 'API'
+    case 'Database':
+      return t('Database', 'Basis data')
+    case 'Queue':
+      return t('Queue', 'Antrean')
+    case 'Scheduler':
+      return t('Scheduler', 'Penjadwal')
+    case 'Mail':
+      return t('Mail', 'Email')
+    case 'WebSocket':
+      return 'WebSocket'
+    default:
+      return t('Other service', 'Layanan lain')
+  }
+}
+
+// No timestamp means no verified evidence, not an outage or positive health.
 export function operationHealthPresentation(
   entry: Analytics['health'][number],
   t: (en: string, id: string) => string,
 ) {
   const localTransport =
     entry.service === 'Mail' || entry.service === 'WebSocket'
+  const scheduler = entry.service === 'Scheduler'
+  const queue = entry.service === 'Queue'
+  const database = entry.service === 'Database'
+  const checkedLabel = scheduler
+    ? t('Last run', 'Terakhir berjalan')
+    : t('Last check', 'Pemeriksaan terakhir')
   if (entry.status === 'not_configured') {
     return {
       label: t('Not configured', 'Belum dikonfigurasi'),
@@ -107,62 +180,80 @@ export function operationHealthPresentation(
         'Pemantauan layanan ini belum dikonfigurasi.',
       ),
       tone: 'neutral' as const,
+      checkedLabel,
     }
   }
   if (!entry.checked_at) {
     return {
       label: t('Not verified', 'Belum terverifikasi'),
-      detail: localTransport
+      detail: scheduler
         ? t(
-            'No verified local reachability check.',
-            'Belum ada pemeriksaan koneksi lokal terverifikasi.',
+            'No verified scheduled run yet.',
+            'Belum ada jadwal berjalan terverifikasi.',
           )
-        : t(
-            'No verified probe result yet.',
-            'Belum ada hasil pemeriksaan terverifikasi.',
-          ),
+        : localTransport
+          ? t(
+              'No verified local reachability check.',
+              'Belum ada pemeriksaan koneksi lokal terverifikasi.',
+            )
+          : t(
+              'No verified probe result yet.',
+              'Belum ada hasil pemeriksaan terverifikasi.',
+            ),
       tone: 'neutral' as const,
+      checkedLabel,
     }
   }
-  switch (entry.status) {
-    case 'healthy':
-      return {
-        label: t('Healthy', 'Sehat'),
-        detail:
-          entry.service === 'Queue'
-            ? t('Worker heartbeat verified.', 'Heartbeat worker terverifikasi.')
-            : t(
-                'Service check verified.',
-                'Pemeriksaan layanan terverifikasi.',
-              ),
-        tone: 'success' as const,
-      }
-    case 'available':
-      return {
-        label: t('Available', 'Tersedia'),
-        detail:
-          entry.service === 'API'
+  if (entry.status === 'available' || entry.status === 'healthy') {
+    return {
+      label: localTransport
+        ? t('Reachable', 'Terjangkau')
+        : entry.status === 'healthy'
+          ? t('Healthy', 'Sehat')
+          : t('Available', 'Tersedia'),
+      detail:
+        entry.service === 'API'
+          ? t(
+              'Current API request succeeded.',
+              'Permintaan API saat ini berhasil.',
+            )
+          : database
             ? t(
-                'Current API request succeeded.',
-                'Permintaan API saat ini berhasil.',
+                'Database connection check succeeded.',
+                'Pemeriksaan koneksi basis data berhasil.',
               )
-            : localTransport
-              ? t(
-                  'Local transport reachable.',
-                  'Koneksi transport lokal dapat dijangkau.',
-                )
-              : t(
-                  'Verified check succeeded.',
-                  'Pemeriksaan terverifikasi berhasil.',
-                ),
-        tone: 'success' as const,
-      }
-    case 'degraded':
-      return {
-        label: t('Degraded', 'Terganggu'),
-        detail:
-          entry.service === 'Queue'
-            ? t('Worker heartbeat was delayed.', 'Heartbeat worker terlambat.')
+            : scheduler
+              ? t('Scheduled run is current.', 'Jadwal berjalan tepat waktu.')
+              : queue
+                ? t(
+                    'Worker heartbeat verified.',
+                    'Heartbeat worker terverifikasi.',
+                  )
+                : localTransport
+                  ? t(
+                      'Local transport reachable.',
+                      'Koneksi transport lokal dapat dijangkau.',
+                    )
+                  : t(
+                      'Verified check succeeded.',
+                      'Pemeriksaan terverifikasi berhasil.',
+                    ),
+      tone: 'success' as const,
+      checkedLabel,
+    }
+  }
+  if (entry.status === 'degraded') {
+    return {
+      label: t('Degraded', 'Terganggu'),
+      detail: scheduler
+        ? t('Scheduled run is delayed.', 'Jadwal berjalan terlambat.')
+        : queue
+          ? t('Worker heartbeat was delayed.', 'Heartbeat worker terlambat.')
+          : database
+            ? t(
+                'Database connection check failed.',
+                'Pemeriksaan koneksi basis data gagal.',
+              )
             : localTransport
               ? t(
                   'Local transport check failed.',
@@ -172,17 +263,20 @@ export function operationHealthPresentation(
                   'Verified check reported a problem.',
                   'Pemeriksaan terverifikasi melaporkan gangguan.',
                 ),
-        tone: 'warning' as const,
-      }
-    default:
-      return {
-        label: t('Unavailable', 'Tidak tersedia'),
-        detail: t(
+      tone: 'warning' as const,
+      checkedLabel,
+    }
+  }
+  return {
+    label: t('Unavailable', 'Tidak tersedia'),
+    detail: scheduler
+      ? t('Last scheduled run is stale.', 'Jadwal terakhir sudah kedaluwarsa.')
+      : t(
           'No current verified result.',
           'Tidak ada hasil terverifikasi saat ini.',
         ),
-        tone: 'neutral' as const,
-      }
+    tone: 'neutral' as const,
+    checkedLabel,
   }
 }
 

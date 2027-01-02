@@ -32,12 +32,8 @@ import {
 } from '@/components/ui/card'
 import { useAuthLanguage } from '@/features/auth'
 import type { Analytics } from '../api/operations-client'
-import {
-  dailyTrend,
-  dateLabel,
-  operationDateTime,
-  operationHealthPresentation,
-} from '../operations-format'
+import { dailyTrend, dateLabel } from '../operations-format'
+import { ServiceHealthCard } from './service-health-card'
 
 export function CollectionBadge({
   status,
@@ -252,7 +248,7 @@ export function AnalyticsView({
         <AnalyticsEmpty status={data.collection_status} />
         {!teamScoped && data.health.length > 0 && (
           <div className="lg:max-w-[66.667%]">
-            <Health data={data} />
+            <ServiceHealthCard health={data.health} timezone={data.timezone} />
           </div>
         )}
       </div>
@@ -502,7 +498,10 @@ export function AnalyticsView({
           </div>
           {!teamScoped && (
             <div className="order-3 min-w-0 lg:order-2">
-              <Health data={data} />
+              <ServiceHealthCard
+                health={data.health}
+                timezone={data.timezone}
+              />
             </div>
           )}
           <Card className="order-2 min-w-0 gap-0 py-0 lg:order-3 lg:col-span-3">
@@ -633,61 +632,5 @@ function NoSamples() {
     <p className="py-5 text-center text-xs text-muted-foreground">
       {t('No verified samples available.', 'Belum ada sampel terverifikasi.')}
     </p>
-  )
-}
-function Health({ data }: { data: Analytics }) {
-  const { t, language } = useAuthLanguage()
-  return (
-    <Card className="min-w-0 gap-0 py-0">
-      <CardHeader className="p-4">
-        <CardTitle>{t('Service health', 'Kesehatan layanan')}</CardTitle>
-        <CardDescription>
-          {t(
-            'Latest checks · Not end-to-end monitoring',
-            'Pemeriksaan terakhir · Bukan pemantauan ujung ke ujung',
-          )}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="p-0">
-        {data.health.length ? (
-          data.health.map((h) => {
-            const status = operationHealthPresentation(h, t)
-            return (
-              <div
-                key={h.service}
-                className="flex min-h-14 flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="break-words text-sm font-medium">{h.service}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {status.detail}
-                  </p>
-                  {h.checked_at && h.status !== 'not_configured' && (
-                    <p className="text-xs text-muted-foreground">
-                      {t('Last check', 'Pemeriksaan terakhir')}{' '}
-                      {operationDateTime(h.checked_at, data.timezone, language)}
-                    </p>
-                  )}
-                </div>
-                <Badge
-                  variant="outline"
-                  className={
-                    status.tone === 'success'
-                      ? 'border-emerald-600/35 text-emerald-700 dark:text-emerald-300'
-                      : status.tone === 'warning'
-                        ? 'border-amber-500/40 text-amber-700 dark:text-amber-300'
-                        : 'text-muted-foreground'
-                  }
-                >
-                  {status.label}
-                </Badge>
-              </div>
-            )
-          })
-        ) : (
-          <NoSamples />
-        )}
-      </CardContent>
-    </Card>
   )
 }
