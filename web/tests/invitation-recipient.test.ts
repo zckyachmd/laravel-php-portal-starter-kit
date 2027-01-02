@@ -199,3 +199,25 @@ test('bare authenticated invitation entry returns to home but explicit and gate 
     /shouldRedirectBareInvitation\([\s\S]*?explicitLink \|\| continuation[\s\S]*?<Navigate to=\{sessionRoutes\[session.state\]\} replace/,
   )
 })
+
+test('invitation code helper is compact with accessible shared hover and tap presentation', () => {
+  const page = readFileSync(
+    new URL(
+      '../src/features/invitations/pages/invitation-page.tsx',
+      import.meta.url,
+    ),
+    'utf8',
+  )
+  assert.match(
+    page,
+    /<div className="flex items-center">[\s\S]*?<InvitationCodeHelp description=\{codeHelp\}[\s\S]*?<Label htmlFor="invitation-code">/,
+  )
+  assert.match(
+    page,
+    /aria-describedby="invitation-code-help"[\s\S]*?<p id="invitation-code-help" className="sr-only">/,
+  )
+  assert.match(
+    page,
+    /function InvitationCodeHelp[\s\S]*?<PopoverTrigger asChild>[\s\S]*?<TooltipTrigger asChild>/,
+  )
+})

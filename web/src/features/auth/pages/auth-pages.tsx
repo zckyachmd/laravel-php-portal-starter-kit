@@ -50,7 +50,7 @@ export function LoginPage() {
   const formRef = useRejectedFormFocus(action.error)
   const passkey = useAuthAction()
   const refresh = useSessionRefresh()
-  const options = useAuthOptions()
+  const options = useAuthOptions({ refetchOnMount: false })
   const passkeySupported = usePasskeySupport(
     !options.isError && options.data?.passkeys_enabled === true,
   )
@@ -66,10 +66,12 @@ export function LoginPage() {
   const publicRegistration =
     !options.isError && options.data?.registration_enabled === true
   const showOnboarding = publicRegistration || inviteOpen
-  const showPendingRecovery =
-    recoveryPolicy === 'pending' &&
-    options.data?.reset_email_enabled === true &&
-    options.data?.forgot_password_enabled === true
+  const policyKnown = !options.isError && !!options.data
+  const identifierLabel = !policyKnown
+    ? t('Account identifier', 'Identitas akun')
+    : usernameSignIn
+      ? t('Email or username', 'Email atau nama pengguna')
+      : t('Email address', 'Alamat email')
   const { invitation: invitationContinuation } = useSearch({ strict: false })
   const navigate = useNavigate()
   const cancelInvite = useAuthAction()
@@ -115,23 +117,15 @@ export function LoginPage() {
           fieldHandled={!!credentialError}
         />
         <div className="space-y-2">
-          <Label htmlFor="login-identifier">
-            {usernameSignIn
-              ? t('Email or username', 'Email atau nama pengguna')
-              : t('Email address', 'Alamat email')}
-          </Label>
+          <Label htmlFor="login-identifier">{identifierLabel}</Label>
           <Input
             id="login-identifier"
-            type={usernameSignIn ? 'text' : 'email'}
+            type={!policyKnown || usernameSignIn ? 'text' : 'email'}
             maxLength={255}
             autoCapitalize="none"
             spellCheck={false}
             autoComplete="username"
-            placeholder={
-              usernameSignIn
-                ? t('Email or username', 'Email atau nama pengguna')
-                : t('Email address', 'Alamat email')
-            }
+            placeholder={identifierLabel}
             value={identifier}
             onChange={(e) => {
               setIdentifier(e.target.value)
@@ -158,14 +152,6 @@ export function LoginPage() {
               >
                 {t('Forgot password?', 'Lupa kata sandi?')}
               </Link>
-            ) : showPendingRecovery ? (
-              <span
-                role="link"
-                aria-disabled="true"
-                className="text-sm font-medium text-muted-foreground"
-              >
-                {t('Forgot password?', 'Lupa kata sandi?')}
-              </span>
             ) : undefined
           }
         />

@@ -9,6 +9,7 @@ import { ConnectionFeedback } from '@/features/health/components/connection-feed
 import { ConnectionUnavailable } from '@/features/health/components/connection-unavailable'
 import { RetryAction } from '@/components/shared/retry-action'
 import { PortalSessionPending } from '@/components/shared/portal-session-pending'
+import { projectedDashboardMetricCount } from '@/features/dashboard/dashboard-loading-state'
 import { PortalErrorPanel } from '@/components/shared/portal-error-panel'
 import { PolicyRealtimeBridge } from '@/features/realtime/policy-realtime-bridge'
 import { usePortalTabSync } from '@/features/realtime/use-portal-tab-sync'
@@ -38,6 +39,7 @@ import { AuthScreenLoading } from '@/components/shared/auth-screen-loading'
 import { useTheme } from '@/lib/theme-context'
 import { useApplicationDescriptor } from '@/features/settings/api/application-settings-client'
 import { AuthLayout, GuestAuthFrame } from './auth-layout'
+import { authRouteGeometry } from './auth-layout-geometry'
 import { AuthLanguageProvider } from './auth-language'
 import { useAuthLanguage } from './auth-language-context'
 import { LogoutProvider, sessionContext } from './auth-session-context'
@@ -55,6 +57,7 @@ import {
   authBoundaryIdentity,
   sessionKey,
   useAuthBoundary,
+  useAuthOptions,
   useAuthSession,
   useSessionRefresh,
 } from '../api/use-auth-session'
@@ -204,6 +207,15 @@ function AuthFlowPage() {
     if (connectionBlocked) toast.dismiss()
   }, [connectionBlocked])
   const { pathname, search } = useLocation()
+  // Options are account-sensitive and share the private-query purge. Only
+  // prepare them after a verified guest boundary, never during reconciliation.
+  useAuthOptions({
+    enabled:
+      boundaryReady &&
+      !authoritativeFailure &&
+      query.data?.state === 'guest' &&
+      pathname === '/login',
+  })
   const committedPath = useRouterState({
     select: (state) => {
       const match = state.matches.at(-1)
@@ -356,10 +368,7 @@ function AuthFlowPage() {
   if (signingOut)
     return (
       <AuthLayout split hidePreferences hideHelp>
-        <AuthScreenLoading
-          pathname="/login"
-          label={t('Signing out…', 'Sedang keluar…')}
-        />
+        <AuthScreenLoading label={t('Signing out…', 'Sedang keluar…')} />
       </AuthLayout>
     )
   if (!ownsAuthFlowPath(pathname)) return null
@@ -458,6 +467,11 @@ function AuthFlowPage() {
       (session?.user && session.user.id !== receipt.userId))
   )
     setReceipt(null)
+  const pendingPath = authPendingPath(
+    session?.state,
+    pathname,
+    invitationContinuation,
+  )
   const workspaceLoading =
     authorizationPending && !query.isFetching ? (
       <AuthLayout full>
@@ -479,6 +493,13 @@ function AuthFlowPage() {
       </AuthLayout>
     ) : (
       <PortalSessionPending
+        dashboardMetricCount={
+          pendingPath === '/dashboard'
+            ? session?.state === 'authenticated' && !authorizationPending
+              ? projectedDashboardMetricCount(session.capabilities)
+              : 0
+            : undefined
+        }
         label={
           authorizationPending
             ? t('Checking updated access', 'Memeriksa perubahan akses')
@@ -486,34 +507,23 @@ function AuthFlowPage() {
         }
       />
     )
-  const pendingPath = authPendingPath(
-    session?.state,
-    pathname,
-    invitationContinuation,
-  )
   const loading =
     pendingPath !== '/invitation' &&
     permitsSessionPath('authenticated', pendingPath) ? (
       workspaceLoading
     ) : (
-      <AuthLayout
-        split={pendingPath === '/login' || pendingPath === '/register'}
-        intent={pendingPath === '/register' ? 'register' : undefined}
-        gate={[
-          '/required-password',
-          '/mfa-enrollment',
-          '/mfa-recovery',
-          '/access-required',
-        ].includes(pendingPath)}
-        wide={pendingPath === '/two-factor-challenge' ? 'compact' : undefined}
-      >
-        <AuthScreenLoading
-          pathname={pendingPath}
-          label={t('Checking session', 'Memeriksa sesi')}
-        />
+      <AuthLayout {...authRouteGeometry(pendingPath)}>
+        <AuthScreenLoading label={t('Checking session', 'Memeriksa sesi')} />
       </AuthLayout>
     )
-  if (!session || !boundaryReady || descriptor.isPending) return loading
+  if (
+    !session ||
+    !boundaryReady ||
+    ((session.state === 'authenticated' ||
+      session.state === 'team_workspace') &&
+      descriptor.isPending)
+  )
+    return loading
   const route = sessionRoutes[session.state]
   if (
     (session.state === 'authenticated' || session.state === 'team_workspace') &&

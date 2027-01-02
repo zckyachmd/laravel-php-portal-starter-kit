@@ -61,6 +61,7 @@ export function TeamContextShell({
   sectionItems,
   onSection,
   workspaceSection,
+  workspaceListPending = false,
 }: {
   children: ReactNode
   membership?: WorkspaceMembership
@@ -68,6 +69,7 @@ export function TeamContextShell({
   sectionItems?: PortalNavItem[]
   onSection?: (id: string) => void
   workspaceSection?: 'dashboard' | 'team'
+  workspaceListPending?: boolean
 }) {
   const { t, setAccountLanguage } = useAuthLanguage()
   const { setAccountTheme } = useTheme()
@@ -80,10 +82,15 @@ export function TeamContextShell({
     select: (state) =>
       state.matches.at(-1)?.pathname ?? state.location.pathname,
   })
-  const canManageAnnouncement = useAnnouncementManagementAccess(
+  const {
+    allowed: canManageAnnouncement,
+    pending: announcementManagementPending,
+  } = useAnnouncementManagementAccess(
     membership?.id,
     membership?.team_admin === true,
   )
+  const navigationPending =
+    workspaceListPending || announcementManagementPending
   const announcementActive =
     /\/announcements$/.test(path) || !!announcementManagementRouteKind(path)
   const descriptor = useApplicationDescriptor()
@@ -406,8 +413,13 @@ export function TeamContextShell({
           }}
         />
       )}
-      groups={groups}
-      commandGroups={commandGroups}
+      navigationPending={navigationPending}
+      groups={navigationPending ? [] : groups}
+      commandGroups={
+        navigationPending
+          ? [{ label: t('My account', 'Akun saya'), items: accountItems }]
+          : commandGroups
+      }
       active={
         activeAccount?.id ??
         (path.endsWith('/chat') ? 'chat' : undefined) ??
@@ -446,7 +458,7 @@ export function TeamContextShell({
       }
       onAppearanceChange={saveAppearance}
       workspace={
-        options.length
+        !navigationPending && options.length
           ? {
               selected,
               options,
@@ -547,6 +559,7 @@ export function TeamAccountShell({
   return (
     <TeamContextShell
       teams={teams}
+      workspaceListPending={list.isPending}
       membership={eligibleWorkspace(teams, contextId)}
     >
       {children}

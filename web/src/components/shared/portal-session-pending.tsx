@@ -1,6 +1,14 @@
 import { Skeleton } from '@/components/ui/skeleton'
+import { SidebarNavigationLoading } from './sidebar-navigation-loading'
+import { DashboardEntryLoading } from './dashboard-loading-anatomy'
 
-export function PortalSessionPending({ label }: { label: string }) {
+export function PortalSessionPending({
+  label,
+  dashboardMetricCount,
+}: {
+  label: string
+  dashboardMetricCount?: number
+}) {
   return (
     <div
       className="portal-shell portal-session-pending"
@@ -15,10 +23,8 @@ export function PortalSessionPending({ label }: { label: string }) {
             <Skeleton className="h-5 w-28" />
           </div>
           <Skeleton className="h-9 w-full" />
-          <div className="space-y-3 pt-4">
-            <Skeleton className="h-8 w-full" />
-            <Skeleton className="h-8 w-3/4" />
-            <Skeleton className="h-8 w-5/6" />
+          <div className="portal-nav">
+            <SidebarNavigationLoading />
           </div>
         </div>
       </aside>
@@ -34,10 +40,14 @@ export function PortalSessionPending({ label }: { label: string }) {
           </div>
         </header>
         <main className="portal-main space-y-5">
-          <div className="space-y-3 rounded-xl border bg-card p-5">
-            <Skeleton className="h-7 w-40 max-w-full" />
-            <Skeleton className="h-4 w-56 max-w-full" />
-          </div>
+          {dashboardMetricCount !== undefined ? (
+            <DashboardEntryLoading count={dashboardMetricCount} label={label} />
+          ) : (
+            <div className="space-y-3 rounded-xl border bg-card p-5">
+              <Skeleton className="h-7 w-40 max-w-full" />
+              <Skeleton className="h-4 w-56 max-w-full" />
+            </div>
+          )}
         </main>
         <footer className="portal-content-footer">
           <Skeleton className="h-3 w-32" />

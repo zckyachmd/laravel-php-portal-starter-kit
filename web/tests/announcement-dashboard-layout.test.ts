@@ -131,15 +131,13 @@ test('dashboard loading headers and metric cards preserve their content geometry
       ?.length,
     2,
   )
-  assert.equal(
-    primitives.match(/min-h-28 content-between gap-2 p-3 sm:p-4/g)?.length,
-    2,
-  )
-  assert.equal(
-    primitives.match(/max-sm:min-h-20 max-sm:grid-cols-/g)?.length,
-    2,
-  )
-  assert.match(primitives, /<Skeleton className="size-4 shrink-0 rounded-sm"/)
+  const loading = source('components/shared/dashboard-loading-anatomy.tsx')
+  for (const content of [loading, primitives]) {
+    assert.match(content, /min-h-28 content-between gap-2 p-3 sm:p-4/)
+    assert.match(content, /max-sm:min-h-20 max-sm:grid-cols-/)
+  }
+  assert.match(primitives, /<MetricLoadingAnatomy/)
+  assert.match(loading, /<Skeleton className="size-4 shrink-0 rounded-sm"/)
   assert.match(
     activity,
     /aria-label={t\('Loading activity'[\s\S]*?hidden bg-muted\/40 px-3 py-2 md:grid/,

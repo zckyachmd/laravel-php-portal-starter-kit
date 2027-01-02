@@ -25,6 +25,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { AuthScreenLoading } from '@/components/shared/auth-screen-loading'
 import { AccessRequestLoadingSkeleton } from '@/components/shared/page-loading-skeleton'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Card, CardContent } from '@/components/ui/card'
@@ -300,11 +301,16 @@ export function AccessRequestPanel({
             </div>
           </div>
         )}
-      {(own.isPending || (targets.isPending && !item)) && (
-        <AccessRequestLoadingSkeleton
-          label={t('Checking request status', 'Memeriksa status permintaan')}
-        />
-      )}
+      {(own.isPending || (targets.isPending && !item)) &&
+        (restricted ? (
+          <AuthScreenLoading
+            label={t('Checking request status', 'Memeriksa status permintaan')}
+          />
+        ) : (
+          <AccessRequestLoadingSkeleton
+            label={t('Checking request status', 'Memeriksa status permintaan')}
+          />
+        ))}
       <AuthError
         error={
           (cancelOpen ? null : action.error) ??

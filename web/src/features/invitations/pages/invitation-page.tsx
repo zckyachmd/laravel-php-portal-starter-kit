@@ -14,7 +14,7 @@ import {
   useLocation,
   useNavigate,
 } from '@tanstack/react-router'
-import { CircleAlert, ShieldCheck, X } from 'lucide-react'
+import { CircleAlert, Info, ShieldCheck, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -28,7 +28,19 @@ import {
 import { notifyPortal } from '@/components/shared/notify-portal'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Skeleton } from '@/components/ui/skeleton'
+import { AuthScreenLoading } from '@/components/shared/auth-screen-loading'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover'
+import { useIsMobile } from '@/hooks/use-mobile'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   AlertDialog,
@@ -88,19 +100,48 @@ function isUnavailable(error: unknown) {
   return error instanceof ApiHttpError && [404, 409, 410].includes(error.status)
 }
 
+function InvitationCodeHelp({ description }: { description: string }) {
+  const { t } = useAuthLanguage()
+  const mobile = useIsMobile()
+  const trigger = (
+    <Button
+      type="button"
+      variant="text"
+      size="icon"
+      className="size-11 shrink-0 -my-2 -ml-4 justify-end pr-1 text-muted-foreground sm:size-7 sm:my-0 sm:-ml-1"
+      aria-label={t('Invitation code help', 'Bantuan kode undangan')}
+    >
+      <Info className="size-4" aria-hidden="true" />
+    </Button>
+  )
+  return mobile ? (
+    <Popover modal>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <PopoverContent
+        role="tooltip"
+        side="bottom"
+        collisionPadding={12}
+        className="w-auto max-w-[min(20rem,calc(100vw-2rem))] bg-foreground p-2.5 text-xs text-background"
+      >
+        {description}
+      </PopoverContent>
+    </Popover>
+  ) : (
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger asChild>{trigger}</TooltipTrigger>
+        <TooltipContent side="bottom" collisionPadding={12}>
+          {description}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  )
+}
+
 function InvitationLoading() {
   const { t } = useAuthLanguage()
   return (
-    <div
-      role="status"
-      aria-label={t('Checking invitation', 'Memeriksa undangan')}
-      className="space-y-4"
-    >
-      <Skeleton className="mx-auto size-11 rounded-lg" />
-      <Skeleton className="h-7 w-3/4" />
-      <Skeleton className="h-4 w-full" />
-      <Skeleton className="h-11 w-full" />
-    </div>
+    <AuthScreenLoading label={t('Checking invitation', 'Memeriksa undangan')} />
   )
 }
 
@@ -258,6 +299,10 @@ function InvitationFlow({
   const cancelAction = useAuthAction()
   const continuationAction = useAuthAction()
   const formId = useId()
+  const codeHelp = t(
+    'Paste the complete code. It is case-sensitive.',
+    'Tempel seluruh kode. Huruf besar dan kecil berbeda.',
+  )
   const [code, setCode] = useState('')
   // A failed transport may be retried only with this in-memory copy; it is
   // cleared on success, cancel, replacement, or route unmount.
@@ -1127,9 +1172,12 @@ function InvitationFlow({
       />
       <form className="space-y-4" onSubmit={submit}>
         <div className="space-y-2">
-          <Label htmlFor="invitation-code">
-            {t('Invitation code', 'Kode undangan')}
-          </Label>
+          <div className="flex items-center">
+            <InvitationCodeHelp description={codeHelp} />
+            <Label htmlFor="invitation-code">
+              {t('Invitation code', 'Kode undangan')}
+            </Label>
+          </div>
           <Input
             id="invitation-code"
             type="password"
@@ -1149,14 +1197,8 @@ function InvitationFlow({
             className="min-h-11"
             aria-describedby="invitation-code-help"
           />
-          <p
-            id="invitation-code-help"
-            className="text-sm text-muted-foreground"
-          >
-            {t(
-              'Paste the complete code. It is case-sensitive.',
-              'Tempel seluruh kode. Huruf besar dan kecil berbeda.',
-            )}
+          <p id="invitation-code-help" className="sr-only">
+            {codeHelp}
           </p>
         </div>
         <AuthError

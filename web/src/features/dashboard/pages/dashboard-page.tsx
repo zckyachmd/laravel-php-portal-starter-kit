@@ -1,7 +1,8 @@
 import { useEffect } from 'react'
 import { useLoaderData } from '@tanstack/react-router'
 import { ShieldCheck } from 'lucide-react'
-import { Skeleton } from '@/components/ui/skeleton'
+import { DashboardOverviewLoading } from '@/components/shared/dashboard-loading-anatomy'
+import { projectedDashboardMetricCount } from '@/features/dashboard/dashboard-loading-state'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   AuthOperationFeedback,
@@ -48,19 +49,13 @@ export function DashboardPage() {
       <DashboardHeader {...identity} />
       {access.isPending || access.isError ? (
         access.isPending || access.isFetching ? (
-          <div
-            role="status"
-            aria-busy="true"
-            aria-label={t(
+          <DashboardOverviewLoading
+            count={projectedDashboardMetricCount(session.capabilities)}
+            label={t(
               'Checking workspace access',
               'Memeriksa akses ruang kerja',
             )}
-          >
-            <Skeleton
-              aria-hidden="true"
-              className="h-16 w-full max-w-2xl rounded-xl"
-            />
-          </div>
+          />
         ) : (
           <Alert className="max-w-2xl" variant="destructive">
             <ShieldCheck aria-hidden="true" />

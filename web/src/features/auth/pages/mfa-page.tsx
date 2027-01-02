@@ -5,7 +5,7 @@ import './mfa-enrollment.css'
 import { ChallengeInput } from '@/components/shared/challenge-input'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
-import { Skeleton } from '@/components/ui/skeleton'
+import { AuthScreenLoading } from '@/components/shared/auth-screen-loading'
 import { ApiHttpError } from '@/services/api/client'
 import { AuthHeading, AuthLayout, BackAction } from '../components/auth-layout'
 import { useAuthLanguage } from '../components/auth-language-context'
@@ -539,21 +539,12 @@ export function RecoveryCodesPage() {
     <AuthLayout gate wide={codes ? 'recovery' : false}>
       <EnrollmentSteps current={3} />
       {checkingProof ? (
-        <div
-          role="status"
-          aria-busy="true"
-          aria-label={t(
+        <AuthScreenLoading
+          label={t(
             'Checking password confirmation',
             'Memeriksa konfirmasi kata sandi',
           )}
-          className="space-y-3"
-        >
-          <Skeleton className="h-8 w-2/3" />
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-24" />
-          <Skeleton className="h-11 w-full" />
-          <Skeleton className="h-11 w-full" />
-        </div>
+        />
       ) : !codes ? (
         <PasswordProof
           busy={action.busy}

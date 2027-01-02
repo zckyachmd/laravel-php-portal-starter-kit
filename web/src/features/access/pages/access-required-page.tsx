@@ -20,7 +20,7 @@ import {
 import { validInvitationCode } from '@/features/invitations/api/invitation-link'
 import { useApplicationDescriptor } from '@/features/settings/api/application-settings-client'
 import { sessionMutation } from '@/services/api/session-mutation'
-import { Skeleton } from '@/components/ui/skeleton'
+import { AuthScreenLoading } from '@/components/shared/auth-screen-loading'
 import { AccessRequestPanel } from '../components/access-request-panel'
 
 function CodeEntry() {
@@ -121,16 +121,12 @@ export function AccessRequiredPage() {
     <AuthLayout gate full>
       {pending && !settled ? (
         <Card className="min-w-0 p-5">
-          <div role="status" className="space-y-3">
-            <Skeleton className="h-5 w-40" />
-            <p className="text-sm text-muted-foreground">
-              {t(
-                'Checking your configured registration access…',
-                'Memeriksa akses pendaftaran yang dikonfigurasi…',
-              )}
-            </p>
-            <Skeleton className="h-10 w-full" />
-          </div>
+          <AuthScreenLoading
+            label={t(
+              'Checking your configured registration access…',
+              'Memeriksa akses pendaftaran yang dikonfigurasi…',
+            )}
+          />
         </Card>
       ) : (
         <>

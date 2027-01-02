@@ -5,6 +5,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { useAuthLanguage } from '@/features/auth'
 import { cn } from '@/lib/utils'
+import { DashboardMetricSkeleton as MetricLoadingAnatomy } from '@/components/shared/dashboard-loading-anatomy'
 
 export function DashboardSectionTitle({ children }: { children: ReactNode }) {
   return <h2 className="text-sm font-semibold sm:text-base">{children}</h2>
@@ -160,64 +161,14 @@ export function DashboardMetricSkeleton({
 }) {
   const { t } = useAuthLanguage()
   return (
-    <div
-      role="status"
-      aria-busy="true"
-      aria-label={t('Loading dashboard counts', 'Memuat ringkasan dasbor')}
-      className={cn(
-        'grid grid-cols-2 gap-3',
-        columns === 3 && 'lg:grid-cols-3',
-      )}
-    >
-      {Array.from({ length: count }, (_, i) => {
-        const wide = count % 2 === 1 && i === count - 1
-        const wideMobile = wide && count > 1
-        return (
-          <Card
-            key={i}
-            aria-hidden
-            className={cn(
-              'h-full min-w-0 gap-0 py-0',
-              wide && 'col-span-2 lg:col-span-1',
-            )}
-          >
-            <CardContent
-              className={cn(
-                'grid h-full min-h-28 content-between gap-2 p-3 sm:p-4',
-                wideMobile &&
-                  'max-sm:min-h-20 max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:items-center',
-              )}
-            >
-              <div
-                className={cn(
-                  'flex min-w-0 items-start justify-between gap-2',
-                  wideMobile &&
-                    'max-sm:col-start-1 max-sm:row-start-1 max-sm:justify-start',
-                )}
-              >
-                <Skeleton className="h-3 w-24 max-w-full" />
-                <Skeleton className="size-4 shrink-0 rounded-sm" />
-              </div>
-              <Skeleton
-                className={cn(
-                  'h-6 w-12 sm:h-7',
-                  wideMobile &&
-                    'max-sm:col-start-2 max-sm:row-span-2 max-sm:row-start-1',
-                )}
-              />
-              <Skeleton
-                className={cn(
-                  'h-3 w-20 max-w-full',
-                  wideMobile && 'max-sm:col-start-1 max-sm:row-start-2',
-                )}
-              />
-            </CardContent>
-          </Card>
-        )
-      })}
-    </div>
+    <MetricLoadingAnatomy
+      count={count}
+      columns={columns}
+      label={t('Loading dashboard counts', 'Memuat ringkasan dasbor')}
+    />
   )
 }
+
 export function DashboardRetry({
   onRetry,
   message,

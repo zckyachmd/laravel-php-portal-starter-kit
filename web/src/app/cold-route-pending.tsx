@@ -1,4 +1,5 @@
 import { PageHeaderLoading } from '@/components/shared/page-header'
+import { DashboardEntryLoading } from '@/components/shared/dashboard-loading-anatomy'
 import { AddonSettingsLoadingAnatomy } from '@/components/shared/addon-settings-loading-anatomy'
 import { RoleEditorLoadingAnatomy } from '@/components/shared/role-editor-loading-anatomy'
 import { useRouterState } from '@tanstack/react-router'
@@ -10,6 +11,10 @@ import {
 } from '@/components/shared/announcement-loading-anatomy'
 import { ChatWorkspaceLoadingAnatomy } from '@/components/shared/chat-loading-anatomy'
 import { AuthScreenLoading } from '@/components/shared/auth-screen-loading'
+import {
+  AuthPendingFrame,
+  AuthPendingContent,
+} from '@/features/auth/components/auth-pending-frame'
 import { PortalSessionPending } from '@/components/shared/portal-session-pending'
 import {
   AnalyticsLoadingSkeleton,
@@ -42,56 +47,14 @@ export function ColdRoutePending() {
     pathname !== '/invitation' &&
     permitsSessionPath('authenticated', pathname)
   )
-    return <PortalSessionPending label={label} />
+    return (
+      <PortalSessionPending
+        label={label}
+        dashboardMetricCount={pathname === '/dashboard' ? 0 : undefined}
+      />
+    )
 
-  const split = pathname === '/login' || pathname === '/register'
-  return (
-    <div className="flex min-h-dvh flex-col bg-background">
-      <div
-        aria-hidden="true"
-        className="flex min-h-16 items-center justify-between gap-3 border-b bg-card px-3 sm:px-8"
-      >
-        <div className="flex min-w-0 items-center gap-3">
-          <Skeleton className="size-9 shrink-0" />
-          <Skeleton className="h-5 w-24 max-w-full" />
-        </div>
-        <div className="flex gap-2">
-          <Skeleton className="size-11" />
-          <Skeleton className="size-11" />
-        </div>
-      </div>
-      <main className="grid min-w-0 flex-1 place-items-center px-4 py-8 sm:px-5">
-        <div
-          className={
-            split
-              ? 'grid w-full max-w-[64rem] grid-cols-1 overflow-hidden rounded-[15px] border bg-card p-1.5 lg:grid-cols-[1.1fr_.9fr]'
-              : 'w-full max-w-md rounded-[15px] border bg-card p-5 sm:p-8'
-          }
-        >
-          <div
-            className={split ? 'min-w-0 self-center p-4 sm:p-10' : 'min-w-0'}
-          >
-            <AuthScreenLoading pathname={pathname} label={label} />
-          </div>
-          {split && (
-            <div
-              aria-hidden="true"
-              className="hidden min-h-[32.5rem] rounded-xl bg-muted/60 p-8 lg:block"
-            >
-              <Skeleton className="mx-auto mt-24 h-48 w-4/5" />
-            </div>
-          )}
-        </div>
-      </main>
-      <div
-        aria-hidden="true"
-        className="flex min-h-12 items-center justify-between gap-3 border-t bg-card px-3 sm:px-8"
-      >
-        <Skeleton className="h-3 w-32" />
-        <Skeleton className="h-3 w-12" />
-      </div>
-    </div>
-  )
+  return <AuthPendingFrame pathname={pathname} label={label} />
 }
 
 function RouteContentPending({
@@ -105,6 +68,7 @@ function RouteContentPending({
 }) {
   const portal =
     pathname !== '/invitation' && permitsSessionPath('authenticated', pathname)
+  if (!portal) return <AuthPendingContent pathname={pathname} label={label} />
   const content =
     pathname === '/analytics' ? (
       <AnalyticsLoadingSkeleton
@@ -308,21 +272,12 @@ function RouteContentPending({
         </div>
       </div>
     ) : pathname === '/dashboard' ? (
-      <div role="status" aria-busy="true" aria-label={label}>
-        <PageHeaderLoading actions divider={false} actionLayout="inline" />
-      </div>
-    ) : portal ? (
+      <DashboardEntryLoading label={label} />
+    ) : (
       <>
         <PageHeaderLoading />
-        <AuthScreenLoading
-          pathname={pathname === '/guide' ? '/help' : pathname}
-          label={label}
-        />
+        <AuthScreenLoading label={label} />
       </>
-    ) : (
-      <div className="mx-auto w-full max-w-md min-w-0 p-4">
-        <AuthScreenLoading pathname={pathname} label={label} />
-      </div>
     )
   return (
     <div data-route-content-pending className="min-w-0 space-y-4">

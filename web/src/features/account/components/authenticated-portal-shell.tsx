@@ -141,11 +141,16 @@ export function AuthenticatedPortalShell({
       ? projectAuthorizedNavigation(navigation.data, session.capabilities, t)
       : protectedNavigationFallback(session.capabilities, t)
   const notificationAuthIdentity = authBoundaryIdentity(session)
+  const announcementSettingsRequired =
+    !!id && session.capabilities.includes('settings.announcements.view')
+  const chatSettingsRequired =
+    !!id &&
+    session.capabilities.includes('settings.chat.view') &&
+    session.chat_access?.settings === true
   const announcementSettings = useQuery({
     queryKey: ['news', id, 'policy', notificationAuthIdentity],
     queryFn: ({ signal }) => getAnnouncementSettings(signal),
-    enabled:
-      !!id && session.capabilities.includes('settings.announcements.view'),
+    enabled: announcementSettingsRequired,
     retry: false,
     gcTime: 0,
     refetchOnWindowFocus: 'always',
@@ -154,16 +159,22 @@ export function AuthenticatedPortalShell({
   const chatSettings = useQuery({
     queryKey: ['chat', id, 'settings', notificationAuthIdentity],
     queryFn: ({ signal }) => getChatSettings(signal),
-    enabled:
-      !!id &&
-      session.capabilities.includes('settings.chat.view') &&
-      session.chat_access?.settings === true,
+    enabled: chatSettingsRequired,
     retry: false,
     gcTime: 0,
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',
   })
-  const canManageAnnouncement = useAnnouncementManagementAccess()
+  const {
+    allowed: canManageAnnouncement,
+    pending: announcementManagementPending,
+  } = useAnnouncementManagementAccess()
+  const navigationPending =
+    navigation.isPending ||
+    workspaceList.isPending ||
+    announcementManagementPending ||
+    (announcementSettingsRequired && announcementSettings.isPending) ||
+    (chatSettingsRequired && chatSettings.isPending)
   const canAnnouncementSettings =
     session.capabilities.includes('settings.announcements.view') &&
     announcementSettings.isSuccess &&
@@ -422,8 +433,13 @@ export function AuthenticatedPortalShell({
           }
         />
       )}
-      groups={groups}
-      commandGroups={commandGroups}
+      navigationPending={navigationPending}
+      groups={navigationPending ? [] : groups}
+      commandGroups={
+        navigationPending
+          ? [{ label: t('My account', 'Akun saya'), items: accountItems }]
+          : commandGroups
+      }
       active={
         isTeamDetailPath(path)
           ? '/teams'
@@ -460,7 +476,7 @@ export function AuthenticatedPortalShell({
       onNavigate={go}
       translate={t}
       workspace={
-        workspaceOptions !== undefined
+        !navigationPending && workspaceOptions !== undefined
           ? {
               selected: consoleContext,
               options: [

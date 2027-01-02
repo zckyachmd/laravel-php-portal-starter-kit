@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { projectedDashboardMetricCount } from '../src/features/dashboard/dashboard-loading-state.ts'
 import {
   authPendingPath,
   blocksStaleAuthOutlet,
@@ -69,15 +70,38 @@ test('outlet guard occurs after authoritative readiness and redirects, before an
   )
   assert.match(
     boundary,
-    /if \(!session \|\| !boundaryReady \|\| descriptor\.isPending\) return loading[\s\S]*blocksStaleAuthOutlet\(session\.state, pathname, committedPath\)[\s\S]*<LogoutProvider/,
+    /if \(\s*!session \|\|\s*!boundaryReady \|\|\s*\(\(session\.state === 'authenticated' \|\|\s*session\.state === 'team_workspace'\) &&\s*descriptor\.isPending\)\s*\)\s*return loading[\s\S]*blocksStaleAuthOutlet\(session\.state, pathname, committedPath\)[\s\S]*<LogoutProvider/,
   )
   assert.match(
     boundary,
-    /if \(signingOut\)[\s\S]*<AuthLayout split hidePreferences hideHelp>[\s\S]*pathname="\/login"/,
+    /if \(signingOut\)[\s\S]*<AuthLayout split hidePreferences hideHelp>[\s\S]*<AuthScreenLoading[\s\S]*Signing out/,
   )
   assert.match(
     boundary,
     /await logout\(\)[\s\S]*const next = await refreshSession\(\)[\s\S]*if \(next\.state === 'guest'\)/,
   )
   assert.doesNotMatch(boundary, /<SessionExitPending/)
+})
+
+test('dashboard pending gives anonymous stable metric geometry from admitted grants only', () => {
+  assert.equal(projectedDashboardMetricCount([]), 0)
+  assert.equal(projectedDashboardMetricCount(['users.view']), 2)
+  assert.equal(projectedDashboardMetricCount(['teams.view']), 1)
+  assert.equal(projectedDashboardMetricCount(['teams.view', 'users.view']), 3)
+  assert.equal(
+    projectedDashboardMetricCount(['users.manage', 'teams.manage']),
+    0,
+  )
+  const pending = readFileSync(
+    new URL(
+      '../src/components/shared/dashboard-loading-anatomy.tsx',
+      import.meta.url,
+    ),
+    'utf8',
+  )
+  assert.doesNotMatch(pending, /<Button|<Link|onClick=|getJson|useQuery/)
+  assert.match(
+    pending,
+    /<PageHeaderLoading actions divider={false} actionLayout="inline"/,
+  )
 })

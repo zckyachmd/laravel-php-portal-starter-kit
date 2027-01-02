@@ -38,5 +38,8 @@ export function useAnnouncementManagementAccess(
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',
   })
-  return enabled && query.isSuccess && !query.isError
+  return {
+    allowed: enabled && query.isSuccess && !query.isError,
+    pending: enabled && query.isPending,
+  }
 }

@@ -92,9 +92,14 @@ export function useSessionRefresh() {
   }, [client])
 }
 
-export function useAuthOptions() {
+export function useAuthOptions({
+  enabled = true,
+  refetchOnMount = true,
+}: { enabled?: boolean; refetchOnMount?: boolean } = {}) {
   return useQuery({
     queryKey: ['auth', 'options'],
+    enabled,
+    refetchOnMount,
     queryFn: ({ signal }) => getAuthOptions(signal),
     retry: false,
     staleTime: 0,

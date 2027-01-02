@@ -104,7 +104,7 @@ test('new addon, guide and monitor lazy routes use known geometry only after ini
   const src = source('app/cold-route-pending.tsx')
   assert.match(
     src,
-    /if \(hasCommitted\)[\s\S]*?RouteContentPending[\s\S]*?return <PortalSessionPending/,
+    /if \(hasCommitted\)[\s\S]*?RouteContentPending[\s\S]*?return\s*\(\s*<PortalSessionPending/,
   )
   for (const key of [
     '/chat',

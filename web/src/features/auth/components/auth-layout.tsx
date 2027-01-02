@@ -5,7 +5,12 @@ import './auth-layout.css'
 import { Link } from '@tanstack/react-router'
 import { ArrowLeft, ChevronDown, Monitor, Moon, Sun } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
+import { AuthContentSurface } from './auth-content-surface'
+import {
+  authFrameClass,
+  authRouteGeometry,
+  type AuthCardWidth,
+} from './auth-layout-geometry'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -156,23 +161,10 @@ export function AuthFooter({ end }: { end?: ReactNode }) {
   )
 }
 
-function authFrameClass(
-  split: boolean,
-  intent?: 'login' | 'register',
-  gate = false,
-) {
-  return (
-    'auth-review-page min-h-dvh flex flex-col ' +
-    (split
-      ? 'auth-review-split ' +
-        (intent === 'register' ? 'auth-review-register' : '')
-      : 'auth-review-single ' + (gate ? 'auth-review-gate' : ''))
-  )
-}
 type AuthLayoutProps = {
   children: ReactNode
   split?: boolean
-  wide?: boolean | 'recovery' | 'compact'
+  wide?: AuthCardWidth
   intent?: 'login' | 'register'
   exit?: ReactNode
   hideHelp?: boolean
@@ -215,12 +207,13 @@ export function GuestAuthFrame({
   path: string
   children: ReactNode
 }) {
-  const split = path === '/login' || path === '/register'
+  const geometry = authRouteGeometry(path)
   return (
     <AuthFrame
       guestFrame
-      split={split}
-      intent={path === '/register' ? 'register' : undefined}
+      split={geometry.split}
+      intent={geometry.intent}
+      gate={geometry.gate}
     >
       {children}
     </AuthFrame>
@@ -245,16 +238,13 @@ export function AuthContent({
   const { t } = useAuthLanguage()
   const [year] = useState(() => new Date().getFullYear())
   const appName = descriptor.data?.name ?? 'Portal'
-  return split ? (
-    <main className="auth-review-main min-w-0 flex-1">
-      <div className="auth-review-split-card">
-        <section className="auth-review-form min-w-0 flex flex-col justify-center gap-5">
-          {children}
-        </section>
-        <aside
-          data-custom-artwork={descriptor.data?.brand?.artwork ? '' : undefined}
-          className="auth-review-artwork portal-auth-brand portal-highlight relative hidden min-w-0 flex-col justify-between overflow-hidden lg:flex"
-        >
+  return (
+    <AuthContentSurface
+      split={split}
+      wide={wide}
+      customArtwork={Boolean(descriptor.data?.brand?.artwork)}
+      artwork={
+        <>
           <div className="auth-review-artwork-image">
             <BrandArtwork
               src={draftBrandUrl(
@@ -298,28 +288,11 @@ export function AuthContent({
               </Link>
             )}
           </div>
-        </aside>
-      </div>
-    </main>
-  ) : (
-    <main className="auth-review-main min-w-0 flex-1">
-      <Card
-        className={
-          'auth-review-card w-full overflow-hidden border p-0 ' +
-          (wide === 'recovery'
-            ? 'max-w-[760px]'
-            : wide === 'compact'
-              ? 'max-w-[420px]'
-              : wide
-                ? 'max-w-[640px]'
-                : 'max-w-[500px]')
-        }
-      >
-        <section className="auth-review-card-body mx-auto w-full min-w-0 space-y-5">
-          {children}
-        </section>
-      </Card>
-    </main>
+        </>
+      }
+    >
+      {children}
+    </AuthContentSurface>
   )
 }
 

@@ -334,7 +334,7 @@ export function GuidePage() {
     notificationPolicy.data.categories.some(
       (category) => category.key === 'announcements',
     )
-  const announcementsManage = useAnnouncementManagementAccess()
+  const { allowed: announcementsManage } = useAnnouncementManagementAccess()
   const announcementSettings = useQuery({
     queryKey: ['news', accountId, 'policy', identity],
     queryFn: ({ signal }) => getAnnouncementSettings(signal),

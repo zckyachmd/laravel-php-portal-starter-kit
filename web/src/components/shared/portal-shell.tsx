@@ -50,6 +50,7 @@ import {
 import { notifyPortal } from './notify-portal'
 import { PageActionDockHostContext } from './page-action-dock-state'
 import { NavigationIcon } from './navigation-icon'
+import { SidebarNavigationLoading } from './sidebar-navigation-loading'
 import { showMarkAllAsRead } from './notification-menu-state'
 import {
   PortalNotificationItem,
@@ -149,6 +150,7 @@ export interface PortalInbox {
 interface PortalShellProps {
   brand: { title: string; tagline: string; mark?: ReactNode }
   groups: readonly PortalNavGroup[]
+  navigationPending?: boolean
   active: string
   breadcrumbRoot?: string
   breadcrumbLabel?: string
@@ -540,6 +542,7 @@ function WorkspaceSelector({
 function Sidebar({
   brand,
   groups,
+  navigationPending = false,
   active,
   onNavigate,
   workspace,
@@ -553,6 +556,7 @@ function Sidebar({
   PortalShellProps,
   | 'brand'
   | 'groups'
+  | 'navigationPending'
   | 'active'
   | 'onNavigate'
   | 'workspace'
@@ -608,27 +612,35 @@ function Sidebar({
       <nav
         className="portal-nav"
         aria-label={t('Workspace navigation', 'Navigasi ruang kerja')}
+        aria-busy={navigationPending || undefined}
       >
-        {groups.map((group) => (
-          <section
-            className="portal-nav-group"
-            aria-label={group.label || undefined}
-            key={group.id ?? group.label}
-          >
-            {group.label && (
-              <p className="portal-nav-group-label">{group.label}</p>
-            )}
-            {group.items.map((item) => (
-              <NavItem
-                key={item.id}
-                item={item}
-                active={active}
-                compact={compact}
-                onNavigate={onNavigate}
-              />
-            ))}
-          </section>
-        ))}
+        {navigationPending ? (
+          <SidebarNavigationLoading
+            compact={compact}
+            label={t('Loading navigation', 'Memuat navigasi')}
+          />
+        ) : (
+          groups.map((group) => (
+            <section
+              className="portal-nav-group"
+              aria-label={group.label || undefined}
+              key={group.id ?? group.label}
+            >
+              {group.label && (
+                <p className="portal-nav-group-label">{group.label}</p>
+              )}
+              {group.items.map((item) => (
+                <NavItem
+                  key={item.id}
+                  item={item}
+                  active={active}
+                  compact={compact}
+                  onNavigate={onNavigate}
+                />
+              ))}
+            </section>
+          ))
+        )}
       </nav>
       {(guide || workspace) && (
         <div className="portal-sidebar-footer">
