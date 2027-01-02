@@ -1,6 +1,6 @@
 # Deriving a product
 
-Use an exact reviewed starter revision as the base of a separate product repository. The reusable Starter Kit tracks only the example manifest: a local generated manifest and its UUID must never be pushed upstream. Do not treat the starter's development database, credentials, keys, logs or demo data as product fixtures. SSOE is an example derivative, not a feature shipped by this starter.
+Use an exact reviewed starter revision as the base of a separate product repository. The reusable Starter Kit tracks only the example manifest: a local generated manifest and its UUID must never be pushed upstream. Do not treat the starter's development database, credentials, keys, logs or demo data as product fixtures. A derivative is not a feature shipped by this starter.
 
 1. Record the starting revision, business audience, actual work objectives, scope and exclusions in Product. Identify who may read/create/update/export data and in which workspace.
 2. On the fresh checkout, run `cd api && composer install && php artisan product:configure --derive --teams-mode=team_workspace` (or `single_workspace`); confirm once, commit the generated nonsecret `api/product.json` to the derivative (`git add -f api/product.json`), then create `.env` and database. The tracked `product.example.json` is not an installed identity. Allocate independent deployment identity, keys, storage and origin. Configure branding and feature defaults without forking framework internals merely to rename the product.
